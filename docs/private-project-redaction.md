@@ -99,7 +99,11 @@ is computed over this repository's own corpus on a single
 private-engagement record, so a figure drawn from it carries no
 engagement's fingerprint to redact. A command that selects that work by
 directory path does not see which repository each turn worked on, so
-it can admit another repository's work.
+it can admit another repository's work. Under `--this-repo` that includes
+the over-inclusions listed in
+`docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`",
+so the premise holds only while none of them belongs to another
+repository.
 
 Scope it with a command that *refuses* a wider corpus, and cite that
 command beside the figure. Avoiding a wider corpus by choosing flags
@@ -218,7 +222,8 @@ names a branch or a count:
   It also says that a zero review-round or subagent-spawn count does not
   show that none ran.
 - `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
-  tagged `HEAD` that the filter left out.
+  tagged `HEAD` that the "Detached-`HEAD` attribution" block of
+  `docs/transcript-analysis.md` leaves on no branch.
   It tells a reader that such a session exists.
 
 The pre-clearance
@@ -227,8 +232,9 @@ reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
 
 Both calls also read the active account's branch-records archive, only
-under the project slugs of this checkout's current worktrees (see
-`docs/transcript-analysis.md` § "Archived transcripts"). That corpus is the
+under the project slugs that `--this-repo` admits, which include removed
+worktrees' (see `docs/transcript-analysis.md` § "Archived transcripts" and
+the over-inclusions it lists). That corpus is the
 same account's own, and this pre-clearance covers it.
 Nothing prunes the archive (see `docs/agent-branch-records.md` § "Known limits"),
 so the block can count a session of any age filed under one of those slugs.
@@ -243,9 +249,9 @@ unreadable" cell when that prints, count every live session file under those
 slugs and every archived session that no opened live copy shadows, with no
 branch or age filter.
 The block's other figures count only records attributed to the PR's branch.
-Sessions filed under those slugs, live or archived, are read whole, with no
-`cwd` test.
-Their records count even when `cwd` is outside every one of these
+Sessions filed under those slugs, live or archived, are read whole, with a
+`cwd` test on one kind of record only, a main-thread record tagged `HEAD`.
+Every other record counts even when `cwd` is outside every one of these
 worktrees, a dispatched subagent's included.
 A session started above the repository is assumed to be filed under a
 worktree's slug while it is inside that worktree (see
@@ -277,16 +283,98 @@ worked on, so it does not exclude:
   So does one that reuses a deleted worktree's path while
   `git worktree list` still lists it.
 
+Both calls apply the "Detached-`HEAD` attribution" block of
+`docs/transcript-analysis.md`, which counts some `HEAD`-tagged records
+toward the PR's branch.
+This `HEAD` rule changes which records the calls count and not which sessions
+they parse.
+This pre-clearance covers what it counts:
+
+- A main-thread `HEAD` turn that the `HEAD` rule places on the branch, in either
+  of its two ways, only when its `cwd` is at or under a listed worktree, the
+  main checkout included. It adds to the dollars, tokens, models, turn and
+  session counts, review rounds and subagent spawns.
+- A subagent record written while such a turn is the latest main-thread turn
+  among the records the call keeps. The match is by time, so a background
+  subagent started during an uncounted turn can be counted.
+  - In a session read whole, the call keeps every main-thread turn, and no test
+    covers a subagent's `cwd`, so that subagent can have worked in another
+    repository. The listed-worktree test in the first bullet covers main-thread
+    `HEAD` turns only.
+  - In a session filed above the repository, the call keeps only records whose
+    `cwd` is at or under a listed worktree, a subagent's included. A subagent
+    record can therefore count even when the latest main-thread turn before it
+    ran outside those worktrees.
+- The `TURNS ON NO BRANCH` line above, which names no branch and no count.
+
+Under `.claude/worktrees/`, a `HEAD` turn counts in the branch's own worktree.
+Below, "first recorded" means first recorded in the turn's own session, so a
+worktree left out in one session can count in another.
+The branch's own worktree is one of these:
+
+- The worktree where the branch was first recorded. A subfolder beside the one
+  where it was first recorded is left out.
+- The folder `.claude/worktrees/<branch>`, when the branch was first recorded in
+  the main checkout. Turns there count whenever in the session they ran, before
+  the branch was checked out there included.
+
+A `HEAD` turn stays uncounted in these cases:
+
+- It ran outside every listed worktree (the main checkout is one), in another
+  repository or in a parent directory.
+- It ran in any other worktree under `.claude/worktrees/`, except one nested
+  with a directory that counts, as below. That includes two that can hold the
+  branch:
+  - A worktree of a branch first recorded in the main checkout, in a folder that
+    is not named for it.
+  - A second worktree of a branch first recorded in another worktree under
+    `.claude/worktrees/`, or in a linked worktree outside the main checkout,
+    whatever its folder is named.
+- Its session's main thread recorded a second branch, in this repository or
+  another, and the PR's branch is not recorded both just before and just after
+  the turn in the turn's own directory. `main`, `master`, `develop` and a
+  `worktree-agent-*` name are never that second branch. "Just before" and "just
+  after" mean the nearest records in that directory that name a branch. The two
+  can be any time apart, and work in other directories between them, another
+  repository's included, does not stop the turn from counting.
+
+Some `HEAD` work that was not for the PR's branch is counted with no warning:
+
+- Work on another branch whose name the session never recorded, or on `main`,
+  `master` or `develop` even when it did, when the `HEAD` rule places it on the
+  PR's branch in one of these places:
+  - the main checkout;
+  - the worktree where the branch was first recorded;
+  - the folder `.claude/worktrees/<branch>`, when the branch was first recorded
+    in the main checkout. That includes a detached look at another ref there,
+    and work done while the folder held something else;
+  - another worktree inside the main checkout but outside `.claude/worktrees/`.
+- Work in another worktree whose directory is in one of these places, a further
+  `.claude/worktrees/` inside them excepted:
+  - below the folder `.claude/worktrees/<branch>`, when the branch was first
+    recorded in the main checkout;
+  - below the directory under `.claude/worktrees/` where the branch was first
+    recorded;
+  - holding that directory, under the same `.claude/worktrees/`.
+- Work on any other ref, a branch the session recorded elsewhere included, when
+  it passes the `HEAD` rule's directory test. In a session whose main thread
+  recorded a second branch, the work must also sit between two stretches of the
+  PR's branch in the same directory.
+
+The limits of the `cwd` test above apply to these turns too.
+
 `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
 pins the sessions the two calls parse, so a change that lets either call
-parse another slug's or another account's sessions, live or archived,
-fails that test.
+parse an unrelated slug's or another account's sessions, live or
+archived, fails that test.
 It also pins that an ancestor directory's sessions count only their in-repo
 records.
 Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
 above says.
 The test does not pin the files-scanned count for the worktree slugs, because
 the probe behind that count opens files without parsing them.
+Near-miss slugs, such as the main slug plus a suffix, are pinned by the
+matcher's own test table in `test_transcript_scope_worktree_admission.py`.
 
 Within that scope nothing further is withheld, with one exception. The
 permission in this section does not cover a per-day series, a `--since`
@@ -459,74 +547,6 @@ Five things stay out of the artifact, whatever the ratio:
 - finding text, a quoted rationale, or a file name from the read;
 - the account cardinality barred below;
 - a second run of a ratio the repository already published, or two runs side by side, in a later artifact. A before/after split stays barred under the calendar-time bullet in the list under "The owner can authorize one figure, case by case".
-
-### Scrubbed fixtures derived from private material
-
-A test or eval fixture may carry a real finding from private material, scrubbed to the limits below. A scrubbed finding keeps the weight of the real example. This section accepts the risk that costs: a free-text finding can leak through its meaning, and no check proves a scrub complete.
-
-`check_description_provenance` in `evals/review_bench/defects.py` documents the same limit for a phrase-reuse check. The controls below therefore rest on the owner reading each record, not on a tool.
-
-A finding here means a reviewer's recorded finding on a diff. A log line, transcript snippet, or schema is not one.
-
-Keep the unscrubbed findings and their labels in `~/.local/share/review-bench-data/`, as `.claude/rules/local-bench-data.md` describes, outside every checkout and worktree.
-
-A fixture record may carry:
-
-- the label a person gave the finding, from the fixed label set the test defines;
-- a record ID, an opaque random string generated fresh and shorter than 32 characters;
-- a defect class, which is a reviewer lens name from `KNOWN_LENSES` in `evals/review_bench/defects.py`;
-- the finding's description and code excerpt, scrubbed as below.
-
-Scrub a record this way:
-
-- Replace every project, organization, person and product name, path, file name, identifier (function, table, column, route, environment variable, error code), tracker ID, URL, and plan-internal label with a neutral placeholder. Choose placeholders fresh per record, so no two records share one. A placeholder is unrelated to the token it replaces in meaning, spelling, length and casing, and is chosen without reference to it.
-- Replace or remove by default every string literal, comment, log and error message text, configuration key, numeric business constant, vendor and dependency name and version, date, and email or host string.
-- Generalize structure that identifies a project on its own, such as a directory layout, a schema shape, an error-code namespace, or the product's domain vocabulary. Keep only what the defect needs.
-- Replace or remove line numbers, hunk headers, offsets, and commit or blob SHAs.
-- Carry nothing computed from the source: no ID, date, timestamp, labeler, ordinal, hash, or source order. Generate IDs fresh and shuffle the set independently of the source.
-
-Drop a finding outright, never scrub it, in two cases:
-
-- It accurately describes an exploitable security weakness in a private product, whatever its label. Authentication, authorization, injection, cryptography, secret handling, rate-limiting, timing, and data exposure are examples, not a closed list.
-- Scrubbing leaves nothing of the defect, because it makes sense only against the project's own design.
-
-The fixture set is a curated sample, not a measurement of the source:
-
-- Fix each cell's target count, one cell per class and label pair, from the test's need before reading the source. Never revise a target after reading it.
-- Omit a cell that cannot reach its target, whole, instead of publishing it short.
-- Targets live only in the test, never in a plan or other text. A test's own fixed targets are the only counts the set may state. Any count presented as read from the source is a barred figure under "The owner can authorize one figure, case by case" and "Pooled review-ledger ratios".
-- Do not choose records in proportion to the source.
-- No public artifact states how many findings were dropped, why, or which cell fell short, including the fixture file, a commit message and a PR body. The owner's ask does not state them either.
-- Report drops to the owner in a separate in-session message.
-- The test's cell list names only the cells the set holds. An absent cell is still observable against the closed label and class sets, which bounds the source weakly, and this section accepts that.
-
-Complete steps 1 to 4 before the first push of the set. Make no commit holding any byte of the set before the owner's yes at step 3. A push carries every earlier commit.
-
-1. Scan the fixture file directly.
-   - Fail a record on any identifier-shaped token, path, or hex or numeric run it shares with its source finding, unless the token is on a fixed common-word list of the text's natural language. Fix that list before reading the source, and never add a token to it for a record.
-   - A failure means re-scrub and re-run.
-   - Run the scan only after the blocklist file the commit-time hook reads for the committing account names the source project. The owner adds the name, because an agent must not edit that file.
-   - Do not place a fixture under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`.
-   - The scan and its token lists are not committed.
-   - The scan is a best-effort aid, not a control. It does not see a paraphrase or a synonym, so it does not replace step 2.
-2. The owner reads each scrubbed record alone and drops it on any doubt that someone who knows the private project would recognize it. An agent cannot make that call, because only the owner knows the project.
-3. Show the owner the whole set as the raw file bytes the digest below covers, every record in full with its label and class.
-   - Ask whether the set together identifies the project, and whether the owner has authority to publish derived excerpts of that engagement's material.
-   - A set draws on exactly one engagement. The owner confirms for that engagement that the set does not identify the project, and that no record accurately describes an exploitable security weakness in a private product, fixed or not.
-   - Get an explicit in-session yes, as "The owner can authorize one figure, case by case" describes.
-   - The yes quotes a SHA-256 digest over the set's files concatenated byte for byte in path order, computed at ask time over uncommitted files. Write the digest as four groups of 16 hex digits separated by spaces, in the yes, the PR body and the test, so the commit-time scan for long hex runs accepts it.
-   - Any change to any record, including an edit, a relabel, or an added record, is a fresh ask.
-   - Cite the yes in the PR body by its timestamp and digest only. That text, and every other public text that mentions the set (commit message, branch name, PR title, plan file, test names and comments, docs, fixture paths), carries no name, domain, period, size or stack of the engagement.
-   - The merge reviewer compares the digest quoted in the owner's yes, the one cited in the PR body, and the one the test pins.
-   - For a fork contributor's own engagement, the contributor is the owner here, and the upstream owner is shown nothing.
-4. Commit a test that loads the set and rejects each of the following:
-   - a field outside the carry list;
-   - a label outside the test's label set;
-   - a class outside `KNOWN_LENSES`;
-   - an ID that is not a string shorter than 32 characters;
-   - a digest that differs from the approved one;
-   - a fixture path under a path the commit-time redaction hooks exclude, such as `claude/.claude/hooks/tests/`;
-   - any file in the fixture directory outside the approved set.
 
 ### Account cardinality
 

@@ -7,9 +7,10 @@ from __future__ import annotations
 import random
 
 import pytest
-from transcript_analysis import cli, pricing, routing_guard, routing_study
+from transcript_analysis import cli, pricing, review_rounds, routing_guard, routing_study
 
 from ._pr_cost_helpers import _priceable_round, _review_rounds_cell
+from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE
 from ._routing_guard_helpers import _log_row, _write_log
 from ._routing_study_helpers import (
     _BELOW_FLOOR_PREFIX,
@@ -21,6 +22,7 @@ from ._routing_study_helpers import (
     _FLOOR,
     _LOOK_ERROR_SHARES,
     _NO_DIFFERENCE,
+    _OLDER_RULE_LINE_MARKER,
     _ORIGIN_HOST,
     _ORIGIN_REPO,
     _RUN_FILE_BLANKED_CELLS,
@@ -35,6 +37,7 @@ from ._routing_study_helpers import (
     _labelled_line,
     _local_rows_line,
     _no_look_line,
+    _older_rule_line,
     _pool_format_refusal,
     _pool_row_refusal,
     _pool_text,
@@ -56,7 +59,7 @@ _FEW_REPLICATES = 2_000
 _EXCLUDED_NO_CELL = "no review_rounds cell recorded"
 _EXCLUDED_MULTI_ROW = "more than one row with a review_rounds cell"
 _EXCLUDED_JOIN_LOW = "join confidence low"
-_EXCLUDED_RULE = "review-round rule other than the current one"
+_EXCLUDED_RULE = "review-round rule not comparable with the current one"
 _EXCLUDED_UNPRICEABLE_ROUND = "a round this checkout cannot price"
 _EXCLUDED_NO_CODE_REVIEW = "no code-review round before merge"
 _EXCLUDED_COST_SHORT = "model_breakdown cell empty or unpriceable, or a turn left out of it"
@@ -83,7 +86,7 @@ def _pr(
     number: int, label: str, *, lines: int, rounds: int, cost: float, merged_at: str = _STAND_IN_MERGED_AT,
     exclusion: str | None = None,
 ) -> routing_study._StudyPr:
-    return routing_study._StudyPr(number, merged_at, lines, label, rounds, cost, exclusion)
+    return routing_study._StudyPr(number, merged_at, lines, label, rounds, cost, exclusion, review_rounds.REVIEW_ROUND_RULE)
 
 
 def _arm_prs(label: str, count: int, *, first_number: int, lines: int, rounds: int, cost: float) -> list:
@@ -437,8 +440,10 @@ class TestBucketFloor:
             "# look read: first",
             "# on arm: sample PRs 39; comparable PRs 20; mean rounds 5.0000; mean cost 1.0000",
             "# on arm sample PRs per size bucket: 0-149 lines 19; 150-399 lines 20; 400-799 lines 0; 800+ lines 0",
+            _older_rule_line("on", "comparable", 0),
             "# off arm: sample PRs 40; comparable PRs 20; mean rounds 5.0000; mean cost 1.0000",
             "# off arm sample PRs per size bucket: 0-149 lines 20; 150-399 lines 20; 400-799 lines 0; 800+ lines 0",
+            _older_rule_line("off", "comparable", 0),
             "# off arm adjusted mean rounds 5.0000; adjusted mean cost 1.0000",
             f"# rounds ratio 1.0000, interval 1.0000 to 1.0000: {_NO_DIFFERENCE}",
             f"# cost ratio 1.0000, interval 1.0000 to 1.0000: {_NO_DIFFERENCE}",
@@ -459,7 +464,27 @@ class TestBucketFloor:
             *_source_lines(0),
             "# eligible PRs, on arm: 1",
             "# eligible PRs, off arm: 1",
+            _older_rule_line("on", "eligible", 0),
+            _older_rule_line("off", "eligible", 0),
             *[f"# excluded, {reason}: 0" for reason in _EXCLUSION_ORDER],
+        ]
+
+    def test_before_the_first_look_each_arm_counts_its_own_eligible_older_rule_prs(self):
+        older = [
+            _pr(1, "on", lines=10, rounds=5, cost=1.0),
+            _pr(2, "off", lines=10, rounds=5, cost=1.0),
+            _pr(3, "off", lines=10, rounds=5, cost=1.0),
+            _pr(4, "on", lines=10, rounds=5, cost=1.0, exclusion=_EXCLUDED_NO_CODE_REVIEW),
+        ]
+        current = [_pr(5, "on", lines=10, rounds=5, cost=1.0), _pr(6, "off", lines=10, rounds=5, cost=1.0)]
+        prs = [*(pr._replace(rule=_OLDER_COMPARABLE_RULE) for pr in older), *current]
+        look = routing_study._LookRead(None, [], ("on", "off"))
+
+        text = routing_study._run_file_text(_provenance_line(), [[]], prs, _exclusion_counts(), look, None)
+
+        assert [line for line in text.splitlines() if _OLDER_RULE_LINE_MARKER in line] == [
+            _older_rule_line("on", "eligible", 1),
+            _older_rule_line("off", "eligible", 2),
         ]
 
 
@@ -644,8 +669,10 @@ class TestClosedLook:
             "# look read: first",
             "# on arm: sample PRs 44; comparable PRs 0; mean rounds n/a; mean cost n/a",
             "# on arm sample PRs per size bucket: 0-149 lines 19; 150-399 lines 25; 400-799 lines 0; 800+ lines 0",
+            _older_rule_line("on", "comparable", 0),
             "# off arm: sample PRs 28; comparable PRs 0; mean rounds n/a; mean cost n/a",
             "# off arm sample PRs per size bucket: 0-149 lines 25; 150-399 lines 3; 400-799 lines 0; 800+ lines 0",
+            _older_rule_line("off", "comparable", 0),
             "# off arm adjusted mean rounds n/a; adjusted mean cost n/a",
             f"# rounds ratio n/a, interval n/a to n/a: {_CANT_TELL}",
             f"# cost ratio n/a, interval n/a to n/a: {_CANT_TELL}",
@@ -699,8 +726,8 @@ class TestLookFigureLines:
     def test_each_figure_is_written_under_its_own_label(self):
         figures = routing_study._LookFigures(
             arms={
-                "on": routing_study._ArmFigures(11, 12, 1.5, 2.5, (1, 2, 3, 4)),
-                "off": routing_study._ArmFigures(13, 14, 3.5, 4.5, (5, 6, 7, 8)),
+                "on": routing_study._ArmFigures(11, 12, 1.5, 2.5, (1, 2, 3, 4), 9),
+                "off": routing_study._ArmFigures(13, 14, 3.5, 4.5, (5, 6, 7, 8), 10),
             },
             adjusted_off_mean_rounds=5.5, adjusted_off_mean_cost=6.5, below_floor_count=15,
             rounds=routing_study._MeasureFigures(1.1, 1.2, 1.3, _WORSE),
@@ -713,8 +740,10 @@ class TestLookFigureLines:
             "# look read: second",
             "# on arm: sample PRs 11; comparable PRs 12; mean rounds 1.5000; mean cost 2.5000",
             "# on arm sample PRs per size bucket: 0-149 lines 1; 150-399 lines 2; 400-799 lines 3; 800+ lines 4",
+            _older_rule_line("on", "comparable", 9),
             "# off arm: sample PRs 13; comparable PRs 14; mean rounds 3.5000; mean cost 4.5000",
             "# off arm sample PRs per size bucket: 0-149 lines 5; 150-399 lines 6; 400-799 lines 7; 800+ lines 8",
+            _older_rule_line("off", "comparable", 10),
             "# off arm adjusted mean rounds 5.5000; adjusted mean cost 6.5000",
             "# rounds ratio 1.1000, interval 1.2000 to 1.3000: worse",
             "# cost ratio 0.7000, interval 0.8000 to 0.9000: better",
@@ -751,7 +780,7 @@ class TestPoolReader:
         assert self._read(capsys, path) == (None, _pool_row_refusal(str(path)) + "\n")
 
     @pytest.mark.parametrize("text", [
-        _pool_text(provenance=_provenance_line(revision=2)),
+        _pool_text(provenance=_provenance_line(revision=1)),
         _pool_text(provenance=_provenance_line(repo="sentinel-org/other-repo")),
         _pool_text(header=_RUN_FILE_HEADER_LINE + "\textra"),
         "",

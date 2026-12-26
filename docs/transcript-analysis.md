@@ -83,18 +83,41 @@ For question-driven routing ("which subcommand answers X?"), use the `/transcrip
 
 ## Scoping to this repo: `--this-repo`
 
-Every subcommand except seven accepts `--this-repo` as a mutually exclusive alternative to `--projects GLOB`: `user-input` takes `--projects` only, and `friction-count`, `pr-cost-export`, `period-cost`, `routing-guard`, `routing-study`, and `correction-labels` take neither. It resolves *this checkout's* worktrees by identity — `git worktree list`, matched as exact project-directory names — the same minimization control `skill-invocation` has used by default since it shipped. `review-cost-by-size` is the exception among the subcommands that accept it: its `--this-repo` selects the pr-cost ledger rows recorded for this checkout's origin repository and resolves no worktrees. `pr-cost` differs too: its `--this-repo` also reads every project directory whose name starts with this checkout's main-worktree slug followed by `--claude-worktrees-`, removed worktrees included, so it matches by name prefix as well as by identity (see `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity"). `cost` and `cost-counts` also read sessions filed above the repository, record by record (see "A session started in a directory above the repo" below). Every subcommand that accepts it prints a one-line resolved-scope header (`<NAME> SOURCES (...)`) before its output, so a run is never ambiguous about whether it read one repo or the whole machine.
+Every subcommand except seven accepts `--this-repo` as a mutually exclusive alternative to `--projects GLOB`: `user-input` takes `--projects` only, and `friction-count`, `pr-cost-export`, `period-cost`, `routing-guard`, `routing-study`, and `correction-labels` take neither. It admits a project directory when its name is a live worktree's slug (from `git worktree list`), or starts with the first listed worktree's slug plus `--claude-worktrees-` and is longer than that prefix. The first listed worktree is the main checkout, or the bare repository in a bare layout. `skill-invocation`'s default scope, `pr-cost`'s repo scope, `workstream-cost --this-repo` and `routing-guard --capture` share the rule. `review-cost-by-size` is the exception among the subcommands that accept it: its `--this-repo` selects the pr-cost ledger rows recorded for this checkout's origin repository and resolves no worktrees, so the rule above and the resolved-scope label below do not apply to it. `cost` and `cost-counts` also read sessions filed above the repository, record by record (see "A session started in a directory above the repo" below). Every subcommand that accepts it, except `cost-counts` and `cost --summary`, prints a one-line resolved-scope header (`<NAME> SOURCES (...)`) before its output, so a run is never ambiguous about whether it read one repo or the whole machine.
+
+Under `--this-repo` the header's scope label reads `this repo (<N> project dirs: <L> live, <U> unlisted)`, except under `skill-invocation`, whose label carries no count. A directory is unlisted when no `git worktree list` entry has that name. `buckets --this-repo` prints the counts for the same scope when a command that prints no count is the one under suspicion. `cost --summary` and `cost-counts` read the active account only, so to check them run `buckets --this-repo` with a single top-level `--config-dir` naming the active account's config directory. Without it, a populated declared-roots file makes the counts span accounts (see "Corpus scope: the declared-roots file" below).
+
+- `<N>` is `<L>` plus `<U>`. It counts admitted directories present across the scanned roots, once per resolved path, so one worktree's directory under two accounts counts twice. An admitted directory that exists but cannot be read still counts. It also counts each admitted slug directory in an account's transcript archive. A slug held both live and archived counts twice.
+- `<L>` counts directories named for a worktree `git worktree list` prints, including one whose checkout is gone but not yet pruned, and archived slug directories of that name. A live worktree with no session yet adds nothing.
+- `<U>` counts the unlisted ones, such as removed worktrees' directories and the over-inclusions under "Over-inclusions" below, except the slug collision, which shares a live worktree's directory and adds nothing.
 
 **`--projects` under more than one root.** When the invocation resolves more than one root (a populated `~/.claude/transcript-config-dirs` the command reads, or an explicit `--config-dir` extra), `--projects` must match one project-directory name: a value containing `/` or `**`, or equal to `.` or `..`, exits 2. A narrowed mode reads the declared file beside `--projects` only under `--all-accounts`. A single-root invocation has no such restriction — `--projects` there supports `Path.glob`'s full nested-directory syntax, except that a `..` component reads nothing. An absolute `--projects` value exits 2 at every root count unless the run first stops at an earlier check of its own, such as `cost-ledger`'s missing-ledger check, which keeps its own exit status. `user-input` has no such refusal. A single-root invocation keeps a project directory or transcript symlinked outside the scan root in scope. Under more than one root, one symlinked outside every declared root makes any run that attributes sessions to a root abort. Under `review-round-cost --pooled`, that surfaces as the generic unexpected-error refusal.
 
-The default differs by subcommand: `skill-invocation` defaults to repo-scoped, reading this repo's sessions. No run of this command is a publication instrument (see Limits). It treats `--this-repo` as a no-op. `pr-cost` also defaults to repo-scoped, with the removed-worktree reach above, and an explicit `--projects` glob opts out of it. `review-cost-by-size`, `read-cost`, `reviewer-reads`, `cost-counts`, `skill-reinjection` and `correction-candidates` have no default scope. Each of the first five refuses a run without `--this-repo`. `correction-candidates` refuses a run without `--this-repo` or a non-empty `--projects`, because its file holds raw message text. Its `--this-repo` has the gaps listed under "What `--this-repo` does not cover" below, so its runbook uses one glob per repo name. `routing-study` takes no scope flag and always selects rows by this checkout's origin repository. Every other subcommand that accepts `--this-repo` defaults to reading every project (unsafe-by-default) and requires `--this-repo` to opt into repo scoping. Which accounts a default run reads is set under "Corpus scope: the declared-roots file" below.
+The default differs by subcommand: `skill-invocation` defaults to repo-scoped, reading this repo's sessions. No run of this command is a publication instrument (see Limits). It treats `--this-repo` as a no-op. `pr-cost` also defaults to repo-scoped, and an explicit `--projects` glob opts out of it. `review-cost-by-size`, `read-cost`, `reviewer-reads`, `cost-counts`, `skill-reinjection` and `correction-candidates` have no default scope. Each of the first five refuses a run without `--this-repo`. `correction-candidates` refuses a run without `--this-repo` or a non-empty `--projects`, because its file holds raw message text. Its `--this-repo` has the gaps listed under "What `--this-repo` does not cover" below, so its runbook uses one glob per repo name. `routing-study` takes no scope flag and always selects rows by this checkout's origin repository. Every other subcommand that accepts `--this-repo` defaults to reading every project (unsafe-by-default) and requires `--this-repo` to opt into repo scoping. The exception is `workstream-cost --check-pr-status`, which refuses a run without `--this-repo` because it sends branch names to this repository's GitHub host. Which accounts a default run reads is set under "Corpus scope: the declared-roots file" below.
 
 **`review-trace` output is not publish-safe at its default scope** — each event line's branch string can carry a ticket ID or project name. The timeline reads the active account's projects by default and every declared account under `--this-repo` or `--all-accounts`, and `--deny-summary` pools every declared account by default (see "Corpus scope: the declared-roots file" below). `--this-repo` does not guarantee single-account output: once `~/.claude/transcript-config-dirs` declares more than one root, it unions across every resolved root the same way `--all-accounts` does. The default timeline still covers every project in the active account, so bound it with `--this-repo`, and name one account with an explicit single top-level `--config-dir PATH`, before quoting output anywhere public. This applies to a zero-match run too: its scope header echoes an explicit `--projects` glob verbatim, so a glob naming a private project reaches the output even when no session matched.
 
+The over-inclusions under "Over-inclusions" below, a repo cloned under `<main>/.claude/worktrees/` among them, reach anything a subcommand prints or writes per session, and every transcript read through `sessions --paths`. Each subcommand's own section, and the narrowed-command and redaction paragraphs under "Corpus scope: the declared-roots file" below, say what it prints raw. Examples, not a complete set:
+
+- branch strings
+- project-directory names
+- denial and friction text, from `review-trace`
+- skill names, from `skill-invocation` and `review-trace`
+- reviewer types, from `review-trace`
+- review and user text, from `judgment-pair`
+- typed prompts, question exchanges and agent text, from `correction-candidates`, whose `family` field cannot set an unlisted directory's lines apart from this repo's
+- per-round dated dollar series and spawn counts, from `review-round-cost`
+- raw transcript paths, from `sessions --paths`, and the one absolute path per session that `review-trace` prints
+
 **What `--this-repo` does not cover, and the documented fallback:**
 
-- **Other clones of this repo.** `git worktree list` enumerates the linked worktrees of the checkout you ran it from — a second, independent clone of the same repo elsewhere on the machine is correctly outside that set. There is no fallback for this; it is not this checkout's data. The exception is any checkout, of this repo or not, whose path maps to the same project-directory slug as one of this checkout's worktrees, such as `/w/app.v2` and `/w/app-v2`. Its sessions share that project directory, so `--this-repo` reads them as this repo's, and `cost --summary` counts them. Its scanned-files count includes them whatever the branch and date filters, while priced sessions, priced turns, tokens, and dollars include only their turns whose branch and timestamp match those filters.
-- **A session started in a repo subdirectory.** Claude Code names a project directory from the session's *startup cwd*, not the repo root (see "Terms"), so a session started inside a subdirectory of a worktree has a slug that is string-unequal to that worktree's own slug — `--this-repo`'s exact-identity match excludes it. `cost` and `cost-counts` still read it when that subdirectory is an ancestor of a listed worktree, as `.claude/worktrees` is. The fallback is a prefix glob derived from `--git-common-dir`, not `pwd` (`--git-common-dir` resolves to the main repo's `.git` from inside any worktree, so the prefix is stable regardless of which worktree the session started in):
+- **Other clones of this repo.** `git worktree list` enumerates the linked worktrees of the checkout you ran it from — a second, independent clone of the same repo elsewhere on the machine is correctly outside that set. There is no fallback for this; it is not this checkout's data. The exception is the slug collision under "Over-inclusions" below.
+- **A session started in a repo subdirectory.** Claude Code names a project directory from the session's *startup cwd*, not the repo root (see "Terms"), so a session started inside a subdirectory of a worktree has a slug that is string-unequal to that worktree's own slug. `cost` and `cost-counts` also read one whose subdirectory is an ancestor of a listed worktree, as `.claude/worktrees` is (see "A session started in a directory above the repo" below).
+  - A session started in a subdirectory of a linked worktree under `<main>/.claude/worktrees/`, and a worktree nested in a linked worktree's own `.claude/worktrees/`, match. Each counts as unlisted unless git lists it.
+  - A session started in a main-checkout subdirectory is excluded. The `--git-common-dir` glob below covers it, because that glob starts with the main checkout's slug.
+  - A session started in a subdirectory of a worktree outside `<main>/.claude/worktrees/` is excluded. An explicit `--projects` glob built from that worktree's own path slug reaches it.
+
+  The fallback for the main checkout's subdirectories is a prefix glob derived from `--git-common-dir`, not `pwd` (`--git-common-dir` resolves to the main repo's `.git` from inside any worktree, so the prefix is stable regardless of which worktree the session started in):
 
   ```bash
   --projects="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')*"
@@ -102,12 +125,12 @@ The default differs by subcommand: `skill-invocation` defaults to repo-scoped, r
 
   The result is right for an ASCII path in every locale. For a non-ASCII path, copy the name from `<config-dir>/projects/` instead. The fallback writes a non-ASCII character as one `-` per byte, where Claude Code writes one per character, as probed for `é` only.
 
-  The trailing `*` picks up both per-worktree project dirs and sessions started in a subdirectory. A stricter `<slug>-*` prefix match is not used because it still collides with a sibling clone like `<repo>-fork`. Because it is a prefix, it also over-includes rows for any other sibling sharing that prefix; for `buckets` that shows up as extra rows in the output, visibly, rather than silently returning nothing. On a narrowed command the fallback glob reads the active account only. Adding `--all-accounts` reads it in every declared account, under the one-level glob rule that applies above one root.
-- **A session started in a directory above the repo.** While it is filed above the repo (see "Terms"), its project directory is named for its startup directory, which is no worktree's slug. Under `--this-repo`, only `cost` and `cost-counts`, the two calls of the PR cost block, read it. Every other command's `--this-repo` scope misses it, `pr-cost` included, and so does the prefix glob above. A `--projects` value naming that directory reads it with no per-record test, other repositories' records included. For `cost` and `cost-counts`:
+  The trailing `*` picks up both per-worktree project dirs and sessions started in a subdirectory. A stricter `<slug>-*` prefix match is not used because it still collides with a sibling clone like `<repo>-fork`. Because it is a prefix, it also over-includes rows for any other sibling sharing that prefix; for `buckets` that shows up as extra rows in the output, visibly, rather than silently returning nothing. On a narrowed command the fallback glob reads the active account only. Adding `--all-accounts` reads it in every declared account, under the one-level glob rule that applies above one root. `workstream-cost --check-pr-status` refuses this fallback, as it refuses any run without `--this-repo`. Under `pr-cost`, the glob also decides which branch names reach GitHub (see `docs/pr-cost.md` § "`--record`'s capture").
+- **A session started in a directory above the repo.** While it is filed above the repo (see "Terms"), its project directory is named for its startup directory, which is no worktree's slug. Under `--this-repo`, only `cost` and `cost-counts`, the two calls of the PR cost block, read it. Every other command's `--this-repo` scope misses it, `pr-cost` included, and so does the prefix glob above. A `--projects` value naming that directory reads it with no per-record test, other repositories' records included. `workstream-cost --check-pr-status` refuses that value. Under `pr-cost`, that value also decides which branch names reach GitHub (see `docs/pr-cost.md` § "`--record`'s capture"). For `cost` and `cost-counts`:
   - They read the live project directory of each ancestor of a worktree path, matched by exact name.
   - From it they keep only the records, main thread and subagent alike, whose `cwd` resolves to a path at or under one of this repository's worktrees. A record with no usable `cwd` is dropped.
   - Under `--branches`, a subagent record takes its branch from the kept main-thread records. A session whose main thread stays outside the repository therefore contributes nothing, subagents that ran inside it included.
-  - Under `--branches`, a main-thread record tagged `HEAD` counts toward no branch. A session started outside a git repository is tagged `HEAD`, and changing directory into a worktree was observed to leave that tag in place until the session entered the worktree with `EnterWorktree`. Its turns before that count toward no branch. A session that never enters one adds no turn to any branch, subagent turns included. A PR worked only in such sessions therefore reads `$0.00`. No zero-scope `WARNING` marks it when any of them has a record in a worktree, because that session counts as scanned. `cost --summary` then prints its `NO PRICED TURNS` line if a kept record is an assistant turn with usage. A session filed here that entered a worktree late keeps its later turns and loses the earlier `HEAD` ones. `cost --summary` prints its `TURNS ON NO BRANCH` line only when one of those lost turns ran inside a worktree and a kept turn is priced. Lost turns that ran outside every worktree leave no mark.
+  - A session started outside a git repository is tagged `HEAD`, and changing directory into a worktree was observed to leave that tag in place until the session entered the worktree with `EnterWorktree`. Under `--branches`, such a main-thread record counts toward a branch only when it ran inside a worktree and the "Detached-`HEAD` attribution" block under `cost` places it. A session that never enters a worktree adds no turn to any branch, subagent turns included. A PR worked only in such sessions therefore reads `$0.00`. No zero-scope `WARNING` marks it when any of them has a record in a worktree, because that session counts as scanned. `cost --summary` then prints its `NO PRICED TURNS` line if a kept record is an assistant turn with usage. `cost --summary` prints its `TURNS ON NO BRANCH` line only when a turn that block leaves on no branch ran inside a worktree and a kept turn is priced. Turns that ran outside every worktree are dropped with no mark.
   - A kept turn's token counts include the context the session had already loaded, from other repositories too.
   - A kept record counts in full whatever repository it works on. Work on another repository done while `cwd` stays inside a worktree, by absolute path, `git -C`, or a dispatched subagent, counts its turns, tokens, dollars, review rounds and subagent spawns. Sessions filed under a worktree's own project directory count such work too.
   - The test is by path, not by repository. Another repository checked out inside one of this repository's worktrees counts. So does another repository's checkout that occupied a listed worktree path before this worktree did, or that reuses a deleted worktree's path while `git worktree list` still lists it.
@@ -115,12 +138,19 @@ The default differs by subcommand: `skill-invocation` defaults to repo-scoped, r
   - `cost --this-repo --by-project` lists an ancestor directory's spend in a row of its own, apart from this repository's.
   - A session that is inside another repository's worktree when the report runs is filed under that worktree's name (see "Terms"). That directory belongs to neither this repository's worktrees nor their ancestors, so the session's turns in this repository are missed.
   - They read no transcript archive for these directories, so such a session drops out once Claude Code's `cleanupPeriodDays` sweep deletes the original.
-- **An orphaned project directory.** If a worktree is removed, its project directory under `<config-dir>/projects/` is not cleaned up automatically, and its slug no longer matches any live `git worktree list` entry — it is silently excluded from `--this-repo`, except under `pr-cost`. This is the same behavior `skill-invocation`'s default scope has always had. `pr-cost`'s repo scope and `routing-guard`'s capture both read these directories by the name prefix, with the residuals `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity" states. For a `routing-guard` deny on an unlisted branch, see "Deny reconciliation" under `routing-guard` for the lookup that reads these directories.
+- **A removed worktree outside the worktrees directory.** A removed worktree's project directory under `<config-dir>/projects/` is not cleaned up automatically. `--this-repo` reads it when the worktree lived under `<main>/.claude/worktrees/`. A worktree that lived elsewhere, in a bare layout too, stays excluded once git stops listing it, because nothing in its slug ties it to this repo. A route is the explicit `--projects` glob that the subdirectory bullet names, built from that path's own slug.
 - **A subagent dispatched from another repo's session.** With `--include-subagents`, `--this-repo` does read every subagent file whose *parent* session ran in this repo — that path works. The gap is the inverse: a parent session anchored in a different repo that dispatches a subagent whose own cwd is inside this repo. That subagent's transcript still lives under the *parent's* project directory, so no scope resolved by directory identity — `--this-repo` or otherwise — ever reaches it, except as the "directory above the repo" bullet describes. More generally, most subagent cwds have no project directory of their own at all, so a name-based match has nothing to find regardless of scope. The fallback is content-based, not directory-based: content-grep across `*/subagents/*.jsonl`, or traverse those files and read each one's own `cwd` field directly. Note that `--include-subagents` is off by default on every subcommand that offers it, so even a correctly-scoped run under-reports subagent work unless it's passed explicitly. For enumerating sessions after a crash rather than analyzing scoped history, see `post-crash-sessions` ([`docs/scripts.md`](scripts.md)). That fallback recovers *scope*, not *branch attribution*: a subagent that worked in this repo from another repo's session counts under that session's branch, per "Subagent attribution" and the consumer list under `cost`. An all-zero result for this repo's branch is therefore expected there, and it is still not proof of zero spend. The same holds for the consumers that detect rounds or count spawns from main-thread records only.
 
-The five gaps raise no error: a narrower-than-expected corpus reads identically to "no evidence exists". The slug-collision exception in the first gap and the `cwd` limits in the third are the reverse case, silent over-inclusion. The resolved-scope header shows neither: its project-dir count comes from `git worktree list`, and `cost --summary` prints no such header.
+The five gaps raise no error: a narrower-than-expected corpus reads identically to "no evidence exists". The slug-collision exception in the first gap and the `cwd` limits in the third are the reverse case, silent over-inclusion. The resolved-scope header shows neither: a slug collision adds nothing to its project-dir count, its count leaves out the directories above the repo, and `cost --summary` prints no such header.
 
-`cost --config-dir` does not refuse `--this-repo`: since `--this-repo`'s identity match is derived from `git worktree list` alone, it is root-independent, so `cost --config-dir DIR --this-repo` unions across the default corpus and every `--config-dir` extra the same way `--this-repo` does everywhere else. See the `cost` section below for the full `--config-dir` contract.
+**Over-inclusions.** Four cases are over-inclusions that `--this-repo` reads as this repo's. The resolved-scope header's count is not a check for them. Every case except the same-named earlier branch moves its scanned-files count by every transcript file of the directory, whatever the branch and date filters. Those are `cost --summary`'s "Transcript files scanned" and "Of those, unreadable" columns. Its priced sessions, priced turns, tokens and dollars, and `cost-counts`' review-round and spawn counts, also take in the foreign turns of each such directory that match the branch filter. For `cost --summary` they must also match the date filters. `pr-cost-section.sh` publishes the `cost --summary` and `cost-counts` figures, and neither prints the unlisted count.
+
+- A slug collision: any checkout, of this repo or not, whose path maps to the same project-directory slug as one of this checkout's worktrees, such as `/w/app.v2` and `/w/app-v2`. Its sessions share that project directory, so the header's count does not move.
+- A repo cloned under `<main>/.claude/worktrees/`.
+- A prefix lookalike: a path whose slug starts with the prefix, such as a sibling directory named `<repo>--claude-worktrees-x`.
+- A same-named earlier branch: a `--branches` filter matches a removed worktree's sessions on an earlier branch of the same name. Those sessions sit in a removed worktree's directory, which the count already includes, so only a figure filtered or grouped by branch name moves, a `pr-cost` row included.
+
+`cost --config-dir` does not refuse `--this-repo`: since `--this-repo`'s admission rule is derived from `git worktree list` alone, it is root-independent, so `cost --config-dir DIR --this-repo` unions across the default corpus and every `--config-dir` extra the same way `--this-repo` does everywhere else. See the `cost` section below for the full `--config-dir` contract.
 
 ---
 
@@ -187,11 +217,10 @@ The branch-records archive holds copies of a removed worktree's session transcri
 
 - **Which commands read the archive.** Every command that enumerates sessions through `transcript_analysis/scope.py`, plus `period-cost` and `mine-rounds` (`evals/run_review_bench.py`). `analyze-context.py`, `token-analyzer.py`, `post-crash-sessions.py` and the hooks read live transcripts only.
 - **Scope.**
-  - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions, and so does `pr-cost`'s default scope, which is its `--this-repo` arm (see the exception below).
+  - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
   - A `--projects` glob reads archived slugs one directory level deep only.
-  - `--this-repo` and `skill-invocation`'s default scope reach archived sessions only under a current worktree's name, so only for a worktree re-created at its old path (see "An orphaned project directory" under "What `--this-repo` does not cover"). The PR cost block, `mine-rounds` and `skill-fidelity-report.sh`'s `skill-invocation` and `review-trace` calls therefore reach only a re-created worktree's. Under a top-level `--config-dir`, `--this-repo` refuses with exit 1 when none of the repository's worktree slugs has a live project directory in that config dir, even when that config dir's archive holds one.
-  - `pr-cost`'s default scope and its own `--this-repo` are the exception to the name rule above: they also read archived sessions under the main checkout's `--claude-worktrees-` name prefix, so they reach a removed worktree's. The PR cost block's `cost --this-repo` call matches exact names only.
-  - `routing-guard --capture` applies its two name tests (see "Known gaps" under `routing-guard`) to archived slugs too.
+  - `--this-repo`, `skill-invocation`'s default scope, `pr-cost`'s default scope and `routing-guard --capture` read an archived slug when the admission rule under "Scoping to this repo" admits its name, so they reach a removed worktree's archived sessions under the main checkout's `--claude-worktrees-` prefix. The resolved-scope label counts each admitted archived slug.
+  - Under a top-level `--config-dir`, `--this-repo` refuses with exit 1 when no project directory on disk in that config dir matches the rule, even when that config dir's archive holds the slug.
 - **Which copy is read.**
   - A session held live and in the archive, under one account, project directory and session id, is read from the live copy only when the live copy yields at least one record, and from the archived copy otherwise. This holds even when the live copy holds fewer files than the archived one.
   - Otherwise the newest generation in the first scanned archive whose copy of the session yields at least one record is read. The newest generation is the copy with the latest modification time. On a tie, a copy whose name ends in a UTC stamp beats the plain name, and the latest stamp wins.
@@ -248,13 +277,13 @@ The branch-records archive holds copies of a removed worktree's session transcri
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`, all projects)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
-- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`. Only a sidechain record that sits inline in a main transcript file reaches `buckets`; the Sess and turn counts come from main-thread records.
+- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`. Only a sidechain record that sits inline in a main transcript file reaches `buckets`; the Sess and turn counts come from main-thread records.
 
 **Sample output.**
 ```
-BUCKETS SOURCES (this repo (6 project dirs); 1 root (no ~/.claude/transcript-config-dirs declared))
+BUCKETS SOURCES (this repo (N project dirs: L live, U unlisted); 1 root (no ~/.claude/transcript-config-dirs declared))
 Branch                                   Proj  Sess   Total   Opus  Sonnet  Haiku  Other  Date range
 -----------------------------------------------------------------------------------------------------------------
 GH-333/audit-routing-samples-subcommand     1     2     237     78     159      0      0  2026-05-26..2026-05-28
@@ -284,9 +313,9 @@ HEAD                                        6   401    3664   1261    2278    12
 **Purpose.** Emit the ordered sequence of test-failure counts per branch/model to distinguish convergent debugging (spike then zeros) from thrashing (sustained oscillation).
 
 **Flags.**
-- `--branches B1,B2,...` *(required)* — branches to analyze. Attribution follows the "Pre-branch default-branch attribution" block under `cost`. The pending test-run pairing still resets on a literal `gitBranch` change, so a test run issued on the last default-branch record is not paired with a result recorded after the switch.
+- `--branches B1,B2,...` *(required)* — branches to analyze. Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`. The pending test-run pairing still resets on a literal `gitBranch` change, so a test run issued on the last default-branch record is not paired with a result recorded after the switch.
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 
 **Sample output.**
 ```
@@ -315,9 +344,9 @@ Sequence: 0 0 5 0 0 0 3 0 0 0 0 0
 **Purpose.** Count correction and frustration signal phrases in user turns, split by model, to surface whether one model generated more rework prompts.
 
 **Flags.**
-- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 
 **Sample output.**
@@ -341,9 +370,9 @@ Text inside a `<task-notification>` envelope is excluded from matching, because 
 **Purpose.** Decompose branch time into active work spans versus idle gaps.
 
 **Flags.**
-- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`. Span and Active include a session's leading default-branch records once they count toward the branch it enters.
+- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`. Span and Active include a session's leading default-branch records once they count toward the branch it enters.
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 - `--gap-minutes N` — threshold (in minutes) for classifying an inter-turn gap as idle (default: 30)
 
@@ -367,15 +396,15 @@ GH-333/audit-routing-samples-subcommand        1553         112       1442      
 **Purpose.** Show `isSidechain` (subagent) versus main-thread turn counts per branch, split by model family, plus total tool-result bytes per thread — and a second table breaking those same bytes down by the tool name that produced them.
 
 **Flags.**
-- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
+- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--since Nd` — limit both tables to records with timestamp in the last N days (e.g. `35d`). Never narrows the corpus-wide spawn/sidechain-turn counters that feed the format-drift warning — a narrow window can't manufacture a false warning.
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), same contract as `cost`'s own `--config-dir` (see the `cost` section above):
   - The default resolved config dir is always scanned first; each extra directory must contain its own `projects/` subdirectory.
   - Unlike `cost`, there is no `--no-redact` escape hatch here — under more than one root, branch names are always redacted (`account-<K>/branch-<N>`, stable only within one run), and `DO NOT PUBLISH` prints on stdout and stderr.
   - **Except** under `--this-repo` (see line 34 above for why it isn't refused together with `--config-dir`), a branch prints raw as `account-<K>/<branch>` when a main-thread `assistant` or `user` record carried that same (root, branch) pair anywhere in the corpus (not narrowed by `--since`); any other branch, such as one only a main-thread record of another type carried, stays opaque. The printed branch is the attributed branch, so a subagent's turns print under its dispatching main-thread branch, and, provided its records carry the `isSidechain` flag, every printed branch was recorded by a main-thread record.
-  - `--this-repo`'s raw disclosure applies to whichever repo `--this-repo` resolves to for the invoking CWD, not specifically to this repo.
+  - `--this-repo`'s raw disclosure applies to every directory `--this-repo` admits for the invoking CWD, not specifically to this repo's own worktrees (see "Scoping to this repo" for the rule and its over-inclusions).
   - Every `mcp__<server>__<tool>` tool name in the byte-by-tool table collapses into one `mcp__*` row regardless of root count — an MCP server name is a per-account integration identifier, not just a multi-root concern.
 
 The top-level `--config-dir PATH` flag (placed before the subcommand name) is refused for `subagents`, the same way it already was for `cost` and `context-distribution` — use the subcommand's own repeatable `--config-dir DIR` instead. This is a breaking change for any prior invocation of the form `transcript-analysis.py --config-dir PATH subagents ...`.
@@ -407,9 +436,9 @@ Byte totals are aggregate-only: no tool-result content, file paths, session IDs,
 **Purpose.** Show per-branch subagent spawn type counts and code/plan/ready-for-review review-skill spawn counts, plus a second table breaking each `agentType`'s dispatches down by declared, requested, and observed model.
 
 **Flags.**
-- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` — filter to specific branches (default: all). Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--per-session` — break out by individual session instead of aggregating per branch. Refused when `--config-dir` puts more than one root in scope — a per-session row would join a foreign account's own session-id prefix to its branch name.
 - `--since Nd` — limit both tables to records with timestamp in the last N days (e.g. `35d`)
 - `--since-date YYYY-MM-DD` / `--until-date YYYY-MM-DD` — closed date range bounding the model-mix table's `Actual$`/`Counterfactual$` columns only, inclusive start / exclusive end (`[since, until)`, UTC day boundaries). Unlike `--since Nd`, this filters at the *sidechain assistant record* level, not the dispatch level: a dispatch whose sidechain straddles the window edge has only its in-window records priced into `Actual$`, never the whole dispatch's dollars just because it started inside the window. Every other column in this table (`Runs`, `Dangling`, `Declared`, `Requested`, `Observed`) keeps `--since Nd`'s existing dispatch-level scope, unaffected by `--since-date`/`--until-date`.
@@ -419,7 +448,7 @@ Byte totals are aggregate-only: no tool-result content, file paths, session IDs,
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), same contract as `subagents`' own `--config-dir` above: refused together with `--per-session` (see line 34 above for why `--this-repo` isn't refused).
   - Branch names **and** `subagent_type` values are always redacted under more than one root (a custom `subagent_type` can name a project-scoped agent definition, the same disclosure risk a branch name carries), and `DO NOT PUBLISH` prints on stdout and stderr.
   - **Except** under `--this-repo`, every branch prints raw as `account-<K>/<branch>` (this table already excludes sidechain records, so no attestation gate is needed the way `subagents` needs one) and a `subagent_type` prints raw as `account-<K>/<type>` only when it is tracked in this repo's own `agents/` tree or is a Claude Code built-in (`general-purpose`, `claude-code-guide`, `Plan`); every other `subagent_type` stays opaque. A copy of the scripts outside the checkout layout (`<root>/claude/.claude/scripts/transcript_analysis/`) allowlists the built-in types alone, as does a failed or timed-out `git` call. `read-cost`, `reviewer-reads`, `cost-counts` and `reviewer-yield --redact` share this allowlist and this fallback.
-  - `--this-repo`'s raw disclosure applies to whichever repo `--this-repo` resolves to for the invoking CWD, not specifically to this repo.
+  - `--this-repo`'s raw disclosure applies to every directory `--this-repo` admits for the invoking CWD, not specifically to this repo's own worktrees (see "Scoping to this repo" for the rule and its over-inclusions).
   - The model-mix table's `Declared` column is also resolved from each dispatch's own root — not always this process's own config dir — and both tables aggregate on the raw `(root, branch)` / `(root, subagent_type)` pair, with the redacted or disclosed label computed only at print time, so two accounts' same-named `agentType` never merge into one row.
 
 The top-level `--config-dir PATH` flag (placed before the subcommand name) is refused for `subagent-mix`, the same way it already was for `cost` and `context-distribution` — use the subcommand's own repeatable `--config-dir DIR` instead. This is a breaking change for any prior invocation of the form `transcript-analysis.py --config-dir PATH subagent-mix ...`.
@@ -455,7 +484,7 @@ Columns: `CR` = `/code-review` spawns, `PR` = `/plan-review` spawns, `RR` = `/re
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--since Nd` — limit to dispatches with timestamp in the last N days (e.g. `30d`)
 - `--until DATE` — inclusive end date (`YYYY-MM-DD`), absolute rather than relative. Bounds dispatch detection (table 1) only. Table 2, the cited-path edit-overlap table, is not date-windowed — its paired tool-result/edit indexes are `since_ts`-only (see the second table's columns below). Combinable with `--since Nd`. Both bounds apply independently.
 - `--redact` — print each untracked agent type as `agent-type-<N>` in both tables, at any root count.
@@ -514,10 +543,10 @@ The first table's `Orch` counts, of each row's dispatches, the ones a main-threa
 
 **Flags.**
 - `--repo OWNER/REPO` — GitHub repository. Default: parsed from this checkout's `origin` remote, with a GitHub Enterprise origin host-qualified so `gh` reaches the right host. With no usable `origin` and no `--repo`, the command exits 1 with a one-line error naming `--repo`. Supplying `--repo` explicitly does not host-qualify the `gh api` comment-count calls the way the auto-derived path does
-- `--branches B1,B2,...` *(required)* — branches to look up. Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` *(required)* — branches to look up. Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--author LOGIN` — filter comment counts to one GitHub login
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 
 **Sample output.**
 ```
@@ -534,7 +563,7 @@ feat-TICKET-202                      none      0       5         —          �
 - `rate_limit`
 - `timeout`
 - `gh not found`
-- `unparseable gh output`
+- `unparseable gh output` (empty `gh pr list` output included)
 - `network or unrecognized` (the catch-all, which includes a wrong repo slug)
 
 Each label is this module's own classification of `gh`'s stderr, not `gh`'s own vocabulary. The raw stderr is never echoed, because it can repeat the queried repo verbatim. `pr-link` does not retry a failed call.
@@ -553,9 +582,9 @@ Each label is this module's own classification of `gh`'s stderr, not `gh`'s own 
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--exclude-projects GLOB` — skip project dirs matching this glob
-- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
+- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 
 **Sample output.**
 ```
@@ -583,7 +612,7 @@ Bin         Lead  Main  Side   Pair%
 **Flags.**
 - `--by-permission-mode` — split rows by `permissionMode`
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--exclude-projects GLOB` — exclude project dirs matching this glob
 - `--branches B1,B2,...` — branch name filter (default: all). A whole-session filter on the literal `gitBranch`, so the "Pre-branch default-branch attribution" block under `cost` does not apply.
 
@@ -606,14 +635,14 @@ bin          sessions   turns  skill-inv  skill/1k commits  w-skill  wo-skill  n
 
 **Purpose.** Per-skill invocation-source tally for a scoped set of projects (this repo by default), split into three buckets: `top-level` (description-triggered Skill tool_use on a main-thread turn with no parent skill active), `routed` (Skill tool_use fired while another skill's body was active — `attributionSkill` is non-empty), and `user-slash` (user record containing `<command-name>/skillname</command-name>`, the `/slash` invocation path). The classification summary at the bottom identifies routed-only candidates (name-only eligible) and slash-only candidates (disable-model-invocation eligible) for skill-description budget analysis.
 
-**Scope defaults to this repo.** With `--projects` unset, the read is scoped to *this repository's own worktrees*, derived from `git worktree list` and matched by exact directory identity. This is a minimization control: it keeps other projects' sessions out of the read, and skill names on the machine can themselves be private-project identifiers. A default run still pools every declared account unless a top-level `--config-dir` names one. No run of this command is a publication instrument (see Limits). `--include-subagents` weakens this bound; see Limits below. It fails closed (error, no output) rather than falling back to a machine-wide read if the repo scope cannot be derived. Passing an explicit `--projects` glob is an escape hatch for corpus analysis — the output is then no longer scoped to this repo. The header labels that state as `explicit --projects (not repo-scoped)` rather than interpolating the glob, so the glob itself never reaches stdout; `review-trace`, whose scope label is the glob, differs here.
+**Scope defaults to this repo.** With `--projects` unset, the read takes the `--this-repo` scope (see "Scoping to this repo" above for what it admits and what its over-inclusions add to output), derived from `git worktree list`. This is a minimization control: it keeps other projects' sessions out of the read, and skill names on the machine can themselves be private-project identifiers. A default run still pools every declared account unless a top-level `--config-dir` names one. No run of this command is a publication instrument (see Limits). `--include-subagents` weakens this bound; see its flag bullet below. It fails closed (error, no output) rather than falling back to a machine-wide read if the repo scope cannot be derived. Passing an explicit `--projects` glob is an escape hatch for corpus analysis — the output is then no longer scoped to this repo. The header labels that state as `explicit --projects (not repo-scoped)` rather than interpolating the glob, so the glob itself never reaches stdout; `review-trace`, whose scope label is the glob, differs here.
 
 **Flags.**
-- `--projects GLOB` — project directory glob. Default: this repo's own worktrees only, read across every declared account unless a top-level `--config-dir` names one. An explicit glob is the escape hatch (not repo-scoped) and reads one account unless `--all-accounts` is passed.
-- `--this-repo` — explicit no-op: `skill-invocation` already defaults to this repo's own worktrees. Kept so the flag is uniform across every `--projects` subcommand; mutually exclusive with `--projects` like everywhere else.
+- `--projects GLOB` — project directory glob. Default: the `--this-repo` scope (see "Scoping to this repo" for what it admits, and the `--include-subagents` bullet below for that flag), read across every declared account unless a top-level `--config-dir` names one. An explicit glob is the escape hatch (not repo-scoped) and reads one account unless `--all-accounts` is passed.
+- `--this-repo` — explicit no-op: `skill-invocation` already defaults to the `--this-repo` scope. Kept so the flag is uniform across every `--projects` subcommand; mutually exclusive with `--projects` like everywhere else.
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above). Without `--projects`, the default repo-scoped mode already pools this repo's worktrees from every declared account, so the flag changes nothing there.
-- `--branches B1,B2,...` — restrict to the named branches (default: all branches in scope). Attribution follows the "Pre-branch default-branch attribution" block under `cost`, and with `--include-subagents` the "Subagent attribution" block too.
-- `--include-subagents` — also count invocations inside spawned subagents, adding a `thread` column (`main` vs `sidechain`). Off by default so budget analysis stays main-thread-only; the fidelity consumer opts in. Its output can carry another project's skill names; see Limits.
+- `--branches B1,B2,...` — restrict to the named branches (default: all branches in scope). Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`, and with `--include-subagents` the "Subagent attribution" block too. Under `--this-repo` it also skips non-matching sessions unparsed, unless the filter lists `?`, as the `--branches` skip paragraphs under `cost` describe.
+- `--include-subagents` — also count invocations inside spawned subagents, adding a `thread` column (`main` vs `sidechain`). Off by default so budget analysis stays main-thread-only; the fidelity consumer opts in. Its output can carry another project's skill names, because a subagent file under an in-repo session is read whatever repo the subagent worked in (see also the Limits list under `cost`).
 
 **Sample output** (default scope — this repo, main thread):
 ```
@@ -652,9 +681,9 @@ CLASSIFICATION SUMMARY
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above). Over more than one declared root it is a wider read, and its output is not for publication. Together with a single top-level `--config-dir` it reads one account, which is the precondition for quoting output publicly.
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above for what it admits and what its over-inclusions add to output). Over more than one declared root it is a wider read, and its output is not for publication. Together with a single top-level `--config-dir` it reads one account, which is the precondition for quoting output publicly.
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above). It changes nothing for `--deny-summary`, which already pools every declared account.
-- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`. Under `--this-repo` it also skips non-matching sessions unparsed, unless the filter lists `?`, as the `--branches` skip paragraphs under `cost` describe.
 - `--since DATE` — inclusive start date (`YYYY-MM-DD`)
 - `--until DATE` — inclusive end date (`YYYY-MM-DD`)
 - `--deny-only` — restrict to sessions containing at least one hook denial
@@ -663,7 +692,7 @@ CLASSIFICATION SUMMARY
 - `--omit-plan-review-spawns` — leave out reviewer rows whose `round=` reads `plan-review`, and print the rest without `round=`. `/ready-for-review`'s fidelity check reads this view through `skill-fidelity-report.sh`, because a spawn `/plan-review` made never satisfies a `/code-review` dispatch row. A run without the flag shows what the view left out.
 - Scope is always the main thread plus every dispatched subagent's own transcript file, merged into one chronological stream — unlike `skill-invocation`, there is no flag to narrow this to main-thread-only. Each event's `thread` field (`main` or `sidechain`) marks which thread it came from.
 
-Branch and model are resolved *per event*, from the record that produced it — not from the session's first record — so a session that moves from one branch or model to another attributes each event correctly, and `--branches` filters by that per-event value. A carried default-branch value recorded before the session's first real branch is credited to that branch, per the "Pre-branch default-branch attribution" block under `cost`. An event whose branch or model cannot be resolved renders `?`.
+Branch and model are resolved *per event* — not from the session's first record — so a session that moves from one branch or model to another attributes each event correctly, and `--branches` filters by that per-event value. A carried default-branch value recorded before the session's first real branch is credited to that branch, per the "Pre-branch default-branch attribution" block under `cost`. An event whose branch or model cannot be resolved renders `?`.
 
 `line_no` carries two meanings depending on the event's `thread`. For `thread=main` it is the real 1-based line of the main transcript file, accurate only when every earlier line in the file parsed as valid JSON — a malformed earlier line is silently skipped during parsing, shifting every later line's number down by one. For `thread=sidechain` it is only a position in the merged main+subagent stream, indexing no single file — those rows print `line n/a` instead of a number.
 
@@ -673,7 +702,7 @@ For a session holding a reviewer spawn, `review-trace` can print pricing's `WARN
 
 **Sample output.**
 ```
-REVIEW TRACE SOURCES (this repo (6 project dirs); 1 root (no ~/.claude/transcript-config-dirs declared))
+REVIEW TRACE SOURCES (this repo (N project dirs: L live, U unlisted); 1 root (no ~/.claude/transcript-config-dirs declared))
 
 ### <config-dir>/projects/my-project/abc123.jsonl
 branches=my-feature  models=opus,sonnet  skills=3  denials=1  reviewer-spawns=5  architect-consults=1
@@ -762,9 +791,9 @@ interrupted                    1
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`, all projects)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
-- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` — filter to specific branches. Attribution follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--since DATE` — inclusive start date (`YYYY-MM-DD`)
 - `--until DATE` — inclusive end date (`YYYY-MM-DD`)
 - `--skills SKILL1,SKILL2,...` — comma-separated skill names to match (default: `code-review,plan-review,ready-for-review`)
@@ -798,7 +827,7 @@ Good catch. I'll add IP-range validation before trusting that header.
 **Purpose.** Extract the exchanges where the engineer may have corrected the main agent or could not answer its question, as structured records a model can classify. It writes each answered, declined or errored main-session `AskUserQuestion` exchange and each typed prompt in the window (see Terms), the words typed after a slash command included, each with the agent text around it, as JSON Lines to one new owner-only file. It classifies nothing and matches no phrase list. A single-level glob never reads a subagent file (see "Choosing the glob" for nested globs).
 
 **Flags.**
-- `--projects GLOB` / `--this-repo` — the scope. One of them is required: a run with neither, or with an empty `--projects`, exits 2. An explicit `--projects '*'` is allowed and reads every project on this machine. `--this-repo` has gaps (see "What `--this-repo` does not cover" above).
+- `--projects GLOB` / `--this-repo` — the scope. One of them is required: a run with neither, or with an empty `--projects`, exits 2. An explicit `--projects '*'` is allowed and reads every project on this machine. `--this-repo` has gaps (see "What `--this-repo` does not cover" above) and also admits the over-inclusions under "Over-inclusions" above, which reach this file's raw message text.
 - `--since DATE` / `--until DATE` — inclusive zero-padded `YYYY-MM-DD` window on the timestamp of each prompt-shaped record and each asking record, in UTC.
   - A date that does not exist exits 2 through argparse.
   - A date with an unpadded month or day, such as `2026-5-09`, exits 2 with one line naming the flag and never echoing the value, because it would otherwise apply no bound.
@@ -1192,7 +1221,7 @@ These lines are not dispatch lines.
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 - `--top N` — maximum per-session rows to emit (default: 20)
@@ -1241,16 +1270,30 @@ Two further multipliers apply on top of the per-model rate, read from the usage 
 
 Like `subagents` and `skill-pair`, `cost` calls `_warn_if_subagent_format_drift` after its own scan: a corpus with subagent spawns but zero `isSidechain` assistant turns read back prints a `WARNING` on stderr, since that signature means the `subagents/*.jsonl` split-file format has drifted rather than that no subagent work happened. Sessions that `cost` reads under the `cwd` filter (see "A session started in a directory above the repo") feed neither the spawn count nor the sidechain-turn count, because the filter can drop a session's subagent turns and keep its spawns. A drifted split-file format that shows only in such sessions therefore raises neither this `WARNING` nor the `PRICING INTEGRITY` line.
 
+Under `--this-repo --summary --branches` without `--since`, `cost` skips parsing a session only when no `gitBranch` field in its transcript files holds a filtered branch name, as `cost-counts`, `skill-invocation` and `review-trace` do with `--branches` in the `--this-repo` scope. When `~/.claude/transcript-config-dirs` declares no root beyond the active account, a `cost` figure in doubt can be checked against `cost`'s full report run with the same `--this-repo --branches`, which never skips a session.
+
+Detail of the `PRICING INTEGRITY` narrowing, the spawn-side re-read and the other effects of the skip:
+
+- In that mode the `PRICING INTEGRITY` banner narrows on both canary sides: usage drift, and spawns with no subagent turn. The usage-drift side reads only the sessions `cost` parses, so a usage-drift warning in a parsed session still raises the banner. The spawn side can stay silent when the parsed sessions hold no spawn, even if a skipped session holds spawns with no subagent turn.
+- The spawn-without-subagent-turn re-read runs when the parsed sessions hold spawns but no subagent turn. It drops the spawn-side `WARNING` and banner trigger if any admitted session holds a subagent turn.
+- That re-read parses the admitted sessions again, skipped ones included, up to the first one that holds a subagent turn.
+- The re-read's sidechain test counts raw sidechain records, not deduped turns.
+- A malformed record in a session these four commands skip, such as a line that is not a JSON object, does not abort them. A line whose parse raises an error other than a JSON or UTF-8 decode error, in a skipped session the re-read reaches, still aborts the run.
+- `cost` and `cost-counts` print their non-contiguous-merge NOTICE and usage-drift WARNING lines only for the sessions they parse.
+- The skip test applies to archived sessions too, and opens the newest generation of the archived copy. A live session the test skips therefore never lets its archived copy through unfiltered.
+
+`skill-invocation` and `review-trace` skip no session outside the `--this-repo` scope, such as under an explicit `--projects` glob or `review-trace`'s machine-wide default. Under `--this-repo`, none of the four skips when the `--branches` filter lists a `?` entry, because `review-trace` prints `?` for an event with no attributable branch. In the other three commands a `?` entry matches no session.
+
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`, all projects)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above); mutually exclusive with `--projects`
-- `--branches B1,B2,...` — filter to specific branches (default: all). Per-record, not per-session: a single session routinely spans branches, so a session-level filter would misprice it in both directions. A subagent record's own literal `gitBranch` is not what `--branches` filters on — see "Subagent attribution" below. A session's leading default-branch records count toward the first branch it enters — see "Pre-branch default-branch attribution" below.
-- `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), on top of the default corpus already described in "Corpus scope: the declared-roots file" above (the active profile plus every root declared in `~/.claude/transcript-config-dirs`). Each `--config-dir` extra must also contain its own `projects/` subdirectory or the run is rejected. Composes with `--this-repo`: its worktree-identity match is root-independent, so `--this-repo` unions across the default corpus and every `--config-dir` extra the same way it does under the declared-roots file alone. Refused together with `--no-redact` (more than one root in scope would put one profile's real project names into a report meant to also cover another).
-- `--by-project` — add a per-project cost breakdown, keyed on (account root, project family); composes with both `--projects` and `--this-repo`. One repo's own worktrees collapse into a single family row instead of fragmenting per branch. When `--config-dir` puts more than one root in scope, each row also carries an `Account` column using the same `account-N` labeling the per-root scan-summary lines use. Under `--no-redact` (single-root only — see below), the Project column shows the raw, suffix-collapsed directory name instead of a `private-project-N` placeholder, same as every other section of this report. Refused together with `--summary`.
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above); mutually exclusive with `--projects`
+- `--branches B1,B2,...` — filter to specific branches (default: all). Per-record, not per-session: a single session routinely spans branches, so a session-level filter would misprice it in both directions. A subagent record's own literal `gitBranch` is not what `--branches` filters on — see "Subagent attribution" below. A main-thread record tagged `HEAD` can count toward a branch — see "Detached-`HEAD` attribution" below. A session's leading default-branch records count toward the first branch it enters — see "Pre-branch default-branch attribution" below.
+- `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), on top of the default corpus already described in "Corpus scope: the declared-roots file" above (the active profile plus every root declared in `~/.claude/transcript-config-dirs`). Each `--config-dir` extra must also contain its own `projects/` subdirectory or the run is rejected. Composes with `--this-repo`: its admission rule is root-independent, so `--this-repo` unions across the default corpus and every `--config-dir` extra the same way it does under the declared-roots file alone. Refused together with `--no-redact` (more than one root in scope would put one profile's real project names into a report meant to also cover another).
+- `--by-project` — add a per-project cost breakdown, keyed on (account root, project family); composes with both `--projects` and `--this-repo`. Project dirs that differ only by a `--claude-worktrees-<branch>` suffix collapse into a single family row instead of fragmenting per branch. When `--config-dir` puts more than one root in scope, each row also carries an `Account` column using the same `account-N` labeling the per-root scan-summary lines use. Under `--no-redact` (single-root only — see below), the Project column shows the raw, suffix-collapsed directory name instead of a `private-project-N` placeholder, same as every other section of this report. Refused together with `--summary`.
 - `--since Nd` — limit to turns with timestamp in the last N days (e.g. `30d`). When given, each scanned root's actual earliest live in-scope turn is tracked (regardless of the filter) and compared against the requested window start: a root whose earliest live turn is more than a day newer prints its own `WARNING: cost: <root>: earliest live turn found is …` line, naming that date and the requested window start, so a corpus that starts partway through the requested window is visible instead of silently under-reporting. A root with archived dated turns and no live one prints `WARNING: cost: <root>: no live turn found …` instead (see "Archived transcripts"). One warning per short root — a well-covered root never suppresses a sibling root's own warning.
 - `--top N` — maximum per-session rows in the top-N-by-dollars section (default: 20)
 - `--no-redact` — emit real project names and session IDs instead of anonymized labels. `cost` is **redacted by default** (the opposite default from `audit-routing`) since its documented purpose includes producing text for public issues; never publish `--no-redact` output. Refused whenever more than one root is in scope, and refused together with `--summary`.
-- `--summary` — a distinct, aggregate-only rendering mode meant to be embedded directly in a PR body (see the `pr-description` skill's PR body cost block). Requires `--this-repo` and refuses any other scope flag, including a non-default `--projects` glob — every project-directory slug is absolute-path-derived and therefore starts with `-`, so a glob like `-*` would otherwise be machine-wide despite not being the literal default `*`. Resolves to the active config dir only, skipping the declared-roots union entirely — see "Corpus scope: the declared-roots file" above. Also refuses `--by-project`, `--no-redact`, and `--config-dir` in combination — each drives an identity-bearing code path (`## Cost by project`, raw labels, multi-root scan-summary lines) `--summary` structurally never reaches. Separately, it refuses outright (exit 2) if more than one root is ever in scope when `--summary` is set — this guard is load-bearing for `--summary`'s scope guarantee, not incidental dead-code protection: root resolution is enforced at the CLI boundary, but any direct caller of the report function (this module's own tests included) bypasses that boundary, so the multi-root guard is what actually keeps a direct call's aggregate scoped to one account. It never builds or reads the redact map, never prints the `DO NOT PUBLISH` banner, and never emits a per-root raw-path label. It prints, in order, a one-line `Scope:` caption and a small scan-coverage GFM table (see "Terms" above for what each column counts). The caption echoes the `--branches` value, and a branch name is a disclosed field — see "The disclosed fields are not neutral" below. The table replaces the full report's per-root `cost: account-N: scanned …` diagnostic. An `Of those, unreadable` column appears only when nonzero. It still prints the zero-scope `WARNING`, since both are identity-free under single-root `--this-repo` scope and are what make an empty or under-scanned corpus visible. That `WARNING` fires only when no transcript is scanned. When no turn was priced and the `--branches` filter left turns out, it also prints one fixed `NO PRICED TURNS` line, which names no branch and no count. The line also covers the block's counts: a zero review-round or subagent-spawn count does not show that none ran. It prints a second fixed line, `TURNS ON NO BRANCH`, also without a branch name or count, when a session with priced turns in the totals also has turns left out as `HEAD`. A turn left out under a named branch does not trigger it. Nor does a `HEAD` turn in a session with nothing priced, so the line's absence does not show that the totals are complete. The full report prints its `## Branch-filter exclusions` table instead. Prints a loud `EXCLUDED SPEND` banner, counting (never naming) every unrecognized model ID, only when there is real excluded spend to report — silent on an all-priced corpus, unlike the full report's own unconditional per-model unpriced breakdown. Carries the `STALE PRICING` banner in the same block as the dollar tables, same as the full report. The list-price caveat leads this block as a GFM `> [!IMPORTANT]` alert, unlike the full report's plain sentence. It renders correctly only when the consumer embeds the stdout unfenced — see `` `claude/.claude/skills/pr-description/SKILL.md` § "Cost section" `` for that rule.
+- `--summary` — a distinct, aggregate-only rendering mode meant to be embedded directly in a PR body (see the `pr-description` skill's PR body cost block). Requires `--this-repo` and refuses any other scope flag, including a non-default `--projects` glob — every project-directory slug is absolute-path-derived and therefore starts with `-`, so a glob like `-*` would otherwise be machine-wide despite not being the literal default `*`. Resolves to the active config dir only, skipping the declared-roots union entirely — see "Corpus scope: the declared-roots file" above. Also refuses `--by-project`, `--no-redact`, and `--config-dir` in combination — each drives an identity-bearing code path (`## Cost by project`, raw labels, multi-root scan-summary lines) `--summary` structurally never reaches. Separately, it refuses outright (exit 2) if more than one root is ever in scope when `--summary` is set — this guard is load-bearing for `--summary`'s scope guarantee, not incidental dead-code protection: root resolution is enforced at the CLI boundary, but any direct caller of the report function (this module's own tests included) bypasses that boundary, so the multi-root guard is what actually keeps a direct call's aggregate scoped to one account. It never builds or reads the redact map, never prints the `DO NOT PUBLISH` banner, and never emits a per-root raw-path label. It prints, in order, a one-line `Scope:` caption and a small scan-coverage GFM table (see "Terms" above for what each column counts). The caption echoes the `--branches` value, and a branch name is a disclosed field — see "The disclosed fields are not neutral" below. The table replaces the full report's per-root `cost: account-N: scanned …` diagnostic. An `Of those, unreadable` column appears only when nonzero. It still prints the zero-scope `WARNING`, since both are identity-free under single-root `--this-repo` scope and are what make an empty or under-scanned corpus visible. That `WARNING` fires only when no transcript is scanned. When no turn was priced and the `--branches` filter left turns out, it also prints one fixed `NO PRICED TURNS` line, which names no branch and no count. Under the branch prefilter, a skipped session cannot say whether it held a turn, so with no turn priced `cost` re-reads the skipped sessions and prints the line when one holds a usage-bearing assistant turn. The line also covers the block's counts: a zero review-round or subagent-spawn count does not show that none ran. It prints a second fixed line, `TURNS ON NO BRANCH`, also without a branch name or count, when a session with priced turns in the totals also has `HEAD` turns that the "Detached-`HEAD` attribution" block below leaves on no branch. A turn left out under a named branch does not trigger it. Nor does a `HEAD` turn in a session with nothing priced, so the line's absence does not show that the totals are complete. The full report prints its `## Branch-filter exclusions` table instead. Prints a loud `EXCLUDED SPEND` banner, counting (never naming) every unrecognized model ID, only when there is real excluded spend to report — silent on an all-priced corpus, unlike the full report's own unconditional per-model unpriced breakdown. Carries the `STALE PRICING` banner in the same block as the dollar tables, same as the full report. The list-price caveat leads this block as a GFM `> [!IMPORTANT]` alert, unlike the full report's plain sentence. It renders correctly only when the consumer embeds the stdout unfenced — see `` `claude/.claude/skills/pr-description/SKILL.md` § "Cost section" `` for that rule.
 - `--share-only` — renders four dimensionless percentage-share tables (`Class | Share`, `Model | Share`, `Thread | Share`, `Bucket | Share`) and nothing else. These four tables never carry a `$` column, a `Tokens` column, or a grand-total row. The mode exists to keep raw pooled dollar and token absolutes out of the agent's context on a private wider read. Nothing it prints is publishable under the bar (`docs/private-project-redaction.md` § "Publishing a tooling measurement"). The alternative today is running the full report and hand-copying only the percentage. It composes with `--config-dir`/multi-root scope: mixed-corpus multi-root is exactly the case this mode exists to serve, so it is never refused here. Its own `EXCLUDED SPEND` banner variant states only that some spend was excluded, with no count at all — not even the model-ID count `--summary`'s own variant names — since that scope is wider than this repository on one account. Its `MALFORMED USAGE` banner variant drops its own turn count for the same reason, where every other render path's variant names one. It is not available on `cost-trend`: `cost-trend`'s rows are per-ISO-week, a calendar-anchored series over a corpus this wide, and a wider corpus is not published at all, share-only or not (`` `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact" ``).
 
   Refuses, exit 2 on stderr:
@@ -1281,8 +1324,50 @@ Redacted project labels (`private-project-N`, `account-N`) and the printed corpu
 - **`worktree-agent-*`.** A `worktree-agent-*` record is one case of this rule.
 - **Cross-repo.** For a subagent that worked in this repo from another repo's session, see "A subagent dispatched from another repo's session" above.
 
+**Detached-`HEAD` attribution.** A main-thread record tagged `HEAD` counts toward branch X when one of the first two bullets below makes X its branch and it passes the directory test. `HEAD` is the absence of a branch name, so this block never changes a record that has one. A subagent record's own name never counts in either bullet.
+- **Only branch.** X is the only name on the session's main-thread records once `main`, `master`, `develop`, `HEAD` and `worktree-agent-*` are set aside.
+- **Same branch on both sides.** This reads the main-thread records whose `cwd` is the same text as the `HEAD` record's and that carry a name other than `HEAD`. X is the name that the nearest one with an earlier timestamp and the nearest one with a later timestamp both carry. `main`, `master`, `develop` and `worktree-agent-*` are never X.
+- **Directory test.** The record ran in X's own worktree or in the main checkout, as far as the recorded paths and X's name show them. X's home is the `cwd` of the session's first main-thread record that carries X and an absolute `cwd`, so X can have another home in another session.
+  - A home under a `.claude/worktrees/`: that worktree is the only one that is X's own. A record whose `cwd` is under a `.claude/worktrees/` counts only when the home is under the same one and either directory is at or under the other.
+  - A home under no `.claude/worktrees/`: a record whose `cwd` is under a `.claude/worktrees/` counts only when it is at or under the folder `.claude/worktrees/<X>`, and the directory that holds that `.claude` also holds the home. For a home in the main checkout, that folder is X's own worktree, for the whole session, whether or not X is recorded in it.
+  - A record whose `cwd` is under no `.claude/worktrees/` counts when it is at or under the main checkout. For a home under a `.claude/worktrees/`, the main checkout is the directory that holds that `.claude`. Otherwise it is the home itself.
+
+The `--this-repo` form of `cost` and `cost-counts` adds one more test: the record's `cwd` is at or under one of this repository's listed worktrees. A placed record takes X, and the pre-branch step does not move it. A subagent record moves with a placed turn through "Subagent attribution". No report line marks a placed record.
+
+The commands in the list under "Pre-branch default-branch attribution" apply this block through the same shared attribution, with that list's raw-tag exceptions, and so does `period-cost`. They can still differ on a turn:
+- The listed-worktree test can leave out a turn that another command credits. This happens when the branch the turn takes has the PR's branch name but belongs to another repository. It also happens when the turn ran in a linked worktree outside the main checkout that has since been removed.
+- In a session filed above the repository, `cost` and `cost-counts` drop the records outside it before attributing. They match a subagent record against in-repository main-thread records only, so they can credit one that a full read leaves on no branch. They take each branch and its home from the whole session before dropping those records. A branch recorded only outside the repository therefore still counts as a second branch.
+- The dollar and round figures merge the records of one request into one turn before attributing it, and the turn keeps the first record's tag. The `cost-counts` spawn counts and several other reports attribute each record by itself. The two can differ when the tag changes inside one request.
+
+Limits of this block, where "first recorded" means first recorded in the turn's own session:
+- A session whose main thread recorded several branches, one recorded in another repository included, keeps a `HEAD` turn on no branch unless one branch is on both sides of it in its own directory.
+- A default branch other than `main`, `master` and `develop` counts as one of those branches.
+- In such a session, a `HEAD` stretch after a record of X in its own directory, with no named record there after it yet, counts only once X is the next branch recorded there.
+- In such a session, a `HEAD` turn with no timestamp never counts. Nor does one in a directory where X was not recorded before it, such as a subfolder of X's worktree.
+- `HEAD` work between two stretches of a branch in one directory goes to that branch with no warning, where the directory test passes. That includes a detached checkout of someone else's ref there, and work for a branch the session recorded elsewhere. The two stretches can be any time apart, and work in other directories between them does not change this.
+- Only recorded branch names are seen. In a session with one recorded branch, another branch's work done under `HEAD` in the main checkout, or in X's own worktree, therefore goes to X where the directory test passes, and no warning prints. `HEAD` work on `main`, `master` or `develop` there does the same, even when the session recorded that name.
+- A second branch recorded later takes earlier `HEAD` turns back, except those whose nearest named record on each side, in their own directory, carries the first branch, so a figure can fall between two runs. `pr-cost --force` refuses such a capture when it holds fewer rounds or agents, except on a move into the repo scope (`docs/pr-cost.md` § "The re-record contract"). It appends one that is lower only in dollars, tokens or turns.
+- In a session with one recorded branch, every `HEAD` turn that passes the directory test goes to it. That includes a detached checkout of someone else's work there, and `HEAD` work after the branch is left, unlike a later default-branch stretch.
+- A `HEAD` turn in a worktree under `.claude/worktrees/` that is not the branch's own, such as the detached one `/review-pr` adds, stays on no branch unless it is nested with a directory that counts, as below.
+- When the branch was first recorded in the main checkout, `HEAD` work in the folder named for it, `.claude/worktrees/<branch>`, goes to it with no warning whatever that work was for, in the PR cost block too. That includes turns made before the branch was checked out there, a detached look at another ref, and work done while the folder held something else. In a session with several branches, the turn also needs the branch on both sides of it.
+- `review-trace` applies this block, so the `/ready-for-review` reviewer-spawn check can accept a reviewer dispatched in a `HEAD` turn that counted toward the branch while another ref was checked out. A later review of the branch that skips that reviewer is then not flagged. An architect consult dispatched that way counts for the branch too, so an earlier architect-consult gate denial on the branch is then not flagged.
+- Only a `.claude/worktrees/` in its path marks a directory as a worktree. A worktree elsewhere inside the main checkout counts as the main checkout.
+- A `HEAD` turn also stays on no branch in these cases:
+  - The branch was first recorded in a subdirectory of the main checkout, and the turn ran in the main checkout outside that subdirectory.
+  - The branch was first recorded in a linked worktree outside `.claude/worktrees/`, and the turn ran in the main checkout outside that worktree.
+  - The branch was first recorded in the main checkout, and the turn ran in a later worktree of it that is under `.claude/worktrees/` but not in the folder named for it, or that is outside the main checkout.
+  - The branch was first recorded in one worktree under `.claude/worktrees/`, or in a linked worktree outside the main checkout, and the turn ran in another worktree under `.claude/worktrees/`, even with the branch checked out there and the folder named for it.
+  - The turn ran in a subfolder of the branch's worktree beside the one where the branch was first recorded.
+- A path does not show where a worktree or checkout begins. These directories therefore count with no warning, though they can belong to another worktree or repository:
+  - A directory nested inside one that counts, unless it is under a `.claude/worktrees/` inside that one. One cause is a directory under `.claude/worktrees/` that only holds worktrees.
+  - A directory that holds the one where the branch was first recorded, under the same `.claude/worktrees/`.
+  - When the branch was first recorded under no `.claude/worktrees/`, the folder `.claude/worktrees/<branch>` in any directory that holds that one, an enclosing repository's included.
+- A turn with no absolute `cwd` stays on no branch, and so does one whose path is spelled through a different symlink.
+- A session that is only `HEAD` names no branch.
+- `user-input` and `judgment-pair` under `--branches X` also print the placed turns' prompts and reviews.
+
 **Pre-branch default-branch attribution.** Within one session, a main-thread record tagged with a default-branch candidate (`main`, `master` or `develop`, mirroring `_lib_default_branch_or_guess`'s candidate list in `claude/.claude/hooks/_lib.sh`) and recorded before the main thread first moves to another branch counts toward that first branch. Planning that precedes a feature branch's creation is the usual source. A sidechain record first resolves through "Subagent attribution", and this block then applies to the branch it resolved to, so a subagent that ran during the leading run moves with it.
-- **Skipped entries.** `HEAD` (the tag observed on a detached checkout in local transcripts) and `worktree-agent-*` main-thread entries are never the successor, and they keep their own tag.
+- **Skipped entries.** `HEAD` (the tag observed on a detached checkout in local transcripts) and `worktree-agent-*` main-thread entries are never the successor. This block leaves their tags alone, and "Detached-`HEAD` attribution" can replace a `HEAD` one.
 - **Tie ordering.** Entries sort by timestamp, and entries that share a timestamp sort by branch name, not file order. When the first two distinct-branch entries share a timestamp, the name order decides whether a leading run exists. When two real branches share the boundary timestamp, the same name order picks the successor.
 - **Boundary.** The first non-candidate main-thread entry sets the successor branch and the boundary timestamp.
 - **Moves and stays.** A record strictly before the boundary moves. A main-thread record at or after it, or with no timestamp, stays. A sidechain record is compared by the timestamp of the timeline entry it resolved to.
@@ -1292,11 +1377,11 @@ Redacted project labels (`private-project-N`, `account-N`) and the printed corpu
 - **Window.** The leading run is found from the session's full records, before any `--since`/`--until` filter.
 
 These subcommands apply this block, except where the last bullet says otherwise, and this is the only list. Those in the first two bullets also apply "Subagent attribution":
-- `cost`, `pr-cost`, `workstream-cost` and the startup-burn benchmark of `handoff-signal-response` apply both blocks. `pr-cost` and `workstream-cost` share `cost`'s per-branch totals pass, and the benchmark comes from `workstream-cost`'s computation. The `pr-cost` `review_rounds` column is the exception: it applies only this block, and "Subagent attribution" does not reach it.
+- `cost`, `pr-cost`, `workstream-cost` and the startup-burn benchmark of `handoff-signal-response` apply both blocks. `pr-cost` and `workstream-cost` share `cost`'s per-branch totals pass, and the benchmark comes from `workstream-cost`'s computation. The `pr-cost` `review_rounds` column is the exception: "Subagent attribution" does not reach it.
 - `subagents`, `skill-invocation --include-subagents`, `skill-pair` and `cost-counts` spawn counts apply both blocks. The `cost-counts` spawn counts read sidechain records. `cost-counts` reads the direct `subagents/*.jsonl` files of the sessions it scopes, with no flag to turn that off. `buckets` and `duration` apply both for a sidechain record that sits inline in a main transcript file.
-- `fail-seq`, `struggle`, `user-input`, `judgment-pair`, `pr-link` and `skill-invocation` without `--include-subagents` exclude sidechain records, so only this block reaches them.
-- `review-round-cost` detects rounds and `subagent-mix` counts spawns from main-thread records only, so only this block reaches them, and "Subagent attribution" does not. Review-bench mining (`evals/review_bench`, not a subcommand) joins them through the same round attribution, so a round held before the branch exists joins the branch's group.
-- Round attribution (`review-round-cost`, `cost-counts` round counts, the `pr-cost` `review_rounds` column, `routing-guard --capture`, review-bench mining) and `review-trace` are positional: they carry the last main-thread branch forward to every record, sidechain records included, and apply only this block to that carried value, using the record's own timestamp (`scope._attribute_carried_branch`).
+- `fail-seq`, `struggle`, `user-input`, `judgment-pair`, `pr-link` and `skill-invocation` without `--include-subagents` exclude sidechain records, so "Subagent attribution" does not reach them.
+- `review-round-cost` detects rounds and `subagent-mix` counts spawns from main-thread records only, so "Subagent attribution" does not reach them. Review-bench mining (`evals/review_bench`, not a subcommand) joins them through the same round attribution, so a round held before the branch exists joins the branch's group.
+- Round attribution (`review-round-cost`, `cost-counts` round counts, the `pr-cost` `review_rounds` column, `routing-guard --capture`, review-bench mining) and `review-trace` are positional: they carry the last main-thread branch forward to every record, sidechain records included, and apply only this block to that carried value, using the record's own timestamp (`scope._attribute_carried_branch`). "Detached-`HEAD` attribution" has already applied to each main-thread record's branch before it is carried.
 - Raw-tag exceptions: `commit-gate` and `rearm-backtest` select whole sessions by the literal tag, `turn-shape` ends a streak on a literal tag change, and `fail-seq` resets its pending test-run pairing on one. `subagents` also reads the literal tag of a main-thread `assistant` or `user` record to decide which branches print raw.
 
 The full `cost` report under `--branches` prints one extra line, `Pre-branch default-branch records credited to this --branches filter: <N> turns, $<X>`. It counts only the turns this block moved into the filter set from outside it, so a filter that holds both the default branch and its successor prints nothing for that session. Unpriced turns count toward the turns but not the dollars. It never prints under `--summary` or `--share-only`. The shift from "Subagent attribution" has no audit line.
@@ -1315,8 +1400,8 @@ The full `cost` report under `--branches` prints one extra line, `Pre-branch def
 - A default branch outside `main`, `master` and `develop` gets no remap.
 - Unrelated work done on the default branch before the branch is entered is folded in with the rest of the leading run.
 - Only the first PR a session enters is credited with its pre-branch work; see "First leading run only" above.
-- A leading stretch on a detached checkout keeps the `HEAD` tag and is not credited.
-- Main-thread records with no timestamp stay where they are tagged.
+- A leading stretch on a detached checkout is not credited by this block. It keeps the `HEAD` tag unless "Detached-`HEAD` attribution" places it.
+- This block leaves a main-thread record with no timestamp where it is tagged. "Detached-`HEAD` attribution" can still place a `HEAD` one.
 - Planning done in a separate session that stays on the default branch has no same-session successor and is not moved.
 - The `Scope:` caption's "matched by directory path" means the bound does not test which repository each turn worked on. A session filed under a worktree is read whole, whatever a subagent's working directory (see "Subagent attribution"). A session filed above the repository is narrowed record by record on `cwd` (see "A session started in a directory above the repo").
 - Inside a review round's window, the round's own key governs every record.
@@ -1462,7 +1547,7 @@ The prior-turn chain is scoped per source-file group (the main transcript, or on
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`, all projects)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above); mutually exclusive with `--projects`
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above); mutually exclusive with `--projects`
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), same contract as `cost`'s own `--config-dir` (see the `cost` section above). Refused together with `--no-redact`.
 - `--no-redact` — this report's output is aggregate-only (no project names or session IDs), so `--no-redact` has no effect on its content, but it still prints the `DO NOT PUBLISH` banner and enforces the same multi-root refusal as `cost`, for CLI parity. Refused whenever more than one root is in scope.
 
@@ -1490,7 +1575,7 @@ sidechain         240          500,000              0      1,000,000          25
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable), on top of the default corpus already described in "Corpus scope: the declared-roots file" above. Each extra must contain its own `projects/` subdirectory or the run is rejected. Composes with `--this-repo` the same way `cost`'s own `--config-dir` does. Roots resolve via the same `_resolve_cost_roots` funnel `cost` uses (not the generic single-root resolver every other subcommand uses), so the same per-root scan-summary and zero-scope `WARNING` lines `cost` prints also print here. `--config-dir` sums every declared root into the same single weekly table, rather than producing a per-account-per-week matrix.
 
 No `--redact` flag: like `spend-over-threshold`, this subcommand's output (week / $ / context-share % / Opus-share %) is aggregate-only and names no per-session or per-project field.
@@ -1524,9 +1609,9 @@ A turn whose model ID has no pricing-table entry is excluded from every week's t
 - `--no-redact` — this report's output is aggregate-only (no project names or session IDs), so `--no-redact` has no effect on its content, but it still prints the `DO NOT PUBLISH` banner and enforces the same multi-root refusal as `cost`, for CLI parity
 - `--ttl-verdict` — also reports a per-root, per-bucket (main / everything-else) adopt/decline verdict on each bucket's live prompt-cache TTL, covering both the 5m-to-1h and the mirrored, inferred 1h-to-5m direction; see "TTL-verdict per-root analysis" below. Adds no new output when omitted.
 
-**Sample output.** From a live `--this-repo` run against this repo's own transcript corpus (the header's root count below is elided to `N`, since a real value would disclose this machine's account cardinality), run without `--ttl-verdict` (see "TTL-verdict per-root analysis" below for that flag's own output format):
+**Sample output.** From a live `--this-repo` run against this repo's own transcript corpus (the header's root count below is elided to `R`, since a real value would disclose this machine's account cardinality), run without `--ttl-verdict` (see "TTL-verdict per-root analysis" below for that flag's own output format):
 ```
-CACHE REBUILD SOURCES (this repo (33 project dirs); N roots)
+CACHE REBUILD SOURCES (this repo (N project dirs: L live, U unlisted); R roots)
 
 ## Cache-rebuild report (last 30d, threshold >= 100,000 cache-write tokens)
 
@@ -1748,7 +1833,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 **Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of this repo's own per-PR AI-tooling dollar cost, joined against GitHub PR size, rework, and review-surface data via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
 
 **Flags.**
-- `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above). With neither flag the run reads this checkout's repo scope, and pr-cost's `--this-repo` reads removed worktrees too. An explicit `--projects` glob, `*` included, makes `--record` write `capture_scope=glob`. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
+- `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above). With neither flag the run reads this checkout's repo scope. An explicit `--projects` glob, `*` included, makes `--record` write `capture_scope=glob`. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
 - `--config-dir DIR` — additional Claude Code config directory to scan (repeatable). Refuses (exit 2) whenever more than one root resolves, since this subcommand durably writes.
 - `--record` — capture ledger rows for eligible merged PRs instead of reading. Requires the `pr_cost_recording` config key to resolve true (legacy-fallback mechanics: `docs/config-file.md`). The run reads the transcripts a second time to capture each PR's `review_rounds` cell. See `docs/pr-cost.md` § "`--record`'s capture" for when. A completed run exits 1 when any of these holds:
   - a row was recorded without its per-model breakdown;
@@ -1766,7 +1851,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 **Default (read) output.** Every row currently in the ledger file, each ending in three per-skill round-count columns (`code-review-rounds`, `plan-review-rounds`, `ready-for-review-rounds`; `docs/pr-cost.md` § "The `review_rounds` cell" states what they count), followed by every merged PR with local-corpus activity that no row has captured yet — the gap between "recorded" and "still recoverable," mirroring `cost-ledger`'s own uncaptured-week listing. The uncaptured-PR listing reads the run's scope, the repo scope by default, and never names a fork PR or a PR with a guarded head, which `--record` records nothing for (see `docs/pr-cost.md` § "Default (read) output").
 
-**Two modes, one opt-in key.** Read mode makes only the calls discovery already needs, so it stays cheap enough to run often as a capture-trigger check. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
+**Two modes, one opt-in key.** Read mode makes only the `gh` calls that check authentication, confirm the repository and look up the merged PRs of the branches in scope, so it stays cheap enough to run often as a capture-trigger check. A failed lookup exits 1, after that account's ledger rows have printed. `docs/pr-cost.md` § "`--record`'s capture" says which branch names the lookup sends to GitHub. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
 
 **When to reach for it.** Run in read mode routinely to catch merged PRs about to age out of the local transcript window; run `--record` once a PR clears the as-of window to capture its row permanently before that happens.
 
@@ -1792,18 +1877,24 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` -- project directory scope (see "Scoping to this repo" above)
-- `--check-pr-status` -- additionally classify every branch as merged / closed-unmerged / no PR match at all via `gh`, pinned to this invocation's own repo identity the same way `pr-cost` pins one (`_resolve_pinned_gh_repo`, from `git remote get-url origin`). Requires `gh`.
+- `--check-pr-status` -- additionally check every branch for a merged or closed PR via `gh`, pinned to this invocation's own repo identity the same way `pr-cost` pins one (`_resolve_pinned_gh_repo`, from `git remote get-url origin`), and list the last-activity ages of the branches with none, those whose only PR is still open included. Requires `gh` and `--this-repo`, and exits 2 without `--this-repo`, because this check sends the branch names in scope to this repository's GitHub host.
 
 **Default (pure-transcript) mode.**
-- Groups sessions by attributed branch (`scope._attributed_branch`, so subagent records, `worktree-agent-*` dispatches included, roll up to the dispatching branch). These figures follow the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`; for the cutover and comparing runs across it, see `docs/pr-cost.md` § "Pre-branch and subagent attribution".
+- Groups sessions by attributed branch (`scope._attributed_branch`, so subagent records, `worktree-agent-*` dispatches included, roll up to the dispatching branch). These figures follow the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`; for the cutover and comparing runs across it, see `docs/pr-cost.md` § "Pre-branch and subagent attribution".
 - Orders each branch's sessions by first-turn timestamp, not iteration order (`iter_sessions` yields file-path sort order).
 - Prints branch count, mean/median sessions per branch, and startup-burn dollars as a share of total branch dollars.
 - Startup burn = each non-first session's first 5 main-thread turns' summed dollars (5 is `_RAMP_CURVE_TURN_INDEX_BUCKETS`'s own early-turns boundary), never padded when a session has fewer than 5 turns.
 - Also prints a count of usage-bearing turns excluded for malformed usage, across every branch, mirroring the unpriced-turns caveat other cost commands print -- only when that count is nonzero.
 
-**`--check-pr-status`.** Additionally lists every branch with no PR match at all (neither merged nor closed-unmerged) by its last local-activity age in days, oldest first -- a *candidate* abandoned branch, reported as a raw age value rather than a hard classification, since a branch with no PR match may simply not be finished yet. Prints no branch name in either mode.
+**`--check-pr-status`.** Additionally lists every branch with no merged or closed PR, those whose only PR is still open included, by its last local-activity age in days, oldest first. Each is a *candidate* abandoned branch, reported as a raw age value rather than a hard classification, since it may simply not be finished yet. Prints no branch name in either mode.
 
-**When to reach for it.** Run the default mode alongside `pr-cost`/`cost-trend` to see whether a cost change coincided with a shift in session/branch shape (more sessions per branch, more startup burn) rather than a genuine reduction in total spend. Run `--check-pr-status` to spot old branches with local activity and no PR at all.
+**What `--check-pr-status --this-repo` reads and sends.**
+- Every figure covers removed worktrees too. The scope is each listed worktree wherever it sits, and every project directory under the main checkout's `.claude/worktrees/` prefix, subdirectories included.
+- It does not read a session started in a subdirectory of the main checkout or of a worktree elsewhere, in a removed worktree elsewhere, in another clone, or in a directory above the repository. No flag widens it.
+- It sends the branch names from this repository's sessions in every declared account, or in the one account a top-level `--config-dir` names, to the repository's GitHub host. As under `pr-cost`, it can send another project's names through the repo scope's directory-name match or a session that moved into another repository; see `docs/pr-cost.md` § "`--record`'s capture".
+- A failed or incomplete lookup exits 1 and is not retried.
+
+**When to reach for it.** Run the default mode alongside `pr-cost`/`cost-trend` to see whether a cost change coincided with a shift in session/branch shape (more sessions per branch, more startup burn) rather than a genuine reduction in total spend. Run `--check-pr-status --this-repo` to spot old branches with local activity and no merged or closed PR.
 
 ---
 
@@ -1813,7 +1904,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` -- project directory scope (see "Scoping to this repo" above)
-- `--branches B1,B2,...` -- filter to specific branches (default: all). A round's branch follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` -- filter to specific branches (default: all). A round's branch follows the "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`.
 - `--since DATE` / `--until DATE` -- inclusive absolute date bounds (`YYYY-MM-DD`) on each round's own opening timestamp, matching `judgment-pair`'s convention. These narrow which *rounds* are counted, not which turns are priced -- a branch's "branch $" denominator in the reconciliation line below is always its full, unwindowed corpus total, so a `--since`-narrowed run compares in-window round dollars against all-time branch spend.
 - `--skill NAME` -- an output filter over already-detected rounds to one of `code-review`/`plan-review`/`ready-for-review` (default: all three), applied after detection exactly like `--branches`/`--since`/`--until`. It never narrows round-window detection itself, so a round's own `main $`/`agent $`/`agents` figures are invariant to which `--skill` value is passed -- only which rounds are printed and aggregated changes. `branch_totals` (the reconciliation line's denominator, below) is likewise never narrowed by `--skill`, so a filtered run's lower round-share percentage reflects an unchanged denominator against a smaller numerator, not a regression.
 - `--pooled` -- render a pooled cross-account share block instead of the per-branch table and footer, publishable only under `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case". See "Pooled mode" below.
@@ -1864,7 +1955,7 @@ It counts inside round windows only, as the unpriced and dangling lines do, and 
 
 **Sample output.**
 ```
-REVIEW ROUND COST SOURCES (this repo; 1 root)
+REVIEW ROUND COST SOURCES (this repo (N project dirs: L live, U unlisted); 1 root (no ~/.claude/transcript-config-dirs declared))
 
 account-1/some-feature-branch
   rounds=6  (code-review=3  plan-review=1  ready-for-review=2)
@@ -2041,13 +2132,13 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 - Each account's ledger lives beside its `projects` directory, at the `pr-cost` default path. A non-empty `PR_COST_LEDGER_PATH` replaces every account's path with that one file, so the command honors it at one root and exits 2 across several.
 - Only a row whose `host` and `repo` equal this checkout's `origin` remote is read. A row superseded by a later capture of the same PR on the same machine is ignored, so a newer degraded row over an older `ok` row is the row read.
 - A row with an empty `review_rounds` cell is set aside before any other check. It counts only when no other row of that PR carries a cell.
-- A degraded `status` excludes nothing. A row's size and rounds come from the bulk discovery call and the local corpus pass, not from the per-PR enrichment call that `status` reports on.
+- A degraded `status` excludes nothing. A row's size and rounds do not come from the per-PR enrichment call that `status` reports on.
 - A round flagged `after_merge` is removed and counted, because its window opened at or after the PR's merge. A round with no `after_merge` flag stays, because the writer omits the flag only when it cannot place the round against the merge.
 - A PR is excluded and counted under the first reason it meets:
   - No row of the PR carries a `review_rounds` cell.
   - More than one row of the PR carries a cell, whether from another machine identity, another account, or a regenerated machine identity. No field tells those apart, and summing them could double the rounds.
   - `join_confidence` is `low`. `medium` is kept. A low-confidence row holds the rounds of every PR that used the branch name. `docs/pr-cost.md` § "Join confidence" defines the grade.
-  - The cell's `rule` differs from the current review-round rule, because rounds counted under different rules do not compare. After a rule change, every older row is excluded, and so is a row a newer checkout recorded under a higher `rule`.
+  - The cell's `rule` is not comparable with the current review-round rule (`COMPARABLE_ROUND_RULES` in `transcript_analysis/review_rounds.py`). A row a newer checkout recorded under a higher `rule` is excluded.
   - A round that is not after-merge, in any skill's list, holds token splits this checkout's rate table cannot price, such as a model it does not list. The report prints a count only, so it does not name the model.
 - The excluded PRs are counts only. No excluded row's branch, machine, host or repository prints.
 
@@ -2061,6 +2152,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 
 **Diagnostics.** Counts only, never a branch name.
 - PRs with a current row for this repository, and PRs reported. The two differ by the exclusions and by the PRs with no `code-review` round before merge.
+- PRs reported under an older comparable review-round rule, which "Known limits" describes.
 - One `PRs excluded, <reason>` line per exclusion above, zeros included.
 - PRs with no `code-review` round before merge: a kept PR whose `code-review` list is absent, empty, or held only after-merge rounds.
 - Code-review rounds removed as opened at or after merge, counted over the PRs that clear every exclusion above, including those with no `code-review` round before merge. Other skills' after-merge rounds are removed too and are not counted here.
@@ -2081,8 +2173,10 @@ A scope-unverified notice follows the header on every run. In default mode a one
 - A round's dollars are `review-round-cost`'s window dollars, an upper bound on review cost (see "Round detection caveats" under `review-round-cost`): fix and other main-thread work inside the window, and every subagent dispatch in it, are priced in.
 - Treat the dollars as stale once today is past the earliest `_MODEL_RATE_EXPIRES` re-verify-by date in `transcript_analysis/pricing.py`. They come from the rate table as it stands at read time, and unlike `cost` the command prints no `STALE PRICING` banner.
 - Only recorded PRs appear, and a PR is recorded only after its merge, the as-of window and a `pr-cost --record` run. A PR with no row is absent.
-- The writer's bulk discovery lists at most 1000 merged PRs per run (`gh pr list --limit 1000`). A PR beyond that cap is never recorded. A branch name reused by a PR beyond it can carry the older PR's rounds.
+- A rule-2 row can lack rounds opened on `HEAD` that the current rule credits to the branch (see "Detached-`HEAD` attribution" under `cost`). Its rounds per PR and total dollars per PR can read low, and its mean dollars per round can move either way. A missing earlier round also shifts the positions of later rounds in the within-PR trend.
+- A row an earlier checkout wrote from a merged-PR list cut at 1,000 PRs is not repaired (see `docs/pr-cost.md` § "Upgrading an existing ledger"). Where a PR past the cut shared the row's head branch name, the row can carry that PR's rounds.
 - A row captured after some of its sessions aged out of Claude Code's retention undercounts its rounds, unless the archive held the session and the capturing pass's scope read it (see "Archived transcripts"). The row's `earliest_surviving_activity_at` bears on this and the report does not read it (see `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity"). A row captured by a checkout whose scope did not read the archive keeps its undercount until a `--record --force --pr N` re-capture replaces it (see `docs/pr-cost.md` § "The `review_rounds` cell"). A row recorded before the `review_rounds` column existed is excluded.
+- A `repo` row reads removed worktrees' sessions, and a row with an empty `capture_scope` that a `--this-repo` run recorded does not, so the two are not comparable on `review_rounds`. The report pools both. See `docs/pr-cost.md` § "Comparing rows recorded with `--this-repo`".
 - The report does not filter on `capture_scope`. The capture joins a round to a PR by head-branch name alone, so a PR's rounds can include another repository's session on a same-named branch. That holds for a `glob` row and for a row recorded before `capture_scope` existed, whose review-round pass read every project directory unless its run passed `--this-repo` or `--projects`, and it can hold for a `repo` row (see `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity").
 - A row recorded before the writer's join guard can hold a fork PR whose head name equals a local branch name, which inherits that branch's rounds, paired with the PR's size. The writer records nothing for a cross-repository PR (see `docs/pr-cost.md` § "`--record`'s capture"). A same-repository PR whose head name a merged fork PR also used records as `low`, which the report excludes (`docs/pr-cost.md` § "Join confidence").
 - A row's size is `additions + deletions` as the ledger holds it. A row with a negative sum is ranked and counted but falls in no size bucket. The writer stores `gh`'s counts without a range check.
@@ -2124,10 +2218,11 @@ Within-PR trend, rho of round index against round dollars, PRs with at least 4 r
 Ledger diagnostics
   PRs with a current row for this repository: 14
   PRs reported: 6
+  PRs reported under an older comparable review-round rule: 2
   PRs excluded, no review_rounds cell recorded: 5
   PRs excluded, more than one row with a review_rounds cell: 0
   PRs excluded, join confidence low: 1
-  PRs excluded, review-round rule other than the current one: 0
+  PRs excluded, review-round rule not comparable with the current one: 0
   PRs excluded, a round this checkout cannot price: 0
   PRs with no code-review round before merge: 2
   Code-review rounds removed as opened at or after merge: 3
@@ -2197,7 +2292,7 @@ The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir
   - A re-read after a compaction counts as a repeat.
   - A re-read after an edit of the same path counts as a repeat, and the re-read itself reads as never edited.
 
-**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Publish only from this repository's own checkout, because `--this-repo` takes its worktrees from the working directory's checkout. It reads the active config directory's `projects/`, plus that account's archived transcripts for a worktree re-created at its old path (see "Archived transcripts"). Any symlink under `projects/` is followed. Cite the command beside any figure. A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
+**Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account". Publish only from this repository's own checkout, because `--this-repo` takes its worktrees from the working directory's checkout. It reads the active config directory's `projects/`, plus that account's archived transcripts for each removed worktree the admission rule admits (see "Archived transcripts"). Any symlink under `projects/` is followed. Cite the command beside any figure. A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
 
 **When to reach for it.** Answer "how much of spend sits in large whole-file reads, and in which agent types", for example to re-check whether the cost reopens `docs/design-decisions/large-read-gate-declined.md`'s decision. A run that reports `sessions=0` measured nothing and does not count toward that re-check, for example when the run was under an account that does not hold this repository's transcripts. `read-cost` has no date filter. Its figures cover every in-scope transcript Claude Code still retains. Claude Code deletes transcripts after `cleanupPeriodDays`, default 30 days, so the reopen check's 1% test is evaluated on the corpus retained when the command runs. The section "Scoping to this repo: `--this-repo`" states what that scope leaves out. It scans every retained transcript for this repository's worktrees, prints nothing between the header and the report, and can take several minutes. Reach for `read-scope` instead for the Read-call census by `offset`/`limit` shape.
 
@@ -2245,7 +2340,7 @@ Sessions come from the working directory's repository, and skill names from the 
 
 The command refuses a top-level `--config-dir` (exit 2). It has no `--config-dir` flag of its own and does not consult `~/.claude/transcript-config-dirs`, a file that sits in the home directory whichever account is active. It reads the active config dir's `projects/` directory (`$CLAUDE_CONFIG_DIR` when set, else the default config dir) and its `review-narrative-ledger/` directory.
 
-**Scope.** `git worktree list` is called once. Its paths feed both the transcript scope, as project-directory slugs, and the ledger-file scope, as hashed file names, so the two halves cannot see different worktree sets. The reviewer-yield section reads a second, subagent-inclusive iterator over the same one root.
+**Scope.** `git worktree list` is called once. Its paths feed the transcript scope, as project-directory slugs, and the ledger-file scope, as hashed file names. The transcript scope admits what `--this-repo` admits (see "Scoping to this repo" above), including the project directories of removed worktrees. The ledger scope opens only files named for a listed path, so a removed worktree under `<main>/.claude/worktrees/` has its sessions scanned while its ledger file, if it still exists, is not opened. A removed worktree outside that directory is read by neither half. The reviewer-yield section reads a second, subagent-inclusive iterator over the same one root.
 
 **Populations.**
 - *Reviewer windows* are subagent transcripts whose sibling `.meta.json` `agentType` is a reviewer type (a `staff-` name, `ciso-reviewer`, `comment-discipline-reviewer` or `skill-fidelity-reviewer`) and whose first timestamped record falls inside the window. A record whose timestamp is missing or unparsable is not timestamped.
@@ -2360,7 +2455,8 @@ Those are the fields that `read-cost`'s scan, the request-id deduplication, roun
 
 **Known limits.**
 - Both halves of the scope rest on path identity, not repository identity. A live worktree path of this checkout that another repository's checkout occupied earlier, so that checkout's sessions and ledger files match as this repository's, ledger rows appended from this checkout about work elsewhere, a checkout of any repository whose path maps to the same project-directory slug as one of this checkout's worktrees, and a subagent file under an in-scope session, whatever repository the subagent worked in, are not excluded.
-- Only this checkout's live worktrees count. Sessions and ledger files of removed worktrees, and of other clones of the repository, are not included, and the sample is not a random sample of reviews.
+- The ledger half reads only this checkout's live worktrees' files. Ledger files of removed worktrees, and of other clones of the repository, are not read. The sample is not a random sample of reviews.
+- The transcript half also admits the over-inclusions under "Scoping to this repo" above: a repo cloned under `<main>/.claude/worktrees/` and a prefix lookalike.
 - A transcript older than `cleanupPeriodDays` (default 30 days) is gone, and `review-ledger.sh append` sweeps ledger files idle longer than 30 days, so a window older than that is incomplete.
 - `read-cost`'s limits apply to the weights and the turn counts.
 - Reviewer windows include plan-review dispatches, whose reads of code files stay in `code/other`, so the per-type rows do not isolate the review skill.
@@ -2373,7 +2469,7 @@ Those are the fields that `read-cost`'s scan, the request-id deduplication, roun
 
 **Publication.** Publishes under `docs/private-project-redaction.md` § "This repository, one account", with the ledger-file scope stated there. Publish only from this repository's own checkout. Cite the command beside any figure. A new figure from it still takes the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".
 
-**When to reach for it.** Answer "how often did reviewers' whole-file reads of large files come back partial or refused, and how much of reviewer spend went to `Read`", from transcripts and ledgers that are still retained. Run it over a window before and again over a window after any change to how reviewers read files, with the same window length, account and checkout, and compare the figures. A run with `reviewer_windows=0` measured nothing. A run that counts review-round windows and reads no ledger file points at a path-identity miss between this checkout's worktrees and the ledger file names, not at an empty ledger.
+**When to reach for it.** Answer "how often did reviewers' whole-file reads of large files come back partial or refused, and how much of reviewer spend went to `Read`", from transcripts and ledgers that are still retained. Run it over a window before and again over a window after any change to how reviewers read files, with the same window length, account and checkout, and compare the figures. A run with `reviewer_windows=0` measured nothing. A run that counts review-round windows and reads no ledger file points at a path-identity miss between this checkout's worktrees and the ledger file names, or at worktrees removed from under `<main>/.claude/worktrees/` (their sessions are scanned but their ledger files are never opened), not at an empty ledger.
 
 ---
 
@@ -2495,7 +2591,7 @@ This counter is meaningful only when `--agent` is `code-writer` (the default). `
 
 **Sample output.**
 ```
-AUTHOR OUTCOME SOURCES (this repo (N project dirs); 1 root)
+AUTHOR OUTCOME SOURCES (this repo (N project dirs: L live, U unlisted); 1 root)
 agent=code-writer  window=last 30d
 
 Dispatches in scope                                 20
@@ -2571,7 +2667,7 @@ Listing a branch `excluded` to clear a NOT RUN reason shrinks the sample, and th
 2. First run only:
    - Check the recorder is installed: run the `ls` check in `README.md` § "Updating after git pull" on `~/.claude/hooks/record-session-config-keys.sh`, and check that the log holds a row for a session started after the install.
    - Check that each listed account's `pr_cost_recording` key is opted in.
-   - Run the two deny lookups under "Deny reconciliation", and list every denied branch the note omits as `excluded` or `merged`.
+   - Run the deny lookup under "Deny reconciliation", and list every denied branch the note omits as `excluded` or `merged`.
    - Capture one post-recorder merged branch, and read its per-row line against what you know of that branch, because a file is never rebuilt.
 3. Run capture for each account after each sampled PR merges, key-off PRs included.
    - Capture each branch while its sessions are still inside `cleanupPeriodDays`, the Claude Code setting after which it deletes session transcripts. `docs/pr-cost.md` states its default as 30 days, so check the effective value in your own settings.
@@ -2609,16 +2705,13 @@ Listing a branch `excluded` to clear a NOT RUN reason shrinks the sample, and th
 
 Before any publish, capture checks the routing gate's denies on the account's root against the note, so a branch with a routing deny that the note omits cannot silently shrink an arm. Capture refuses the run for such a branch until the note lists it.
 
-**The deny lookups.** Run both in the owner's terminal outside any agent session, with the same top-level `--config-dir` given to capture. Each timeline prints a denial with its UTC timestamp and `branch=`. List every denial row whose `branch=` the note omits.
+**The deny lookup.** Run it in the owner's terminal outside any agent session, with the same top-level `--config-dir` given to capture. The timeline prints a denial with its UTC timestamp and `branch=`. List every denial row whose `branch=` the note omits.
 
 ```bash
 python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> review-trace --this-repo --deny-only
-python3 ~/.claude/scripts/transcript-analysis.py --config-dir <config-dir> review-trace --deny-only --projects='<main-project-slug>--claude-worktrees-*'
 ```
 
-`--this-repo` skips a removed worktree's project directory, which capture reads, so the second lookup covers it. `<main-project-slug>` is the main checkout's project directory name (see "Terms"). Attach the `--projects` value with `=`, because the slug starts with `-` and the parser reads a separate argument starting with `-` as an option.
-
-When capture's dropped-deny notice prints, run both lookups and list any routing-gate branch the note omits before running compute.
+When capture's dropped-deny notice prints, run the lookup and list any routing-gate branch the note omits before running compute.
 
 Reconciliation runs only in capture, because compute reads no transcript. Re-run capture last on every listed account, even when every row reads `already captured`, after the last sampled branch's sessions have ended.
 
@@ -2670,10 +2763,8 @@ No quantity the guard computes is published. `docs/private-project-redaction.md`
 - A round replayed into a second session file may form a second loop with the same overhead. Capture deduplicates denies across session files but not rounds, and whether a replay occurs is unverified.
 - Negative growth after a compaction is averaged at face value, and a loop's later turns run to the end of the session, across any compaction.
 - List every merged key-on branch in the note. Deny reconciliation sees only routing denies, so an unlisted key-on branch that left none shrinks its arm undetected.
-- Capture selects project directories by two name tests, so it can read sessions that are not this repo's.
-  - An equal name: a directory named for one of this repo's worktrees, as "Terms" defines the name. A sibling checkout whose path differs only in characters other than an ASCII letter or digit has that name. Every run the refusal lets through reads the sibling's sessions as this repo's, so the refusal does not keep them out.
-  - A name that begins with the main checkout's name and the worktrees infix. Besides an orphaned worktree's directory, it admits the sibling's linked worktrees, a foreign clone under the worktrees directory, and a session started in a subdirectory whose path the rule maps under that prefix.
-  - The refusal trusts the `git worktree list` output of the repo the run starts in. It resolves each listed path, so it accepts a checkout listed through a symlink, a case "Terms" names unconfirmed.
+- Capture reads the directories `--this-repo` admits, so the over-inclusions under "Scoping to this repo" apply to it. A foreign clone under the worktrees directory is read as this repo's, and so is a sibling checkout whose path differs only in characters other than an ASCII letter or digit, because the run's refusal does not keep either out.
+- The refusal trusts the `git worktree list` output of the repo the run starts in. It resolves each listed path, so it accepts a checkout listed through a symlink, a case "Terms" names unconfirmed.
 - The key-off carry figure leaves out later turns on a model priced by prompt length (`claude-haiku-5-5`), and the loop counts as degraded.
 - A capture written before `claude-haiku-5-5` was priced is affected only when it holds an overhead group for that model, which the pattern `"claude-haiku-5-5": {` finds. That group was skipped before and is priced now, so its degraded notice no longer prints and a sample's figures can move after upgrading, even where no turn crossed 100,000 tokens. Its turns over 100,000 prompt tokens price at the lower tier, so a PASSED or FAILED verdict can rest on that undercount.
   - Run the listing below in the owner's terminal outside any agent session, as "The captures directory" states.
@@ -2686,6 +2777,7 @@ No quantity the guard computes is published. `docs/private-project-redaction.md`
   - The listing runs once per account store the note's rows name.
   - Only a file modified before the upgrade can hold the undercount.
   - "The captures directory" above gives the delete and re-capture steps.
+- A capture file written by a checkout without "Detached-`HEAD` attribution" (under `cost`) was built without the rounds opened on `HEAD` that the block credits to a branch. Its loops can be grouped differently and its key states can differ, so its figures are not a lower bound. No field marks it, and only the file's modification time can show it. "The captures directory" above gives the delete and re-capture steps, and their condition that every session of the branch is inside `cleanupPeriodDays`.
 
 ### Retirement
 
@@ -2927,6 +3019,8 @@ It also carries a fixed notice in place of anything the config reader printed an
 
 The run file opens with the provenance line `# routing-study DO-NOT-PUBLISH revision=<n> origin=<host>/<repo>`, then a header of `logged` and the ledger's columns. `#` lines follow, holding every figure. The rows come last: this run's current rows for the repository, each its logged label (`on`, `off` or `none`), a tab and the ledger row. The `earliest_surviving_activity_at`, `review_rounds_absence` and `supersedes` cells of each row are empty. The study reads none of them.
 
+For each arm, the `#` lines include `# <arm> arm <set> PRs under an older review-round rule: <n>`. `<set>` is `comparable` once a look has closed, and counts that arm's comparable PRs in the look's sample. Before that it is `eligible`, and counts that arm's eligible PRs. A rule-2 row can lack rounds opened on `HEAD` that the current rule credits to the branch (see "Detached-`HEAD` attribution" under `cost`), so its rounds and cost can read low. A rule-2 PR whose only `code-review` rounds opened on `HEAD` drops out as `no code-review round before merge`.
+
 ### Handling
 
 Every run file and every copy gets the handling `docs/pr-cost.md` § "Combining exports" gives the files it covers. Every run departs from it in one way: its stdout and stderr reach the session that ran it, where that section sends them to a file the session never reads. The route under "Sending a file to the pooling machine" adds three more departures:
@@ -2946,14 +3040,14 @@ Every figure the run computes goes only to its run file, apart from three that r
 
 **Flags.**
 - `--this-repo` — required; there is no machine-wide or `--projects`-scoped mode
-- `--branches B1,B2,...` — required at runtime (refused with exit 2 when absent, not an argparse-level requirement); a corpus-wide count is never a legitimate PR-body figure. Attribution follows the "Pre-branch default-branch attribution" block under `cost`.
+- `--branches B1,B2,...` — required at runtime (refused with exit 2 when absent, not an argparse-level requirement); a corpus-wide count is never a legitimate PR-body figure. Attribution follows the "Pre-branch default-branch attribution" and "Detached-`HEAD` attribution" blocks under `cost`. Under `--this-repo` it also skips non-matching sessions unparsed, unless the filter lists `?`, as the `--branches` skip paragraphs under `cost` describe.
 
 Always scoped to the active account alone (`config_dir()/projects`), with no `--config-dir` flag of its own — a populated `~/.claude/transcript-config-dirs` contributes nothing here, unlike every other multi-root subcommand in this reference (see "Corpus scope: the declared-roots file" above).
 
 **Scope caveats.**
 - **Rounds are main-thread only; spawns are not.** A round reached only from inside a dispatched subagent is never counted, matching `review-round-cost`'s own main-thread-only round detection. A spawn made from inside a subagent's transcript is counted.
 - **A `review-orchestrator` dispatch is a `code-review` round.** A main-thread `review-orchestrator` dispatch counts as one `code-review` round. The dispatch itself is one spawn, and so is each agent it dispatches in turn. A halted or never-run dispatch still counts as a round, unless one of this repository's gates denied it: see the "Rounds that end before a ledger append" bullet under `docs/transcript-analysis.md` § "author-outcome".
-- **Two different branch-attribution models, deliberately.** Round counts use `review-round-cost`'s own carry-forward branch attribution (a round's opening record's `gitBranch`, carried forward when absent); spawn counts use `scope._attributed_branch`. Both apply the "Pre-branch default-branch attribution" block under `cost`, and they still differ only on a round opened on a record with no `gitBranch` of its own.
+- **Two different branch-attribution models, deliberately.** Round counts use `review-round-cost`'s own carry-forward branch attribution (the attributed main-thread branch of a round's opening record, carried forward when absent), except that `cost-counts --this-repo` adds the listed-worktree test of "Detached-`HEAD` attribution". Spawn counts use `scope._attributed_branch`. Both apply the "Pre-branch default-branch attribution" and "Detached-`HEAD` attribution" blocks under `cost`, and they can still differ, for example on a round opened on a record with no `gitBranch` of its own, or when the tag changes inside one request.
 - **The two tables render zero-count scope differently, deliberately.** The rounds table always prints all three `REVIEW_SKILLS` rows, zeros included, since a fixed three-row table of zeros is already the more explicit rendering of zero. The spawns table instead prints a `No subagent spawns found in scope.` sentence in place of a table when there is nothing to show, since an all-zero spawns table has no fixed row set to fall back on.
 - **Every disclosed row is re-checked against the allowlist just before it prints.** Each non-withheld agent-type label is asserted, immediately before its own print, to be a member of `_repo_tracked_agent_type_names()` — independent of the disclosure-partitioning check above — so a future regression to a direct, unpartitioned label reuse fails loudly here instead of silently disclosing an untracked `subagent_type`.
 - **A snapshot at render time.** Counts reflect this section's last render; a review round or subagent spawn that ran afterward is not included until the next `/pr-description` sync re-renders the block — the rounds caption states this explicitly, since a `ready-for-review` round routinely runs after the branch's last sync.
@@ -3026,7 +3120,7 @@ Counts recorded spawn calls in each session's main transcript and its subagent t
 - **`git` must be on `PATH`.** Without it the run exits 1 with `period-cost: git is not installed or not on PATH, so no directory's repository can be read -- no report written` and reads no transcript.
 - **Topology.** A fork checkout groups under the fork, and its PRs to the upstream repository are not in the fork's list, so that spend lands in the fork's Other row. A renamed repository whose checkouts carry the old and new URLs gives two groups. Resolution reads `origin` at report time, so a recorded path that now holds a different repository groups under its current occupant.
 
-**Branch attribution and its limit.** Each turn's branch comes from the attribution `cost` and the PR-body cost blocks use, unchanged: the recorded `gitBranch`, a subagent's dispatching session's branch, and a session's leading default-branch run credited to its first real branch.
+**Branch attribution and its limit.** Each turn's branch comes from the attribution `cost` and the PR-body cost blocks use: the recorded `gitBranch`, a subagent's dispatching session's branch, a session's leading default-branch run credited to its first real branch, and a `HEAD` turn placed by the "Detached-`HEAD` attribution" block under `cost`. `period-cost` does not apply the listed-worktree test that the PR-body blocks add for a `HEAD` turn.
 - Claude Code's recorded `gitBranch` can lag a move into a new worktree, while `cwd` follows at once. Spend in the new worktree before the recorded branch catches up counts toward the previous branch. That branch's PR row can include it and the new branch's row can miss it, as in their PR-body blocks.
 - When one worktree's recorded branch never catches up and a later worktree's does, a leading default-branch run can be credited to the later worktree's branch.
 - A stale branch carried into another repository's checkout can join that repository's PR of the same name, but spend never moves into another repository's group.
@@ -3122,7 +3216,7 @@ The tags, with the skill's action for each:
   - `network` — gh's login check or list call failed in a way this tool does not classify further, such as a timeout or a missing or unreachable repository. A re-run helps only after a transient failure.
   - `time budget` — the run's time budget ended first, so a re-run will likely repeat the same scan.
   - `host_mismatch` — gh's `GH_HOST` setting conflicts with the host. Re-run with `GH_HOST` unset.
-  - `unparseable` and `unexpected payload` — report it.
+  - `unparseable` (empty output included) and `unexpected payload` — report it.
   - A marked report is sendable for `rate_limit`, `network`, and `time budget`.
 - `PR LIST LIMIT` — each repository whose list reached the limit.
 - `OTHER BREAKDOWN` — per repository: each unlinked branch by its flattened name with its dollars (capped at 10), the default-branch figure, the moved-on figure, the unidentified-review start dates, and an unavailable repository's unjoined candidate spend. For Repository not determined: the unresolved-directory, not-checked-directory, and no-directory counts with their dollars.
@@ -3152,7 +3246,7 @@ The skill puts every re-run-or-continue notice to the engineer before any fence,
 
 **Run-time reads.** Transcripts under `<config-dir>/projects`, and the account's archived transcripts (see "Archived transcripts"); `git remote get-url origin` in each recorded directory; `gh auth status` per host other than github.com; and `gh pr list` per repository. The command reads `CLAUDE_CONFIG_DIR`, `HOME`, and `GIT_CEILING_DIRECTORIES`, and the clock. It writes nothing to disk.
 
-**How a PR's row differs from its PR-body block.** A PR's row matches its `pr-cost-section.sh` block when one period covers the whole PR, apart from these differences. The block has no date window and no review carve-out, while a review's spend here goes to its own `Rev` row rather than to a branch. The block reads the live worktrees of one checkout, while this report reads every recorded directory. And a session's leading default-branch spend whose successor directory did not resolve to the same repository stays in the first repository's Other row here. In a session filed above the repository, the block drops each record whose `cwd` is outside the repository's worktrees before it attributes branches, while this report keeps every record and groups a subagent by its dispatcher's `cwd`.
+**How a PR's row differs from its PR-body block.** A PR's row matches its `pr-cost-section.sh` block when one period covers the whole PR, apart from these differences. The block has no date window and no review carve-out, while a review's spend here goes to its own `Rev` row rather than to a branch. The block reads the directories `--this-repo` admits (see "Scoping to this repo" for the rule and its over-inclusions), while this report reads every recorded directory. The two differ for removed worktrees outside `<main>/.claude/worktrees/`, for sessions started in a subdirectory the block does not admit, and for a foreign clone or prefix lookalike that the block's scope admits. And a session's leading default-branch spend whose successor directory did not resolve to the same repository stays in the first repository's Other row here. In a session filed above the repository, the block drops each record whose `cwd` is outside the repository's worktrees before it attributes branches, while this report keeps every record and groups a subagent by its dispatcher's `cwd`. The block also credits a `HEAD` turn only when it ran at or under a listed worktree, and in a session filed above the repository it matches subagent records against in-repository main-thread records only (see "Detached-`HEAD` attribution" under `cost`).
 
 **Retention and cadence.** Claude Code deletes transcripts after `cleanupPeriodDays` (default 30 days), and spend in a deleted transcript that the branch-records archive does not hold cannot be recovered (see "Archived transcripts"; `period-cost` reads every archived project directory). If retention counts days from a transcript's last activity, the first day of a 31-day month can be gone by that month's last day at the default. For a complete monthly report, raise `cleanupPeriodDays` before the month starts, so it covers the period plus the days until the run. Raising it keeps every session transcript of the account on disk for longer, not only what this report reads. Two alternatives add no retention. One is to run on the period's final day, and the header then says partial. The other is to run per week and keep the figures in the engineer's own terminal. A single surviving live record from before the period silences COVERAGE WARNING, so no warning is not proof of complete coverage. Only the engineer changes the setting, never the agent.
 
@@ -3207,7 +3301,7 @@ _Computed locally at API list price — this is a compute estimate, not an invoi
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--since DATE` — inclusive start date (`YYYY-MM-DD`)
 
 **Sample output** (synthetic, illustrative counts only).
@@ -3316,7 +3410,7 @@ Field definitions:
 - `pct_spend_after_signal` — `dollars_after_signal / session_total_dollars`. `null` (JSON) / `None` (aggregate) when `session_total_dollars` is zero, avoiding a divide-by-zero rather than reporting a misleading 0%.
 - `exceeds_startup_burn_benchmark` — whether this row's own `dollars_after_signal` exceeds the startup-burn benchmark described below. `null`/`None` when the benchmark itself is unavailable.
 
-**Startup-burn benchmark.** Once per invocation, this subcommand resolves the same scope a second time (an independent scan, since the main pass's own `session_iter` is a consumed single-pass generator) and feeds it to `_compute_workstream_dollars` — the same "startup burn" instrument `workstream-cost` reports: a branch's non-first sessions' own first `until_first_n_turns` (default 5) main-thread turns, summed. The benchmark is the sum of every branch's `startup_burn_dollars` divided by the sum of every branch's non-first-session count: a session-count-weighted average, not an unweighted per-branch average (which would let a low-continuation branch skew the result). It is unavailable (`None`) when no branch in scope has a non-first session to sum, realistic only for a tiny or degenerate corpus. Every row's `exceeds_startup_burn_benchmark` compares that row's own `dollars_after_signal` against this one figure, which covers the same scope as the rows it judges. The benchmark follows the "Subagent attribution" and "Pre-branch default-branch attribution" blocks under `cost`; for the cutover and comparing runs across it, see `docs/pr-cost.md` § "Pre-branch and subagent attribution".
+**Startup-burn benchmark.** Once per invocation, this subcommand resolves the same scope a second time (an independent scan, since the main pass's own `session_iter` is a consumed single-pass generator) and feeds it to `_compute_workstream_dollars` — the same "startup burn" instrument `workstream-cost` reports: a branch's non-first sessions' own first `until_first_n_turns` (default 5) main-thread turns, summed. The benchmark is the sum of every branch's `startup_burn_dollars` divided by the sum of every branch's non-first-session count: a session-count-weighted average, not an unweighted per-branch average (which would let a low-continuation branch skew the result). It is unavailable (`None`) when no branch in scope has a non-first session to sum, realistic only for a tiny or degenerate corpus. Every row's `exceeds_startup_burn_benchmark` compares that row's own `dollars_after_signal` against this one figure, which covers the same scope as the rows it judges. The benchmark follows the "Subagent attribution", "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution" blocks under `cost`; for the cutover and comparing runs across it, see `docs/pr-cost.md` § "Pre-branch and subagent attribution".
 
 **Excerpt source-turn eligibility (curation cards only).** An excerpt is never sourced from a `tool_use` block, a `tool_result` block, or any user-type record, however unambiguous its content — only a main-thread assistant record's own `"text"` content blocks are excerpt-eligible. This closes the cross-turn leak vector: a pasted path, diff, stack trace, or credential that reached the agent via tool output or a user message can never become a published excerpt. It does not catch an assistant turn that paraphrases such content in its own words — a manual redaction read over the sampled set is still required before anything from `--sample`/`--no-redact` output ships anywhere public.
 
@@ -3332,7 +3426,7 @@ Field definitions:
 
 **Sample output (synthetic, illustrative counts only).**
 ```
-HANDOFF SIGNAL RESPONSE SOURCES (this repo (N project dirs); 1 root (~/.claude/transcript-config-dirs declared but contributed no additional root))
+HANDOFF SIGNAL RESPONSE SOURCES (this repo (N project dirs: L live, U unlisted); 1 root (~/.claude/transcript-config-dirs declared but contributed no additional root))
 
 ## Handoff signal response (1,850 signal(s) in scope)
 
@@ -3380,10 +3474,10 @@ inactive          1,240     93.6%            2.05
 ]
 ```
 
-**Instrument sanity check.** A wrongly-narrowed scan (a stray `--config-dir`, a missing `--this-repo`) reads identically to "no evidence exists," and the resolved-scope header is the only line that would catch it. Before trusting a census run's numbers, confirm both, against `--config-dir ~/.claude --this-repo`'s own header (`HANDOFF SIGNAL RESPONSE SOURCES (this repo (N project dirs); 1 root (...))`):
+**Instrument sanity check.** A wrongly-narrowed scan (a stray `--config-dir`, a missing `--this-repo`) reads identically to "no evidence exists," and the resolved-scope header is the only line that would catch it. Before trusting a census run's numbers, confirm both, against `--config-dir ~/.claude --this-repo`'s own header (`HANDOFF SIGNAL RESPONSE SOURCES (this repo (N project dirs: L live, U unlisted); 1 root (...))`):
 
 - Root count reads `1 root`, never `2 roots` or more — a multi-root run here means `--no-redact` is unavailable and every session-id label in a curation card is opaque.
-- Project-dir count (`N`) matches this repo's own worktree count in that account's `<config-dir>/projects/`.
+- Project-dir count (`N`) matches the directories under that account's `<config-dir>/projects/` that the admission rule in "Scoping to this repo" admits.
 
 **When to reach for it.** Run the census to get the corpus-wide conversion rate and post-signal spend distribution; run `--sample N --seed S --format md --no-redact` (single root only) to build a curation deck for a manual read of whether a rationalization pattern (step-count-for-cost substitution) actually recurred in the sampled excerpts — see `.claude/plans/handoff-nudge-rationalization-gap.md` for the classification rubric this deck feeds.
 
@@ -3454,7 +3548,7 @@ cache_miss_reason at boundary+1, for those sessions:
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 
 **Sample output.**
@@ -3497,7 +3591,7 @@ neither           2,167       1,762,987
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 - `--sample N` — maximum turns to emit (default: 30)
@@ -3541,7 +3635,7 @@ isSidechain turns are excluded. A streak resets on a mid-session `gitBranch` cha
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, instead of a machine-wide glob (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, instead of a machine-wide glob (see "Scoping to this repo" above)
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 
 **Sample output.**
@@ -3586,7 +3680,7 @@ Plain text, not JSON — unlike `audit-routing-samples`, this output is stamped 
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 - `--sample N` — maximum streaks to emit (default: 30)
@@ -3616,7 +3710,7 @@ DO NOT PUBLISH — this output contains real project names and session IDs.
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)
-- `--this-repo` — scope to this repo's own worktrees by identity, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
+- `--this-repo` — scope to this repo's worktree project dirs, in every declared account unless a top-level `--config-dir` names one (see "Scoping to this repo" above)
 - `--all-accounts` — read every account `~/.claude/transcript-config-dirs` declares, not the active account's alone. The output is not for publication (see "Corpus scope: the declared-roots file" above).
 - `--since Nd` — limit to the last N days (e.g. `35d`)
 - `--sample N` — maximum candidates to emit (default: 30)

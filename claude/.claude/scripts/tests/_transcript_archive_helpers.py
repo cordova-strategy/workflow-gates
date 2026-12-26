@@ -2,7 +2,7 @@
 
 Every value two test files must keep equal is spelled out here, never imported from the code under test:
 the refusal causes and exit codes, the doc pointer, the coverage sentences, the banner prefix, the
-removed-worktrees scope label and the head of the zero-match refusal.
+`--this-repo` scope label and the head of the zero-match refusal.
 The builders seed an archive through `_branch_records_helpers`, which owns the writer's layout and stamps.
 """
 from __future__ import annotations
@@ -75,8 +75,8 @@ def zero_match_refusal_head(command: str) -> str:
     return f"{command}: --this-repo matched zero project directories under --config-dir"
 
 
-def removed_worktrees_scope_label(project_dir_count: int) -> str:
-    return f"this repo, removed worktrees included ({project_dir_count} project dirs found)"
+def this_repo_scope_label(live: int, unlisted: int) -> str:
+    return f"this repo ({live + unlisted} project dirs: {live} live, {unlisted} unlisted)"
 
 
 def coverage_warning_text(date: str) -> str:

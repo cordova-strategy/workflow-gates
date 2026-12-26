@@ -47,16 +47,23 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
     and continuation "startup burn" (_compute_workstream_dollars), free
     across every account.
 
-    --check-pr-status additionally classifies every branch with no PR match
-    at all (neither merged nor closed-unmerged) by its last local-activity
-    age. A branch whose every turn carries an unparseable timestamp has no
+    --check-pr-status additionally lists, by last local-activity age, every
+    branch with no merged or closed PR, those whose only PR is still open
+    included. A branch whose every turn carries an unparseable timestamp has no
     last-activity age to sort by and is silently omitted from that listing.
     It pins one gh repo identity the same way pr-cost pins one
     (_resolve_pinned_gh_repo, from this invocation's own git remote).
-    --this-repo scopes the corpus side of that match to this repo's own
-    worktrees when the corpus spans more than one repo (see pr-cost's own
-    --this-repo caveat).
+    --check-pr-status needs --this-repo, which reads removed worktrees too.
     """
+    check_pr_status = bool(getattr(args, "check_pr_status", False))
+    if check_pr_status and not getattr(args, "this_repo", False):
+        print(
+            "workstream-cost: --check-pr-status needs --this-repo, because this check sends the branch names in scope"
+            " to this repository's GitHub host",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     roots = scope.resolve_scan_roots(args)
     session_iter, scope_label = scope._resolve_project_scope(
         args, "workstream-cost", include_subagents=True, roots=roots,
@@ -71,35 +78,31 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
     print(f"Branches: {len(workstream)}")
     _print_workstream_session_stats(workstream)
 
-    if not bool(getattr(args, "check_pr_status", False)):
+    if not check_pr_status:
         return
 
-    corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo()
-    if not gh_cli._gh_auth_preflight_ok(corpus_host):
-        print(
-            "workstream-cost: gh auth status failed -- run `gh auth login` before --check-pr-status",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo(subcommand="workstream-cost")
+    gh_cli._require_gh_auth_preflight(corpus_host, "workstream-cost", before="--check-pr-status")
     redact_ordinals = scope._redaction_ordinals(roots)
     pinned_repo, _repo_map = gh_cli._resolve_pinned_gh_repo(
-        corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()]
+        corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()], command_name="workstream-cost",
     )
-    merged_branches = {
-        pr["headRefName"] for pr in gh_cli._gh_discover_merged_prs(corpus_host, pinned_repo) if pr.get("headRefName")
-    }
-    closed_unmerged_branches = gh_cli._gh_discover_closed_unmerged_pr_branches(corpus_host, pinned_repo)
+    prs = gh_cli._gh_lookup_prs_by_branch(
+        corpus_host, pinned_repo, sorted(workstream), states=("MERGED", "CLOSED"), one_per_branch=True,
+        command_name="workstream-cost",
+    )
+    branches_with_a_pr = {pr["headRefName"] for pr in prs if pr.get("headRefName")}
 
     now_ts = datetime.now(UTC).timestamp()
     no_match_ages_days = sorted(
         (
             (now_ts - agg["last_activity_ts"]) / 86400
             for branch, agg in workstream.items()
-            if branch not in merged_branches and branch not in closed_unmerged_branches and agg["last_activity_ts"]
+            if branch not in branches_with_a_pr and agg["last_activity_ts"]
         ),
         reverse=True,
     )
-    print("\nBranches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:")
+    print("\nBranches with no merged or closed PR, by last-activity age (days), oldest first:")
     if not no_match_ages_days:
         print("  (none)")
     for age_days in no_match_ages_days:
@@ -111,16 +114,18 @@ def _add_workstream_cost_subparser(subparsers: argparse._SubParsersAction) -> No
         "workstream-cost",
         help=(
             "Per-branch session count and continuation startup-burn dollars -- a handoff-overhead"
-            " approximation from session/branch shape alone, no gh calls by default. --check-pr-status"
-            " additionally lists every zero-PR-match branch's last-activity age. Corpus-wide."
+            " approximation from session/branch shape alone, corpus-wide and with no gh calls by default."
+            " --check-pr-status, which needs --this-repo, additionally lists the last-activity age of every branch"
+            " with no merged or closed PR, those whose only PR is still open included."
         ),
     )
     scope._add_project_scope_args(p_workstream_cost)
     p_workstream_cost.add_argument(
         "--check-pr-status", action="store_true",
         help=(
-            "Also classify every branch by merged/closed-unmerged/no-PR-match via gh, pinned to this"
-            " invocation's own repo identity like pr-cost. Requires gh."
+            "Also check every branch for a merged or closed PR via gh, pinned to this invocation's own repo identity"
+            " like pr-cost, and list the ones with none, those whose only PR is still open included."
+            " Requires gh and --this-repo, and sends the branch names in scope to that repository's GitHub host."
         ),
     )
     p_workstream_cost.set_defaults(func=cmd_workstream_cost)
