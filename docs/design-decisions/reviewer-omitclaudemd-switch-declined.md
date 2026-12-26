@@ -28,7 +28,7 @@ The probes showed the mechanism is workable:
 ## Why it was declined
 
 1. **The saving is small.**
-   - The pricing module reads a cache hit at 0.05 of the input price for the Sonnet and Opus models this repo uses (`_CACHE_READ_MULTIPLIER_OVERRIDES` in `claude/.claude/scripts/transcript_analysis/pricing.py`).
+   - The pricing module reads a cache hit at 0.05 of the input price for Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6, and at 0.1 for a model with no override (`_CACHE_READ_MULTIPLIER_OVERRIDES` and `_CACHE_READ_MULTIPLIER` in `claude/.claude/scripts/transcript_analysis/pricing.py`).
    - Each subagent spawn also pays a cache write, so the half costs something once per spawn as well as on every later request. A subagent's cache prefix does not continue the main thread's or a sibling subagent's (`docs/transcript-analysis.md` § "cache-efficiency"). The same pricing module prices a cache write at 1.25 or 2 times the input price, depending on the cache lifetime (`_CACHE_WRITE_5M_MULTIPLIER` and `_CACHE_WRITE_1H_MULTIPLIER`).
    - Independent estimates put the switch's saving small next to a branch's total cost. After the startup calls the switch itself adds, the net is smaller. The figures stay private (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
 2. **It adds failure modes that give no signal.**
@@ -41,7 +41,7 @@ The probes showed the mechanism is workable:
 
 - **Trimming the `# Main session` half in place.** It reaches the main session, forks and every agent that loads the file, so each byte cut saves more than the same byte dropped by the switch. It needs its own plan. `cost-levers-considered.md` already names the always-loaded baseline as unsolved.
 - **A pre-compaction hook that re-reads Agent Core.** A subagent's own compaction does fire `PreCompact`, `PostCompact` and `SessionStart` with source `compact`, each carrying the subagent's `agent_id` (`docs/skill-part-loading-behavior.md` § "After a compaction"). Nobody tested whether a hook can put a preloaded skill back, and no such hook was built.
-- **Reviewers that persist across rounds.** Closed on 2026-09-06 on the gap between rounds; see the `reviewer-instance-continuation.md` section of [`cost-levers-considered.md`](../cost-levers-considered.md). A new proposal needs a new gap measurement.
+- **Reviewers that persist across rounds.** Closed on 2026-09-06; see the `reviewer-instance-continuation.md` section of [`cost-levers-considered.md`](../cost-levers-considered.md).
 - **An adherence benefit from a shorter file.** Nobody measured it, in either direction.
 
 ## Reopen condition
