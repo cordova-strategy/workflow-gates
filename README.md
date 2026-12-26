@@ -295,7 +295,7 @@ Configuration options spanning machine-local, project-local, and user-local sett
 
 `require-worktree-for-git-writes.sh` denies a non-read-only git operation (`commit`, `push`, `rebase`, `reset`, `merge`, `checkout`, etc.) whose working directory it reads as the main working tree. Read-only git commands (`status`, `log`, `diff`, `fetch`, `show`, `blame`, etc.) are allowed. `require-worktree-for-file-writes.sh` denies an `Edit`, `Write` or `MultiEdit` to a file in the main working tree of a repo where enforcement is on. It exempts a path under `~/.claude/` or `$CLAUDE_CONFIG_DIR`, because the harness and skills write their own files there.
 
-Enforcement is opt-in per repo, with a committed `.claude/worktree-required` sentinel, or per machine, with the `worktree_required` config key. The key is checked together with the legacy `~/.claude/worktree-required` location, so a value set there before `CLAUDE_CONFIG_DIR` adoption still turns enforcement on. [`docs/config-file.md`](docs/config-file.md) describes both.
+Enforcement is on in every repo by default, through the `worktree_required` config key's default of `true`. A committed `.claude/worktree-required` sentinel keeps it on whatever any opt-out says. [`docs/config-file.md`](docs/config-file.md) describes the key, [Turning enforcement off](#turning-enforcement-off) covers the ways out, and [Working inside a worktree](#working-inside-a-worktree) covers the untracked `.claude/worktrees/` directory that every enforced repo gains.
 
 The race it prevents: concurrent Claude Code sessions sharing a working tree can step on each other — one session's `git reset --hard`, `git stash`, or `git checkout` silently wipes another session's uncommitted edits. See [Claude Code issue #34327](https://github.com/anthropics/claude-code/issues/34327) for examples of this failure mode in the wild.
 
@@ -305,7 +305,9 @@ The hooks never take over or clear the lock Claude Code writes on an `isolation:
 
 A git write redirected by a shape the git hook does not read, such as `pushd`, `--git-dir`, a `GIT_DIR=` prefix or a `cd` after `then` or `do`, is judged in the wrong directory, so from a linked worktree it can reach the main working tree or another session's worktree without a deny. The git hook judges nothing when the session's working directory is not in a working tree where enforcement is on. Each hook's header lists its other known gaps under Known gaps, including git writes the git hook never judges.
 
-#### Activating enforcement on a repo
+#### Requiring enforcement for every contributor
+
+Committing the sentinel makes enforcement travel with the repo, so no contributor's opt-out or machine-level `false` turns it off there.
 
 The sentinel coexists with any existing `.claude/` content — `mkdir -p` is a no-op if the directory is already there, and the sentinel is an inert marker file alongside whatever project-level plans, `settings.local.json`, or untracked worktree dirs the repo already holds.
 
@@ -315,15 +317,18 @@ cd path/to/your/repo
 mkdir -p .claude
 cat > .claude/worktree-required <<'EOF'
 # Claude Code worktree enforcement marker.
-# Presence of this file activates ~/.claude/hooks/require-worktree-for-git-writes.sh.
+# Presence of this file keeps worktree enforcement on in this repo,
+# whatever any opt-out or machine-level false setting says.
 # See https://github.com/cordova-strategy/workflow-gates for details.
 EOF
 
 grep -qxF '.claude/worktrees/' .gitignore 2>/dev/null || echo '.claude/worktrees/' >> .gitignore
 
 git add .claude/worktree-required .gitignore
-git commit -m "Activate Claude Code worktree enforcement"
+git commit -m "Require Claude Code worktree enforcement for every contributor"
 ```
+
+Deleting `.claude/worktree-required` returns the repo to the machine-level `worktree_required` key, which is on by default.
 
 #### Working inside a worktree
 
@@ -341,27 +346,7 @@ The contributor `.venv` is gitignored and lives only in the main worktree root �
 
 Agent dispatches with `isolation: worktree` follow a separate rule, scoped to whether the agent's input or output touches the parent's working tree. See `claude/.claude/CLAUDE.md`'s Agent Briefing section for that rule. For PR-bound work that needs a meaningful branch name, create the worktree yourself first per the `branch-management` skill, then dispatch the agent into the new worktree.
 
-To opt out, delete `.claude/worktree-required`.
-
-#### Activate for all your repos (machine-level)
-
-`./install.sh` now offers this interactively on every run — the snippet below is the non-interactive/scripted alternative, not the only path.
-
-If you work across many repos and want enforcement everywhere without adding a marker to each, set the `worktree_required` config key:
-
-```bash
-~/.claude/scripts/config-set.sh worktree_required true
-```
-
-See [`docs/config-file.md`](docs/config-file.md) for the file's hand-edit contract. This activates enforcement for every git repo on your machine. Any repo that already has a committed `.claude/worktree-required` is unaffected (it was already enforcing). To exempt a specific repo from machine-level enforcement:
-
-```bash
-mkdir -p .claude && touch .claude/worktree-optout
-```
-
-The opt-out only modulates the machine-level default — it cannot exempt a repo whose committed `.claude/worktree-required` travels with the source.
-
-Machine-level enforcement produces an untracked `.claude/worktrees/` directory in *every* repo you open, not just ones you've configured — so pair it with a global git-excludes entry rather than relying on each repo's own (possibly absent) `.gitignore`. This is a permanent, machine-wide change (it applies to every repo you ever open, not just this one); to reverse it later, remove the appended line from the same file:
+Enforcement produces an untracked `.claude/worktrees/` directory in every repo you open, so pair it with a global git-excludes entry rather than relying on each repo's own (possibly absent) `.gitignore`. This is a permanent, machine-wide change (it applies to every repo you ever open, not just this one); to reverse it later, remove the appended line from the same file:
 
 ```bash
 f=$(git config --path --get core.excludesFile || echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore")
@@ -370,6 +355,35 @@ grep -qxF '**/.claude/worktrees/' "$f" 2>/dev/null || echo '**/.claude/worktrees
 ```
 
 Without this, a `git add -A` in a repo that never got the per-repo `.gitignore` line (see above) can sweep live worktrees into a commit.
+
+#### Turning enforcement off
+
+To exempt one repo, create `.claude/worktree-optout` in its working tree and add it to the exclude file git reports, which keeps it untracked because a committed opt-out exempts every collaborator:
+
+```bash
+mkdir -p .claude && touch .claude/worktree-optout
+f=$(git rev-parse --git-path info/exclude)
+mkdir -p "$(dirname "$f")"
+grep -qxF .claude/worktree-optout "$f" 2>/dev/null || echo .claude/worktree-optout >> "$f"
+```
+
+The engineer runs this snippet, because exempting a repo is the engineer's decision, and a repo where an unattended `claude -p` run writes in the main tree needs it. A git write aimed at another repository or at a directory with no repository, through a literal `cd` or `-C` target the git hook reads, is denied whether the session runs in the main tree or a linked worktree, and the way out is the opt-out in the working tree the session runs in, so a linked worktree needs its own (the Known gaps in the hook's header list the shapes it does not read). A new worktree holds only the repo's tracked files, so a repo whose build or tests need git-ignored files, such as dependency directories or local configuration, needs the per-repo opt-out.
+
+To turn enforcement off for every repo on the machine, the engineer sets the `worktree_required` config key to `false`, and an agent runs the command below only when the engineer's own message in this session asks for it (`docs/config-file.md` § "Writing a value"). The command below acts on the config dir the shell resolves, so an account with its own `CLAUDE_CONFIG_DIR` runs it in that account. `./install.sh` offers the same switch.
+
+```bash
+~/.claude/scripts/config-set.sh worktree_required false
+```
+
+See [`docs/config-file.md`](docs/config-file.md) for the file's hand-edit contract. A committed `.claude/worktree-required` overrides both the opt-out and the machine-wide switch.
+
+Where `worktree-ensure.sh` cannot make a worktree:
+
+- A repo with no remote, or whose remote holds no branch yet, such as one just created with `git init`, stops the script at `no-origin-head`, and the opt-out is the way out.
+- A repo whose `origin` remote holds a branch but was added without a clone needs `git fetch origin` and then `git remote set-head origin --auto`, which sets `origin/HEAD` and keeps enforcement.
+- For a branch checked out in the main tree, or a local branch with no worktree, the script's own output names the next step.
+
+When `$HOME` is itself a git work tree, git and file writes in its main tree are enforced, except file writes under `~/.claude/` or `$CLAUDE_CONFIG_DIR`. That main tree is every directory under `$HOME` outside a nested repo, so `git init` and `git clone` run from there are denied too. The engineer creates its opt-out, `$HOME/.claude/worktree-optout`. A `~/.claude/worktree-required` there is that repo's own sentinel, which the opt-out cannot override, so removing that file lets the opt-out take effect.
 
 ### Autonomous shipping
 
