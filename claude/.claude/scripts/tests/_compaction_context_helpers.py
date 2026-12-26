@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from .conftest import _compact_boundary_rec
+
 _SCRIPT = Path(__file__).parent.parent / "compaction-context.py"
 _spec = importlib.util.spec_from_file_location("compaction_context", _SCRIPT)
 compaction_context = importlib.util.module_from_spec(_spec)
@@ -173,7 +175,7 @@ def attachment_record(text="hook output") -> dict:
 
 
 def compact_boundary(*, automatic=False, preserved_uuids=()) -> dict:
-    rec = {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto" if automatic else "manual"}}
+    rec = {**_compact_boundary_rec(), "compactMetadata": {"trigger": "auto" if automatic else "manual"}}
     if automatic:
         rec["compactMetadata"]["preservedMessages"] = {"anchorUuid": "uuid-0", "uuids": list(preserved_uuids)}
     return rec
