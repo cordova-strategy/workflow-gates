@@ -74,9 +74,9 @@ class TestRefuseWiderScope:
 
 class TestScopeHeader:
     def test_header_is_titled_by_the_command_label(self):
-        assert publication_scope._scope_header("this repo (2 project dirs)", "reviewer-reads") == scope_header(
-            "reviewer-reads", "this repo (2 project dirs)",
-        )
+        assert publication_scope._scope_header(
+            "this repo (2 project dirs: 2 live, 0 unlisted)", "reviewer-reads",
+        ) == scope_header("reviewer-reads", "this repo (2 project dirs: 2 live, 0 unlisted)")
 
 
 class TestLedgerRepoHash:

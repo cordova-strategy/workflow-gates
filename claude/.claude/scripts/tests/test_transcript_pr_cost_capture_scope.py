@@ -322,7 +322,6 @@ class TestCaptureScopeOfARecordRun:
         assert row["earliest_surviving_activity_at"] == _IN_REPO_FIRST_TURN_ISO
         assert len(spy.scope_calls) == 2
         assert [call["this_repo"] for call in spy.scope_calls] == [True, True]
-        assert [call["include_removed_worktrees"] for call in spy.scope_calls] == [True, True]
         assert _empty_scope_line() not in capsys.readouterr().err
 
     @pytest.mark.parametrize("projects_glob", [

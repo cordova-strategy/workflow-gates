@@ -10,13 +10,12 @@ from pathlib import Path
 import pytest
 from helpers import isolate_transcript_archive
 
-# The signals `run_review_bench.main()` and `measure_subagent_model_resolution.main()` install handlers for.
 _TERMINATION_SIGNALS = (signal.SIGHUP, signal.SIGTERM)
 
 
 @pytest.fixture(autouse=True)
 def restore_process_wide_state():
-    """Both CLIs' `main()` set the termination-signal handlers, and
+    """A CLI's `main()` can set the termination-signal handlers, and
     `run_review_bench.main()` also sets the umask, for the whole process, so
     every test that calls one must leave both as it found them."""
     saved_handlers = {signum: signal.getsignal(signum) for signum in _TERMINATION_SIGNALS}
