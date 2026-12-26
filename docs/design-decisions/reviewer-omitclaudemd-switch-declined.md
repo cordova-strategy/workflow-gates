@@ -2,7 +2,7 @@
 
 *2026-12-25.*
 
-Every probe result in this record is a single run, relayed and not kept in this repo.
+Every probe result in this record is relayed and not kept in this repo.
 
 The ten reviewer agents (`ciso-reviewer`, `comment-discipline-reviewer`, `skill-fidelity-reviewer` and the seven `staff-*` agents) keep loading the whole of `claude/.claude/CLAUDE.md`. A design that set `omitClaudeMd: true` on them and preloaded a new `agent-core` skill was planned, probed and declined before any build. `test_no_agent_omits_the_global_claude_md` in `claude/.claude/hooks/tests/test_agent_roster.py` stays as it is.
 
@@ -31,11 +31,13 @@ The probes showed the mechanism is workable:
    - The pricing module reads a cache hit at 0.05 of the input price for Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6, and at 0.1 for a model with no override (`_CACHE_READ_MULTIPLIER_OVERRIDES` and `_CACHE_READ_MULTIPLIER` in `claude/.claude/scripts/transcript_analysis/pricing.py`).
    - Each subagent spawn also pays a cache write, so the half costs something once per spawn as well as on every later request. A subagent's cache prefix does not continue the main thread's or a sibling subagent's (`docs/transcript-analysis.md` § "cache-efficiency"). The same pricing module prices a cache write at 1.25 or 2 times the input price, depending on the cache lifetime (`_CACHE_WRITE_5M_MULTIPLIER` and `_CACHE_WRITE_1H_MULTIPLIER`).
    - Independent estimates put the switch's saving small next to a branch's total cost. After the startup calls the switch itself adds, the net is smaller. The figures stay private (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
-2. **It adds failure modes that give no signal.**
-   - A probe found that a `skills:` entry naming a missing skill is skipped with no error. That covers the missing case only. A disabled skill, a project setting that turns the skill off, and an open session across a `git pull` were never verified.
-   - One probe ran on Claude Code 2.1.330 with the auto-compaction threshold lowered to 10% of the window. In that probe, a subagent's own compaction dropped a skill preloaded through `skills:`, and nothing re-injected it. No run at the default threshold was made.
-   - The `ready-for-review` check catches a persistent loss, such as a missing skill, only at step 4, after the reviews it audits. It cannot catch a one-off compaction.
-3. **Not worth it.** In the engineer's words, "this now seems like it's not worth it at all".
+2. **Not worth it.** In the engineer's words, "this now seems like it's not worth it at all".
+
+The design also added risks:
+
+- A probe found that a `skills:` entry naming a missing skill is skipped with no error. That covers the missing case only. A disabled skill, a project setting that turns the skill off, and an open session across a `git pull` were never verified.
+- Two probe runs, one headless and one interactive, ran on Claude Code 2.1.330 with the auto-compaction threshold lowered to 10% of the window. In those runs, a subagent's own compaction dropped a skill preloaded through `skills:`, and nothing re-injected it. No run at the default threshold was made.
+- The `ready-for-review` check catches a persistent loss, such as a missing skill, only at step 4, after the reviews it audits. It cannot catch a one-off compaction.
 
 ## What was not pursued
 
@@ -46,7 +48,7 @@ The probes showed the mechanism is workable:
 
 ## Reopen condition
 
-A measured change: a Claude Code release that delivers a per-agent instruction include that survives a subagent's compaction and fails loudly when missing, or a measurement showing the half costs materially more than this one found.
+A measurement showing the switch's saving is not small next to a branch's total cost.
 
 ## Sources
 

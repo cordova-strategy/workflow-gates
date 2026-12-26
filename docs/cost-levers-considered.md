@@ -818,4 +818,4 @@ The fixture's own `pinned_commit` field names the exact commit to check out; the
 
 | Lever | Verdict | Measured reason |
 |---|---|---|
-| `omitClaudeMd: true` plus a preloaded `agent-core` skill on the ten reviewer agents | Declined | Independent estimates put the saving small next to a branch's total cost; the record covers the added loss risks and build size. See [`design-decisions/reviewer-omitclaudemd-switch-declined.md`](design-decisions/reviewer-omitclaudemd-switch-declined.md). |
+| `omitClaudeMd: true` plus a preloaded `agent-core` skill on the ten reviewer agents | Declined | Independent estimates put the saving small next to a branch's total cost. See [`design-decisions/reviewer-omitclaudemd-switch-declined.md`](design-decisions/reviewer-omitclaudemd-switch-declined.md). |
