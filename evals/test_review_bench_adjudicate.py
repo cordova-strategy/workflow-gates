@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import gc
 import json
 import os
 import re
@@ -999,9 +1000,18 @@ class TestAnswerFormatMatchingIsLinearTime:
     _QUOTE_FREE_TAIL_LINE_COUNT = 100_000
 
     def _timed(self, work):
-        started = time.perf_counter()
-        result = work()
-        assert time.perf_counter() - started < self._MAX_SECONDS
+        # A full collection in a large test process can use up much of the
+        # bound, so keep collection out of the timed region.
+        gc.collect()
+        collector_was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            started = time.perf_counter()
+            result = work()
+            assert time.perf_counter() - started < self._MAX_SECONDS
+        finally:
+            if collector_was_enabled:
+                gc.enable()
         return result
 
     @pytest.mark.parametrize("separator_char", ["-", ":", "–", "—"])
