@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import types
 from collections.abc import Iterable
 
 import pytest
-from helpers import CLAUDE_DIR, ready_for_review_run_record_name
+from helpers import CLAUDE_DIR, marker_sh_array, ready_for_review_run_record_name
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -79,13 +78,6 @@ def writable_directories_without_a_row_or_a_reason(listed: Iterable[str]) -> set
         *DIRECTORIES_NOT_DRIVEN,
     }
     return set(listed) - accounted
-
-
-def marker_script_array(name: str) -> list[str]:
-    text = (CLAUDE_DIR / "scripts" / "marker.sh").read_text()
-    match = re.search(rf"^{name}=\(([^)]*)\)", text, re.MULTILINE)
-    assert match, name
-    return match.group(1).split()
 
 
 class TestSandboxWritableDirs:
@@ -224,8 +216,8 @@ class TestSandboxWritableDirs:
         assert not (scene.config / "code-review-markers").exists()
 
     def test_every_marker_kind_and_listed_directory_has_a_row_or_a_stated_reason_it_has_none(self, world: World) -> None:
-        write_kinds = set(marker_script_array("WRITE_SKILLS"))
-        bypass_kinds = set(marker_script_array("ACTIVE_BYPASS_SKILLS"))
+        write_kinds = set(marker_sh_array("WRITE_SKILLS"))
+        bypass_kinds = set(marker_sh_array("ACTIVE_BYPASS_SKILLS"))
         assert write_kinds - set(DRIVEN_DIRECTORIES_BY_ROW) - set(WRITABLE_DIRS_NOT_DRIVEN) == set()
         assert bypass_kinds == set(ACTIVATE_DIRECTORIES)
         listed = world.adapter.SANDBOX_WRITABLE_DIRECTORIES

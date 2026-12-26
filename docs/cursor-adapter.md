@@ -179,6 +179,16 @@ After a `/handoff` or `/brief` write, the announce can name the shell route unde
 
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
+The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track-skill-part-reads.sh`, differ in these ways:
+
+- Credit is keyed by session id alone, so a call that carries `parent_agent_id` shares its parent's credit.
+- The recorder's compact arm is `pending-phase 5b`, so credit survives a compaction.
+- A ranged Read credits as whole, because the payload carries neither `offset` nor `limit`. This gap is accepted.
+- Once `code-review` has parts, a command of several hundred lines that mentions `marker.sh` or `review-ledger.sh` can run past the gate's deadline and be denied (Limitations, "The deadline"). Claude Code only delays it. Splitting the command, or writing the file with the file tool, gets past it. This limit is accepted.
+- Neither hook has been seen to receive a payload in a live host. On the one host observed, one session's diagnostic hook and log show how a payload is delivered on `beforeSubmitPrompt`, infer it for `sessionStart` and `preToolUse` (the gate's event), and do not establish it for `postToolUse` (the recorder's). `docs/skill-part-loading-behavior.md` § "How the host delivers a hook's payload" has the detail.
+- The import's copy of the gate allows every call, because it receives the tool name `Shell`. Cursor IDE 3.27.22 was observed sending that name, and the live code-review gate, which filters on `Bash` the same way, did not block there or under one Cursor CLI build. The payload an imported gate receives was not checked on 3.36.4. With no adapter installed, this gate therefore enforces nothing under Cursor.
+- The import's copy of the recorder writes credit under the payload's own `session_id`, in `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. A later Cursor build that translates the payload would make the gate's copy a second enforcing gate.
+
 ## Prerequisites
 
 - **Python:** the recorded python3 and the `python3` the hooks run both meet the toolkit's Python floor, which `README.md` § "Requirements" states.
@@ -432,7 +442,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 - **A here-document the shell cannot set up:** the shell can then skip the whole `{ ...; }` group, as macOS's `/bin/sh`, `/bin/bash` and `/bin/zsh` each did with a stand-in group whose redirect failed. The shim then does not run, and neither a deny document nor `{}` is printed.
   - A fail-closed entry then relies on `failClosed`, which denies its call (read from code, not run; see Recovery's "A deny with none of the adapter's text"). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
   - An informational entry's call proceeds with no log line.
-- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is the known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
+- **The deadline:** any gate whose work passes its entry's deadline, 10 s by default, is denied with the timeout outcome under Cursor, and a retry on the same input repeats the deny. Claude Code's default hook timeout is 600 s, as `docs/hooks.md` § "Gate deadlock recovery" states. `require-diff-size-prompt` is one known case, because its state read can take up to about 102 s, as the `_lib_diff_size_gate_state` comment in `claude/.claude/hooks/_lib.sh` states. The way out is your own terminal. Under the 10 s deadline, `announce-resume-command` can lose its announcement, giving none rather than the shell route, when its capped calls together run past that deadline, whether one of them is slow or several are. The written file's own §7/§7.5 `resume-context` command still applies.
 - **What `status` shows of a shim fault:**
   - A fault the shim's handler logs shows by class.
   - A missing or unparseable shim, an unusable python3, a signal death or an unwritable state dir leaves no log line on either tail.

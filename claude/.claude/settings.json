@@ -210,6 +210,15 @@
         ]
       },
       {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
+          }
+        ]
+      },
+      {
         "hooks": [
           {
             "type": "command",
@@ -457,6 +466,12 @@
             "command": "~/.claude/hooks/deny-network-installs.sh",
             "onFailure": "block",
             "statusMessage": "Checking network-install guard..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-skill-part-read.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking skill-part read gate..."
           }
         ]
       },
@@ -606,6 +621,10 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/consume-durable-continuity-file-on-read.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
           }
         ]
       },

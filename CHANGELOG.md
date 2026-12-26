@@ -6,6 +6,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new gate, `require-skill-part-read.sh`, waits for an agent to Read a skill's part files before it records a review round.** It denies `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, until the asking context has Read every file under `code-review/parts/`. `track-skill-part-reads.sh` records the Reads. `code-review` has no part file yet, so every command passes. See `docs/design-decisions/gated-skill-parts.md`.
+  - Restart running sessions after pulling, because a running session may keep its hook set.
+  - Cursor users run the adapter's `check` after pulling. When it reports the new registrations, quit Cursor, re-run `install` and relaunch.
 - **`post-crash-sessions --json --details` also reports each session's name, Remote Control id, branches, last work time and last exit at the prompt, plus the restart history on macOS.** The flag changes no classification rule and no `schema_version`. The `post-crash-sessions.py` entry in `docs/scripts.md` lists the fields.
   - A run without `--details` can now list more sessions, classify some differently, newly show a directory and git branch for an already listed session, and newly refuse:
     - The search for a transcript's first working directory no longer stops after a fixed number of records.
