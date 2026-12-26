@@ -92,46 +92,6 @@ jobs:
           gh --version
           sysctl -n hw.ncpu
 
-      # TEMPORARY, remove before merge: prints the call stack behind bash's CoreFoundation plist warning, before and after the parallel gate tests, then stops the job.
-      - name: Probe the bash plist warning
-        run: |
-          set -uo pipefail
-          marker="$RUNNER_TEMP/probe-start"
-          touch "$marker"
-          probe_launch() {
-            echo "== $1: two guard cases"
-            pytest claude/.claude/scripts/tests/test_cursor_adapter_generate.py -k 'TestLaunchGuard and missing-shim and bash' -n0 -q || true
-            echo "== $1: bash under lldb"
-            # Launches what the missing-shim fail-closed case launches. The time cap ends a debugger that cannot attach.
-            PYTHONPATH=claude/.claude/tests:claude/.claude/scripts timeout 120 python - <<'PY' || echo "status $?"
-          import os, subprocess, tempfile
-          from pathlib import Path
-          from tests.test_cursor_adapter_generate import LABELS, ODD_HOME_NAME, SHELLS, GuardWorld, load_adapter
-          scratch = Path(tempfile.mkdtemp())
-          os.environ["HOME"] = str(scratch / ODD_HOME_NAME)
-          world = GuardWorld(scratch, load_adapter())
-          (world.stow / "hook-shim.py").unlink()
-          command = world.entry(LABELS["fail-closed"]).entry["command"]
-          debugger = ["lldb", "--batch"]
-          for symbol in ("_CFPropertyListMissingSemicolon", "_CFPropertyListMissingSemicolonOrValue"):
-              debugger += ["-o", f"breakpoint set -n {symbol}"]
-          debugger += ["-o", "process launch -X false", "-o", "bt all", "--", SHELLS["bash"], "-c", command]
-          environment = {"HOME": str(world.home), "PATH": os.environ["PATH"]}
-          subprocess.run(debugger, input=b"{}", env=environment, cwd=scratch, check=False)
-          PY
-          }
-          probe_launch before
-          pytest claude/.claude/hooks/tests/ plugins/lovable-cloud/tests/ claude/.claude/scripts/tests/test_cursor_adapter_*.py \
-            --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor \
-            --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor \
-            --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs \
-            --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input \
-            -v -m "not timing" || true
-          probe_launch after
-          echo "== preference files changed since the probe started"
-          find "$HOME/Library/Preferences" /Library/Preferences -type f -newer "$marker" -print -exec plutil -lint {} \; 2>&1 || true
-          exit 1
-
       # The deselected tests require what the Ubuntu setup of tests.yml's `test-slice` job provides, and none runs a gate hook:
       # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
       # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.

@@ -17,6 +17,7 @@ import pytest
 from helpers import CLAUDE_DIR
 
 from ._cursor_gates_helpers import ATTRIBUTE_START_LABEL, ATTRIBUTE_STOP_LABEL
+from ._cursor_install_helpers import COMMAND_GROUP_OPENER
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -53,6 +54,12 @@ def shim_form_entries(adapter: types.ModuleType) -> list:
 
 
 class TestGeneratedEntries:
+    def test_every_command_opens_with_two_brace_groups(self, adapter: types.ModuleType) -> None:
+        """On macOS 15, Homebrew bash writes a CoreFoundation plist warning to stderr for a `-c` script opening `{ out=$(`."""
+        commands = [item.entry["command"] for item in all_entries(adapter)]
+        assert commands
+        assert [command for command in commands if not command.startswith(COMMAND_GROUP_OPENER + "{ ")] == []
+
     def test_generation_is_byte_deterministic_across_hash_seeds(self, tmp_path: Path) -> None:
         # Each seed gets its own process, because one interpreter hashes every string the same way throughout.
         outputs = [
