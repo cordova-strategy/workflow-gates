@@ -148,16 +148,6 @@ def _vetted_origin_identity_from_url(url: str) -> tuple[str, str] | None:
     return m.group("host").lower(), owner_repo.lower()
 
 
-# The list `git rev-parse --local-env-vars` prints. Left in the environment they would point `git -C <directory>`
-# at the exporter's repository instead of the one under <directory>.
-_GIT_REPOSITORY_LOCAL_ENV_VARS = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-)
-
-
 def _origin_identity_at(directory: object) -> tuple[str, str] | None:
     """Case-folded (host, owner/name) of the `origin` remote of the repository containing `directory`, or None
     when `directory` is not an absolute path, is in no repository, the repository has no origin, git fails or times
@@ -177,7 +167,7 @@ def _origin_identity_at(directory: object) -> tuple[str, str] | None:
         return None
     env = {
         name: value for name, value in os.environ.items()
-        if name not in _GIT_REPOSITORY_LOCAL_ENV_VARS and name not in _GH_TOKEN_ENV_VARS
+        if name not in redaction.GIT_LOCAL_ENV_VARS and name not in _GH_TOKEN_ENV_VARS
     }
     home = os.environ.get("HOME", "")
     if home and ":" not in home and os.path.isabs(home):
