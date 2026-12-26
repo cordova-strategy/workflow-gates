@@ -32,7 +32,7 @@
 ["claude-skills/skills/tests/test_ready_for_review_skill.py"]
 ceiling = 1028
 verdict = "split pending"
-seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewFixLoopRule`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
+seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewOverviewRunList`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
 
 ["claude-skills/skills/tests/test_trigger_detector.py"]
 ceiling = 1377
@@ -314,7 +314,7 @@ verdict = "split pending"
 seam = "Test-class families by migration concern: migration matrix (`TestMigrationMatrixStateFileAbsent`, `TestMigrationMatrixStateFilePresentKeyRowPresent`), rerun safety (`TestHandEditSurvivesRerun`, `TestDoubleInvocationIdempotency`), delete prompt (`TestDeleteConfirmationPrompt`), enforcement-critical import (`TestTTYInvarianceOfEnforcementCriticalImport`, `TestEnforcementCriticalDirectionAwareImport`), failure isolation and validation (`TestPerKeyFailureIsolation`, `TestSchemaRowValidation`)"
 
 ["claude/.claude/scripts/tests/test_plan_push_preflight.py"]
-ceiling = 1787
+ceiling = 1779
 verdict = "split pending"
 seam = "Test-class families by check: URL parsing and checks (`TestRawUrlCheck`, `TestParsePushUrl`, `TestRemoteUrlVariants`), host rule and allowlists (`TestGhHostRule`, `TestAllowlists`), argv guard (`TestReadOnlyGitArgvGuard`), output (`TestOutputSplitting`, `TestSanitizerAndLine`)"
 

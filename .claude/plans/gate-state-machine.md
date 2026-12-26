@@ -435,10 +435,11 @@ Effects and limits:
 90. In a repository with no GitHub remote, `gh pr view` fails with an error other than `no pull requests found`. Its wording is not confirmed, and no text in this plan relies on it. If this is wrong, step 7 counts the draft there and writes a marker that releases nothing. [unverified] anchors: row84
 91. `claude/.claude/scripts/tests/conftest.py` joins this plan's Critical files, for a shared constant naming the test submodule. The quote answers a question asking whether this PR may edit that file, which the plan had listed only for reuse. [engineer-verified: "Yes, edit conftest.py (Recommended)"] anchors: root
 92. `code-file-size-exceptions.toml` joins this plan's Critical files, for the size limits of `conftest.py` and `test_ready_for_review_skill.py`. The quote answers a question asking whether to drop row 91's constant or raise the limit for `conftest.py`. The lower limit for the skill test is the value the size check prints. [engineer-verified: "Raise the limit"] anchors: root
+93. `claude/.claude/scripts/tests/test_plan_push_preflight.py` joins this plan's Critical files, to replace its copy of the process-environment helper with `mock.patch.dict` and lower its size limit in `code-file-size-exceptions.toml`. The quote answers a question asking whether to do that instead of adding a shared helper. [engineer-verified: "Use patch.dict (Recommended)"] anchors: root
 
 ## Critical files
 
-Added after approval, by rows 91 and 92: `claude/.claude/scripts/tests/conftest.py` and `code-file-size-exceptions.toml`.
+Added after approval, by rows 91 to 93: `claude/.claude/scripts/tests/conftest.py`, `code-file-size-exceptions.toml` and `claude/.claude/scripts/tests/test_plan_push_preflight.py`.
 
 Follow, do not reinvent: the `REASON: <code>: <sentence>` line and the exit statuses 0, 1, 2 and 3 of `pr-create-preflight.py`, and `config_dir()` from `_config_dir.py`. In the tests, reuse `_clean_env` and `_INHERITED_GIT_VARIABLES` from the scripts tests' `conftest.py`, and follow `claude/.claude/hooks/tests/test_marker_worktree_keying.py` for the run key.
 

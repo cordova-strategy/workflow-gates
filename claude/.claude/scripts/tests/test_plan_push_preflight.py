@@ -17,6 +17,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -343,15 +344,6 @@ _BASELINE_UNKNOWN_FACTS = [
     "FACT: Default-branch check: did not run, so refs/heads/" + BRANCH + " may be the remote's default branch",
     "FACT: Commits since the baseline: unknown, and may be the branch's whole history",
 ]
-
-
-def _install_process_env(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> None:
-    """Makes os.environ equal `env` for a by-import run of main(), keeping pytest's own bookkeeping variables."""
-    for key in set(os.environ) - set(env):
-        if not key.startswith("PYTEST_"):
-            monkeypatch.delenv(key)
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
 
 
 def _completed(stdout: str, returncode: int = 0) -> subprocess.CompletedProcess:
@@ -784,10 +776,10 @@ def test_internal_error_prints_only_the_exception_type_and_leaks_no_url(
         return real_run(argv, env)
 
     monkeypatch.setattr(preflight, "_run", run_that_fails_on_the_default_branch_read)
-    _install_process_env(monkeypatch, scenario.env)
     monkeypatch.chdir(scenario.repo)
 
-    status = preflight.main([PLAN_PATH])
+    with mock.patch.dict(os.environ, scenario.env, clear=True):
+        status = preflight.main([PLAN_PATH])
 
     captured = capsysbinary.readouterr()
     assert status == 1
@@ -820,10 +812,10 @@ def test_a_urlsplit_value_error_carrying_the_netloc_leaks_nothing_onto_stdout(
 
     scenario.set_push_url("https://user:" + SECRET_TOKEN + "@github.com/owner/repo.git")
     monkeypatch.setattr(preflight.urllib.parse, "urlsplit", urlsplit_that_echoes_the_netloc)
-    _install_process_env(monkeypatch, scenario.env)
     monkeypatch.chdir(scenario.repo)
 
-    status = preflight.main([PLAN_PATH])
+    with mock.patch.dict(os.environ, scenario.env, clear=True):
+        status = preflight.main([PLAN_PATH])
 
     captured = capsysbinary.readouterr()
     assert status == 0

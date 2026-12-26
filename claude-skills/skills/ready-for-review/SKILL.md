@@ -142,7 +142,7 @@ With a PR open, launch the CI watch now (see "CI watch (out-of-band)" below), wh
   - Short of full execution, only these are complete: `no-executable-code`, `no-commands`, `cache-hit`, `no-skills`, `in-sync`, and `drafted` if `gh pr view --json state`, run now, shows no open PR.
   - On any `gh` error but `no pull requests found`, retry once, then withhold.
   - With no PR open, step 5 also needs a reported `BODY_FILE:` path to an existing, non-empty file.
-- After any `gh` check, directly before the write, `next` does not print `STATE: record`.
+- `next`, run after any `gh` check, just before writing, does not print `STATE: record`.
 - A dispatched subagent never writes this marker; it reports to its caller.
 - The user asked you to present findings without finishing the gate.
 - The branch has no PR and no remote tracking (nothing to gate).

@@ -918,7 +918,7 @@ _PINNED_COMPLETION_MARKER_CLOSED_COMPLETE_OUTCOMES_CLAUSE = (
     "`BODY_FILE:` path to an existing, non-empty file."
 )
 _PINNED_COMPLETION_MARKER_NOT_AT_RECORD_CLAUSE = (
-    f"After any `gh` check, directly before the write, `{_run_script.Command.NEXT}` does not print "
+    f"- `{_run_script.Command.NEXT}`, run after any `gh` check, just before writing, does not print "
     f"`{_run_script.OutputKey.STATE}: {_run_script.State.RECORD}`."
 )
 _PINNED_COMPLETION_MARKER_SUBAGENT_CLAUSE = (

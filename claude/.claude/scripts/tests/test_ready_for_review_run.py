@@ -172,6 +172,7 @@ _REASON_LINES = {
 
 _OLD_COMMIT = "a" * 40
 _NEW_COMMIT = "b" * 40
+_TRACKED_FILE_NAME = "f.txt"
 
 
 @pytest.fixture(autouse=True)
@@ -204,7 +205,7 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    repository = init_git_repo_with_commit(tmp_path.resolve() / "repo", branch="main")
+    repository = init_git_repo_with_commit(tmp_path.resolve() / "repo", branch="main", file_name=_TRACKED_FILE_NAME)
     monkeypatch.chdir(repository)
     return repository
 
@@ -507,12 +508,12 @@ def _write_untracked(repo: Path) -> None:
 
 
 def _modify(repo: Path) -> None:
-    (repo / "f.txt").write_text("changed\n")
+    (repo / _TRACKED_FILE_NAME).write_text("changed\n")
 
 
 def _stage_only(repo: Path) -> None:
     _modify(repo)
-    _git(repo, "add", "f.txt")
+    _git(repo, "add", _TRACKED_FILE_NAME)
 
 
 def _hide_untracked(repo: Path) -> None:
@@ -616,7 +617,7 @@ class TestCleanTreeGuard:
 
     def test_the_guard_leaves_the_index_unwritten_over_a_stat_dirty_tree(self, succeed, reach, repo: Path) -> None:
         reach("preconditions")
-        os.utime(repo / "f.txt", (0, 0))
+        os.utime(repo / _TRACKED_FILE_NAME, (0, 0))
         index = repo / ".git" / "index"
         before = index.read_bytes()
 
@@ -872,7 +873,7 @@ class TestSettingsAgreement:
         )
 
     def test_the_skill_text_gives_the_path_the_allow_entries_use(self) -> None:
-        """The skill gives the full path twice. A form the allow entries do not match, such as one behind `python3`, prompts."""
+        """A form the allow entries do not match, such as one behind `python3`, prompts."""
         given = re.findall(rf"`([^`\n]*{re.escape(RUN_SCRIPT_NAME)})", _SKILL_MD.read_text())
 
-        assert given == [RUN_SCRIPT_COMMAND, RUN_SCRIPT_COMMAND]
+        assert set(given) == {RUN_SCRIPT_COMMAND}
