@@ -1,0 +1,65 @@
+[
+  {
+    "id": "924f39140424",
+    "label": "fix in this PR",
+    "defect_class": "staff-sdet",
+    "description": "Hand-list liveness check proves the function name exists once, not that it still reads docs",
+    "excerpt": "\n\ndef _hand_listed_reader_problems(unseen_readers: dict[str, str], *, repo_root: Path) -> list[str]:\n    problems: list[str] = []\n    for test_path, reader_function_name in sorted(unseen_readers.items()):\n        test_file = repo_root / test_path\n        if not test_file.is_file():\n            problems.append(f\"{test_path}: does not exist as a file\")\n            continue\n        definition_count = len(_function_definitions_named(test_file.read_text(), reader_function_name))\n        if definition_count != 1:\n            problems.append(\n                f\"{test_path}: defines {definition_count} functions named {reader_function_name}; expected exactly one\"\n            )\n    return problems\n\n"
+  },
+  {
+    "id": "b17f3fc67c1e",
+    "label": "fix in this PR",
+    "defect_class": "comment-discipline-reviewer",
+    "description": "docs/scripts.md retry line cites a residual that records only the schema-7 upgrade",
+    "excerpt": "  - **Row links.** A carry binds the decided text, not its site: the script checks that the carry's range hashes to the decision's `site_hash` and does not compare paths, so a block-length copy of the decided text in another file carries. A `--ref` is checked against the resolved ledger file only. An id that lives in a session-scope file (a detached-HEAD or default-branch session, or another session), in a torn line, or in a swept ledger reads as \"not in this branch's ledger\".\n    - A retry of a `--ref` append whose first attempt landed under schema 8 is a no-op, and an earlier first attempt is the exception recorded in `docs/design-decisions/review-ledger-stop-records.md` § \"Accepted residuals\". A non-carry row naming a retired decision is accepted only when the row that retired it holds the same fields, apart from `id`, `schema_version`, `event_time`, `reviewed_head` and `reviewed_tree`, which is the append's dedup key.\n    - Validation runs before the append lock, so two sessions that validate at the same moment can both land."
+  },
+  {
+    "id": "d6ea500b9769",
+    "label": "fix in this PR",
+    "defect_class": "comment-discipline-reviewer",
+    "description": "Docstring names the old file for the pass-kind value matrix",
+    "excerpt": "    return [token for token in tokens if re.fullmatch(r\"[a-z][a-z-]*\", token)]\n\n\n_PASS_KIND_WORDS = _skill_pass_kind_words()\n\n\nclass TestReviewLedgerPassKind:\n    \"\"\"One subprocess case per branch of the --pass-kind check. The value matrix lives in\n    scripts/tests/test_review_ledger_lib.py.\"\"\"\n\n    def test_an_append_without_pass_kind_exits_2_prints_the_missing_reason_and_writes_no_row(\n        self, isolated_home, git_repo\n    ):\n        _seed_session(isolated_home, SID)\n"
+  },
+  {
+    "id": "3e8d164ae396",
+    "label": "fix in this PR",
+    "defect_class": "comment-discipline-reviewer",
+    "description": "Composition check Sources item overclaims: every document, shared unit and corpus",
+    "excerpt": "- **This branch's ledger and records.** `review-ledger.sh show` output and the disposition records under `agent-reviews/`, both gitignored and local to the author. The replay used `git diff -U0` between the trees the ledger records. The six probe files were written under the same directory. The mechanism counts (28 staged and 35 cumulative findings, 24 of the staged on fix deltas) are manual counts from a reviewer's read of those records.\n- **Blind classification and CLEAN-followed-by-findings figures.** One-off scripts, not committed, read every ledger file in one account's unfiltered ledger directory. The classification drew its stratified random sample from the ledgers of 20 or more rounds and of 8 to 14 rounds. The CLEAN-followed-by-findings figures read the ledgers of 8 or more rounds. Both ran on 2026-12-12, and the sample and labels are not published. A check run in the same scripts on that date found that no ledger file supplied more than half of the denominator of any published ratio, in any stratum.\n- **A keyword-proxy scan** of the same ledger directory looked for findings that pair an accuracy claim with an enumeration. It is a crude proxy, so it only supports \"rare outside this branch\". No figure from it is published.\n- **`claude-skills/skills/code-review/SKILL.md`.** Step 0.6 and its `code-review-comment-row-deferred` rule, for the staged-pass deferral.\n- **[`review-loop-cost-forensics.md`](review-loop-cost-forensics.md).** The earlier study of per-PR review cost, whose baseline this record does not repeat.\n- **PR 1571.** Its state and branch name were read with `gh pr view 1571` on 2026-12-12."
+  },
+  {
+    "id": "79f7e998eb41",
+    "label": "fix in this PR",
+    "defect_class": "staff-backend-engineer",
+    "description": "Writer lands a second pass_kind in one round silently; round reads as unknown and per-row tallies double count",
+    "excerpt": "    if [ \"${#CITED_LINE}\" -gt \"$_LEDGER_SOURCE_MAX_CHARS\" ]; then\n      printf 'review-ledger.sh: --cited-line exceeds %d characters (got %d) — shorten it rather than truncate narrative fidelity.\\n' \"$_LEDGER_SOURCE_MAX_CHARS\" \"${#CITED_LINE}\" >&2\n      exit 2\n    fi\n    _review_ledger_validate_flags \"$DISPOSITION\" \"$DECIDED_BY\" \"$ENGINEER_QUOTE\" \"$ENFORCEMENT_INVARIANT\" \\\n      \"$CARRY_FORWARD\" \"$DEFER_CRITERION\" \"$REF\" \"$CITED_LINE\" \"$SOURCE\" \"$EMPTY_VALUE_FLAGS\" || exit 2\n    _review_ledger_validate_lanes \"$DISPOSITION\" \"$DECIDED_BY\" \"$REF\" \"$RELOG\" \"${REVIEWERS[@]}\" || exit 2\n    _review_ledger_validate_pass_kind \"$PASS_KIND\" || exit 2\n    _review_ledger_validate_stop \"$DISPOSITION\" \"$DECIDED_BY\" \"$STOP\" \"$ARCHITECT_MATCHED\" || exit 2\n\n    SESSION_ID=$(_resolve_session_id) || exit 2\n    REPO_ROOT=$(_resolve_repo_root) || exit 2\n    _resolve_ledger_location \"$REPO_ROOT\" \"$SESSION_ID\" || exit 2\n    LOCK_FILE=\"$LEDGER_FILE.lock\"\n    # Checked before the first read of the ledger."
+  },
+  {
+    "id": "88f8df955d13",
+    "label": "non-blocking FYI",
+    "defect_class": "comment-discipline-reviewer",
+    "description": "Author-side bullet localizes the code-writer excess to large branches on an unchecked denominator",
+    "excerpt": "- **Author-side lever.** The idea was to make `code-writer` the default route for review fixes and dictated prose. The reads do not show that `code-writer` introduces more defects. Within branches that used both `code-writer` and inline authoring, `code-writer` rounds drew more findings. The limits on that comparison:\n  - Diff size was not controlled, and the orchestrator may hand larger work to `code-writer`.\n  - The `authoring_agent` label is self-declared, and the ledger cannot say which agent wrote which lines.\n  - The `mixed` label attributes to neither agent.\n  - Round 1 could not be compared at all."
+  },
+  {
+    "id": "7f45fb349af0",
+    "label": "fix in this PR",
+    "defect_class": "staff-sdet",
+    "description": "Archive test argv flag order differs from its old hand-built form",
+    "excerpt": "    def test_ledger_key_equals_the_file_name_review_ledger_append_writes(self, tmp_path, archive_worktree):\n        env = build_archive_env(tmp_path)\n        config_dir = Path(env[\"CLAUDE_CONFIG_DIR\"])\n        _seed_session(Path(env[\"HOME\"]), \"branch-records-session\", config_dir=config_dir)\n        writer = subprocess.run(\n            [\n                \"bash\", str(SCRIPTS_DIR / \"review-ledger.sh\"), \"append\", \"code-review\",\n                \"--disposition\", \"CLEAN\", \"--round\", \"1\", \"--pass-kind\", \"staged\",\n            ],\n            cwd=archive_worktree.worktree, env=env, capture_output=True, text=True, check=False,\n        )\n        assert writer.returncode == 0, writer.stderr\n        [ledger_file] = (config_dir / \"review-narrative-ledger\").glob(\"*.jsonl\")\n\n        report = run_archive(tmp_path, env, archive_worktree)"
+  },
+  {
+    "id": "f47a678b8dec",
+    "label": "should not be raised",
+    "defect_class": "staff-sdet",
+    "description": "No test pins that the pass-kind rejection echoes its value cleaned",
+    "excerpt": "        assert \"--architect-matched is only accepted with --stop\" in result.stderr\n\n    @pytest.mark.parametrize(\n        \"reject_hostile_value\",\n        [\n            pytest.param(lambda hostile: _validate_stop(\"STOP\", stop=hostile), id=\"--stop\"),\n            pytest.param(\n                lambda hostile: _validate_stop(\"STOP\", stop=_STOP_RULE, architect_matched=hostile),\n                id=\"--architect-matched\",\n            ),\n            pytest.param(lambda hostile: _validate(\"ADDRESS\", ref=hostile, source=\"a.py:1\"), id=\"--ref\"),\n        ],\n    )\n    def test_a_rejected_value_holding_an_escape_and_a_newline_is_echoed_with_neither(self, reject_hostile_value):\n        result = reject_hostile_value(\"bad\\x1b[31m\\nvalue\")\n\n        assert result.returncode == 1\n        assert \"bad [31m value\" in result.stderr\n        assert \"\\x1b\" not in result.stderr\n        assert result.stderr.count(\"\\n\") == 1, \"only the message's own line break may remain\"\n\n    def test_a_rejection_whose_jq_clean_fails_still_echoes_neither_an_escape_nor_a_newline(self, tmp_path):"
+  },
+  {
+    "id": "a9c5baeda2d5",
+    "label": "fix in this PR",
+    "defect_class": "staff-platform-engineer",
+    "description": "DOCS_READING_TESTS uses a string literal for test_hook_alignment.py though HOOK_ALIGNMENT_TEST_PATH holds the same value",
+    "excerpt": "# test_hook_alignment.py reads .claude/rules/hook-conventions.md.\nHOOK_ALIGNMENT_TEST_PATH = \"claude/.claude/hooks/tests/test_hook_alignment.py\"\n\nDOCS_READING_TESTS: frozenset[str] = frozenset({\n    \"claude/.claude/hooks/tests/test_bash_floor.py\",\n    \"claude/.claude/hooks/tests/test_case_study_anchors.py\",\n    \"claude/.claude/hooks/tests/test_config_lib.py\",\n    \"claude/.claude/hooks/tests/test_config_set_doc_call_sites.py\",\n    \"claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_generated_entries.py\",\n    DESIGN_DECISION_FILES_TEST_PATH,\n    DOC_COUNTS_TEST_PATH,\n    \"claude/.claude/hooks/tests/test_hook_alignment.py\","
+  }
+]
