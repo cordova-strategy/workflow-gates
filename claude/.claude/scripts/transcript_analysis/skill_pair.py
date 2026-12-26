@@ -2,8 +2,8 @@
 skill fires in sessions where a leader skill fired on the main thread, and its
 subparser registration.
 
-Imports corpus, pricing, and scope by module (attribute access, not by name) --
-see scope.py's own top-of-file comment for why.
+Imports branch_attribution, corpus, pricing, and scope by module (attribute
+access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import fnmatch
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from transcript_analysis import corpus, pricing, scope
+from transcript_analysis import branch_attribution, corpus, pricing, scope
 
 
 def cmd_skill_pair(args: argparse.Namespace) -> None:
@@ -48,14 +48,17 @@ def cmd_skill_pair(args: argparse.Namespace) -> None:
         leader_first_ts: float | None = None
         has_main_follower = False
         has_sidechain_follower = False
-        branch_context = scope._session_branch_context(records) if branch_filter else None
+        branch_context = branch_attribution._session_branch_context(records) if branch_filter else None
 
         for rec in records:
             if rec.get("type") != "assistant":
                 continue
             if bool(rec.get("isSidechain")):
                 corpus_sidechain_turns += 1
-            if branch_context is not None and (scope._attributed_branch(rec, branch_context) or "") not in branch_filter:
+            if (
+                branch_context is not None
+                and (branch_attribution._attributed_branch(rec, branch_context) or "") not in branch_filter
+            ):
                 continue
             is_sidechain = bool(rec.get("isSidechain"))
             for block in ((rec.get("message") or {}).get("content") or []):

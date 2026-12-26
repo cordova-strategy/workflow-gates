@@ -9,15 +9,15 @@ shapes: the `Skill` tool_use, the `/slash` tag, and an `Agent`/`Task` spawn of
 an agent type in _ROUND_OPEN_AGENT_SKILLS. It attributes each round's dollars
 recursively, via corpus._index_subagent_dispatches' toolUseId join.
 
-Imports corpus, cwd_scope, denials, pricing, redaction, render, scope, and session_pricing by
-module (attribute access, not by name) — see scope.py's own top-of-file comment for why.
+Imports branch_attribution, corpus, cwd_scope, denials, pricing, redaction, render, scope, and session_pricing
+by module (attribute access, not by name) — see scope.py's own top-of-file comment for why.
 
 This module never imports cost.py. A round's own branch is the opening
-record's scope._main_thread_branch, carried forward when absent, then passed
-through scope._attribute_carried_branch so a session's leading default-branch
+record's branch_attribution._main_thread_branch, carried forward when absent, then passed
+through branch_attribution._attribute_carried_branch so a session's leading default-branch
 records count toward the first branch it enters. A main-thread
 round-opening record is never a worktree-agent-* sidechain record, so
-the sidechain timeline step in scope._attributed_branch is never needed for
+the sidechain timeline step in branch_attribution._attributed_branch is never needed for
 a round's own branch key (see docs/transcript-analysis-architecture.md).
 """
 from __future__ import annotations
@@ -38,6 +38,7 @@ from typing import NamedTuple
 from _config_dir import declared_roots_file_is_overridden
 from transcript_analysis import (
     archived_sessions,
+    branch_attribution,
     corpus,
     cwd_scope,
     denials,
@@ -282,12 +283,12 @@ def _session_record_branches(
     """Per-record branch attribution for one session, computed once before
     pricing.
 
-    Pass 1 carries forward the last scope._main_thread_branch of a
-    non-sidechain record at every index, mirroring scope._session_branch_index's
+    Pass 1 carries forward the last branch_attribution._main_thread_branch of a
+    non-sidechain record at every index, mirroring branch_attribution._session_branch_index's
     main-thread-only timeline. A sidechain record's own gitBranch can be an
     isolation:"worktree" dispatch's ephemeral worktree-agent-* branch, not this
     session's real one, so it is read but never becomes the carried value.
-    Each index's carried value then goes through scope._attribute_carried_branch,
+    Each index's carried value then goes through branch_attribution._attribute_carried_branch,
     which credits the session's leading default-branch records to the first
     branch the session enters, by that index's own record timestamp.
 
@@ -298,15 +299,15 @@ def _session_record_branches(
     changes mid-window. Windows are disjoint and in index order, so this
     never writes one index twice.
     """
-    branch_context = scope._session_branch_context(records, ancestor_scope, transcript_path)
+    branch_context = branch_attribution._session_branch_context(records, ancestor_scope, transcript_path)
     branches: list[str] = [""] * len(records)
     last_branch = ""
     for idx, rec in enumerate(records):
         if not rec.get("isSidechain"):
-            branch = scope._main_thread_branch(rec, branch_context)
+            branch = branch_attribution._main_thread_branch(rec, branch_context)
             if branch:
                 last_branch = branch
-        branches[idx] = scope._attribute_carried_branch(last_branch, rec, branch_context) or ""
+        branches[idx] = branch_attribution._attribute_carried_branch(last_branch, rec, branch_context) or ""
     for open_idx, window_end, _skill in windows:
         window_branch = branches[open_idx]
         for idx in range(open_idx, window_end):
@@ -536,7 +537,7 @@ def compute_review_round_costs(
     formula this branch total feeds.
 
     A round's branch is keyed (root_idx, branch). branch is the round's own
-    opening record's scope._main_thread_branch, carried forward from the last non-empty
+    opening record's branch_attribution._main_thread_branch, carried forward from the last non-empty
     main-thread value when absent and credited to the first branch the
     session enters when it is a leading default-branch record
     (_session_record_branches), and every record inside that round's

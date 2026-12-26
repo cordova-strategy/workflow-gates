@@ -2,15 +2,15 @@
 turns by model family with project and session counts and date range, and its
 subparser registration.
 
-Imports corpus, redaction, render, and scope by module (attribute access, not by
-name) -- see scope.py's own top-of-file comment for why.
+Imports branch_attribution, corpus, redaction, render, and scope by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict
 
-from transcript_analysis import corpus, redaction, render, scope
+from transcript_analysis import branch_attribution, corpus, redaction, render, scope
 
 
 def cmd_buckets(args: argparse.Namespace) -> None:
@@ -31,9 +31,9 @@ def cmd_buckets(args: argparse.Namespace) -> None:
         file_branches: dict[str, dict] = defaultdict(
             lambda: {"opus": 0, "sonnet": 0, "haiku": 0, "other": 0, "ts_min": float("inf"), "ts_max": float("-inf")}
         )
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         for rec in records:
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if not branch or (branch_filter and branch not in branch_filter):
                 continue
             ts = corpus._parse_ts(rec.get("timestamp"))

@@ -14,8 +14,9 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-# Each branch a session's main thread recorded, mapped to its home, with every `scope._branch_never_joins_a_pr` name
-# left out. The home is the first absolute `cwd` the branch was recorded in, or None when no record of it carries one.
+# Each branch a session's main thread recorded, mapped to its home, with every
+# `branch_attribution._branch_never_joins_a_pr` name left out. The home is the first absolute `cwd` the branch was
+# recorded in, or None when no record of it carries one.
 BranchHomes = dict[str, str | None]
 
 

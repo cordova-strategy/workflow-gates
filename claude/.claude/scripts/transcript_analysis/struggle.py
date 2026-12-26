@@ -2,15 +2,15 @@
 STRUGGLE_PHRASES by the preceding model family, the STRUGGLE_PHRASES lexicon
 user_input.py and friction_count.py also read, and its subparser registration.
 
-Imports render and scope by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports branch_attribution, render, and scope by module (attribute access, not by
+name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict
 
-from transcript_analysis import render, scope
+from transcript_analysis import branch_attribution, render, scope
 
 STRUGGLE_PHRASES: list[str] = [
     # attested in transcripts
@@ -55,9 +55,9 @@ def cmd_struggle(args: argparse.Namespace) -> None:
 
     for _jsonl, records in session_iter:
         last_fam: dict[str, str] = {}
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         for rec in records:
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if not branch or (branch_filter and branch not in branch_filter):
                 continue
             if bool(rec.get("isSidechain")):

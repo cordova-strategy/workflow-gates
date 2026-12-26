@@ -1,13 +1,14 @@
-"""scope.py's detached-HEAD step: which main-thread `HEAD` records count toward a branch
+"""branch_attribution.py's detached-HEAD step: which main-thread `HEAD` records count toward a branch
 (docs/transcript-analysis.md, "Detached-HEAD attribution").
 
 Every record carries an absolute `cwd` unless its case is about a missing one. Paths are synthetic text, so no
 directory has to exist.
 """
 import itertools
+from pathlib import Path
 
 import pytest
-from transcript_analysis import scope
+from transcript_analysis import branch_attribution
 
 from ._ancestor_session_helpers import ancestor_scope_for, assistant_turn_with_cwd
 
@@ -27,8 +28,8 @@ def _turn(branch: str, minute: int | None, cwd: str | None = _BRANCH_WORKTREE, *
 
 
 def _branches(records: list[dict], **context_arguments) -> list[str | None]:
-    context = scope._session_branch_context(records, **context_arguments)
-    return [scope._attributed_branch(rec, context) for rec in records]
+    context = branch_attribution._session_branch_context(records, **context_arguments)
+    return [branch_attribution._attributed_branch(rec, context) for rec in records]
 
 
 def _recorded_in_order(tags: list[str]) -> list[dict]:
@@ -426,3 +427,21 @@ class TestThePrCostBlocksRepositoryLimit:
             _turn(_BRANCH, 4, _OTHER_REPO, sidechain=True),
         ]
         assert _branches(records, ancestor_scope=ancestor_scope_for([_REPO])) == [_BRANCH, "HEAD", _BRANCH, _BRANCH]
+
+    def test_the_homes_kept_for_a_transcript_replace_those_read_from_its_kept_records(self):
+        """The reader dropped the other branch's record, so the kept records alone name only one branch."""
+        kept_records = [_turn(_BRANCH, 2, _REPO), _turn("HEAD", 3, _REPO)]
+        transcript_path = Path("/w/session.jsonl")
+        ancestor_scope = ancestor_scope_for([_REPO])
+        ancestor_scope.branch_homes_by_transcript[transcript_path] = {_OTHER_BRANCH: _OTHER_REPO, _BRANCH: _REPO}
+
+        assert _branches(kept_records, ancestor_scope=ancestor_scope) == [_BRANCH, _BRANCH]
+        assert _branches(kept_records, ancestor_scope=ancestor_scope, transcript_path=transcript_path) == [
+            _BRANCH, "HEAD",
+        ]
+
+        ancestor_scope.branch_homes_by_transcript[transcript_path] = {_BRANCH: _OTHER_REPO}
+
+        assert _branches(kept_records, ancestor_scope=ancestor_scope, transcript_path=transcript_path) == [
+            _BRANCH, "HEAD",
+        ]

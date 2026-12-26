@@ -45,6 +45,7 @@ import _config
 from transcript_analysis import (
     archived_sessions,
     author_outcome,
+    branch_attribution,
     corpus,
     denials,
     input_checks,
@@ -507,7 +508,7 @@ def _parse_note(text: str) -> list[_NoteRow]:
             raise _NoteRefusal(line_no, "unknown branch value")
         if status not in _NOTE_STATUSES:
             raise _NoteRefusal(line_no, _UNKNOWN_STATUS_REASON)
-        if branch in scope._DEFAULT_BRANCH_CANDIDATES:
+        if branch in branch_attribution._DEFAULT_BRANCH_CANDIDATES:
             raise _NoteRefusal(line_no, "the branch is a default-branch name")
         if branch in seen_branches:
             raise _NoteRefusal(line_no, "the branch is listed twice")
@@ -1288,7 +1289,7 @@ def _reconcile_denies(
         and row.line_no in built_line_nos
     }
     denied_branches = {deny.branch for deny in denies}
-    if any(not deny.branch or deny.branch in scope._DEFAULT_BRANCH_CANDIDATES for deny in denies):
+    if any(not deny.branch or deny.branch in branch_attribution._DEFAULT_BRANCH_CANDIDATES for deny in denies):
         notices.append(f"{_COMMAND}: a routing deny on an empty or default-branch name cannot belong to a sampled branch")
 
     unlisted_branches: dict[str, float | None] = {}
@@ -1297,7 +1298,11 @@ def _reconcile_denies(
     for deny, deny_state in zip(denies, deny_routing_states, strict=True):
         row = rows_by_branch.get(deny.branch)
         if row is None:
-            if deny.branch and deny.branch not in scope._DEFAULT_BRANCH_CANDIDATES and deny.branch not in unlisted_branches:
+            if (
+                deny.branch
+                and deny.branch not in branch_attribution._DEFAULT_BRANCH_CANDIDATES
+                and deny.branch not in unlisted_branches
+            ):
                 unlisted_branches[deny.branch] = _earliest_ts(d.ts for d in denies if d.branch == deny.branch)
             continue
         if row.resolved_config_dir != account_config_dir or row.status != _STATUS_MERGED:

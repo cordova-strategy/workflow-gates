@@ -4,9 +4,9 @@ the public-PR-body review-round and spawn counts of cmd_cost_counts, which
 share the _UNKNOWN_SUBAGENT_TYPE fallback and the agent-type disclosure
 allowlist.
 
-Imports corpus, cwd_scope, pricing, redaction, render, review_rounds, and scope by
-module (attribute access, not by name) -- see scope.py's own top-of-file
-comment for why.
+Imports branch_attribution, corpus, cwd_scope, pricing, redaction, render,
+review_rounds, and scope by module (attribute access, not by name) -- see
+scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import corpus, cwd_scope, pricing, redaction, render, review_rounds, scope
+from transcript_analysis import branch_attribution, corpus, cwd_scope, pricing, redaction, render, review_rounds, scope
 
 # subagent-mix's model-mix table bucket for a dispatch whose meta.json carries
 # no "model" key at all (no explicit model was requested).
@@ -64,7 +64,7 @@ def cmd_subagent_mix(args: argparse.Namespace) -> None:
     gitBranch never reaches this table.
     A leading default-branch dispatch prints under its session's pre-branch
     successor.
-    scope._pre_branch_run takes that successor from the first non-candidate
+    branch_attribution._pre_branch_run takes that successor from the first non-candidate
     main-thread entry of any record type, after skipping HEAD and worktree-agent-*.
     The raw label is therefore justified for a successor recorded by any
     main-thread record type.
@@ -179,11 +179,11 @@ def cmd_subagent_mix(args: argparse.Namespace) -> None:
         session_data: dict[str, dict] = defaultdict(
             lambda: {"spawns": defaultdict(int), "skills": defaultdict(int)}
         )
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         for rec in records:
             if rec.get("type") != "assistant" or bool(rec.get("isSidechain")):
                 continue
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if not branch or (branch_filter and branch not in branch_filter):
                 continue
             if since_ts is not None:
@@ -340,7 +340,7 @@ def _spawn_counts_by_agent_type(
     Counts the dispatches in a session's main transcript and its
     subagent transcripts, including one made from inside another agent's
     transcript (an isSidechain record).
-    branch_filter matches the branch scope._attributed_branch attributes, so
+    branch_filter matches the branch branch_attribution._attributed_branch attributes, so
     a session's leading default-branch dispatches count toward the first
     branch it enters, as in review_rounds' carry-forward attribution.
 
@@ -351,11 +351,11 @@ def _spawn_counts_by_agent_type(
     # Counted per tool_use block with no id dedup. Assumes tool_use ids
     # are not repeated across a session's transcript files.
     for jsonl, records in session_iter:
-        branch_context = scope._session_branch_context(records, ancestor_scope, jsonl)
+        branch_context = branch_attribution._session_branch_context(records, ancestor_scope, jsonl)
         for rec in records:
             if rec.get("type") != "assistant":
                 continue
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch_filter is not None and branch not in branch_filter:
                 continue
             for block in (rec.get("message") or {}).get("content") or []:

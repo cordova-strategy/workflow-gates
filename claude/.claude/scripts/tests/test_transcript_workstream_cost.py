@@ -160,7 +160,7 @@ class TestComputeWorkstreamDollars:
     def test_worktree_agent_session_rolls_up_to_its_real_branch(self, fake_projects):
         """A worktree-agent-* labelled subagent record's dollars fold into
         the branch active in its own session at dispatch time -- the same
-        timeline scope._attributed_branch already gives pr-cost, reused here
+        timeline branch_attribution._attributed_branch already gives pr-cost, reused here
         via _compute_pr_cost_branch_totals -- rather than creating a
         separate "worktree-agent-*" branch entry."""
         session_id = "sess-carry"

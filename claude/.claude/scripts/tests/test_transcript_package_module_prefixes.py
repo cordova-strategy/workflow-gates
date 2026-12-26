@@ -71,6 +71,11 @@ PRODUCTION_MODULES = (
     "archived_sessions.py",
     "orchestrator_spawns.py",
     "cwd_scope.py",
+    "branch_attribution.py",
+    "cost.py",
+    "pr_cost.py",
+    "review_rounds.py",
+    "review_trace.py",
 )
 TEST_FILES = (
     "test_transcript_cost_ledger.py",
@@ -171,7 +176,8 @@ TEST_FILES = (
     "test_transcript_scope_scan.py",
     "test_transcript_scope_worktree_admission.py",
     "test_transcript_analysis_branch_prefilter.py",
-    "test_transcript_scope_head_attribution.py",
+    "test_transcript_branch_attribution.py",
+    "test_transcript_branch_attribution_detached_head.py",
     "test_transcript_scope_absolute_projects.py",
     "test_transcript_publication_scope.py",
     "test_transcript_ledger_dispositions.py",

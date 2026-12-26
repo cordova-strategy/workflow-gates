@@ -1,15 +1,15 @@
 """The duration command: cmd_duration, each branch's span, active, and idle minutes
 and activity-burst count, and its subparser registration.
 
-Imports corpus and scope by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports branch_attribution, corpus, and scope by module (attribute access, not by
+name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict
 
-from transcript_analysis import corpus, scope
+from transcript_analysis import branch_attribution, corpus, scope
 
 
 def cmd_duration(args: argparse.Namespace) -> None:
@@ -28,9 +28,9 @@ def cmd_duration(args: argparse.Namespace) -> None:
     branch_timestamps: dict[str, list[float]] = defaultdict(list)
 
     for _jsonl, records in session_iter:
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         for rec in records:
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if not branch or (branch_filter and branch not in branch_filter):
                 continue
             ts = corpus._parse_ts(rec.get("timestamp"))

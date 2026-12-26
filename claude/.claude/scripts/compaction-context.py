@@ -26,7 +26,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import render, review_rounds, scope, user_input
+from transcript_analysis import branch_attribution, render, review_rounds, user_input
 
 BLOCK_CHAR_CAP = 9_000
 PROMPT_LIMIT = 5
@@ -148,13 +148,13 @@ def _checkout_root(cwd: str) -> Path | None:
 def _plan_path(thread: Sequence[dict]) -> str | None:
     """The absolute plan path under the checkout root for the last record carrying gitBranch and cwd, when the file exists."""
     for rec in reversed(thread):
-        branch = scope._branch_tag(rec)
+        branch = branch_attribution._branch_tag(rec)
         cwd = rec.get("cwd")
         if branch is not None and isinstance(cwd, str) and cwd:
             break
     else:
         return None
-    if branch == scope._DETACHED_HEAD_BRANCH:
+    if branch == branch_attribution._DETACHED_HEAD_BRANCH:
         return None
     slug = branch.rsplit("/", 1)[-1]
     # A filesystem probe that fails on a stale cwd costs the plan line, not the block, and a cwd past MAX_CWD_LENGTH is

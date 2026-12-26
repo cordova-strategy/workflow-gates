@@ -2095,7 +2095,7 @@ class TestCostBranchFilter:
         """Extends test_null_git_branch_record_counted_unfiltered_excluded_under_branch_filter:
         a null-gitBranch record excluded under --branches main renders under
         this codebase's existing "?" sentinel for an unresolved branch (see
-        scope._attributed_branch's None-return docstring), not silently merged into
+        branch_attribution._attributed_branch's None-return docstring), not silently merged into
         another row."""
         no_branch_rec = _priced("claude-sonnet-5", input=1_000_000)
         no_branch_rec["gitBranch"] = None
@@ -3750,7 +3750,7 @@ class TestMalformedUsageBanner:
 class TestCostWorktreeAgentBranchCarryForward:
     """A worktree-agent-* subagent record's branch is resolved against its
     own session's main-thread branch timeline, not excluded and not taken
-    literally — see scope._session_branch_index and scope._attributed_branch."""
+    literally — see branch_attribution._session_branch_index and branch_attribution._attributed_branch."""
 
     def test_worktree_agent_record_folds_into_branch_active_at_dispatch_time(self, fake_projects, capsys):
         """(a): a main-thread record on the requested branch, followed (later
