@@ -72,27 +72,32 @@ _PR_COST_TEST_FILE_RE = re.compile(
 _GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
 
-def _gh_pr_view_enrichment(corpus_host: str, pinned_repo: str, pr_number: int) -> tuple[dict | None, str]:
-    """Per-PR enrichment call: commits/reviews/files, none of which
-    `gh pr list` returns. Returns (payload, pr_cost_ledger._PR_COST_STATUS_OK) on success,
-    else (None, degraded) with degraded one of gh_cli._gh_call_with_backoff's own
-    status strings -- the caller folds gh_cli._GH_CALL_DEGRADED_AUTH and
-    gh_cli._GH_CALL_DEGRADED_HOST_MISMATCH into pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-    before either reaches a ledger row's status column. `--repo` is
-    host-qualified (see gh_cli._gh_host_qualified_repo) so a GHE-pinned repo is
-    queried on its own host rather than on api.github.com.
+def _gh_pr_view_enrichment(corpus_host: str, pinned_repo: str, pr_number: int) -> dict:
+    """Per-PR enrichment call: commits/reviews/files, none of which the branch
+    lookup asks for. `--repo` is host-qualified (see
+    gh_cli._gh_host_qualified_repo) so a GHE-pinned repo is queried on its own
+    host rather than on api.github.com.
     """
+    fields = ("commits", "reviews", "files")
     argv = [
         "gh", "pr", "view", str(pr_number),
-        "--repo", gh_cli._gh_host_qualified_repo(corpus_host, pinned_repo), "--json", "commits,reviews,files",
+        "--repo", gh_cli._gh_host_qualified_repo(corpus_host, pinned_repo), "--json", ",".join(fields),
     ]
-    proc, degraded = gh_cli._gh_call_with_backoff(argv, label=f"pr view {pr_number}")
+    proc, degraded = gh_cli._gh_call_with_backoff(argv, label=f"pr view {pr_number}", max_attempts=1)
     if degraded:
-        return None, degraded
+        gh_cli._pr_cost_abort_on_gh_failure(f"gh pr view for PR #{pr_number}", doc_pointer="see docs/pr-cost.md")
     try:
-        return json.loads(proc.stdout or "{}"), pr_cost_ledger._PR_COST_STATUS_OK
+        payload = json.loads(proc.stdout or "")
     except json.JSONDecodeError:
-        return None, pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
+        payload = None
+    if not isinstance(payload, dict) or not all(isinstance(payload.get(field), list) for field in fields):
+        print(
+            f"pr-cost: gh pr view for PR #{pr_number} returned no usable reply (not a JSON object with a list for"
+            " each of commits, reviews and files) -- the run stopped; see docs/pr-cost.md",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return payload
 
 
 def _local_git_object_exists_batch(shas: Sequence[str]) -> set[str]:
@@ -160,18 +165,28 @@ def _direct_headref_matches(branch: str, merged_prs: Sequence[dict]) -> list[dic
 
 
 def _require_well_formed_merged_prs(merged_prs: object) -> None:
-    """Exits 1, as gh_cli's unparseable-JSON exit does, because discovery has no per-row result to degrade into."""
     if not isinstance(merged_prs, list) or not all(
         isinstance(pr, dict) and input_checks.is_integer(pr.get("number")) and isinstance(pr.get("headRefName"), str)
-        and isinstance(pr.get("mergedAt"), str) and isinstance(pr.get("isCrossRepository"), bool) for pr in merged_prs
+        and isinstance(pr.get("mergedAt"), str) and isinstance(pr.get("isCrossRepository"), bool)
+        and all(input_checks.is_integer(pr.get(size)) for size in ("additions", "deletions", "changedFiles"))
+        for pr in merged_prs
     ):
         print(
-            "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with an"
-            " integer number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing"
-            " to join any PR; update gh, and report it if it repeats (see docs/pr-cost.md)",
+            "pr-cost: GitHub's reply holds merged PRs this checkout cannot join (not a list of objects, each with an"
+            " integer number, a string headRefName, a string mergedAt, a boolean isCrossRepository and integer"
+            " additions, deletions and changedFiles) -- the run stopped; report it if it repeats (see docs/pr-cost.md)",
             file=sys.stderr,
         )
         sys.exit(1)
+
+
+def _lookup_merged_prs(corpus_host: str, pinned_repo: str, branches: Sequence[str]) -> list[dict]:
+    merged_prs = gh_cli._gh_lookup_prs_by_branch(
+        corpus_host, pinned_repo, [branch for branch in branches if not scope._branch_never_joins_a_pr(branch)],
+        states=("MERGED",),
+    )
+    _require_well_formed_merged_prs(merged_prs)
+    return merged_prs
 
 
 def _pr_is_joinable(pr: dict) -> bool:
@@ -652,8 +667,8 @@ def _new_pr_cost_row(
         "opus_dollars": agg["opus_dollars"], "opus_dollar_share_pct": render._pct_value(agg["opus_dollars"], total_dollars),
         "sum_context_at_turn": agg["sum_context_at_turn"],
         "mean_context_at_turn": (agg["sum_context_at_turn"] / turn_count) if turn_count else 0.0,
-        "additions": pr.get("additions", 0), "deletions": pr.get("deletions", 0),
-        "changed_files": pr.get("changedFiles", 0),
+        "additions": pr["additions"], "deletions": pr["deletions"],
+        "changed_files": pr["changedFiles"],
         "commit_count": len(commits), "review_comment_count": len(reviews),
         "distinct_top_level_dirs": proxies["distinct_top_level_dirs"],
         "distinct_file_extensions": proxies["distinct_file_extensions"],
@@ -714,8 +729,8 @@ def _print_pr_cost_uncaptured(
     yet captured in the ledger. Restricted to exactly one joinable direct
     headRefName match (a branch with none, or more than one, is a
     separate manual audit's territory, not this quick gap check) --
-    deliberately makes no extra gh calls beyond the bulk discovery this run
-    already made, so read mode stays cheap enough to run often, closing the
+    deliberately makes no gh call of its own beyond the lookup that produced
+    `merged_prs`, so read mode stays cheap enough to run often, closing the
     capture-trigger gap without needing a hook.
     """
     print("\nMerged PRs with local corpus activity not yet captured:")
@@ -779,14 +794,13 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     """Read (default) or capture (--record) pr-cost ledger rows, one full
     report per resolved account.
 
-    Failure-handling order: gh auth preflight, then repo-identity resolution
-    (retried under the shared rate-limit backoff, aborting the whole run on
-    exhaustion since no row exists yet to mark degraded), then discovery --
-    each resolved once for the whole run, since gh auth/identity and merged-PR
-    discovery are account-independent (never scoped by CLAUDE_CONFIG_DIR).
-    Everything else -- local corpus scan, per-branch enrichment (rate-limit/
-    network failures degrade that branch's row instead of aborting), and the
-    ledger read/print/write -- loops once per resolved root.
+    Failure-handling order: gh auth preflight, then repo-identity resolution,
+    each resolved once for the whole run, since gh auth and identity are
+    account-independent (never scoped by CLAUDE_CONFIG_DIR). Everything else --
+    local corpus scan, PR lookup, per-PR `gh pr view`, and the ledger
+    read/print/write -- loops per resolved root. Every gh call after the
+    preflight gets one try, and a failed or unusable reply exits 1 at once,
+    leaving the rows already written.
 
     A first --record row, or a --force one, whose model_breakdown fails
     _check_model_breakdown_cell is still written, with an empty cell.
@@ -810,13 +824,20 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     Under --all-accounts --record it instead skips each opted-in account whose archive refuses,
     and exits 1 after the summary.
 
-    A merged-PR payload the join guard cannot read exits 1 before any account work.
+    A lookup reply the join guard cannot read exits 1 before that account writes any row.
 
     Every stdout/stderr path below routes branch/repo values through
     _assign_root_scoped_redact_label -- no raw branch name or repo value is
     ever printed. There is deliberately no --no-redact escape hatch for this
     subcommand, unlike cost/subagents.
     """
+    # An empty glob reads every project directory, so it would send every project's branch names to GitHub.
+    if args.projects == "":
+        print(
+            "pr-cost: --projects must not be empty (omit it for this repo's scope; see docs/pr-cost.md)",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     if not args.this_repo and args.projects is None:
         args.this_repo = True
     # _resolve_project_scope picks its repo arm by this same field.
@@ -888,18 +909,12 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         account_archives = None
 
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo()
-    if not gh_cli._gh_auth_preflight_ok(corpus_host):
-        print("pr-cost: gh auth status failed -- run `gh auth login` before pr-cost", file=sys.stderr)
-        sys.exit(1)
+    gh_cli._require_gh_auth_preflight(corpus_host, "pr-cost", before="pr-cost")
 
-    # gh auth/identity and merged-PR discovery are account-independent, so
-    # they're resolved once for the whole run rather than once per account
-    # below. redact_ordinals is computed first so gh_cli._resolve_pinned_gh_repo's
-    # own mismatch-refusal message has an ordinal to label with.
+    # redact_ordinals is computed first so gh_cli._resolve_pinned_gh_repo's own
+    # mismatch-refusal message has an ordinal to label with.
     redact_ordinals = scope._redaction_ordinals(roots)
     pinned_repo, repo_map = gh_cli._resolve_pinned_gh_repo(corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()])
-    merged_prs = gh_cli._gh_discover_merged_prs(corpus_host, pinned_repo)
-    _require_well_formed_merged_prs(merged_prs)
     branch_map: dict[tuple[int, str], str] = {}  # shared across accounts; key already includes ordinal
 
     recorded = skipped_no_sentinel = skipped_other = 0
@@ -946,6 +961,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                     print(f"pr-cost: {exc}", file=sys.stderr)
                     sys.exit(1)
             _print_pr_cost_ledger_rows(existing_rows, ordinal, branch_map, repo_map)
+            merged_prs = _lookup_merged_prs(corpus_host, pinned_repo, sorted(branch_totals))
             _print_pr_cost_uncaptured(
                 branch_totals, merged_prs, existing_rows, corpus_host, pinned_repo, machine_label, ordinal, branch_map
             )
@@ -1106,17 +1122,18 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 fcntl.flock(lock_f, fcntl.LOCK_UN)
 
         if target_pr is not None:
-            pr_by_number = {pr["number"]: pr for pr in merged_prs}
-            target_pr_data = pr_by_number.get(target_pr)
-            if target_pr_data is None:
-                print(f"pr-cost: PR #{target_pr} was not found among this repo's merged PRs", file=sys.stderr)
-                sys.exit(1)
-            if scope._branch_never_joins_a_pr(target_pr_data["headRefName"]):
+            target_head_branch = gh_cli._gh_lookup_pr_head_branch(corpus_host, pinned_repo, target_pr)
+            if scope._branch_never_joins_a_pr(target_head_branch):
                 print(
                     f"pr-cost: PR #{target_pr}'s head branch is a default-branch candidate, a detached HEAD or a"
                     " worktree-agent branch, which the ledger never joins -- refusing; see docs/pr-cost.md",
                     file=sys.stderr,
                 )
+                sys.exit(1)
+            merged_prs = _lookup_merged_prs(corpus_host, pinned_repo, [target_head_branch])
+            target_pr_data = next((pr for pr in merged_prs if pr["number"] == target_pr), None)
+            if target_pr_data is None:
+                print(f"pr-cost: PR #{target_pr} was not found among this repo's merged PRs", file=sys.stderr)
                 sys.exit(1)
             if not _pr_is_joinable(target_pr_data):
                 print(
@@ -1128,6 +1145,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
             target_branches = [target_pr_data["headRefName"]]
         else:
             target_branches = sorted(branch_totals)
+            merged_prs = _lookup_merged_prs(corpus_host, pinned_repo, target_branches)
 
         account_recorded_a_row = False
         round_scan = _AccountReviewRoundScan(args, root, ordinal if all_accounts else None)
@@ -1161,23 +1179,26 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
             )
             # This skips no PR that the `gh pr view` call could make recordable.
             # A sole joinable PR is always the one the branch resolves to.
-            # Passing the ok status skips no more than any other status would.
             if len(joinable_matches) == 1 and skip_unrecordable(joinable_matches[0], pr_cost_ledger._PR_COST_STATUS_OK):
                 continue
 
+            # Under --all-accounts, skip an account whose own scan never saw
+            # the branch, rather than write a zero-valued-agg row for it. A
+            # --pr target's branch comes from GitHub, not from that scan.
+            # Single-account --pr N still writes the row: there is no other
+            # account to fall back to.
+            if all_accounts and target_pr is not None and branch not in branch_totals:
+                print(
+                    f"pr-cost:   account-{ordinal} has no local corpus activity in this run's scope for this"
+                    " branch -- skipped",
+                    file=sys.stderr,
+                )
+                continue
+
             enrichment_by_pr_number: dict[int, dict] = {}
-            degraded_status_by_pr_number: dict[int, str] = {}
             for pr in joinable_matches:
                 print(f"pr-cost:   enriching PR #{pr['number']}...", file=sys.stderr)
-                payload, degraded = _gh_pr_view_enrichment(corpus_host, pinned_repo, pr["number"])
-                if payload is not None:
-                    enrichment_by_pr_number[pr["number"]] = payload
-                else:
-                    degraded_status_by_pr_number[pr["number"]] = (
-                        pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-                        if degraded in (gh_cli._GH_CALL_DEGRADED_AUTH, gh_cli._GH_CALL_DEGRADED_HOST_MISMATCH)
-                        else degraded
-                    )
+                enrichment_by_pr_number[pr["number"]] = _gh_pr_view_enrichment(corpus_host, pinned_repo, pr["number"])
 
             resolved_pr, join_confidence = _resolve_branch_pr(branch, joinable_matches, enrichment_by_pr_number, plan_glob)
             if resolved_pr is None:
@@ -1191,12 +1212,9 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 # A cross-repository PR used this head name too, so the name was reused and the join stays low.
                 join_confidence = pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW
 
-            enrichment = enrichment_by_pr_number.get(resolved_pr["number"])
-            row_status = pr_cost_ledger._PR_COST_STATUS_OK if enrichment is not None else degraded_status_by_pr_number.get(
-                resolved_pr["number"], pr_cost_ledger._PR_COST_STATUS_DEGRADED_NETWORK
-            )
+            enrichment = enrichment_by_pr_number[resolved_pr["number"]]
 
-            if skip_unrecordable(resolved_pr, row_status):
+            if skip_unrecordable(resolved_pr, pr_cost_ledger._PR_COST_STATUS_OK):
                 continue
             # The round pass can outlast the ledger lock timeout, so it runs here, before the per-branch lock.
             if branch in branch_totals:
@@ -1219,27 +1237,13 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                         current_rows, corpus_host, pinned_repo, resolved_pr["number"], machine_identity
                     )
                     overwrite_captured = force or _reproduces_older_rule_row(
-                        already, branch_totals.get(branch), row_status,
+                        already, branch_totals.get(branch), pr_cost_ledger._PR_COST_STATUS_OK,
                     )
                     # Reached when another recorder lands this PR's row after the hint read.
                     if already is not None and not overwrite_captured:
                         _print_already_captured(resolved_pr["number"], machine_identity, already["capture_scope"])
                         if target_pr is not None and not all_accounts:
                             sys.exit(1)
-                        continue
-
-                    # A --pr target's branch comes from the shared, repo-wide
-                    # merged_prs list, so under --all-accounts it can resolve
-                    # here even for an account whose own local corpus never
-                    # touched it; skip rather than fall through to a
-                    # zero-valued-agg row (single-account --pr N still writes
-                    # that row -- there is no other account to fall back to).
-                    if all_accounts and target_pr is not None and branch not in branch_totals:
-                        print(
-                            f"pr-cost:   account-{ordinal} has no local corpus activity in this run's scope for this"
-                            " branch -- skipped",
-                            file=sys.stderr,
-                        )
                         continue
 
                     if branch not in branch_totals and branch_totals:
@@ -1271,7 +1275,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                     )
                     new_row = _new_pr_cost_row(
                         host=corpus_host, pinned_repo=pinned_repo, pr=resolved_pr, branch=branch, agg=agg,
-                        enrichment=enrichment, join_confidence=join_confidence, status=row_status,
+                        enrichment=enrichment, join_confidence=join_confidence, status=pr_cost_ledger._PR_COST_STATUS_OK,
                         machine=machine_identity, captured_at=captured_at,
                         supersedes=(already["captured_at"] if already else ""),
                         plan_glob=plan_glob, risk_globs=risk_globs, ordinal=ordinal, branch_map=branch_map,
@@ -1393,7 +1397,9 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
             "Per-PR AI-tooling dollar cost, joined against PR size/rework/review-surface via"
             " gh. Default: list uncaptured merged PRs with activity in this repo's worktrees, removed ones included."
             " --record durably appends one row per captured PR to the pr-cost ledger (see"
-            " PR_COST_LEDGER_PATH). Always redacted -- no --no-redact escape hatch. Requires gh."
+            " PR_COST_LEDGER_PATH). Branch and repo values always print as labels -- no --no-redact escape hatch."
+            " Branch names are still sent unredacted to the origin remote's GitHub host (see docs/pr-cost.md)."
+            " Requires gh."
         ),
     )
     scope._add_project_scope_args(
@@ -1405,7 +1411,8 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         projects_help=(
             "Project-dir glob. Default: this repo's own worktrees, removed ones included. An explicit glob, *"
             " included, reads every project directory it matches, and the rows it records carry capture_scope=glob"
-            " (see docs/pr-cost.md)."
+            " (see docs/pr-cost.md § \"`--record`'s capture\", which also says which branch names a glob sends to"
+            " GitHub)."
         ),
     )
     scope._add_extra_config_dirs_arg(
