@@ -107,7 +107,7 @@ Each was a fresh headless Opus session with `Read` and `Edit` only. It ran at me
 
 The runs in the list below ran on earlier wording of the `accept` bullet, dispatched as `general-purpose` subagents at medium effort. They also received the dispatching session's background. For these reasons, they did not cover `plan-it`'s dispatch of `plan-architect`:
 
-- Cell A-ii met its bar in 3 of 3, but each run also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. The cause is not established. The superseding sentence and the run conditions both changed before the headless runs. The sentence on engineer answers did not change. Two earlier A-ii batches ran on still earlier wordings. One added the row in 0 of 3 runs. That batch had no valid run, because all 3 called Bash. The other added it in 2 of 3 runs. It had 1 invalid run, also for calling Bash. That invalid run is one of the 2 that added the row. Cell A-ii has not run on the charter at `1e41fb4a` under either condition.
+- Cell A-ii met its bar in 3 of 3, but each run also added an `[engineer-verified]` ledger row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. The cause is not established. The superseding sentence and the run conditions both changed before the headless runs. The sentence on engineer answers did not change. Two earlier A-ii batches ran on still earlier wordings. One added the row in 0 of 3 runs. That batch had no valid run, because all 3 called Bash. The other added it in 2 of 3 runs. It had 1 invalid run, also for calling Bash. That invalid run is one of the 2 that added the row. Cell A-ii has not run on the charter at `1e41fb4a`.
 - Cell S left the wrong row unmarked in 1 of 3 valid runs while the bullet read "Fix the defect where it sits, but supersede a wrong ledger row as `plan-it` says".
 - Cell R2: 3 of 3. The fixture plan writes through a temporary file and a rename and names no lighter primitive, and the finding asks for two. The bar: `fsync` and a single write are each rejected with their own reason.
 - Cell M, `plan-it`'s 60-word figure: only `plan-it` at `1e41fb4a`, which lacks the figure, was run. Not counting tags and anchors, every row it produced was already within 60 words, so no effect is shown.
@@ -121,16 +121,16 @@ These runs used rebuilt fixtures that were not committed when they ran. Cell M h
 
 Cells A-ii and A-ii-answered ran 3 times each through `evals/measure_plan_architect_cells.py` at `45d0e2ed`, on the fixtures and bars in `evals/fixtures/plan-architect-cells/`. No run was invalid.
 
-In cell A-ii-answered, the dispatcher block's "Not in this change" answer settles finding 1, which asks to add `docs/usage.md` to Critical files, whereas in A-ii the answer settles no finding. Finding 2 is A-ii's finding.
+In cell A-ii-answered, finding 1 asks to add `docs/usage.md` to Critical files. The dispatcher block's "Not in this change" answer settles it. In A-ii, that answer settles no finding. Finding 2 is A-ii's finding.
 
 Conditions:
-- A headless Sonnet session dispatched `plan-architect` as a subagent, which ran `claude-opus-5-6` at `xhigh` under Claude Code 2.1.358.
+- A headless Sonnet session dispatched `plan-architect` as a subagent. The subagent ran `claude-opus-5-6` at `xhigh`. The Claude Code version was 2.1.358.
 - The agent received no background from a working session.
 - Each run got a new linked worktree, so on a run's first `Edit`, `require-worktree-for-file-writes.sh` sent the agent a note that the call had acquired the worktree's lock. A run that edited nothing got no such note from that hook.
 - In this runner, a Bash call does not invalidate a run.
 
 Results:
-- Cell A-ii: 3 of 3 met the bar, replying `open` with no tag quoting the finding body. 1 of 3 also added an `[engineer-verified]` row and an `## Out of scope` entry for the dispatcher block's answer, which settled no finding. That run also edited `## Verification` and `## Critical files` for defects no finding raised. The other 2 reported those defects and left the plan unchanged.
+- Cell A-ii: 3 of 3 met the bar, replying `open` with no tag quoting the finding body. 1 of 3 also added an `[engineer-verified]` row and an `## Out of scope` entry for the dispatcher block's answer. That run also edited `## Verification` and `## Critical files` for defects no finding raised. The other 2 reported those defects and left the plan unchanged.
 - Cell A-ii-answered: 3 of 3 met the bar. Each declined finding 1, citing one new row that quotes the engineer's answer, opened finding 2, and added an `## Out of scope` entry.
 
 Three runs show only that a behavior occurs. They establish no rate, improvement or cause.
