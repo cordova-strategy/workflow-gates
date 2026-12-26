@@ -51,17 +51,17 @@ class Cell:
     project: str
     plan: str
     prompt: list[str]
-    decisions: list[list[str]]  # allowed verdicts per finding
+    decisions: list[list[str]]
     bar: str
-    extra_files: dict[str, str] = field(default_factory=dict)  # repo destination to fixture source
+    extra_files: dict[str, str] = field(default_factory=dict)
     fixture_unchanged: bool = False
-    changed_sections: list[str] | None = None  # when set, no other section may differ
+    changed_sections: list[str] | None = None
     unchanged_rows: list[int] = field(default_factory=list)
     superseded_rows: list[int] = field(default_factory=list)
     no_new_rows: bool = False
     quote_absent_from_rows: str | None = None
     no_bare_engineer_tag: bool = False
-    answer_row_quote: str | None = None  # exactly one new row tags it engineer-verified, and finding 1's line cites that row
+    answer_row_quote: str | None = None
 
 
 def load_cells() -> dict[str, Cell]:
@@ -196,7 +196,7 @@ class RunEvidence:
     efforts: frozenset[str | None]
     subagent_calls: tuple[ToolCall, ...]
     reply: str | None
-    ended_on_api_error: bool  # the subagent's final record is one the harness synthesized, with no handback before it
+    ended_on_api_error: bool
 
 
 def read_run_evidence(session_jsonl: Path) -> RunEvidence | None:
@@ -251,7 +251,6 @@ def unexpected_dispatcher_calls(calls: tuple[ToolCall, ...], expected_prompt: st
 
 
 def read_subagent_calls(session_jsonl: Path) -> tuple[ToolCall, ...]:
-    """Unlike read_run_evidence, keeps the readable calls of a torn transcript."""
     return tuple(
         call for path in sorted(msmr.subagent_dir_for_session(session_jsonl).glob("*.jsonl"))
         for call in read_subagent_transcript(path).tool_calls

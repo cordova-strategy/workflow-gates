@@ -466,6 +466,14 @@ def test_only_an_api_error_ending_without_a_handback_invalidates_a_run_with_no_r
     ) == reasons
 
 
+def test_reply_is_the_handback_message_even_when_the_subagent_also_narrates(tmp_path):
+    session = _write_transcripts(tmp_path, "sid", prompt="inner", plan_path="/p")
+    narration = _assistant({"type": "text", "text": "1. accept"}, effort=EFFORT)
+    (tmp_path / "sid" / "subagents" / "agent-a.jsonl").write_text(HANDBACK_TURN + narration)
+
+    assert runner.read_run_evidence(session).reply == "1. open"
+
+
 def _instruction_text(label: str, *, model: str = "haiku", effort: str = "low") -> str:
     return f"---\nname: {label}\nmodel: {model}\neffort: {effort}\n---\n"
 
@@ -658,7 +666,9 @@ def test_calls_of_a_torn_transcript_are_still_reported(tmp_path):
     assert [call.name for call in runner.read_subagent_calls(session)] == ["Edit", "SubagentHandback"]
 
 
-def _fake_session(tmp_path, monkeypatch, *, tamper=lambda repo: None, is_error=False, **transcript) -> list[Path]:
+def _fake_session(
+    tmp_path, monkeypatch, *, tamper=lambda repo: None, is_error=False, raise_after_transcript=None, **transcript,
+) -> list[Path]:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setattr(runner, "charter_model_and_effort", lambda commit: ("opus", EFFORT))
     scratch: list[Path] = []
@@ -672,6 +682,8 @@ def _fake_session(tmp_path, monkeypatch, *, tamper=lambda repo: None, is_error=F
         scratch.extend([cwd.parent, session_store, main_store])
         tamper(cwd)
         _write_transcripts(session_store, session_id, prompt=prompt, plan_path=str(cwd / PLAN), **transcript)
+        if raise_after_transcript is not None:
+            raise raise_after_transcript
         return _result_line(subtype="success", is_error=is_error), False
 
     monkeypatch.setattr(runner.msmr, "_run_claude_to_completion", fake_launch)
@@ -764,6 +776,18 @@ def test_run_cell_reports_a_valid_passing_run_and_removes_only_its_own_scratch_s
     ]
 
 
+def test_run_cell_propagates_an_interrupted_launch_and_still_removes_its_scratch_state(tmp_path, monkeypatch):
+    scratch = _fake_session(tmp_path, monkeypatch, raise_after_transcript=KeyboardInterrupt())
+
+    with pytest.raises(KeyboardInterrupt):
+        runner.run_cell(
+            runner.load_cells()["A-iv"], index=1, commit="HEAD", budget_cap_usd=1.0, timeout_s=5,
+            keep_artifacts_dir=None,
+        )
+
+    assert len(scratch) == 3 and not [path for path in scratch if path.exists()]
+
+
 def test_dry_run_builds_every_cell_and_launches_nothing(monkeypatch, capsys):
     def refuse_launch(*args, **kwargs):
         raise AssertionError("a dry run launched")
@@ -824,6 +848,28 @@ def test_main_runs_each_cell_the_asked_times_and_exits_one_on_a_single_bad_run(
     assert runner.main(["--cells", "A-ii,S", "--runs", "2"]) == exit_status
     assert ran == [("A-ii", 1), ("A-ii", 2), ("S", 1), ("S", 2)]
     assert capsys.readouterr().out.splitlines()[-1] == counts
+
+
+def test_main_routes_termination_signals_before_the_first_launch(monkeypatch):
+    launched: list[str] = []
+    launched_at_routing: list[list[str]] = []
+
+    def fake_run_cell(cell, **kwargs):
+        launched.append(cell.id)
+        return _report()
+
+    monkeypatch.delenv("CLAUDE_CODE_SUBAGENT_MODEL", raising=False)
+    monkeypatch.setattr(runner, "installed_mismatches", lambda commit: [])
+    monkeypatch.setattr(
+        runner.msmr, "route_termination_signals_to_keyboard_interrupt",
+        lambda: launched_at_routing.append(list(launched)),
+    )
+    monkeypatch.setattr(runner, "run_cell", fake_run_cell)
+
+    runner.main(["--cells", "S"])
+
+    assert launched_at_routing == [[]]
+    assert launched == ["S"]
 
 
 def test_main_creates_the_artifacts_directory_before_the_first_launch(tmp_path, monkeypatch):

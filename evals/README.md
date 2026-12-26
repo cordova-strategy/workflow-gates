@@ -793,6 +793,8 @@ scripts/venv-run.sh python3 evals/measure_plan_architect_cells.py --cells A-ii,A
 - Without `--keep-artifacts`, a run's transcripts are deleted when it ends.
 - A run interrupted by Ctrl-C, SIGHUP or SIGTERM keeps nothing, with or
   without `--keep-artifacts`.
+- Do not commit the printed report or the `--keep-artifacts` files, or paste
+  them into anything public. Both can carry account-local paths.
 
 ## Review bench
 
