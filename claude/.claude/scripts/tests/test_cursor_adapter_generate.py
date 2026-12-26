@@ -55,7 +55,7 @@ def shim_form_entries(adapter: types.ModuleType) -> list:
 
 class TestGeneratedEntries:
     def test_every_command_opens_with_two_brace_groups(self, adapter: types.ModuleType) -> None:
-        """On macOS 15, Homebrew bash writes a CoreFoundation plist warning to stderr for a `-c` script opening `{ out=$(`."""
+        """In `macos-15` CI, Homebrew bash wrote a CoreFoundation plist warning to stderr for a `-c` script opening `{ out=$(`."""
         commands = [item.entry["command"] for item in all_entries(adapter)]
         assert commands
         assert [command for command in commands if not command.startswith(COMMAND_GROUP_OPENER + "{ ")] == []
