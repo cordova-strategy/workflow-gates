@@ -54,7 +54,7 @@ Widen only for a question that needs accounts beyond the active one, not as a ro
 | What did this branch cost, as a publish-ready aggregate for a PR body? | `cost --this-repo --branches <branch> --summary` |
 | Are reviewer dispatches producing real findings, and do sessions then edit what was cited? | `reviewer-yield --since 30d --redact` |
 | Is spend climbing week over week? | `cost-trend` |
-| What's this repo's durable week-over-week cost/efficiency history, beyond what live transcripts still retain? | `cost-ledger` |
+| What's the durable week-over-week cost/efficiency history, beyond what live transcripts still retain? | `cost-ledger` |
 | What did each merged PR cost, joined against its size, rework, and review surface? | `pr-cost` |
 | What did this account spend per PR and per review in a date range, as a Slack post for its project owner? | `/period-cost-report` |
 | What did each code-review / plan-review / ready-for-review round cost on each branch, subagents included? | `review-round-cost` |

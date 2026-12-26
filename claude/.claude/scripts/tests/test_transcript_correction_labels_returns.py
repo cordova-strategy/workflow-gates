@@ -32,6 +32,7 @@ from ._correction_labels_helpers import (
     label_line,
     label_whole_file,
     labeler_prompt,
+    labels_for,
     later_timestamp,
     meta_user_record,
     parse_plan,
@@ -74,7 +75,7 @@ _UNRELATED_PROMPT_LINE = json.dumps({"type": "user", "message": {"content": _UNR
 _TEXT_BLOCK_WITHOUT_A_STRING_LINE = (
     json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": None}]}}) + "\n"
 )
-_GREP_CALL = ExtraCall("Grep", {"pattern": "needle"})
+_GREP_CALL = labels_helpers.GREP_CALL
 
 
 def batch_sentence(path: Path) -> str:
@@ -214,7 +215,7 @@ class TestReturnMatching:
         first_last_line = labels_helpers.MOST_BATCH_LINES + 1
         first_sentence = dispatch_sentence(2, first_last_line, path, labels_helpers.MOST_BATCH_LINES, content_key(path))
         second_sentence = dispatch_sentence(first_last_line + 1, first_last_line + 1, path, 1, content_key(path))
-        every_label = "\n".join(label_line(number, 0) for number in range(2, first_last_line + 2))
+        every_label = labels_for(2, first_last_line + 1)
         write_labeler_transcript(f"{labeler_prompt(first_sentence)}\n{second_sentence}", every_label, path)
 
         _status, stdout, _stderr = run_plan(monkeypatch, capsys, path)
@@ -626,7 +627,7 @@ class TestLabels:
     def test_a_label_for_a_unit_in_another_batch_labels_nothing(self, monkeypatch, capsys, make_candidate_file):
         most_lines = labels_helpers.MOST_BATCH_LINES
         path = make_candidate_file("a.jsonl", prompt_records(most_lines + 1))
-        every_unit = "\n".join(label_line(number, 0) for number in range(2, most_lines + 3))
+        every_unit = labels_for(2, most_lines + 2)
         labels_helpers.label_batch(path, 2, most_lines + 1, every_unit)
 
         _status, stdout, _stderr = run_action(monkeypatch, capsys, "report", path)

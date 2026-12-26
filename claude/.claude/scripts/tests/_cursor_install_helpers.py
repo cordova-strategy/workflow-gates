@@ -224,6 +224,19 @@ def mutate_remove(document, event, index):
     del document["hooks"][event][index]
 
 
+# The group delimiters and the informational tail of a rendered command, spelled out so that a change in the renderer fails
+# a test.
+COMMAND_GROUP_OPENER = "{ "
+COMMAND_GROUP_CLOSER = "; }"
+INFORMATIONAL_COMMAND_TAIL = "printf '%s' '{}'; exit 0"
+
+
+def mutate_bare_guard(document, event, index):
+    """The command grammar also owns a bare guard."""
+    entry = document["hooks"][event][index]
+    entry["command"] = entry["command"].removeprefix(COMMAND_GROUP_OPENER).removesuffix(COMMAND_GROUP_CLOSER)
+
+
 def use_settings(world: World, monkeypatch: pytest.MonkeyPatch, document: dict) -> Path:
     settings = world.tmp_path / "shaped-settings.json"
     settings.write_text(json.dumps(document))

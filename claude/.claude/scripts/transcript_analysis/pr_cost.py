@@ -83,7 +83,7 @@ def _gh_pr_view_enrichment(corpus_host: str, pinned_repo: str, pr_number: int) -
         "gh", "pr", "view", str(pr_number),
         "--repo", gh_cli._gh_host_qualified_repo(corpus_host, pinned_repo), "--json", ",".join(fields),
     ]
-    proc, degraded = gh_cli._gh_call_with_backoff(argv, label=f"pr view {pr_number}", max_attempts=1)
+    proc, degraded = gh_cli._gh_call(argv, label=f"pr view {pr_number}")
     if degraded:
         gh_cli._pr_cost_abort_on_gh_failure(f"gh pr view for PR #{pr_number}", doc_pointer="see docs/pr-cost.md")
     try:

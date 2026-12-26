@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 
-from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
     _AUTH_FAILURE_STDERR,
     _AUTH_STATUS_ARGV_PREFIX,
@@ -79,8 +78,6 @@ _UNUSABLE_VIEW_REPLY_REASON = (
     "returned no usable reply (not a JSON object with a list for each of commits, reviews and files)"
     " -- the run stopped; see docs/pr-cost.md"
 )
-# An import would trip F811 on every test parameter that names it.
-recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 _UNUSABLE_VIEW_REPLIES = [
     pytest.param("", id="empty-output"),
     pytest.param("not json", id="not-json"),
@@ -125,7 +122,7 @@ def _view_stopped_line(pr_number: int) -> str:
 class TestPrCostFailedGhPrViewStopsTheRun:
     @pytest.mark.parametrize("stderr,kind", [*_TRANSIENT_GH_FAILURES, *_SIGN_IN_AND_HOST_GH_FAILURES])
     def test_a_failed_call_is_tried_once_for_30_seconds_writes_no_row_and_exits_1(
-        self, fake_projects, tmp_path, monkeypatch, capsys, recorded_sleeps, stderr, kind,
+        self, fake_projects, tmp_path, monkeypatch, capsys, stderr, kind,
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=(_DISTINCTIVE_BRANCH,))
         view_calls = _gh_pr_view_failing_for(
@@ -137,7 +134,6 @@ class TestPrCostFailedGhPrViewStopsTheRun:
 
         assert exc_info.value.code == 1
         assert [kwargs["timeout"] for _cmd, kwargs in view_calls] == [_ONE_TRY_TIMEOUT_S]
-        assert recorded_sleeps == []
         assert not ledger_path.exists()
         err = capsys.readouterr().err
         assert any(line.startswith(f"pr-cost: pr view 1 failed {kind}") for line in err.splitlines())
@@ -189,7 +185,7 @@ class TestPrCostFailedGhPrViewStopsTheRun:
         assert set(view_call[view_call.index("--json") + 1].split(",")) == set(_EMPTY_PR_VIEW_REPLY)
 
     def test_a_failure_on_the_second_of_three_branches_keeps_the_first_row_and_a_rerun_records_the_rest(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps,
+        self, fake_projects, tmp_path, monkeypatch,
     ):
         branches = ("feature-a", "feature-b", "feature-c")
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=branches)
@@ -212,7 +208,7 @@ class TestPrCostFailedGhPrViewStopsTheRun:
 
     @pytest.mark.parametrize("failing_pr,other_pr", [(1, 2), (2, 1)])
     def test_a_shared_head_name_gets_no_row_when_either_prs_call_fails(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps, failing_pr, other_pr,
+        self, fake_projects, tmp_path, monkeypatch, failing_pr, other_pr,
     ):
         ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
         newer_pr = {**_merged_pr(2, "shared"), "mergedAt": "2026-01-05T00:00:00Z"}
@@ -230,7 +226,7 @@ class TestPrCostFailedGhPrViewStopsTheRun:
         assert not ledger_path.exists()
 
     def test_a_failed_call_over_an_older_rule_row_exits_1_and_leaves_the_ledger_unchanged(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps,
+        self, fake_projects, tmp_path, monkeypatch,
     ):
         ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
         _seed_an_older_rule_row(fake_projects, ledger_path)

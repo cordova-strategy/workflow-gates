@@ -117,9 +117,15 @@ re-run and check.
   the repository. Its figures can include another repository's context
   and work, as the `cwd` limits in the `pr-cost-section.sh`
   pre-clearance below describe.
-- `pr-cost --record` refuses differently, to the same effect. It
-  unions every declared root, then exits 2 rather than write or report
-  a blended total when more than one resolves. `--all-accounts` opts
+- `pr-cost --record` is not a publication instrument. Its scope refusal
+  covers accounts only: it unions every declared root, then exits 2
+  rather than write or report a blended total when more than one
+  resolves. It accepts a `--projects` glob that reads other
+  repositories. A row of any `capture_scope` can hold another
+  repository's work, as described in
+  `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
+  Route a figure from any ledger row to "The owner can authorize one
+  figure, case by case" below. `--all-accounts` opts
   into a per-account loop, whose output publishes nothing — see the
   next section. Read mode's listing, its per-skill round counts
   included, is not a publication instrument, because read mode prints

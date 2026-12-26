@@ -98,7 +98,7 @@ class _ReviewerTranscriptScan(NamedTuple):
       must exclude it from a coverage denominator rather than count it as
       one — every other field is ("", [], [], "", frozenset()) in this case.
     code_write_tool_use_ids: every code-write tool_use's own id (any of
-      corpus._CODE_WRITE_TOOLS, not just Write) seen along the same walk,
+      corpus.CODE_WRITE_TOOLS, not just Write) seen along the same walk,
       feeding _reviewer_write_tool_use_ids' edit-index exclusion.
       write_content_blobs/write_target_paths above stay on the narrower
       Write-only branch citation extraction needs.
@@ -137,7 +137,7 @@ def _scan_reviewer_transcript(jsonl_path: Path) -> _ReviewerTranscriptScan:
             for block in content:
                 if not isinstance(block, dict) or block.get("type") != "tool_use":
                     continue
-                if block.get("name") in corpus._CODE_WRITE_TOOLS:
+                if block.get("name") in corpus.CODE_WRITE_TOOLS:
                     block_id = block.get("id")
                     if block_id:
                         code_write_tool_use_ids.add(block_id)
@@ -429,7 +429,7 @@ def _index_session_edits(
         for block in (rec.get("message") or {}).get("content") or []:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
-            if block.get("name") not in corpus._CODE_WRITE_TOOLS:
+            if block.get("name") not in corpus.CODE_WRITE_TOOLS:
                 continue
             if block.get("id") in reviewer_write_tool_use_ids:
                 continue

@@ -4,8 +4,8 @@
 # - origin/<stack base>, when `git config branch.<branch>.gh-merge-base` is set.
 # - The base of an open PR for this branch, when no key is set and that base differs from the default branch.
 # - origin/<default branch>.
-# Shares default-branch resolution, bounded fetch, behind-count and the
-# `git merge-tree --write-tree` trial merge with check-branch-divergence.sh's SessionStart hook.
+# Shares default-branch resolution, behind-count and the `git merge-tree --write-tree` trial merge with check-branch-divergence.sh's SessionStart hook.
+# Both bound their fetch, each with its own cap.
 # That hook never reads the key, never reads a PR's base, and fetches and measures through `origin/<default branch>`.
 # git-feature-branch-sync/SKILL.md's "Detecting divergence" section holds the canonical recipe.
 #
@@ -20,6 +20,7 @@
 #   That shared check, not prose, keeps remote text out of the commands the agent composes from a printed key or PR base.
 #   It rejects a leading `-`, a character outside [A-Za-z0-9._/-], an `origin/` prefix and `HEAD`.
 # - The default branch name comes from origin/HEAD unchecked.
+#   A name that fails the shape check is printed raw on stdout, and as a fixed placeholder in this script's stderr lines.
 #
 # With no key set, the default branch is measured in these cases:
 # - A merged or closed PR, or a reply the script cannot parse: no notice.
@@ -35,10 +36,12 @@
 # - The working directory is not inside a git repository.
 # - The base could not be resolved.
 # - Neither `timeout` nor `gtimeout` is available to bound the fetch.
-# - The bounded fetch failed.
-#   - A stack base's failure reads the same for a timeout and a branch deleted on origin.
-#     The stop line tells the engineer to retry, then to run `git ls-remote` to tell a base missing from origin apart from any other failure.
-#   - An open PR's base that fails to fetch prints a stop line naming the base and the `git fetch` to run by hand.
+# - The bounded fetch failed, or left no ref that resolves to a commit.
+#   - The stop line names which: a status consistent with a kill at the cap, git's own exit status, or the unresolved ref.
+#   - It also gives the `git fetch` to run by hand.
+#     For a default branch whose name fails the shape check, that is `git fetch origin`, which names no branch.
+#   - A stack base gets the key-fix line only when git's non-zero status is not consistent with a cap kill.
+#     That line also gives the `git ls-remote` that tells a base missing from origin apart from any other failure.
 # - _lib_configured_stack_base returned a status other than 0 and 1, printing its own line.
 #   An unusable stack base is one such stop.
 #   A git read failure is another, and it can fire with no key set.
@@ -84,12 +87,17 @@ elif ! BASE_BRANCH=$(_lib_default_branch_from_origin_head "$PWD"); then
   exit 1
 fi
 
+# An unchecked default branch name is remote text, so stderr lines name the base through this.
+BASE_FOR_STDERR="$BASE_BRANCH"
+if ! _lib_stack_base_name_shape "$BASE_BRANCH"; then
+  BASE_FOR_STDERR="<default branch name withheld>"
+fi
+
 # This guard must stay before the gh read: _lib_capped_for runs gh uncapped when neither binary exists, and the read's 2>/dev/null discards its note.
 if ! _lib_resolve_timeout_binary; then
   echo "$SCRIPT_NAME: neither 'timeout' nor 'gtimeout' is available to bound the fetch" >&2
   exit 1
 fi
-TIMEOUT_CMD="$_LIB_TIMEOUT_BINARY"
 
 # The call has no -R, so a fork origin whose PR targets an upstream branch reads that base from the upstream repository.
 # pr-diff-against-base.sh reads the PR the same way.
@@ -101,7 +109,7 @@ if [[ -z "$STACK_BRANCH" ]]; then
   if PR_REPLY=$(_lib_gh "$GH_PR_VIEW_TIMEOUT_SECONDS" pr view --json state,baseRefName --jq '.state, .baseRefName' 2>/dev/null); then
     PR_BASE=$(_lib_open_pr_base "$PR_REPLY") || PR_BASE=""
   else
-    echo "$SCRIPT_NAME: gh pr view failed or found no PR; will measure against origin/$BASE_BRANCH" >&2
+    echo "$SCRIPT_NAME: gh pr view failed or found no PR; will measure against origin/$BASE_FOR_STDERR" >&2
   fi
   # The comparison is byte-exact.
   # On a case-insensitive filesystem, a PR base differing from the default branch only by case would fetch into a colliding remote-tracking ref.
@@ -116,32 +124,61 @@ if [[ -z "$STACK_BRANCH" ]]; then
     _lib_stack_base_name_shape "$PR_BASE" || PR_BASE_SHAPE_STATUS=$?
     if [[ "$PR_BASE_SHAPE_STATUS" -eq 0 ]]; then
       BASE_BRANCH="$PR_BASE"
+      BASE_FOR_STDERR="$PR_BASE"
       BASE_LABEL="Base branch"
       PR_BASE_IN_USE=1
     else
       # The notice does not echo the base, because the base is remote text.
-      echo "$SCRIPT_NAME: the open PR's base is not a usable branch name (it starts with '-', is HEAD, starts with 'origin/', or holds a character outside A-Z, a-z, 0-9, '.', '_', '/' and '-'); will measure against origin/$BASE_BRANCH" >&2
+      echo "$SCRIPT_NAME: the open PR's base is not a usable branch name (it starts with '-', is HEAD, starts with 'origin/', or holds a character outside A-Z, a-z, 0-9, '.', '_', '/' and '-'); will measure against origin/$BASE_FOR_STDERR" >&2
     fi
   fi
 fi
 
-# GIT_TERMINAL_PROMPT=0 and SSH_ASKPASS='' GIT_ASKPASS='' prevent any credential or
-# passphrase prompt from blocking on a machine without ssh-agent. The 2-second bound
-# mirrors check-branch-divergence.sh's own value -- change both together.
+# A git fetch is a network transfer. No protocol or vendor limit backs the value.
+# It stays under the Bash tool's 120000 ms default timeout (claude-skills/skills/review-pr/REFERENCES.md).
+# check-branch-divergence.sh's cap is shorter and independent: that hook runs at session start and falls back to the cached ref, while this script stops its caller.
+GIT_FETCH_TIMEOUT_SECONDS=30
+
+# GIT_TERMINAL_PROMPT=0 suppresses git's own terminal prompt, and the empty SSH_ASKPASS and GIT_ASKPASS give git and ssh no askpass program.
+# They do not stop ssh from asking for a passphrase on a terminal, or a credential helper from opening its own dialog; the cap limits how long this script waits on those.
 # The named destination keeps a narrowed remote.origin.fetch from leaving the
 # ref missing or stale, and the leading + lets a force-pushed base update.
+FETCH_STATUS=0
+GIT_TERMINAL_PROMPT=0 SSH_ASKPASS='' GIT_ASKPASS='' \
+  _lib_capped_for "$GIT_FETCH_TIMEOUT_SECONDS" git fetch --no-tags --quiet origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH" \
+  >/dev/null 2>&1 || FETCH_STATUS=$?
+
 # The verify confirms the ref resolves to a commit before it is measured.
-if ! GIT_TERMINAL_PROMPT=0 SSH_ASKPASS='' GIT_ASKPASS='' \
-    "$TIMEOUT_CMD" 2 git fetch --no-tags --quiet origin "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH" \
-    >/dev/null 2>&1 \
-  || ! git rev-parse --verify --quiet "refs/remotes/origin/$BASE_BRANCH^{commit}" >/dev/null 2>&1; then
-  if [[ -n "$STACK_BRANCH" ]]; then
+FETCH_BY_HAND="git fetch origin +refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
+FETCH_FAILURE=""
+FETCH_HINT=""
+GIT_REPORTED_FAILURE=0
+if _lib_status_consistent_with_cap_kill "$FETCH_STATUS"; then
+  FETCH_FAILURE="exit $FETCH_STATUS is consistent with a kill at the $GIT_FETCH_TIMEOUT_SECONDS-second cap"
+  FETCH_HINT="retry, or run \"$FETCH_BY_HAND\" by hand, which runs without this script's cap, then re-run this script"
+elif [[ "$FETCH_STATUS" -ne 0 ]]; then
+  GIT_REPORTED_FAILURE=1
+  FETCH_FAILURE="git exited $FETCH_STATUS"
+  FETCH_HINT="retry, or run \"$FETCH_BY_HAND\" by hand to see git's own error"
+elif ! git rev-parse --verify --quiet "refs/remotes/origin/$BASE_BRANCH^{commit}" >/dev/null 2>&1; then
+  FETCH_FAILURE="git exited 0 but refs/remotes/origin/$BASE_FOR_STDERR does not resolve to a commit"
+  FETCH_HINT="retry, or run \"$FETCH_BY_HAND\" by hand, then re-run this script"
+fi
+
+if [[ -n "$FETCH_FAILURE" ]]; then
+  if [[ -n "$STACK_BRANCH" && "$GIT_REPORTED_FAILURE" -eq 1 ]]; then
     _lib_print_unusable_stack_base "$SCRIPT_NAME" "$STACK_BRANCH" "$BASE_BRANCH" \
-      "fetch failed (network, or the stack base is gone from origin); retry the command before changing the key; if it fails again, run \"git ls-remote origin refs/heads/$BASE_BRANCH\": if it prints nothing, the base is not on origin and the fix that follows applies; otherwise run \"git fetch origin +refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH\" by hand to see git's own error, then retry"
+      "fetch failed: $FETCH_FAILURE; retry the command before changing the key; if it fails again, run \"git ls-remote origin refs/heads/$BASE_BRANCH\": if it prints nothing, the base is not on origin and the fix that follows applies; otherwise run \"$FETCH_BY_HAND\" by hand to see git's own error, then retry"
+  elif [[ -n "$STACK_BRANCH" ]]; then
+    echo "$SCRIPT_NAME: fetch of the stack base origin/$BASE_BRANCH failed: $FETCH_FAILURE; $FETCH_HINT" >&2
   elif [[ "$PR_BASE_IN_USE" -eq 1 ]]; then
-    echo "$SCRIPT_NAME: fetch of the open PR's base origin/$BASE_BRANCH failed or timed out (network, or the base is gone from origin); retry, or run \"git fetch origin +refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH\" by hand to see git's own error" >&2
+    echo "$SCRIPT_NAME: fetch of the open PR's base origin/$BASE_BRANCH failed: $FETCH_FAILURE; $FETCH_HINT" >&2
   else
-    echo "$SCRIPT_NAME: fetch of origin/$BASE_BRANCH failed or timed out" >&2
+    # git allows `$(...)` in a branch name, so only a name that passes the shape check goes into a command.
+    if ! _lib_stack_base_name_shape "$BASE_BRANCH"; then
+      FETCH_HINT="retry, or run \"git fetch origin\" by hand, which runs without this script's cap, then re-run this script"
+    fi
+    echo "$SCRIPT_NAME: fetch of origin/$BASE_FOR_STDERR failed: $FETCH_FAILURE; $FETCH_HINT" >&2
   fi
   exit 1
 fi
@@ -163,6 +200,6 @@ fi
 if verdict=$(_lib_trial_merge_verdict "refs/remotes/origin/$BASE_BRANCH"); then
   echo "$verdict"
 else
-  echo "$SCRIPT_NAME: trial merge of origin/$BASE_BRANCH into HEAD could not complete" >&2
+  echo "$SCRIPT_NAME: trial merge of origin/$BASE_FOR_STDERR into HEAD could not complete" >&2
   exit 1
 fi

@@ -15,7 +15,6 @@ from transcript_analysis import (
     workstream_cost,
 )
 
-from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
     _AUTH_STATUS_ARGV_PREFIX,
     _DISTINCTIVE_BRANCH,
@@ -40,9 +39,6 @@ from .conftest import (
     _write_session,
     _write_subagent_jsonl,
 )
-
-# An import would trip F811 on every test parameter that names it.
-recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 
 
 def _workstream_cost_args(*, projects: str = "*", this_repo: bool = False, check_pr_status: bool = False) -> object:
@@ -534,7 +530,7 @@ class TestCmdWorkstreamCostCheckPrStatusStops:
         ),
     ])
     def test_an_unusable_gh_repo_view_stops_the_run_under_its_own_name(
-        self, fake_projects, monkeypatch, capsys, recorded_sleeps, returncode, stdout, stderr, expected_exit,
+        self, fake_projects, monkeypatch, capsys, returncode, stdout, stderr, expected_exit,
     ):
         working_run = _fake_pr_cost_subprocess_run(**_HOST_AND_REPO)
 

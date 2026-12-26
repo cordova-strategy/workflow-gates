@@ -46,11 +46,6 @@ _SECONDS_PER_DAY = 86400
 # this command makes) and a 30 s operational margin for assembly, rendering, and interpreter start (not measured).
 _RUN_DEADLINE_S = 480
 
-# A retry would first wait GitHub's minimum between retries (gh_cli._PR_COST_RATE_LIMIT_MIN_BACKOFF_S, 60 s), which an
-# account with more than a few repositories cannot afford inside _RUN_DEADLINE_S, so a failed list call is reported
-# rather than retried.
-_PR_LIST_MAX_ATTEMPTS = 1
-
 # github.com is the one host whose repositories are listed with no stored-login check.
 _GITHUB_HOST = "github.com"
 
@@ -835,9 +830,12 @@ def _fetch_pr_lists(repositories: Sequence[_Identity], *, deadline: float) -> di
             if _monotonic() >= deadline:
                 results[identity] = _PrListResult(unavailable_kind=_GH_KIND_TIME_BUDGET)
                 continue
+        # A failed list call is reported, not retried. GitHub asks for a wait of at least one minute before retrying
+        # a secondary rate limit that has no Retry-After header (GitHub docs, "Rate limits for the REST API"), which
+        # an account with more than a few repositories cannot afford inside _RUN_DEADLINE_S.
         payload, status = gh_cli._gh_pr_list(
             host, owner_repo, state="all", json_fields=_PR_LIST_JSON_FIELDS, label="pr list (all)",
-            command_name="period-cost", max_attempts=_PR_LIST_MAX_ATTEMPTS,
+            command_name="period-cost",
             env=gh_cli._environ_without_gh_tokens() if host != _GITHUB_HOST else None,
         )
         results[identity] = _validated_pr_list(payload, status)
