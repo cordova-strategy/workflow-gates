@@ -2,7 +2,7 @@
 
 *2026-12-11.*
 
-`claude-skills/skills/code-review/SKILL.md`'s **Fix strategy.** paragraph and its `DISPOSITION_RULE:code-review-disposition-challenge` region are canonical for the rules, and `claude/.claude/agents/plan-architect.md` § "MODE=challenge" is canonical for the architect's side. This record restates none of them. It states why the rules have this shape.
+`claude-skills/skills/code-review/SKILL.md`'s **Fix strategy.** paragraph and its `DISPOSITION_RULE:code-review-disposition-challenge` region are canonical for the rules, and `claude/.claude/agents/plan-architect.md` § "MODE=challenge" is canonical for the architect's side. This record states why the rules have this shape.
 
 ## Who writes the strategy
 
@@ -45,7 +45,7 @@ The engineer rejected limiting findings on new wording: "The naive approach of s
 The strategy and the critique add no stop rule, rule id, Stop records bullet or `--architect-matched` stop, and leave `review-ledger.sh` and `_review-ledger-lib.sh` untouched. The engineer chose that scope: "Drop it, extend only for new stops (Recommended)". Their new paths reach only existing stops:
 
 - An edit a fix needs at another block becomes a finding of its own, which reaches the contradiction route's consult and stops like any other finding.
-- A row whose finding needs another row's edit waits for any consult or stop that takes that row, and takes no consult or stop of its own while it waits. A row the enforcement-invariant rule or a loaded project layer bars from DEFER that cannot land every edit its finding needs this round reaches the stop that rule prescribes. An answer to fix at that stop lands those edits and reopens any row whose keep held one back. When the row it waited on is invariant-class too, any stop that row takes comes first, and the waiting row's own stop follows only when that stop's answer keeps the text.
+- A row whose finding needs another row's edit waits, under the **Fix strategy.** paragraph's sentence starting "A row's edits land", and takes no consult or stop of its own while it waits. A row barred from DEFER that cannot land every edit its finding needs reaches the stop its barring rule already prescribes.
 - A flip refused because another finding of its coordinated fix needs the row's edits keeps the row ADDRESS with no stop.
 - A fix the re-statement gives a row, and each row it adds, reach that route through the re-statement's match.
 - An unconceded narrow or revision keeps its rows' fixes and raises nothing.
@@ -66,15 +66,9 @@ A fix taken from the architect writes an ADDRESS row, never SETTLED, so no `plan
 
 ## Why a coordinated fix is the unit
 
-Barring and the flip, narrow and revision concessions each judge a coordinated fix as one unit, not one row. Each rule that moved one row of a coordinated fix without the rest left a path to a half-applied fix, and each sentence added to close one path left the next, so the unit changed instead of a further sentence. A consult or a stop decides the row it takes, not its coordinated fix. The landing rule keeps that from half-applying a fix: a row whose finding needs that row's edit waits for it, so no row's edits land without every edit its finding needs.
-
-The challenge region bars every row of a coordinated fix that holds a finding barred from DEFER, and concedes a flip of an ADDRESS row only when every other finding of its coordinated fix still closes without that row's edits.
+Barring and the flip, narrow and revision concessions each judge a coordinated fix as one unit, not one row. Each rule that moved one row of a coordinated fix without the rest left a path to a half-applied fix, and each sentence added to close one path left the next, so the unit changed instead of a further sentence.
 
 Two costs follow. A row that shares a coordinated fix with a row whose finding is barred from DEFER loses the architect's critique. A carrying row that other rows need cannot be flipped alone. Both leave the orchestrator's fix in place.
-
-## Line count
-
-`claude-skills/skills/code-review/SKILL.md` stays at its line cap. The added lines are paid for by deleting text restated elsewhere in the file, per `docs/skills.md` § "Skill architecture notes".
 
 ## How to tell whether questions fell
 
@@ -94,7 +88,7 @@ The owner makes a private read with `review-ledger.sh show`. It reads `--stop` r
 
 ## Known gaps
 
-- An invariant finding the orchestrator does not recognize as one can get a lighter fix that leaves the hole open. Only the next round's landed-fix check catches it.
+- An invariant finding the orchestrator does not recognize as one can get a lighter fix that leaves the hole open. The next round's landed-fix check passes such a fix, because it closes the finding as written, so only a later reviewer who re-reads the code can catch it.
 - The fix of every row in a coordinated fix that holds a finding barred from DEFER, and the fix of a row that became ADDRESS or was raised at the challenge's re-statement, are the orchestrator's alone, because the architect never sees them.
 - The strategy searches for no other site that states what a fix changes. Such a site stays stale until Step 1.5's stale-claim check or a later round's reviewer raises it as a finding at that site.
 - A row added for an edit a coordinated fix needs at another block still lands its edit when a conceded flip or narrow leaves that fix no longer needing it. The edit closes that row's own finding, so no test refuses it, and a later round's reviewer raises it at that block.
@@ -107,10 +101,9 @@ The owner makes a private read with `review-ledger.sh show`. It reads `--stop` r
   - The step is `subagent-delegation/SKILL.md` § "After a `code-writer` return".
   - That step acts after the route has run, so closing it needs its own design, which is a follow-up. Its target is this record's invariant: the parent would record such a site as a finding row, which the next round's contradiction route matches, and would never have it fixed directly or inside another row's fix.
   - A test-required copy is outside that target. A pin the strategy did not see reaches that step as a change `code-writer` left unwritten. The pin then changes with its origin and takes no row of its own.
-- The stop a barred row takes when it cannot land every edit its finding needs has three gaps:
-  - The landing sentence is silent on whether an accepted plan revision lands, while the plan-revision follow-up in the heavier-mechanism rule treats a revision as the fix for the row that tripped it. A barred row waiting on a heavier-mechanism consult that returns Endorsed with a plan file may therefore land through the plan revision or take its rule's stop. No behavioral case reaches that return, because every runner prompt states that the scratch round has no plan file.
+- The stop a barred row takes when it cannot land every edit its finding needs has two gaps:
+  - The sentence starting "A row's edits land" is silent on whether an accepted plan revision lands, while the plan-revision follow-up in the heavier-mechanism rule treats a revision as the fix for the row that tripped it. A barred row waiting on a heavier-mechanism consult that returns Endorsed with a plan file may therefore land through the plan revision or take its rule's stop.
   - An answer to fix at that stop reopens a row whose keep held an edit back. The reopen retires that keep without asking again. That keep may be the engineer's own earlier decision, and the stop's text does not name the row.
-  - No behavioral case runs the invariant-rule arm of the sentence on a waiting row. The layer arm runs on a layer-barred row, both when the row takes its stop and when an answer to fix lands its edits, and the invariant arm stands only on the case that gives the first of two invariant-class rows its stop.
 - A `fix-*` outcome is settled with no human and shows only in the branch's ledger, not the PR body, as a `disputed-orchestrator` row does.
 - Nothing published measures whether rounds or questions fall.
 
@@ -120,10 +113,8 @@ Revert the skill, agent and test edits as one unit, because the test pins equal 
 
 ## Alternatives set aside
 
-- *The architect drafts and the orchestrator critiques.* See "Who writes the strategy".
 - *A separate strategy dispatch, as a new mode or a consult, before the challenge.* It adds a second Opus dispatch per round and needs both consult classifiers, `CONSULT_CLASSIFICATION_TABLE` and the round-three latch carve-out.
 - *The whole-strategy critique as narrows only.* A joint change, or a contradiction between two fixes, is not a simpler fix for one row, and a merge split across several narrows could be half-conceded.
-- *Escalating an unconceded narrow or revision to the engineer.* See "Why an unconceded critique raises no stop".
 - *Base precedent as a ground for a flip.* It grounds a narrow, since a shape the file already uses is simpler, but never a flip toward DEFER, because "Pre-existing gap" is an invalid DEFER rationale.
 - *An architect ground for a site a fix misses.* A per-row verdict that widens a fix runs against the narrow bar. The architect cannot tell which blocks the contradiction route protects. The strategy searches for no such site, so a ground for one would critique it for a step it does not take.
 - *Letting a fix edit a block the contradiction route protects.* Such an edit skips that route's undo, settled-site and count checks, and leaves no row at that block for the count.
@@ -133,8 +124,7 @@ Revert the skill, agent and test edits as one unit, because the test pins equal 
 - *Leaving out of an architect fix each edit at a block the contradiction route protects, and judging the rest.* It would need that route's history file at the concession for blocks the route never examined. Bounding each architect fix to where its row's fix may edit needs no ledger read the route did not already make.
 - *Running the strategy, or the challenge, in a `/review-pr` pass.* That pass reports findings and changes nothing, merges findings that share a root cause into one, and already asks the architect whether the findings are proportionate.
 - *A new `DISPOSITION_RULE` block for the strategy.* The ledger wiring test makes every block a `--stop` id, so a block that raises no stop would force a library id for nothing.
-- *Raising the line cap, or a co-located auxiliary file.* The cap rule frees lines by deleting restated text and bars an auxiliary file as a route around a cap.
-- *Moving one row at a time, with a sentence for each path where one row of a coordinated fix moves without the rest.* Each such sentence closed one path and left the next. The unit that barring and the concessions judge moves to the coordinated fix instead, and the landing rule keeps a dependent edit from landing alone.
+- *Raising the character cap that `check-skill-length.sh`'s `limit_for()` sets, or a co-located auxiliary file.* `docs/skills.md` § "Skill architecture notes" says to shorten a skill by deleting restated text, not by extracting it.
+- *Moving one row at a time, with a sentence for each path where one row of a coordinated fix moves without the rest.* Each such sentence closed one path and left the next. The unit that barring and the concessions judge moves to the coordinated fix instead.
 - *Barring by block, with every other rule left moving one row.* It closes the barring paths alone. A conceded flip would still leave another finding of the coordinated fix without an edit it needs.
 - *A conceded flip that takes every row of its coordinated fix to DEFER.* The other rows' findings would end DEFER with no closed-list criterion of their own. Refusing the flip keeps every row ADDRESS with no stop instead.
-- *Capping or ignoring findings on new wording.* The engineer rejected it.

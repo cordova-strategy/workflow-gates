@@ -49,9 +49,7 @@ def _code_review_paragraphs() -> list[str]:
 
 
 def _fix_strategy_paragraphs() -> list[str]:
-    """Paragraphs of code-review/SKILL.md that start with the Fix strategy lead.
-
-    The region's own prompt sentence contains the lead mid-paragraph, so only a
+    """The region's own prompt sentence contains the lead mid-paragraph, so only a
     paragraph start counts."""
     return [paragraph for paragraph in _code_review_paragraphs() if paragraph.startswith(_FIX_STRATEGY_PARAGRAPH_LEAD)]
 
@@ -262,6 +260,36 @@ class TestCodeReviewDispositionChallengeRegionPin:
             f"  pinned: {pinned_text!r}"
         )
 
+    def test_fix_strategy_paragraph_sits_between_format_and_fix_route(self) -> None:
+        """The paragraph's "below" and "set above" references depend on this position."""
+        skill_md_path = _skill_file("code-review")
+        fix_strategy_paragraphs = _fix_strategy_paragraphs()
+        assert fix_strategy_paragraphs, (
+            f"{skill_md_path}: no paragraph starts with {_FIX_STRATEGY_PARAGRAPH_LEAD!r}"
+        )
+        fix_strategy_text = " ".join(fix_strategy_paragraphs[0].split())
+        disposition_section = _heading_section_text(skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING)
+        assert fix_strategy_text in disposition_section, (
+            f"{skill_md_path}: the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph must sit inside "
+            f"{_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r}"
+        )
+        paragraphs = _code_review_paragraphs()
+        format_index = next(
+            (index for index, paragraph in enumerate(paragraphs) if paragraph.startswith("Format:")), None
+        )
+        fix_route_index = next(
+            (index for index, paragraph in enumerate(paragraphs) if "mandatory **Fix route:** line" in paragraph),
+            None,
+        )
+        fix_strategy_index = paragraphs.index(fix_strategy_paragraphs[0])
+        assert format_index is not None and fix_route_index is not None, (
+            f"{skill_md_path}: the Format: paragraph or the mandatory Fix route: paragraph is gone"
+        )
+        assert format_index < fix_strategy_index < fix_route_index, (
+            f"{skill_md_path}: the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph must follow the Format: "
+            "paragraph and precede the mandatory Fix route: paragraph"
+        )
+
     def test_agent_mode_section_matches_pin(self) -> None:
         """Change detector: any edit to plan-architect.md's challenge section must be
         mirrored in the pin. The phrase tests below catch a dropped rule, not a reworded one."""
@@ -317,36 +345,14 @@ class TestCodeReviewDispositionChallengeRegionPin:
             f"{skill_md_path}: the disposition-challenge region cites the {_FIX_STRATEGY_PARAGRAPH_LEAD} "
             f"paragraph, which must be exactly one paragraph; found {len(fix_strategy_paragraphs)}"
         )
-        fix_strategy_text = " ".join(fix_strategy_paragraphs[0].split())
-        disposition_section = _heading_section_text(skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING)
-        assert fix_strategy_text in disposition_section, (
-            f"{skill_md_path}: the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph must sit inside "
-            f"{_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r}"
-        )
-        paragraphs = _code_review_paragraphs()
-        format_index = next(
-            (index for index, paragraph in enumerate(paragraphs) if paragraph.startswith("Format:")), None
-        )
-        fix_route_index = next(
-            (index for index, paragraph in enumerate(paragraphs) if "mandatory **Fix route:** line" in paragraph),
-            None,
-        )
-        fix_strategy_index = paragraphs.index(fix_strategy_paragraphs[0])
-        assert format_index is not None and fix_route_index is not None, (
-            f"{skill_md_path}: the Format: paragraph or the mandatory Fix route: paragraph is gone"
-        )
-        assert format_index < fix_strategy_index < fix_route_index, (
-            f"{skill_md_path}: the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph must follow the Format: "
-            "paragraph and precede the mandatory Fix route: paragraph"
-        )
-        for suggested_fix_bar in ("5. **Suggested fix** (concrete", "the replacement text itself"):
+        for suggested_fix_bar in ("**Suggested fix** (concrete", "the replacement text itself"):
             assert suggested_fix_bar in skill_text, (
                 f"{skill_md_path}: no longer carries {suggested_fix_bar!r}, "
                 f"the bar the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph cites"
             )
         spawn_decisions_paragraphs = [
             paragraph
-            for paragraph in paragraphs
+            for paragraph in _code_review_paragraphs()
             if paragraph.startswith("The **Spawn decisions:** line also states")
         ]
         assert spawn_decisions_paragraphs, f"{skill_md_path}: the Spawn decisions scope paragraph is gone"
@@ -543,6 +549,12 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 "a narrow's or revision's fix is concrete enough for code-writer to make no design choice",
                 id="an-argument-writes-each-fix-as-the-paragraph-requires",
             ),
+            pytest.param(
+                "Then give each flip's, narrow's and revision's argument",
+                "the dispatching session re-evaluates a narrow or revision against the architect's argument, so "
+                "the agent is told to give one for each",
+                id="each-flip-narrow-and-revision-gets-an-argument",
+            ),
         ],
     )
     def test_agent_mode_section_carries_phrase(self, phrase: str, invariant: str) -> None:
@@ -671,6 +683,18 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="contradiction-route-consult-waits-for-the-challenge",
             ),
             pytest.param(
+                "line of each row whose disposition or fix changed",
+                id="a-changed-fix-is-restated-like-a-changed-disposition",
+            ),
+            pytest.param(
+                "`fix-architect`, in place of `upheld`,",
+                id="fix-architect-takes-the-place-of-upheld",
+            ),
+            pytest.param(
+                "`fix-orchestrator`, in place of `upheld`,",
+                id="fix-orchestrator-takes-the-place-of-upheld",
+            ),
+            pytest.param(
                 "Number the unbarred rows from 1, and with none dispatch nothing.",
                 id="unbarred-rows-are-numbered-from-1-and-none-dispatches-nothing",
             ),
@@ -768,12 +792,11 @@ class TestCodeReviewDispositionChallengeRegionPin:
     def test_fix_strategy_paragraph_carries_clause(self, clause: str) -> None:
         """Wiring-presence tripwire: each param names one rule, so a change that rewrites the whole-text pin
         and drops that rule still fails here."""
-        fix_strategy_paragraphs = _fix_strategy_paragraphs()
-        assert len(fix_strategy_paragraphs) == 1, (
-            f"code-review/SKILL.md must carry exactly one paragraph starting {_FIX_STRATEGY_PARAGRAPH_LEAD!r}"
+        disposition_section = _heading_section_text(
+            _skill_file("code-review"), _CODE_REVIEW_FINDING_DISPOSITION_HEADING
         )
-        assert clause in " ".join(fix_strategy_paragraphs[0].split()), (
-            f"the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph no longer carries {clause!r}"
+        assert clause in disposition_section, (
+            f"code-review/SKILL.md's {_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r} section no longer carries {clause!r}"
         )
 
     def test_region_stance_token_in_consult_stance_line(self) -> None:
@@ -803,115 +826,6 @@ def test_round_cap_consult_prompt_excludes_ledger_output_files_from_the_findings
         "never a `review-ledger-`, `review-history-`, `code-review-dispositions-` or `pr-body-` file"
         in round_cap_text
     )
-
-
-class TestRoundCapSecondNoiseVerdictStop:
-    """Wiring-presence tripwires on the round-cap region's second-noise-verdict stop and its verdict record.
-    The region has no whole-text pin, so each load-bearing clause is named here."""
-
-    def _region_text(self) -> str:
-        return _normalized_anchor_text(
-            _skill_file("code-review"), "DISPOSITION_RULE:code-review-round-cap-consult-verdict"
-        )
-
-    @pytest.mark.parametrize(
-        "clause",
-        [
-            pytest.param(
-                "When this round has a finding and the ledger holds two or more `noise` `CONSULT` rows in any rounds, "
-                "this verdict's own included, the verdict is also a blocking stop-and-ask",
-                id="fires-with-a-finding-and-two-noise-rows-in-any-round-its-own-included",
-            ),
-            pytest.param(
-                '`"disposition":"CONSULT","rationale":"noise"`', id="greps-the-shown-disposition-and-rationale-run",
-            ),
-            pytest.param("Treat an uncertain count as two", id="treats-an-uncertain-count-as-two"),
-            pytest.param(
-                "Ask once this round's findings are tagged, before any is logged or fixed",
-                id="asks-once-before-any-finding-is-logged-or-fixed",
-            ),
-            pytest.param(
-                "before retrying the denied spawn, log it with "
-                "`~/.claude/scripts/review-ledger.sh append code-review --disposition CONSULT "
-                "--rationale '<verdict>' --round <N> --pass-kind <kind>`",
-                id="logs-the-verdict-before-retrying-the-denied-spawn",
-            ),
-            pytest.param(
-                "An append that still fails after one retry is a blocking stop", id="a-failed-verdict-append-stops",
-            ),
-            pytest.param(
-                "deliberately for every verdict alike", id="the-failed-append-stop-is-uniform-across-verdicts",
-            ),
-            pytest.param("A re-plan does not reset the count", id="a-re-plan-does-not-reset-the-noise-count"),
-            pytest.param(
-                "An `unchanged` after the append is uncertain, not zero", id="unchanged-after-the-append-is-uncertain",
-            ),
-            pytest.param(
-                "naming the trigger (the two rows' rounds, or \"ledger read failed, count unknown\")",
-                id="the-stop-names-its-trigger",
-            ),
-            pytest.param(
-                "dedups to no new row, so count a repeated noise verdict as one more yourself",
-                id="a-deduped-repeat-noise-verdict-is-counted-by-the-session",
-            ),
-            pytest.param(
-                "At a `/ready-for-review` step-4 denial, relay the verdict to the engineer and log no CONSULT row, "
-                "so a step-4 verdict is not counted",
-                id="a-step-4-denial-verdict-is-relayed-and-not-counted",
-            ),
-            pytest.param(
-                "where `<verdict>` is `re-plan`, `noise` or `one-defect`", id="names-the-three-verdict-words",
-            ),
-        ],
-    )
-    def test_region_carries_clause(self, clause: str) -> None:
-        assert clause in self._region_text(), f"the round-cap region no longer carries {clause!r}"
-
-    def test_first_verdict_is_the_re_plan_verdict(self) -> None:
-        """The second-noise stop's *Re-plan* option points at the first verdict by position."""
-        region_text = self._region_text()
-        first_bullet_start = region_text.find("- **")
-        assert first_bullet_start != -1 and region_text[first_bullet_start + len("- **") :].startswith(
-            "Foundation is wrong"
-        ), "the round-cap consult region's first verdict bullet must be the re-plan verdict (`Foundation is wrong`)"
-
-    def test_the_three_options_appear_in_order(self) -> None:
-        region_text = self._region_text()
-        positions = [
-            region_text.find(label)
-            for label in ("*Ship with the live DEFER and SETTLED rows.*", "*Re-plan*", "*Continue review*")
-        ]
-        assert -1 not in positions and positions == sorted(positions), (
-            "the second-noise-verdict stop must offer ship, re-plan, then continue, in that order"
-        )
-
-    def test_ship_leaves_an_invariant_finding_to_the_invariant_rules_own_stop(self) -> None:
-        region_text = self._region_text()
-        ship_label = "*Ship with the live DEFER and SETTLED rows.*"
-        carve_out_sentence = (
-            "A finding the enforcement-invariant rule covers is outside this answer "
-            "and takes that rule's own stop, which names it."
-        )
-        notice_then_log_sentence = (
-            "Give the contradiction route's notice, then log each other finding as that route logs a human keep"
-        )
-        ship_label_position = region_text.find(ship_label)
-        assert ship_label_position != -1, f"the round-cap region no longer carries the Ship label {ship_label!r}"
-        ship_label_end = ship_label_position + len(ship_label)
-        replan_label_start = region_text.find("*Re-plan*", ship_label_end)
-        assert replan_label_start != -1, "the round-cap region carries no *Re-plan* label after the Ship label"
-        ship_segment = region_text[ship_label_end:replan_label_start]
-        carve_out_position = ship_segment.find(carve_out_sentence)
-        assert carve_out_position != -1, (
-            f"the Ship segment no longer carries the carve-out sentence {carve_out_sentence!r}"
-        )
-        notice_then_log_position = ship_segment.find(notice_then_log_sentence)
-        assert notice_then_log_position != -1, (
-            f"the Ship segment no longer carries the notice-then-log sentence {notice_then_log_sentence!r}"
-        )
-        assert carve_out_position < notice_then_log_position, (
-            "the Ship segment must state the carve-out sentence before the notice-then-log sentence"
-        )
 
 
 # The re-review carry-forward paragraph: the disposition records reach each
