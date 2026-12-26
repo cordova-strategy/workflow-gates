@@ -51,7 +51,7 @@ from ._correction_labels_helpers import (
 _WORK_TREE_REASON = "lies in a git work tree, or git could not rule that out"
 _EARLIER = DEFAULT_TIMESTAMP
 _LATER = later_timestamp()
-_GREP_CALL = ExtraCall("Grep", {"pattern": "needle"})
+_GREP_CALL = labels_helpers.GREP_CALL
 # The lines of a batch of the most lines: the scope record is line 1, so the batch runs from line 2.
 _LAST_LINE_OF_A_FULL_BATCH = MOST_BATCH_LINES + 1
 
@@ -471,6 +471,36 @@ class TestOutputBudget:
         assert len(batches) == 6
         assert f"{listed_text(6, 6)};" in totals
 
+    @pytest.mark.parametrize(
+        ("bytes_below_three_batches", "expected_listed"),
+        [(0, 3), (1, 2)],
+        ids=["room-for-exactly-three", "one-byte-short-of-three"],
+    )
+    def test_the_lines_a_second_pass_adds_before_the_totals_count_toward_the_budget(
+        self, monkeypatch, capsys, six_single_batch_files, bytes_below_three_batches, expected_listed,
+    ):
+        """The first file is labelled in both passes by one family, and the second in the first pass by no known one."""
+        label_whole_file(six_single_batch_files[0], label_line(2, 0))
+        label_whole_file(six_single_batch_files[0], label_line(2, 0), pass_name=labels_helpers.SECOND_PASS_NAME)
+        label_whole_file(six_single_batch_files[1], label_line(2, 0), model=labels_helpers.NO_MODEL)
+        labels_helpers.write_raw_labeler_files("agent-x", "{not json")
+        flags = labels_helpers.SECOND_PASS_FLAGS
+        _status, unbudgeted, _stderr = run_plan(monkeypatch, capsys, *six_single_batch_files, flags=flags)
+        heading_lines = labels_helpers.parse_plan_output(unbudgeted).heading_lines
+        through_totals = unbudgeted.splitlines()[: len(heading_lines) + 2]
+        batch_lines = unbudgeted.splitlines()[len(heading_lines) + 2 :]
+        budget = output_bytes(*through_totals) + output_bytes(*batch_lines[:3]) - bytes_below_three_batches
+        monkeypatch.setattr(correction_labels, "_OUTPUT_BUDGET_BYTES", budget)
+
+        status, stdout, _stderr = run_plan(monkeypatch, capsys, *six_single_batch_files, flags=flags)
+
+        output = labels_helpers.parse_plan_output(stdout)
+        assert len(heading_lines) == 4  # unreadable files, models, shared family and unconfirmed difference
+        assert status == 3
+        assert len(output.batches) == expected_listed
+        assert f"{listed_text(expected_listed, 5)};" in output.totals_line
+        assert len(stdout.encode("utf-8")) <= budget
+
 
 
 def arm_read_guard(guard_dir: Path) -> Path:
@@ -577,14 +607,12 @@ class TestRetryAndStop:
         second = make_candidate_file("b.jsonl", prompt_records(3 * MOST_BATCH_LINES + 1, text_prefix="other"))
         long_slug = {"project": "p" * 200}  # Each transcript path then runs past 200 characters, whatever `tmp_path` is.
         first_full_batch = (2, _LAST_LINE_OF_A_FULL_BATCH)
-        second_batches = [
-            (2 + MOST_BATCH_LINES * batch_number, 1 + MOST_BATCH_LINES * (batch_number + 1)) for batch_number in range(3)
-        ]
+        second_batches = [labels_helpers.full_batch(index) for index in range(3)]
         leads_of_second = "\n".join(
             label_line(number, 0, problems=("wrong",), quote=f"other {number - 1}")
             for number in range(second_batches[1][0], second_batches[1][1] + 1)
         )
-        first_batch_labels = "\n".join(label_line(number, 0) for number in range(2, 2 + MOST_BATCH_LINES))
+        first_batch_labels = labels_helpers.labels_for(*first_full_batch)
         first_failed_line = _LAST_LINE_OF_A_FULL_BATCH + 1
         label_batch(first, *first_full_batch, first_batch_labels, **long_slug)
         first_failed = label_batch(
@@ -761,7 +789,7 @@ class TestExitWiring:
         self, monkeypatch, capsys, make_candidate_file, final_status, action,
     ):
         path = make_candidate_file("a.jsonl", prompt_records(MOST_BATCH_LINES + 1))
-        full_batch_labels = "\n".join(label_line(number, 0) for number in range(2, 2 + MOST_BATCH_LINES))
+        full_batch_labels = labels_helpers.labels_for(2, _LAST_LINE_OF_A_FULL_BATCH)
         label_batch(path, 2, _LAST_LINE_OF_A_FULL_BATCH, full_batch_labels)
         if final_status == "barred_call":
             stopping = {"calls_before_candidate_read": [_GREP_CALL]}

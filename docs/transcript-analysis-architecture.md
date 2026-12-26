@@ -795,7 +795,8 @@ joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the act
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
 subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
-from the returns for that batch's dispatch sentence.
+from the returns for that batch's dispatch sentence. `plan` reads two passes over the one batch plan, the second
+pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch by batch.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
@@ -807,12 +808,12 @@ What the correction-labels command reads from the labelers' own transcripts: `fi
 active config directory's `.meta.json` files itself because `corpus._index_subagent_dispatches` keys on `toolUseId`
 and aborts on a file whose top level is not an object. A return belongs to the batch whose dispatch sentence is exactly
 one line of the transcript's prompt. `_scan_labeler_transcript` also walks the matched transcript's tool calls, for the
-`barred_call` and `read_failed` stop lines, and `labels_of_return` and `parse_label` validate labels per unit. The
-module also holds the act and problem vocabularies, the `Label`, `StopCall` and `LabelerReturn` records and
-`LabelerScan`. Its module docstring states which failures the scan counts, which stop the action and which raise. It
-does not import `correction_labels`, so the batch plan reaches it through a mapping of dispatch sentences to batch file
-paths. Imports `corpus`, `correction_candidates`, `input_checks`, `render` and `reviewer_yield` by module (attribute
-access), and `config_dir` from `_config_dir`.
+`barred_call` and `read_failed` stop lines, and collects its model families. `labels_of_return` and `parse_label`
+validate labels per unit. The module also holds the act and problem vocabularies, the `Label`, `StopCall` and
+`LabelerReturn` records and `LabelerScan`. Its module docstring states which failures the scan counts, which stop the
+action and which raise. It does not import `correction_labels`, so the batch plan reaches it through a mapping of
+dispatch sentences to batch file paths. Imports `corpus`, `correction_candidates`, `input_checks`, `pricing`, `render`
+and `reviewer_yield` by module (attribute access), and `config_dir` from `_config_dir`.
 
 ### `input_checks.py`
 
@@ -1289,6 +1290,8 @@ The correction-labels command's tests split at the labeler-transcript seam and b
 - `tests/test_transcript_correction_labels_returns.py` covers the cases that read a labeler transcript, through the
   command: which transcript answers which batch, the tool-call and Read-error stops, unreadable subagent files, the
   folder listing and the labels a return gives.
+- `tests/test_transcript_correction_labels_passes.py` covers, through the command, the two labeling passes, the stops
+  across them and the model check.
 - `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
   returns.
 - `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,

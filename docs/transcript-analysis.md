@@ -1128,8 +1128,13 @@ Extraction runs first because transcripts expire. No step moves a file off the m
 
 **Purpose.** Check the `correction-candidates` files the engineer names, plan their labelling by read-only `Explore` subagents, and report what the labelers returned: act counts, leads and a blind check. The `/correction-labels` skill drives it and is the only classification pass this repository ships. The command classifies nothing itself. The `Explore` labelers label by the skill's `Labeler rules` section, and the command validates the labels and counts them.
 
-**Actions.** `correction-labels <action> FILE... [--include-held]`, each FILE an absolute path. Every action takes the same file list and flags, rebuilds the same batch plan from them, and stores nothing.
+**Actions.** `correction-labels <action> FILE... [--include-held]`, each FILE an absolute path. Every action takes the same file list and `--include-held`, rebuilds the same batch plan from them, and stores nothing.
 - `plan` lists the batches that still need a dispatch.
+  - `plan --pass second` acts on a second labeling of the same batches, which has its own returns and retry.
+  - The pass that `plan` acts on sets the listed batches, the totals and exit 0 or 3. Without the flag that is the first pass.
+  - A stop in either pass stops `plan`, with and without the flag. `report` and `sample` read the first pass alone.
+  - The dispatch chooses the labeler's model, not the flag.
+  - No action prints the second pass's labels, and the skill does not run a second pass.
 - `report [--page K]` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints the counts and no lead.
 - `sample [--acts ACT,ACT,...]` prints a blind sample of judged units, or scores the engineer's acts against it.
 - `--include-held` accepts a file whose scope record lists failed relations. The skill passes it only after the engineer has explained each one.
@@ -1156,12 +1161,12 @@ The top-level `--config-dir` is refused with exit 2, since the command reads the
 - A dropped or over-long line ends a run. Plan and report count both kinds.
 - When a cap would end a run on a question line whose next line is a prompt, the run ends before that question instead, unless the question opens the run. File order is what links a reply to the question it answers.
 - A file's content key is the first 16 hex characters of the SHA-256 of its bytes.
-- A batch's dispatch sentence is `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.` A prompt is one unit, and a question line is one unit per entry in its `questions`.
+- A batch's dispatch sentence is `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.` A prompt is one unit, and a question line is one unit per entry in its `questions`. The second pass's sentence adds a space and `Pass second.`
 
 **Returns and statuses.** Six rules decide which return answers a batch and what it says:
 - A return belongs to the batch whose dispatch sentence is exactly one line of its transcript's prompt.
 - The prompt is split on line feeds only.
-- A prompt with two or more such lines, a repeated sentence included, belongs to no batch.
+- A prompt with two or more such lines of the passes the action reads, a repeated sentence included, belongs to no batch.
 - A file changed after planning has another content key, so its batches read as `missing`.
 - The latest return, by its transcript's first timestamp, decides.
 - A return is the transcript's last `SubagentHandback` message or assistant text.
@@ -1184,13 +1189,18 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
 
 **Output.** Every action's first stdout line is `DO NOT PUBLISH — this output holds raw message text, which may include credentials.` Decoded text prints only after `period_cost._flatten_untrusted_text`, which collapses whitespace and deletes control and format characters.
 - `plan` prints a totals line, then one JSON line per listed batch with `file`, `first_line`, `last_line`, `units`, `status` and `dispatch`. The totals line reads `batches: N (missing a, complete b, incomplete c, read_failed d, barred_call e); listed K of M; over-long lines X; duplicate lines Y`. M counts the batches that need a dispatch and K those printed.
+  - A `stops in the second pass (--pass second):` line marks the second pass's stop lines, and prints only when that pass has one.
+  - `plan --pass second` prints a `models:` line before the totals. For each pass it gives each model family (`opus`, `sonnet`, `haiku` or `other`) with the number of batches, `complete` or `incomplete`, whose latest return's transcript names it, or `none`. A batch whose transcript names two families counts under both, and one with no readable model counts as `unknown`. A `missing` or stopped batch is in no count.
+  - A `WARNING` line gives the number of batches whose two passes read the same family name, `unknown` aside, when there is at least one. Those batches do not show how two families differ. The line does not say that one model labelled both.
+  - Another `WARNING` line says that the difference between the passes is unconfirmed, when either pass has an `unknown`.
+  - Neither warning changes the exit status.
 - `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `problems:` line, a `leads i-j of T` header (`leads 0 of T` when the page holds no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`. The `problems:` line gives a count for each problem name, in the order of the list under "Labels". It counts leads, so a lead naming two problems counts under both, and a unit whose quote was not found is in no count. `--page 0` prints the lines up to the page header, then `leads 0 of T`, and no lead. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
 - `sample` draws up to 20 judged units, the ones whose SHA-256 over content key, line and unit sorts lowest, so the draw ignores acts and argument order. It prints `sample: showing S of D drawn units from P judged units`, then the units numbered from 1 with their file, line, reply and any question text, and no act. With `--acts` it recomputes the same draw and prints `act agreement: k of N`, where N is the number of units shown. With no judged unit, N is 0 and every `--acts` list has the wrong length, so it exits 2.
 - Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, a budget set below the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
 - Before quoting any figure an action prints, see `docs/private-project-redaction.md` § "Publishing a tooling measurement". `correction-labels` is not a publication instrument.
 
 **Exit codes.**
-- 0: the action finished and every planned batch is `complete`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.
+- 0: the action finished and every batch of the pass it acts on is `complete`. That is the first pass for `report`, `sample` and `plan` without `--pass`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.
 - 1: an uncaught failure while reading a labeler transcript that matched a batch. The engineer then, in order:
   1. Finds every `Explore` transcript under the active account's `<config-dir>/projects/*/*/subagents/` whose prompt names any of the candidate files.
   2. Opens them in their own terminal and rotates any credential a barred call returned, as the exit-4 `barred_call` guidance below says.
@@ -1198,10 +1208,10 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
   - The scan raises rather than skips, since a skipped line could hide a barred call. An unparsed line may sit beside a barred call and a credential it returned.
   - The traceback names no batch or transcript, and the failing one may come from an earlier session or belong to any named file.
 - 2: a refusal, a folder on the way to a `subagents` folder that cannot be listed (the condition is in "What it reads"), a missing action, a `--page` below 0 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
-- 3: the action finished, but some batch is `missing` or `incomplete`, or sample found no judged unit.
-- 4: some batch is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
+- 3: the action finished, but some batch of the pass it acts on is `missing` or `incomplete`, or sample found no judged unit.
+- 4: some batch of a pass the action reads is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
 
-An action that exits 4 prints, after the notice and ahead of every other item, one line per file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | DO NOT PUBLISH: this line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders.`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The fields follow these rules:
+An action that exits 4 prints, after the notice and ahead of every other item, one line per pass, file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | DO NOT PUBLISH: this line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders.`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The line that names the second pass comes ahead of that pass's lines. The fields follow these rules:
 - The call is the first barred call, or the Read whose result errored, in the earliest transcript among those batches. It names the call's file path or path when it has one, else its pattern.
 - Each item from a transcript record is flattened and cut to 200 characters.
 - The transcript path is flattened and not cut, since a cut path cannot be opened.
@@ -1211,7 +1221,7 @@ These lines are not dispatch lines.
 - The engineer, not the command, judges from the line whether a denial caused it. A denial by the read guard, a permission rule, a declined permission prompt or a hook is the engineer's to resolve in their own terminal. A copy or rename is no way past a denial.
 - On a `barred_call` line, treat any credential the barred call returned as exposed in the transcript the line names, and rotate it. It may also sit in the dispatching session's transcript, since the labeler's whole return reaches that session as the Agent tool's result.
 - A `barred_call` line names only the earliest transcript among its `n` batches. The other labelers' transcripts for those batches, in the same `subagents` folder when one session dispatched them, may hold barred calls and credentials the same way. The session reads none of them.
-- A final status, `barred_call`, `read_failed` or an `incomplete` batch whose retry is spent, clears only under a new file name, since the path is in the dispatch sentence. The engineer renames the file within its folder once the cause no longer applies. A rename, unlike a copy, leaves no second raw-text file.
+- A final status, `barred_call`, `read_failed` or an `incomplete` batch whose retry is spent, clears only under a new file name, since the path is in the dispatch sentence. The engineer renames the file within its folder once the cause no longer applies. A rename, unlike a copy, leaves no second raw-text file. A rename drops the file's finished labels in both passes.
 
 ---
 
