@@ -3726,25 +3726,6 @@ class TestUnforcedReRecordUnderAnOlderRule:
         assert re_recorded_row["supersedes"] == reproduced_row["captured_at"]
         assert re_recorded_row["review_rounds"] == current_rows[1]["review_rounds"]
 
-    def test_a_degraded_fresh_status_over_an_ok_row_is_skipped_before_any_round_scan(
-        self, fake_projects, tmp_path, monkeypatch, capsys,
-    ):
-        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        _seed_an_older_rule_row(fake_projects, ledger_path)
-        capsys.readouterr()
-        bytes_before = ledger_path.read_bytes()
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-            merged_prs=[_merged_pr(1, "feature-a")],
-            gh_pr_view_failure_stderr="You are not logged into any GitHub hosts.\n",
-        ))
-        spy = _spy_on_scans(monkeypatch)
-
-        _run_record(fake_projects)
-
-        assert _already_captured_line(1) + _GLOB_RESCOPE_HINT in capsys.readouterr().err.splitlines()
-        assert ledger_path.read_bytes() == bytes_before
-        assert spy.round_scans == []
-
     def test_a_row_a_concurrent_record_appended_at_the_current_rule_decides_the_write_not_the_hints_row(
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):

@@ -1185,8 +1185,13 @@ class TestValidatedPrList:
 
         assert result.unavailable_kind == "unexpected payload"
 
-    @pytest.mark.parametrize("stdout", ["", "[]"])
-    def test_empty_stdout_and_an_empty_array_both_read_as_a_repository_with_no_prs(self, monkeypatch, stdout):
+    @pytest.mark.parametrize(
+        "stdout,expected_kind",
+        [pytest.param("", "unparseable", id="empty-output"), pytest.param("[]", "", id="empty-array")],
+    )
+    def test_an_empty_array_is_a_repository_with_no_prs_and_empty_output_is_unavailable(
+        self, monkeypatch, stdout, expected_kind,
+    ):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _completed(cmd, stdout=stdout))
         payload, status = gh_cli._gh_pr_list(
             "github.com",
@@ -1200,7 +1205,7 @@ class TestValidatedPrList:
 
         result = period_cost._validated_pr_list(payload, status)
 
-        assert result.unavailable_kind == ""
+        assert result.unavailable_kind == expected_kind
         assert result.pull_requests == ()
         assert result.listed_count == 0
 
@@ -3237,7 +3242,10 @@ class TestNoticeLines:
                 "gh's GH_HOST setting conflicts with this host; re-run from a terminal with GH_HOST unset",
                 id="host_mismatch",
             ),
-            pytest.param("unparseable", "github.com", "report it", id="unparseable"),
+            pytest.param(
+                "unparseable", "github.com", "gh pr list printed nothing or text that is not JSON; report it",
+                id="unparseable",
+            ),
             pytest.param("unexpected payload", "github.com", "report it", id="unexpected_payload"),
         ],
     )

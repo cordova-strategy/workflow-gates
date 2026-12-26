@@ -752,7 +752,8 @@ def _validated_pr_list(payload: object, status: str) -> _PrListResult:
     """Validate one `_gh_pr_list` answer. The status decides first; only an empty status reaches the shape check.
 
     A JSON `null` arrives as a None payload with an empty status, so it fails the list check as an unexpected payload
-    rather than reading as a failed call. Empty stdout is read by _gh_pr_list as `[]`: a repository with no PRs.
+    rather than reading as a failed call. _gh_pr_list gives empty stdout a non-empty status, so it never reads as a
+    repository with no PRs.
     """
     if status:
         return _PrListResult(unavailable_kind=_gh_kind_for_status(status))
@@ -1566,7 +1567,7 @@ _GH_UNAVAILABLE_ACTIONS: dict[str, str] = {
     gh_cli._GH_ERROR_KIND_HOST_MISMATCH: (
         "gh's GH_HOST setting conflicts with this host; re-run from a terminal with GH_HOST unset"
     ),
-    _GH_KIND_UNPARSEABLE: "report it",
+    _GH_KIND_UNPARSEABLE: "gh pr list printed nothing or text that is not JSON; report it",
     _GH_KIND_UNEXPECTED_PAYLOAD: "report it",
 }
 
