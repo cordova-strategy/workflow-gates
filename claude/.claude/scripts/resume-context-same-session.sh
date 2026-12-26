@@ -38,6 +38,8 @@ set -euo pipefail
 SCRIPT_DIR=$(dirname "$0")
 # shellcheck source=../hooks/_lib.sh
 . "$SCRIPT_DIR/../hooks/_lib.sh"
+# shellcheck source=../hooks/_resume-continuity-lib.sh
+. "$SCRIPT_DIR/../hooks/_resume-continuity-lib.sh"
 # shellcheck source=_worktree-lib.sh
 . "$SCRIPT_DIR/_worktree-lib.sh"
 # shellcheck source=_ascii-blank-lib.sh

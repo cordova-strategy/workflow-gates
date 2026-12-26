@@ -1,4 +1,8 @@
-"""Helpers shared by two or more test modules that exercise _lib.sh, among them the test_lib*.py files."""
+"""Helpers shared by two or more test modules that exercise _lib.sh, the resume-continuity library or resume-context.sh.
+
+Among them are the test_lib*.py files, the test_resume_continuity_lib*.py files, and the resume-context tests that
+need the on-disk names resume-context.sh writes.
+"""
 from __future__ import annotations
 
 import json
@@ -7,6 +11,7 @@ import shutil
 import subprocess
 import textwrap
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -30,6 +35,8 @@ from helpers import (
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
 _LIB_SH = Path(__file__).resolve().parents[1] / "_lib.sh"
+# Path to the resume-continuity library, which a consumer sources after _lib.sh.
+_RESUME_CONTINUITY_LIB_SH = Path(__file__).resolve().parents[1] / "_resume-continuity-lib.sh"
 # The skill-management plugin ships its own copy of _lib_capped_for, since plugin hooks cannot source the stowed _lib.sh.
 _SKILL_MANAGEMENT_PLUGIN_LIB = HOOKS_DIR.parent.parent.parent / "plugins" / "skill-management" / "hooks" / "_lib.sh"
 # transcript_analysis/denials.py files a deny whose reason holds this fragment under the `helper-proc` cause.
@@ -43,6 +50,25 @@ REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report th
 requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
+
+# The resume-continuity library and resume-context.sh write these on-disk names outside the test process.
+# Test code takes them from here instead of spelling them or deriving them from the code under test.
+RESUME_CONTEXT_DESTINATION_PREFIX = "resume-context."
+
+
+def resume_context_index_dir(tmpdir_root: Path) -> Path:
+    return tmpdir_root / f"resume-context-index-{os.geteuid()}"
+
+
+def resume_context_day_file(tmpdir_root: Path, day: str | None = None) -> Path:
+    return resume_context_index_dir(tmpdir_root) / f"consumed.{day or datetime.now(UTC).strftime('%Y-%m-%d')}.tsv"
+
+
+CONSUMED_DAY_FILE_GLOB = resume_context_day_file(Path(), "*").name
+
+
+def resume_context_destinations(tmpdir_root: Path) -> list[Path]:
+    return sorted(child for child in tmpdir_root.iterdir() if child.name.startswith(RESUME_CONTEXT_DESTINATION_PREFIX))
 
 
 def rfr_active_marker(home: Path, session_id: str, *, config_dir: Path | None = None) -> Path:
@@ -71,7 +97,7 @@ def write_fake_gh_pr_exists(bin_dir: Path) -> Path:
     )
 
 
-# The stderr cause lines of _lib_transcript_worktree_binding (_lib.sh).
+# The stderr cause lines of _lib_transcript_worktree_binding (_resume-continuity-lib.sh).
 TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX = "_lib_transcript_worktree_binding: "
 TRANSCRIPT_UNREADABLE_CAUSE = f"{TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX}transcript unreadable"
 # The unescaped type member of a compact worktree-state record line, the text _lib_transcript_worktree_binding greps for.

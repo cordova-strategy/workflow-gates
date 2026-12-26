@@ -13,12 +13,24 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import time
-from datetime import UTC, datetime
+from fnmatch import fnmatchcase
+from glob import escape as glob_escape
 from pathlib import Path
 
 import pytest
-from helpers import path_with_failing_tool_shim
+from helpers import CLAUDE_DIR, path_with_failing_tool_shim
+
+# claude/.claude/ itself, so `hooks.tests...` below resolves, as in test_find_consumed_continuity_file.py.
+sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._lib_sh_helpers import (  # noqa: E402
+    CONSUMED_DAY_FILE_GLOB,
+    RESUME_CONTEXT_DESTINATION_PREFIX,
+    resume_context_day_file,
+    resume_context_destinations,
+    resume_context_index_dir,
+)
 
 _SCRIPT = Path(__file__).parent.parent / "resume-context.sh"
 
@@ -62,7 +74,7 @@ def _destination_chmod_failure_env(tmp_path: Path, launcher_stub: Path) -> dict[
     return {
         "RESUME_CONTEXT_LAUNCHER": str(launcher_stub),
         "RESUME_CONTEXT_TMPDIR": str(tmp_path),
-        "PATH": path_with_failing_tool_shim(tmp_path / "shims", "chmod", "*/resume-context.*"),
+        "PATH": path_with_failing_tool_shim(tmp_path / "shims", "chmod", f"*/{RESUME_CONTEXT_DESTINATION_PREFIX}*"),
     }
 
 
@@ -115,7 +127,7 @@ class TestLaunchMode:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode != 0
-        assert f"{tmp_path}/resume-context.*" in result.stderr
+        assert f"{tmp_path}/{RESUME_CONTEXT_DESTINATION_PREFIX}*" in result.stderr
         assert "cleared on reboot" in result.stderr
         assert "unrecoverable" in result.stderr
         assert "find-consumed-continuity-file.sh does-not-exist-handoff.md" in result.stderr
@@ -183,7 +195,7 @@ class TestLaunchMode:
         )
         assert result.returncode == 0, result.stderr
         assert not src.exists()
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         assert recorder.exists()
         recorded_args = recorder.read_text().splitlines()
@@ -230,7 +242,7 @@ class TestLaunchMode:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         mode = stat.S_IMODE(moved[0].stat().st_mode)
         assert mode == 0o600, f"expected 0600, got {oct(mode)}"
@@ -295,7 +307,7 @@ class TestLaunchMode:
         assert "failed to set permissions" in result.stderr
         assert src.read_text() == "hello handoff\n"
         assert stat.S_IMODE(src.stat().st_mode) == 0o664
-        assert [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")] == []
+        assert resume_context_destinations(tmp_path) == []
 
     def test_destination_chmod_failure_exits_nonzero_after_the_move(self, tmp_path: Path) -> None:
         """The destination is re-narrowed after the move: when that chmod fails, the script
@@ -305,7 +317,7 @@ class TestLaunchMode:
         src.write_text("hello handoff\n")
         stub, _ = _install_recorder(tmp_path)
         result = _run(["--consume-only", str(src)], _destination_chmod_failure_env(tmp_path, stub))
-        destinations = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        destinations = resume_context_destinations(tmp_path)
         assert len(destinations) == 1
         assert result.returncode == 1
         assert result.stdout == ""
@@ -313,7 +325,7 @@ class TestLaunchMode:
         assert not src.exists()
         assert destinations[0].read_text() == "hello handoff\n"
         # The index row is appended before the destination chmod, so the failed consume stays recorded.
-        day_files = list(_index_dir(tmp_path).glob("consumed.*.tsv"))
+        day_files = list(resume_context_index_dir(tmp_path).glob(CONSUMED_DAY_FILE_GLOB))
         assert len(day_files) == 1
         rows = day_files[0].read_text().splitlines()
         assert len(rows) == 1
@@ -330,7 +342,7 @@ class TestLaunchMode:
         src = tmp_path / "foo-handoff.md"
         src.write_text("hello handoff\n")
         result = _run([str(src)], _destination_chmod_failure_env(tmp_path, stub))
-        destinations = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        destinations = resume_context_destinations(tmp_path)
         assert len(destinations) == 1
         assert result.returncode == 1
         assert not recorder.exists()
@@ -393,7 +405,7 @@ class TestLaunchMode:
             assert result.returncode == 0, result.stderr
             assert not src.exists()
             destination = Path(result.stdout.strip())
-            assert destination.name.startswith("resume-context.")
+            assert destination.name.startswith(RESUME_CONTEXT_DESTINATION_PREFIX)
             assert stat.S_IMODE(destination.stat().st_mode) == 0o600
             destinations.append(destination)
 
@@ -403,9 +415,10 @@ class TestLaunchMode:
             assert f"600 {src}" in recorded_calls, recorded_calls
         for destination in destinations:
             assert f"600 {destination}" in recorded_calls, recorded_calls
-        assert f"700 {_index_dir(tmp_path)}" in recorded_calls
-        day_file_prefix = f"600 {_index_dir(tmp_path)}/consumed."
-        day_file_calls = [call for call in recorded_calls if call.startswith(day_file_prefix) and call.endswith(".tsv")]
+        index_dir = resume_context_index_dir(tmp_path)
+        assert f"700 {index_dir}" in recorded_calls
+        day_file_call_pattern = f"600 {glob_escape(str(index_dir))}/{CONSUMED_DAY_FILE_GLOB}"
+        day_file_calls = [call for call in recorded_calls if fnmatchcase(call, day_file_call_pattern)]
         assert len(day_file_calls) >= len(sources) + 1, recorded_calls
 
     def test_path_with_spaces_is_moved_and_launched(self, tmp_path: Path) -> None:
@@ -418,7 +431,7 @@ class TestLaunchMode:
         )
         assert result.returncode == 0, result.stderr
         assert not src.exists()
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert recorded_args[1] == str(moved[0])
@@ -449,7 +462,7 @@ class TestCwdFlag:
         assert result.returncode == 0, result.stderr
         assert cwd_recorder.exists()
         assert os.path.samefile(cwd_recorder.read_text().strip(), target_dir)
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert recorded_args[0] == "--append-system-prompt-file"
@@ -476,7 +489,7 @@ class TestCwdFlag:
         )
         assert result.returncode == 0, result.stderr
         assert os.path.samefile(cwd_recorder.read_text().strip(), target_dir)
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert recorded_args[1] == str(moved[0])
@@ -645,7 +658,7 @@ class TestModelFlag:
         )
         assert result.returncode == 0, result.stderr
         assert "opus" not in result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert len(recorded_args) == 5, "argv must be the prompt-file pair, the --model pair, and the prompt"
@@ -663,7 +676,7 @@ class TestModelFlag:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert len(recorded_args) == 3
@@ -727,7 +740,7 @@ class TestModelFlag:
         )
         assert result.returncode == 0, result.stderr
         assert os.path.samefile(cwd_recorder.read_text().strip(), target_dir)
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert recorded_args[:4] == ["--append-system-prompt-file", str(moved[0]), "--model", "opus"]
@@ -744,7 +757,7 @@ class TestModelFlag:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         recorded_args = recorder.read_text().splitlines()
         assert len(recorded_args) == 5
@@ -772,7 +785,7 @@ class TestModelFlag:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1, "the move is not blocked despite --model swallowing a flag-shaped value"
         recorded_args = recorder.read_text().splitlines()
         assert recorded_args[:4] == ["--append-system-prompt-file", str(moved[0]), "--model", "--consume-only"]
@@ -789,7 +802,7 @@ class TestConsumeOnlyMode:
         )
         assert result.returncode == 0, result.stderr
         assert not src.exists()
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         assert not recorder.exists(), "launcher must never be invoked in --consume-only mode"
         assert result.stdout.strip() == str(moved[0])
@@ -809,7 +822,7 @@ class TestConsumeOnlyMode:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
         assert "sensitive-project-name" not in moved[0].name
 
@@ -917,7 +930,7 @@ class TestLegacyConfigDirFallback:
         assert result.returncode == 0, result.stderr
         assert "legacy location" in result.stderr
         assert not legacy_src.exists()
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
 
     def test_legacy_location_hint_channel_carries_no_raw_escape_byte(self, tmp_path: Path) -> None:
@@ -1005,16 +1018,6 @@ class TestLegacyConfigDirFallback:
         assert "legacy location" not in result.stderr
 
 
-def _index_dir(tmpdir_root: Path) -> Path:
-    return tmpdir_root / f"resume-context-index-{os.geteuid()}"
-
-
-def _day_file(tmpdir_root: Path, when: datetime | None = None) -> Path:
-    """Path to the day-file for `when` (default: today, UTC)."""
-    day = (when or datetime.now(UTC)).strftime("%Y-%m-%d")
-    return _index_dir(tmpdir_root) / f"consumed.{day}.tsv"
-
-
 def _backdate(path: Path, days_old: float) -> None:
     """Set path's mtime `days_old` days in the past, for exercising the
     30-day whole-file retention sweep without waiting for real time to
@@ -1028,7 +1031,7 @@ def _backdate(path: Path, days_old: float) -> None:
 _STAMP_LEN = len("2026-01-01T00:00:00Z")
 # mktemp's "resume-context.XXXXXX" template always substitutes exactly 6
 # characters for the X's, so the destination basename length is fixed too.
-_DEST_BASENAME_LEN = len("resume-context.") + 6
+_DEST_BASENAME_LEN = len(RESUME_CONTEXT_DESTINATION_PREFIX) + 6
 
 
 def _dest_path_len(tmp_path: Path) -> int:
@@ -1176,7 +1179,7 @@ class TestConsumedIndex:
         )
         assert result.returncode == 0, result.stderr
         dest = result.stdout.strip()
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 1
         _stamp, row_dest, row_src = rows[0].split("\t")
         assert row_dest == dest
@@ -1192,9 +1195,9 @@ class TestConsumedIndex:
         )
         assert result.returncode == 0, result.stderr
         assert recorder.exists()
-        moved = [p for p in tmp_path.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmp_path)
         assert len(moved) == 1
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 1
         assert rows[0].split("\t")[1] == str(moved[0])
 
@@ -1207,13 +1210,13 @@ class TestConsumedIndex:
             {"RESUME_CONTEXT_LAUNCHER": str(stub), "RESUME_CONTEXT_TMPDIR": str(tmp_path)},
         )
         assert result.returncode == 0, result.stderr
-        day_file = _day_file(tmp_path)
+        day_file = resume_context_day_file(tmp_path)
         assert stat.S_IMODE(day_file.stat().st_mode) == 0o600
         assert stat.S_IMODE(day_file.parent.stat().st_mode) == 0o700
 
     def test_preexisting_loose_day_file_is_tightened_on_next_append(self, tmp_path: Path) -> None:
         stub, _ = _install_recorder(tmp_path)
-        day_file = _day_file(tmp_path)
+        day_file = resume_context_day_file(tmp_path)
         day_file.parent.mkdir(parents=True)
         day_file.parent.chmod(0o700)
         day_file.write_text("2026-01-01T00:00:00Z\t/tmp/stale-dest\t/tmp/stale-src\n")
@@ -1234,7 +1237,7 @@ class TestConsumedIndex:
         stub, _ = _install_recorder(tmp_path)
         real_dir = tmp_path / "elsewhere"
         real_dir.mkdir()
-        _index_dir(tmp_path).symlink_to(real_dir)
+        resume_context_index_dir(tmp_path).symlink_to(real_dir)
         src = tmp_path / "foo-task.md"
         src.write_text("hello brief\n")
 
@@ -1246,7 +1249,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip(), "consume-only stdout contract must be unaffected by a skipped index write"
         assert not src.exists()
-        assert not any(real_dir.glob("consumed.*.tsv"))
+        assert not any(real_dir.glob(CONSUMED_DAY_FILE_GLOB))
 
     def test_symlinked_day_file_skips_append_but_consume_still_succeeds(self, tmp_path: Path) -> None:
         """Distinct from the directory-symlink case above: here the parent
@@ -1254,7 +1257,7 @@ class TestConsumedIndex:
         symlink -- record_consumed_destination's own `[ -L "$day_file" ]`
         guard, not _lib_resume_context_index_dir's directory guard."""
         stub, _ = _install_recorder(tmp_path)
-        day_file = _day_file(tmp_path)
+        day_file = resume_context_day_file(tmp_path)
         day_file.parent.mkdir(parents=True)
         day_file.parent.chmod(0o700)
         real_target = tmp_path / "elsewhere.tsv"
@@ -1289,7 +1292,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip(), "consume-only stdout contract must be unaffected by a skipped index write"
         assert not src.exists()
-        assert not _day_file(tmp_path).exists()
+        assert not resume_context_day_file(tmp_path).exists()
 
     def test_row_exceeding_length_cap_skips_append_but_consume_still_succeeds(self, tmp_path: Path) -> None:
         """resume-context.sh's 2048-byte row cap: bash's `printf` builtin
@@ -1313,7 +1316,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip(), "consume-only stdout contract must be unaffected by a skipped index write"
         assert not src.exists()
-        assert not _day_file(tmp_path).exists()
+        assert not resume_context_day_file(tmp_path).exists()
 
     def test_normal_length_row_still_appends(self, tmp_path: Path) -> None:
         """Regression guard against an off-by-one in the length-cap check
@@ -1328,7 +1331,7 @@ class TestConsumedIndex:
         )
 
         assert result.returncode == 0, result.stderr
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 1
 
     def test_multibyte_src_under_byte_cap_still_appends_one_row(self, tmp_path: Path) -> None:
@@ -1345,7 +1348,7 @@ class TestConsumedIndex:
         )
 
         assert result.returncode == 0, result.stderr
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 1
         assert rows[0].split("\t")[2] == str(src)
 
@@ -1372,7 +1375,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip(), "consume-only stdout contract must be unaffected by a skipped index write"
         assert not src.exists()
-        assert not _day_file(tmp_path).exists()
+        assert not resume_context_day_file(tmp_path).exists()
 
     def test_row_at_exact_2048_byte_cap_appends(self, tmp_path: Path) -> None:
         """Pins the exact boundary with the same rigor as
@@ -1393,7 +1396,7 @@ class TestConsumedIndex:
         )
 
         assert result.returncode == 0, result.stderr
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 1
         row_bytes = len((rows[0] + "\n").encode())
         assert row_bytes == 2048, f"fixture must land exactly at the cap, got {row_bytes}"
@@ -1417,7 +1420,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip(), "consume-only stdout contract must be unaffected by a skipped index write"
         assert not src.exists()
-        assert not _day_file(tmp_path).exists()
+        assert not resume_context_day_file(tmp_path).exists()
 
     def test_stale_day_file_is_deleted_and_fresh_sibling_survives(self, tmp_path: Path) -> None:
         """30-day whole-file retention sweep, run after every append.
@@ -1425,13 +1428,13 @@ class TestConsumedIndex:
         test_nudge_worktree_anchor.py's TestStateDirSweep and
         test_advance_past_commit_stall.py."""
         stub, _ = _install_recorder(tmp_path)
-        index_dir = _index_dir(tmp_path)
+        index_dir = resume_context_index_dir(tmp_path)
         index_dir.mkdir(parents=True)
         index_dir.chmod(0o700)
-        stale = index_dir / "consumed.2020-01-01.tsv"
+        stale = resume_context_day_file(tmp_path, "2020-01-01")
         stale.write_text("2020-01-01T00:00:00Z\t/tmp/old-dest\t/tmp/old-src\n")
         _backdate(stale, days_old=31)
-        fresh_sibling = index_dir / "consumed.2020-02-01.tsv"
+        fresh_sibling = resume_context_day_file(tmp_path, "2020-02-01")
         fresh_sibling.write_text("2020-02-01T00:00:00Z\t/tmp/recent-dest\t/tmp/recent-src\n")
         _backdate(fresh_sibling, days_old=29)
         src = tmp_path / "foo-task.md"
@@ -1445,7 +1448,7 @@ class TestConsumedIndex:
         assert result.returncode == 0, result.stderr
         assert not stale.exists(), "a day-file older than 30 days must be swept on the next append"
         assert fresh_sibling.exists(), "a day-file within 30 days must survive the sweep"
-        assert _day_file(tmp_path).exists(), "today's day-file must never be swept"
+        assert resume_context_day_file(tmp_path).exists(), "today's day-file must never be swept"
 
     def test_day_file_at_exact_30_day_boundary_survives_the_sweep(self, tmp_path: Path) -> None:
         """`find -mtime +30` truncates age to whole 24-hour periods and
@@ -1456,10 +1459,10 @@ class TestConsumedIndex:
         boundary is the intended contract this pins, not deletion; only a
         file older than a full 31st day (test above) is swept."""
         stub, _ = _install_recorder(tmp_path)
-        index_dir = _index_dir(tmp_path)
+        index_dir = resume_context_index_dir(tmp_path)
         index_dir.mkdir(parents=True)
         index_dir.chmod(0o700)
-        boundary = index_dir / "consumed.2020-01-02.tsv"
+        boundary = resume_context_day_file(tmp_path, "2020-01-02")
         boundary.write_text("2020-01-02T00:00:00Z\t/tmp/boundary-dest\t/tmp/boundary-src\n")
         _backdate(boundary, days_old=30)
         src = tmp_path / "foo-task.md"
@@ -1488,7 +1491,7 @@ class TestConsumedIndex:
             )
             assert result.returncode == 0, result.stderr
 
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == 10
         for row in rows:
             assert len(row.split("\t")) == 3, f"malformed row: {row!r}"
@@ -1530,7 +1533,7 @@ class TestConsumedIndex:
         for proc, (_stdout, stderr) in zip(procs, outputs, strict=True):
             assert proc.returncode == 0, stderr
 
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == len(sources)
         for row in rows:
             fields = row.split("\t")
@@ -1548,10 +1551,10 @@ class TestConsumedIndex:
         good rows plus one corrupted line, so every row is parsed and
         checked individually."""
         stub, _ = _install_recorder(tmp_path)
-        index_dir = _index_dir(tmp_path)
+        index_dir = resume_context_index_dir(tmp_path)
         index_dir.mkdir(parents=True)
         index_dir.chmod(0o700)
-        stale = index_dir / "consumed.2020-01-01.tsv"
+        stale = resume_context_day_file(tmp_path, "2020-01-01")
         stale.write_text("2020-01-01T00:00:00Z\t/tmp/old-dest\t/tmp/old-src\n")
         _backdate(stale, days_old=31)
 
@@ -1578,7 +1581,7 @@ class TestConsumedIndex:
             assert proc.returncode == 0, stderr
 
         assert not stale.exists(), "the stale sibling must be swept by one of the racing appends"
-        rows = _day_file(tmp_path).read_text().splitlines()
+        rows = resume_context_day_file(tmp_path).read_text().splitlines()
         assert len(rows) == len(sources), f"expected exactly {len(sources)} rows, got {len(rows)}"
         seen_dests = set()
         for row in rows:

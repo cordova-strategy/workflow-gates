@@ -96,12 +96,30 @@ Alternatives weighed:
     - that file's `[ -O "$dir" ]` source-grep pin reads the library;
     - the comment at `_lib_sh_helpers.py:69` names the library as `_lib_transcript_worktree_binding`'s home.
   - In `test_announce_resume_command.py`'s `_run_hook_with_stubbed_file_target`, the stub `_lib.sh` keeps only its source of the real one. A stub library beside it sources the real library and then redefines `_lib_continuity_file_resume_cwd`. `.claude/rules/bash-unit-test-seams.md` already names this hand-built-directory case.
+  - Three on-disk names get one test-side home: the index directory and the `consumed.<day>.tsv` day-file (rows 28, 29), and the destination's `resume-context.` prefix (rows 31, 32):
+    - `_lib_sh_helpers.py` spells each out once rather than deriving it from the library or the scripts, which write them outside the test process. It holds:
+      - the index-directory helper;
+      - a day-file helper that composes the path for a given day and defaults to today's UTC date, and the day-file glob built from that helper;
+      - the destination prefix, and one function that lists, sorted, the destinations directly under a tmpdir root.
+    - `test_resume_context.py`, `test_consume_durable_continuity_file_on_read.py`, `test_find_consumed_continuity_file.py`, `test_resume_continuity_lib.py` and `test_resume_continuity_lib_bootstrap.py` take the index-directory and day-file names from there and spell neither. `test_resume_context.py` drops its own `_index_dir` and `_day_file` and imports the helpers the way `test_find_consumed_continuity_file.py` does. The `_day_file` of `test_find_consumed_continuity_file.py` keeps only its own default day.
+    - Every code site row 32 counts takes the prefix from there:
+      - the destination listings of `test_resume_context.py` and `test_consume_durable_continuity_file_on_read.py`, and `moved_copies` in `test_resume_context_same_session.py`, call the shared listing function;
+      - `test_resume_context.py`'s shim pattern, hint assertion, basename check and basename length compose from the prefix;
+      - the index-row destinations `test_find_consumed_continuity_file.py` writes compose from it too. Row 31's question did not count them, but `find-consumed-continuity-file.sh` rejects a row whose destination lacks the prefix, so they spell the value row 31 moves;
+      - `test_resume_context_same_session.py` imports from the shared home the way `test_find_consumed_continuity_file.py` does.
+    - The matrix row (`test_cursor_adapter_gate_matrix_arms.py:251-252`) builds its destination regex from the shared prefix and its index-directory regex from the shared index-directory helper, each escaped. The index-directory regex accepts the directory and one child whose name matches the shared day-file glob, which `fnmatch.translate` turns into a regex. The row therefore spells no day-file name and still flags any other file the hook leaves in the index directory (row 35).
+    - The two hooks-tree files, `test_consume_durable_continuity_file_on_read.py` and the matrix file, import from the shared home with `from ._lib_sh_helpers import`, the relative form `.claude/rules/test-tree-packaging.md` requires in a packaged test tree.
+    - The day-file checks at `test_resume_context.py:407-408` and `:1249` match through the shared glob. A renamed day-file then fails every positive read of the index, so the negative glob at `:1249` cannot pass vacuously unnoticed.
+    - The module docstring of `_lib_sh_helpers.py` covers the resume-continuity library's tests and `resume-context.sh`'s on-disk names besides `_lib.sh`'s tests. The comment above the names states only that the library and the scripts write them outside the test process.
+    - The exact size rows of `test_resume_context.py` and `test_resume_context_same_session.py` follow their new counts (M7, rows 30, 32).
   - Set aside:
     - **Keeping the old name.** Every later library-only change would leave the direct tests out of the local run. The rename has the opposite cost: a change to `_lib_capped`, `_lib_jq` or `_lib_passes_path_char_allowlist` no longer selects these tests locally, so only CI runs them then (G4), and metric 2 records that.
     - **A `TEST_OVERRIDES` entry.** It is a registry edit, which metric 2 aims to avoid.
-    - **`helpers.py` as the constant's home.** It would edit a file #1436 step 4 expects untouched and change its exact size row. `_lib_sh_helpers.py` costs no extra selection, because its `:69` comment must change anyway, and that edit alone selects every importer (row 23).
+    - **`helpers.py` as the home of the constant and the on-disk names**, which the scripts tree imports with no path edit. It would edit a file #1436 step 4 expects untouched and change its exact size row (row 34). It is also in `_NO_FAN_OUT_NAMES` (row 23), so a later edit to the names there would select none of their tests. The chosen home's cost runs the other way: M5's four new importers take an edit to `_lib_sh_helpers.py` past `select-tests.py`'s cap, so some importers then run only in CI (row 34, metric 2).
+    - **A new test module holding only the three names**, which only their tests would import. An edit to it would select just them, but it adds a file to the approved Critical files to close a selection edge that CI's run covers (G4).
+    - **The directory-plus-any-child shape of the three other directory rows** for the matrix's index directory (row 32). It would stop the matrix flagging a file other than a day-file there, and the shared glob already gives the child pattern (row 35). A day-file regex kept beside the glob in the shared home would spell the name there twice.
 
-  anchors: row9, row10, row11, row15, row23, row24
+  anchors: row9, row10, row11, row15, row23, row24, row28, row29, row30, row31, row32, row34, row35
 - **M6. New `claude/.claude/hooks/tests/test_resume_continuity_lib_bootstrap.py`.** Its name also satisfies the named-test check for the new source (row 10).
   - **Source-time check.** Each of three cases runs in each of the consumers' two shapes.
     - The cases:
@@ -123,6 +141,7 @@ Alternatives weighed:
       - `empty`: exit 0 with no slash route;
       - a stale core, where a `_lib.sh` shim drops `_lib_capped`: exit 0 with no output. Only `_lib_capped` reaches M2 here, because the hook calls `_lib_jq` and the allowlist before it sources the library.
     - `resume-context.sh --consume-only` on a pending file, whose baseline moves it, writes an index row and prints the destination: each state exits non-zero, prints none of the baseline stdout, leaves the file in place and writes no index row.
+      - The baseline recognizes the printed destination as an existing file directly under the tmpdir root. It spells no part of the destination's `mktemp` name, which `test_resume_context.py` also spells (row 29).
     - `resume-context-same-session.sh` on that file's name, and `find-consumed-continuity-file.sh` with no argument over one consumed copy: each state exits non-zero and prints none of the baseline stdout.
     - In the `removed` state, each of the three scripts' stderr also names the library path.
     - The consume hook and `deny-env-reads.sh` run in `removed` only:
@@ -130,14 +149,14 @@ Alternatives weighed:
       - `deny-env-reads.sh`, which does not consume the library, keeps its baseline result: it denies a `.env` Read with its own reason, not `could not source _lib.sh`, and allows a benign Read. It is a control, and the "core never sources the library" cases pin the direct way the library could reach it.
   - **Announce placement.** A replacement library that records its own load in a marker file, then sources the real one, is loaded for a continuity-file write and not for a write to another path (M3).
 
-  anchors: row4, row6, row7, row13, row15, row27, G1
+  anchors: row4, row6, row7, row13, row15, row27, row29, G1
 - **M7. Registry edits the move forces.**
   - In `code-file-size-exceptions.toml`, the ceilings of `_lib.sh` and of each edited file that has a row take the values `test_code_file_size.py` prints. The renamed test file's row moves to its new path and keeps `split pending`.
   - Drop the `resume-context` row from `scripts/dev/lib-source-cost-clusters.psv`, as row 19 keeps in scope. Its span leaves `_lib.sh`, so the script would stop on it. The script's header names the before run's interleaved `minus-<cluster>` row as the estimate for a pair of runs that no loop interleaves.
   - Set aside: extending the script to read the library would change #1433's tool for a comparison its reading rule already covers.
   - The table edit selects no test locally, since `.psv` is not a named-source suffix (row 23). `test_lib_source_cost.py`'s smoke test therefore runs only in CI, and Verification step 8's after run also stops if the table names a span `_lib.sh` lacks.
 
-  anchors: row11, row12, row19, row23
+  anchors: row11, row12, row19, row23, row30
 - **M8. Text and records.**
   - Living text that names `_lib.sh` as a moved symbol's home names the library instead: `announce-resume-command.sh:88`, `resume-context.sh:149`, `docs/hooks.md:213` (two mentions), `docs/scripts.md:604`, `:625` and `:689`, and `docs/skills.md:43`.
   - `docs/scripts.md:618` also names the library among what the shell `resume-context` shares with the slash script.
@@ -162,7 +181,7 @@ Alternatives weighed:
   anchors: row13, row14, row15, row18, G2
 - **M9. Metrics.** The PR records metrics 1 to 5 as Verification describes.
 
-  anchors: row12, row15, row26, G3, G4
+  anchors: row12, row15, row26, row34, G3, G4
 
 **Rows:**
 1. The cluster is twelve functions, `_lib_resume_context_tmpdir_root` through `_lib_sanitize_for_terminal`. It also holds the scalars `_LIB_RESUME_CWD_UNUSABLE`, `_LIB_RESUME_CWD_TAIL_BYTES`, `_LIB_RESUME_CWD_LINE_TOKEN` and `_LIB_RESUME_CWD_NORMALIZED`, assigned at source time directly above `_lib_continuity_file_resume_cwd`, and the array `_LIB_PENDING_CONTINUITY_FILES`, assigned only inside `_lib_collect_pending_continuity_files`. It runs from the header comment after `_lib_review_ledger_path` to the end of the file. [verified: `_lib.sh:6048-6521`; definitions at `:6054-6509`, scalars at `:6278-6281`, array at `:6465-6467`]
@@ -179,7 +198,7 @@ Alternatives weighed:
    - `_LIB_SOURCE_LINE_RE` matches only `/_lib.sh"` source lines (`test_hook_alignment.py:2810`).
 9. Test sites. [verified: reads]
    - Needing edits: the 16 inline `. {_LIB_SH}` sites and the two `_run_lib_call` calls (`:1339`, `:1353`) in `test_lib_resume_context.py`, where `_run_lib_call` is shared with other modules (`_lib_sh_helpers.py:134-136`); the stub `_lib.sh` at `test_announce_resume_command.py:163-183`; and the source-grep pin at `test_find_consumed_continuity_file.py:503`.
-   - Needing none: `test_resume_context_same_session.py:1764` sources `_lib.sh` only for `_lib_passes_path_char_allowlist`, which stays, and `test_consume_durable_continuity_file_on_read.py` builds its hooks directory with `symlink_hooks_lib_chain` (`:57-73`).
+   - Needing none: `test_resume_context_same_session.py:1764` sources `_lib.sh` only for `_lib_passes_path_char_allowlist`, which stays, and `test_consume_durable_continuity_file_on_read.py` builds its hooks directory with `symlink_hooks_lib_chain` (`:57-73`). — superseded by row28: `test_consume_durable_continuity_file_on_read.py` among the files needing no edit — superseded by row31: `test_resume_context_same_session.py` among the files needing no edit
 10. `select-tests.py` maps a source to tests by file name. `_resume-continuity-lib.sh` yields the key `test_resume_continuity_lib`, which matches `test_resume_continuity_lib.py` and `test_resume_continuity_lib_<seam>.py`. `test_lib_resume_context.py` matches `_lib.sh`'s key `test_lib` (`_named_tests.py:250-283`). A hooks source with neither a named test nor an override fails `test_every_hook_and_script_has_a_named_test_or_an_override` (`test_named_tests.py:417-438`). [verified: reads]
 11. `code-file-size-exceptions.toml` holds exact ceilings for `_lib.sh` (`:48-51`), `test_announce_resume_command.py` (`:68-69`) and `test_lib_resume_context.py` (`:150-153`, `split pending`). [verified: read]
 12. The cluster table's file field accepts only `_lib.sh` or `_config.sh` (`lib-source-cost-clusters.psv:3`), and its `resume-context` row is `:8`. The smoke test expects one span per real row (`test_lib_source_cost.py:171-194`). The script's header gives the reading rule for a pair of runs that no loop interleaves (`scripts/dev/lib-source-cost.sh:12-16`), and says to read `dirname=` and `commit=` before posting a report (`:9`). [verified: reads]
@@ -199,7 +218,7 @@ Alternatives weighed:
     - The comment at `_lib_sh_helpers.py:69` names `_lib.sh` as `_lib_transcript_worktree_binding`'s home, so the move must edit that file.
     - 49 Python files name `_lib_sh_helpers`, and `select-tests.py` caps a run at 50 test files (`:54`).
     - `helpers.py` is in `_NO_FAN_OUT_NAMES` (`_named_tests.py:22`).
-    - `.psv` is not a named-source suffix, and only `config-keys.psv` has an override (`_named_tests.py:20`, `:103`).
+    - `.psv` is not a named-source suffix, and only `config-keys.psv` has an override (`_named_tests.py:20`, `:103`). — superseded by row34: 49 as the count of files naming `_lib_sh_helpers` once this diff lands
 24. `_lib_resume_context_index_dir` returns 1 on each guard failure (`_lib.sh:6098`, `:6105`). Its three guard negatives in `test_lib_resume_context.py` assert only a non-zero status (`:107`, `:134`, `:145`). [verified: reads]
 25. No hook calls `_lib_sanitize_for_terminal`. Its non-test callers are `resume-context.sh` and `find-consumed-continuity-file.sh`. `.claude/rules/bash-unit-test-seams.md` puts a helper in `_lib.sh` once two or more hooks need it. [verified: `git grep -l` outside test directories; read]
 26. Benchmark facts. [verified: reads]
@@ -211,6 +230,36 @@ Alternatives weighed:
     - `resume-context.sh` and `find-consumed-continuity-file.sh` stop under `set -e` at their first cluster call, a command-substitution assignment, before any move, index write or stdout line (`resume-context.sh:257`, `find-consumed-continuity-file.sh:66`).
     - `resume-context-same-session.sh` stops at `collect_pending` (`:453`, `:83`).
     - The announce hook gets an empty verdict, so it cannot take the slash route (`announce-resume-command.sh:224`, `:234`).
+28. `claude/.claude/scripts/tests/test_resume_context.py` and `claude/.claude/hooks/tests/test_consume_durable_continuity_file_on_read.py` join this plan's Critical files, and their own copies of the index directory name and the `consumed.<day>.tsv` day-file name move onto the shared test helpers in this PR. anchors: root [engineer-verified: "Fix them in this PR"]
+29. Where the on-disk names are spelled. [verified: `git grep` and reads of the working tree]
+    - The library spells the index directory (`_resume-continuity-lib.sh:49`). `resume-context.sh` names the day-file by the UTC date of its stamp (`:177`), and `find-consumed-continuity-file.sh` globs it (`:93`).
+    - `_lib_sh_helpers.py` holds the day-file glob and the index-directory helper (`:44-49`), which this PR's staged edits add and HEAD lacks. Its module docstring scopes it to tests that exercise `_lib.sh` (`:1`).
+    - `test_resume_context.py` holds its own `_index_dir` and `_day_file` (`:1008-1015`), which compute today's UTC date. It also spells the glob (`:316`, `:1249`), the day-file prefix (`:407`) and fixed-day names (`:1431`, `:1434`, `:1462`, `:1554`).
+    - `test_consume_durable_continuity_file_on_read.py` spells both names and computes today's UTC date (`:165-166`).
+    - `test_find_consumed_continuity_file.py`'s `_day_file` spells the day-file name (`:30-31`).
+    - `test_resume_continuity_lib_bootstrap.py:347` spells the destination's `mktemp` prefix `resume-context.`, which `test_resume_context.py` spells at 21 sites.
+30. `code-file-size-exceptions.toml` holds an exact `split pending` ceiling for `test_resume_context.py` equal to its line count, 1621 (`:341-343`). `test_consume_durable_continuity_file_on_read.py`, `test_find_consumed_continuity_file.py` and `_lib_sh_helpers.py` have no row and sit under the 1000-line limit. [verified: read; `wc -l`; `test_code_file_size.py:366-367`]
+31. `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py` and `claude/.claude/scripts/tests/test_resume_context_same_session.py` join this plan's Critical files. In this PR, the matrix regex's index-directory and day-file spellings move onto the shared test helpers, and so does the destination's `resume-context.` prefix, spelled in `test_resume_context.py`, `test_consume_durable_continuity_file_on_read.py`, `test_resume_context_same_session.py` and that regex. anchors: root [engineer-verified: "Both now"]
+32. Where the destination prefix is set, read and spelled. [verified: `git grep` and reads of the working tree]
+    - `resume-context.sh` sets it in its `mktemp` template (`:339`) and prints it in its not-found hint (`:305`).
+    - `find-consumed-continuity-file.sh` accepts an index row only when the destination's basename carries it (`:112-116`).
+    - `resume-context-same-session.sh`'s `is_usable_destination` does not read it (`:256-264`).
+    - `test_resume_context.py` spells it at 21 code sites. 17 list the destinations under the tmpdir root, and the others are a shim pattern (`:65`), the hint assertion (`:118`), a basename check (`:396`) and the basename length (`:1031`).
+    - `test_consume_durable_continuity_file_on_read.py` lists the destinations the same way (`:134`, `:163`, `:430`), and `test_resume_context_same_session.py`'s `moved_copies` globs them (`:266`).
+    - `test_find_consumed_continuity_file.py` spells it in the 23 index-row destinations it writes (`:94` to `:489`), each of which needs it to pass the script's basename check. The question row 31 answers did not count them.
+    - `test_resume_context_same_session.py` also gives it to stub destinations on 10 lines (`:1210` to `:1346`), which only a stub consumer prints.
+    - The matrix row lists the destination, the index directory and its day-file as snapshot-key regexes (`test_cursor_adapter_gate_matrix_arms.py:251-252`). The three other directory rows match the directory and any one child (`:241`, `:245`, `:250`). The test asserts that a trigger makes only the listed writes (`:644-658`).
+    - `code-file-size-exceptions.toml` holds an exact `split pending` ceiling for `test_resume_context_same_session.py` equal to its line count, 1939 (`:346-349`). The matrix file has 891 lines and no row.
+33. This plan ships as one PR, without a split, at its `Projected diff:` of about 1,800 changed lines. The engineer gave it against that figure: the question put the plan's own projection at about 1,650 and reviewers' counts nearer 1,750 to 1,800, against a threshold of 400, and said row 20's answer had been given at about 1,300. anchors: root [engineer-verified: "Proceed anyway"]
+34. Selection facts for `_lib_sh_helpers.py` once M5 lands. [verified: `git grep -l _lib_sh_helpers -- '*.py'` at HEAD and in the working tree; `select-tests.py:54`, `:69-77`, `:89-90`; `_named_tests.py:306-333`, `:360`; `code-file-size-exceptions.toml:486-489`; `wc -l`]
+    - 49 files name it at HEAD and 51 in the working tree. Two are not test files, and they name it only in a docstring (`_cursor_payloads.py:3`) and a comment (`claude/.claude/tests/helpers.py:1701`). `select-tests.py` follows parsed imports, so it selects nothing through them.
+    - M5 adds four test-file importers: `test_resume_context.py`, `test_consume_durable_continuity_file_on_read.py`, `test_resume_context_same_session.py` and the matrix file. An edit to `_lib_sh_helpers.py` then selects about 53 test files against the cap of 50, and `select-tests.py` reports `over-ceiling`.
+    - Over the cap it keeps edited test files first, then those a narrower change selected, then the rest in path order, so hooks-tree importers come before scripts-tree ones. By the `git grep -l` count, a change to `_lib_sh_helpers.py` alone leaves three scripts-tree importers to CI, `test_resume_context.py` and `test_resume_context_same_session.py` among them.
+    - `claude/.claude/tests/helpers.py` has an exact `structural exception` ceiling equal to its line count, 4707.
+35. The shared day-file glob gives the matrix its child pattern. [verified: a `fnmatch.translate` probe under Python 3.14.10 this session, matching the backend reviewer's; read of `test_cursor_adapter_gate_matrix_arms.py:151-164`, `:247-255`]
+    - `assert_no_effects` fails on any changed snapshot key that no listed pattern matches with `re.fullmatch` (`:151-164`).
+    - `fnmatch.translate("consumed.*.tsv")` gives an anchored regex. Appended to the escaped index-directory key as an optional `/` child, it matches the directory key and a `consumed.2026-01-01.tsv` child, and rejects a `stray.lock` child and a `consumed.2026-01-01.tsv.tmp` child.
+    - The probe did not run under the repository's interpreter. Verification step 11 checks the same keys there.
 
 ## Critical files
 
@@ -225,7 +274,7 @@ Modify:
 - `claude/.claude/hooks/_lib.sh` (M1).
 - `claude/.claude/hooks/announce-resume-command.sh` (M3, M4, M8).
 - `claude/.claude/scripts/resume-context.sh`, `claude/.claude/scripts/resume-context-same-session.sh` and `claude/.claude/scripts/find-consumed-continuity-file.sh` (M3, M8).
-- `claude/.claude/hooks/tests/_lib_sh_helpers.py`, `claude/.claude/hooks/tests/test_announce_resume_command.py`, `claude/.claude/hooks/tests/test_continuity_glob_parity.py`, `claude/.claude/hooks/tests/test_resume_command_template_contract.py` and `claude/.claude/scripts/tests/test_find_consumed_continuity_file.py` (M5).
+- `claude/.claude/hooks/tests/_lib_sh_helpers.py`, `claude/.claude/hooks/tests/test_announce_resume_command.py`, `claude/.claude/hooks/tests/test_continuity_glob_parity.py`, `claude/.claude/hooks/tests/test_resume_command_template_contract.py`, `claude/.claude/hooks/tests/test_consume_durable_continuity_file_on_read.py`, `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`, `claude/.claude/scripts/tests/test_find_consumed_continuity_file.py`, `claude/.claude/scripts/tests/test_resume_context.py` and `claude/.claude/scripts/tests/test_resume_context_same_session.py` (M5).
 - `code-file-size-exceptions.toml` and `scripts/dev/lib-source-cost-clusters.psv` (M7).
 - `.claude/rules/bash-unit-test-seams.md`, `docs/hooks.md`, `docs/scripts.md`, `docs/skills.md` and `CHANGELOG.md` (M8).
 
@@ -238,15 +287,15 @@ Reuse rather than reimplement:
 
 `run_hook_advisory` cannot be M6's runner, because it maps silence and an advisory payload to the same `allow`.
 
-Dispatch split: one `code-writer` dispatch covers every file above. The files share one library name, one path constant and one check line that the tests pin, so a split would restate that background in each prompt. Its verification is Verification steps 1 to 3 and 6. The session then runs steps 4, 5 and 7 to 9 after the dispatch and its review.
+Dispatch split: one `code-writer` dispatch covers every file above. The files share one library name, one path constant and one check line that the tests pin, so a split would restate that background in each prompt. Its verification is Verification steps 1 to 3, 6, 10 and 11. The session then runs steps 4, 5 and 7 to 9 after the dispatch and its review, and runs steps 10 and 11 again after every review-round fix.
 
-Projected diff: about 1,400 changed lines, of which about 960 are the byte-for-byte move (deleted from `_lib.sh`, added in the library).
+Projected diff: about 1,800 changed lines, an estimate (row 33). About 960 are the byte-for-byte move (deleted from `_lib.sh`, added in the library), and about 230 are the three shared on-disk names (M5). The staged tree already holds 1,598 by `git diff --cached --numstat -M`, which lacks most of the names' edits.
 
 ## Verification
 
 1. Stage the new library and `test_resume_continuity_lib_bootstrap.py` with `git add` before steps 2 and 3. `scripts/list-shell-files.sh` and the liveness and helper-sourcing tests read `git ls-files`, so an unstaged library is neither linted nor scanned.
 2. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py`, with its output sent to a new file in a `mktemp -d` scratch directory outside the worktree. Search the file for the runner's summary line.
-   - The `_lib_sh_helpers.py` edit selects its importers, so the run may report `over-ceiling` (row 23). Either way, confirm it holds `test_resume_continuity_lib.py` and `test_resume_continuity_lib_bootstrap.py`.
+   - The `_lib_sh_helpers.py` edit selects more importers than the cap, so the run reports `over-ceiling` and leaves the importers it drops to CI (row 34, G4). It keeps edited test files first, so confirm it holds `test_resume_continuity_lib.py`, `test_resume_continuity_lib_bootstrap.py`, `test_resume_context.py`, `test_consume_durable_continuity_file_on_read.py`, `test_find_consumed_continuity_file.py`, `test_resume_context_same_session.py` and `test_cursor_adapter_gate_matrix_arms.py`.
    - Run by hand no path it prints as left to CI.
    - `test_helper_library_sourcing.py`, `test_shell_lib_function_liveness.py`, `test_named_tests.py` and `test_lib_source_cost.py` are not selected for this diff, so only CI's run (step 7) covers them.
 3. `scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/` and `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`, each to its own new file in the scratch directory. Confirm that `scripts/list-shell-files.sh` lists the library.
@@ -268,6 +317,14 @@ Projected diff: about 1,400 changed lines, of which about 960 are the byte-for-b
    - If either run is denied or fails, metric 1 is reported as not measured, with no figure taken from any other run. A run whose file holds no header line counts as failed.
    - When a later commit changes `_lib.sh` at the head or at the merge-base, run the pair again.
 9. The PR body, written through `/pr-description`, reports the five metrics below.
+10. One home for the on-disk names (M5). Run `git grep -n -E -e 'resume-context-index' -e 'consumed\\*\.[^a-z]' -e '"\\*\.tsv"' -e 'resume-context\\*\.([^s]|s[^h]|$)'` over `_lib_sh_helpers.py` and the seven test files M5 names for them.
+   - `\\*` admits any number of backslashes, so a regex spelling with one or two counts. The third pattern catches the day-file suffix quoted on its own, as `.endswith(".tsv")` spells it today.
+   - Positive control: `_lib_sh_helpers.py` matches the index-directory, day-file and prefix patterns.
+   - Pass: every match outside `_lib_sh_helpers.py` is one of these kinds, and the report lists each match by file and kind:
+     - a comment or docstring that describes a name to a reader (Out of scope);
+     - a stub destination name in `test_resume_context_same_session.py` (Out of scope);
+     - the continuity-file body text `Do not touch resume-context.` in `test_resume_continuity_lib.py`, which names no file.
+11. Matrix day-file pattern (M5, row 35). Under `scripts/venv-run.sh python3`, the matrix row's index-directory pattern fullmatches the directory key and a `consumed.<day>.tsv` child key, and rejects a `stray.lock` child key and a `consumed.<day>.tsv.tmp` child key.
 
 How each metric is recorded, and what the PR reports:
 - **Metric 1, parse cost.** Read step 8's pair by the script header's rule (row 12), and cite no other run.
@@ -283,11 +340,12 @@ How each metric is recorded, and what the PR reports:
   - The PR states that the script prices sourcing `_lib.sh` alone, so the consumers' added source of the library is not measured.
 - **Metric 2, registry cost.** From `git diff --name-status -M` against the merge-base, list every registry the diff edits. A registry here is a file that registers or lists sources for a tool: the size table, the benchmark table, `_named_tests.py`, a `settings.json` and the Cursor adapter's protected-file list. Every other edited test file or shared test helper belongs to metric 5.
   - Edits that register the library, aiming for none, with the registration points of rows 8 and 10 named as needing no edit.
-  - Edits forced because code left `_lib.sh` or a file's line count changed: the size-table rows, each with its ceiling change, the benchmark row, and any edit CI forced that this plan did not foresee.
+  - Edits forced because code left `_lib.sh` or a file's line count changed: the size-table rows, each with its ceiling change, the benchmark row, and any edit CI forced that this plan did not foresee. Mark the rows of `test_resume_context.py` and `test_resume_context_same_session.py` as forced by the three shared on-disk names (M5), not by the move.
   - The selection edges the diff leaves to CI instead of registering:
     - a change to `_lib.sh` no longer selects the moved functions' direct tests (M5);
     - a change to a consumer alone does not select the bootstrap tests;
-    - the benchmark table selects no test (M7).
+    - the benchmark table selects no test (M7);
+    - M5's four new importers take a change to `_lib_sh_helpers.py` alone past `select-tests.py`'s cap, so the scripts-tree importers last in path order run only in CI (row 34).
 - **Metric 3, blast radius.**
   - Name the blast-radius tests in `test_resume_continuity_lib_bootstrap.py` and what each shows (M6).
   - State that the consumers tested are the announce hook, the consume hook and the three scripts, and that no gate consumes the library.
@@ -298,7 +356,9 @@ How each metric is recorded, and what the PR reports:
   - State that no static check makes a consumer source the library. M6's baselines fail when one of the four consumers stops sourcing it, and nothing covers a fifth.
 - **Metric 5, fixture churn.**
   - For each of the seven files #1436 enumerates, state whether the diff edits it and why.
-  - List each test file or shared helper outside that set that the diff edits, mark the edits the rename causes (M5), and give the counts.
+  - List each test file or shared helper outside that set that the diff edits, with its changed-line count from `git diff --numstat -M` against the merge-base.
+    - Label each file by what causes its edits: the move and rename, the three shared on-disk names (M5, the matrix regex included), which the move does not force, or both.
+    - A file labelled both, such as `_lib_sh_helpers.py` and `test_find_consumed_continuity_file.py`, keeps its count undivided, and the PR says the two causes share its hunks. Give a total for each label.
   - For the tail cut, give the count on the same set, labelled as an estimate that was not measured. It rests on #1117's statement that tests and scripts load the whole file by default.
 
 ## Out of scope
@@ -316,6 +376,9 @@ How each metric is recorded, and what the PR reports:
 - Splitting the renamed test file, which keeps its `split pending` row.
 - The `_lib.sh:114` line citations at `resume-context.sh:282` and `test_resume_context.py:950`. They name `_lib_config_dir`'s location, not a moved symbol.
 - `test_consume_durable_continuity_file_on_read.py`'s docstring (`:61-64`). It still holds, because the chain it names now includes the library.
+- Comments and docstrings in `test_resume_context.py` and `test_find_consumed_continuity_file.py` that describe the index directory, the day-file format or the destination's name to a reader. They assert nothing, so a renamed name leaves no check passing on them.
+- The names `test_resume_context_same_session.py` gives the stub destinations its stub consumer prints. `is_usable_destination` does not read the prefix (row 32), so those names are the tests' own input, not a value they must keep equal to the script's.
+- A standing check that no later test file spells one of the three names again. Step 10 checks this diff only. Rows 28 and 31 ask for this PR's copies to move, not for a new convention that keeps them in one place.
 - Adding the library to the Cursor adapter's `PROTECTED_HOOKS_FILE_NAMES` (`hook-shim.py:2071-2072`). That list holds the files gates source, and no gate sources the library.
 - The dated records row 14 names.
 - Recording the metrics on #1117 for its gate, and the go or no-go that follows. The engineer owns both (G3).

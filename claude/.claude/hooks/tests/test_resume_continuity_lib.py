@@ -1,4 +1,4 @@
-"""Unit tests for _lib.sh's resume-context helpers (_lib_resume_context_tmpdir_root,
+"""Unit tests for _resume-continuity-lib.sh's resume-context helpers (_lib_resume_context_tmpdir_root,
 _lib_resume_context_index_dir, _lib_print_recovery_hint, _lib_linked_worktree_root,
 _lib_transcript_worktree_binding, _lib_continuity_file_resume_cwd,
 _lib_resume_context_verdict, _lib_is_pending_continuity_file,
@@ -32,17 +32,23 @@ from helpers import (
 
 from ._lib_sh_helpers import (
     _LIB_SH,
+    _RESUME_CONTINUITY_LIB_SH,
     TRANSCRIPT_UNREADABLE_CAUSE,
     TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX,
     WORKTREE_STATE_TYPE_MEMBER_TEXT,
     _run_lib_call,
+    resume_context_index_dir,
 )
 from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS, requires_jq
+
+# The library sources after _lib.sh, as each consumer does.
+_SOURCE_RESUME_LIB = f". {_RESUME_CONTINUITY_LIB_SH}"
+_SOURCE_BOTH_LIBS = f". {_LIB_SH}\n{_SOURCE_RESUME_LIB}"
 
 
 def _run_resume_context_tmpdir_root(env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", "-c", f". {_LIB_SH}; _lib_resume_context_tmpdir_root"],
+        ["bash", "-c", f"{_SOURCE_BOTH_LIBS}; _lib_resume_context_tmpdir_root"],
         capture_output=True,
         text=True,
         env=env,
@@ -68,7 +74,7 @@ class TestLibResumeContextTmpdirRoot:
 
 def _run_resume_context_index_dir(env: dict) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", "-c", f". {_LIB_SH}; _lib_resume_context_index_dir"],
+        ["bash", "-c", f"{_SOURCE_BOTH_LIBS}; _lib_resume_context_index_dir"],
         capture_output=True,
         text=True,
         env=env,
@@ -89,7 +95,7 @@ class TestLibResumeContextIndexDir:
             {"RESUME_CONTEXT_TMPDIR": str(tmp_path), "PATH": os.environ["PATH"]}
         )
         assert result.returncode == 0, result.stderr
-        expected_dir = tmp_path / f"resume-context-index-{os.geteuid()}"
+        expected_dir = resume_context_index_dir(tmp_path)
         assert result.stdout.strip() == str(expected_dir)
         assert stat.S_IMODE(expected_dir.stat().st_mode) == 0o700
 
@@ -104,7 +110,7 @@ class TestLibResumeContextIndexDir:
         result = _run_resume_context_index_dir(
             {"RESUME_CONTEXT_TMPDIR": str(tmp_path), "PATH": os.environ["PATH"]}
         )
-        assert result.returncode != 0
+        assert result.returncode == 1
         assert result.stdout == ""
 
     def test_succeeds_when_tmpdir_root_is_world_writable_with_sticky_bit(
@@ -117,7 +123,7 @@ class TestLibResumeContextIndexDir:
             {"RESUME_CONTEXT_TMPDIR": str(tmp_path), "PATH": os.environ["PATH"]}
         )
         assert result.returncode == 0, result.stderr
-        expected_dir = tmp_path / f"resume-context-index-{os.geteuid()}"
+        expected_dir = resume_context_index_dir(tmp_path)
         assert result.stdout.strip() == str(expected_dir)
 
     def test_returns_1_when_tmpdir_root_is_group_writable_without_sticky_bit(
@@ -131,18 +137,18 @@ class TestLibResumeContextIndexDir:
         result = _run_resume_context_index_dir(
             {"RESUME_CONTEXT_TMPDIR": str(tmp_path), "PATH": os.environ["PATH"]}
         )
-        assert result.returncode != 0
+        assert result.returncode == 1
         assert result.stdout == ""
 
     def test_returns_1_and_prints_nothing_when_directory_is_a_symlink(self, tmp_path: Path) -> None:
         real_dir = tmp_path / "elsewhere"
         real_dir.mkdir()
-        symlinked = tmp_path / f"resume-context-index-{os.geteuid()}"
+        symlinked = resume_context_index_dir(tmp_path)
         symlinked.symlink_to(real_dir)
         result = _run_resume_context_index_dir(
             {"RESUME_CONTEXT_TMPDIR": str(tmp_path), "PATH": os.environ["PATH"]}
         )
-        assert result.returncode != 0
+        assert result.returncode == 1
         assert result.stdout == ""
 
     def test_repairs_a_preexisting_0755_directory_to_0700(self, tmp_path: Path) -> None:
@@ -150,7 +156,7 @@ class TestLibResumeContextIndexDir:
         looser-mode day-file gets from record_consumed_destination -- the
         directory's own `chmod 700` is unconditional, not gated on the mode
         already being wrong, so it needs the same symmetric coverage."""
-        preexisting_dir = tmp_path / f"resume-context-index-{os.geteuid()}"
+        preexisting_dir = resume_context_index_dir(tmp_path)
         preexisting_dir.mkdir()
         preexisting_dir.chmod(0o755)
         result = _run_resume_context_index_dir(
@@ -165,11 +171,12 @@ class TestLibResumeContextIndexDir:
         command substitution, never called directly -- the second call's
         expected EEXIST must not abort the calling script. Calls the
         function twice via `x=$(...)` under `set -euo pipefail`, matching
-        resume-context.sh's own `set -euo pipefail` then `. _lib.sh` order,
+        resume-context.sh's own `set -euo pipefail` then `. _lib.sh` and
+        `. _resume-continuity-lib.sh` order,
         and asserts both calls succeed."""
         script = (
             "set -euo pipefail\n"
-            f". {_LIB_SH}\n"
+            f"{_SOURCE_BOTH_LIBS}\n"
             "first=$(_lib_resume_context_index_dir)\n"
             'printf "first:%s\\n" "$first"\n'
             "second=$(_lib_resume_context_index_dir)\n"
@@ -183,14 +190,14 @@ class TestLibResumeContextIndexDir:
             check=False,
         )
         assert result.returncode == 0, result.stderr
-        expected_dir = tmp_path / f"resume-context-index-{os.geteuid()}"
+        expected_dir = resume_context_index_dir(tmp_path)
         assert f"first:{expected_dir}" in result.stdout
         assert f"second:{expected_dir}" in result.stdout
 
 
 def test_lib_print_recovery_hint_prints_reload_command_to_stderr_only() -> None:
     result = subprocess.run(
-        ["bash", "-c", f'. {_LIB_SH}; _lib_print_recovery_hint "$1"', "bash", "/tmp/some-dest-path"],
+        ["bash", "-c", f'{_SOURCE_BOTH_LIBS}; _lib_print_recovery_hint "$1"', "bash", "/tmp/some-dest-path"],
         capture_output=True,
         text=True,
         env={"PATH": os.environ["PATH"]},
@@ -207,7 +214,7 @@ def _linked_worktree_root(
     captured the way production callers do: `if root=$(...); then ... else rc=$?; fi`."""
     script = (
         "set -euo pipefail\n"
-        f". {_LIB_SH}\n"
+        f"{_SOURCE_BOTH_LIBS}\n"
         'if root=$(_lib_linked_worktree_root "$1"); then\n'
         '  printf "0\\n%s" "$root"\n'
         "else\n"
@@ -364,7 +371,7 @@ def _transcript_worktree_binding(
     captured the way production callers do: `if path=$(...); then ... else rc=$?; fi`."""
     script = (
         f"{shell_options}\n"
-        f". {_LIB_SH}\n"
+        f"{_SOURCE_BOTH_LIBS}\n"
         'if binding=$(_lib_transcript_worktree_binding "$1"); then\n'
         '  printf "0\\n%s" "$binding"\n'
         "else\n"
@@ -387,7 +394,7 @@ def _bound_line(worktree_path: str) -> str:
 def _assert_binding(transcript: Path | str, expected_path: str) -> None:
     status, binding, stderr = _transcript_worktree_binding(str(transcript))
     assert (status, binding) == (0, expected_path)
-    # Sourcing _lib.sh prints nothing, so any stderr here leaked from the function itself.
+    # Sourcing the two libraries prints nothing, so any stderr here leaked from the function itself.
     assert stderr == ""
 
 
@@ -669,7 +676,7 @@ class TestLibTranscriptWorktreeBinding:
 
 
 def _continuity_file_resume_cwd(continuity_file: Path) -> tuple[int, str]:
-    script = f'set -euo pipefail\n. {_LIB_SH}\n_lib_continuity_file_resume_cwd "$1"\n'
+    script = f'set -euo pipefail\n{_SOURCE_BOTH_LIBS}\n_lib_continuity_file_resume_cwd "$1"\n'
     result = subprocess.run(
         ["bash", "-c", script, "bash", str(continuity_file)],
         capture_output=True,
@@ -844,7 +851,7 @@ class TestLibContinuityFileResumeCwd:
         continuity_file = _write_continuity_file_body(
             tmp_path, "\x00\n`resume-context --cwd /work/a {file}`\n"
         )
-        script = f'set -euo pipefail\n. {_LIB_SH}\n_lib_continuity_file_resume_cwd "$1"\n'
+        script = f'set -euo pipefail\n{_SOURCE_BOTH_LIBS}\n_lib_continuity_file_resume_cwd "$1"\n'
 
         result = subprocess.run(
             ["bash", "-c", script, "bash", str(continuity_file)],
@@ -880,7 +887,7 @@ class TestLibContinuityFileResumeCwd:
         case does not depend on file modes, which a root-run suite ignores."""
         continuity_file = _write_continuity_file_body(tmp_path, body)
         script = (
-            f"set -euo pipefail\n. {_LIB_SH}\n{shell_override}\n"
+            f"set -euo pipefail\n{_SOURCE_BOTH_LIBS}\n{shell_override}\n"
             't=$(_lib_continuity_file_resume_cwd "$1")\n'
             "printf '%s\\n' \"$t\"\n"
             '_lib_resume_context_verdict not-linked "" "$t"\n'
@@ -967,7 +974,7 @@ class TestLibContinuityFileResumeCwd:
     def test_caller_ifs_does_not_change_the_tokenizing(self, tmp_path: Path) -> None:
         continuity_file = _write_continuity_file_body(tmp_path, "`resume-context --cwd /work/tree-a {file}`\n")
         script = (
-            f"set -euo pipefail\n. {_LIB_SH}\nIFS=/\n_lib_continuity_file_resume_cwd \"$1\"\n"
+            f"set -euo pipefail\n{_SOURCE_BOTH_LIBS}\nIFS=/\n_lib_continuity_file_resume_cwd \"$1\"\n"
         )
         result = subprocess.run(
             ["bash", "-c", script, "bash", str(continuity_file)],
@@ -980,7 +987,7 @@ class TestLibContinuityFileResumeCwd:
 
 
 def _resume_context_verdict(state: str, root: str, file_target: str) -> str:
-    script = f'set -euo pipefail\n. {_LIB_SH}\n_lib_resume_context_verdict "$1" "$2" "$3"\n'
+    script = f'set -euo pipefail\n{_SOURCE_BOTH_LIBS}\n_lib_resume_context_verdict "$1" "$2" "$3"\n'
     result = subprocess.run(
         ["bash", "-c", script, "bash", state, root, file_target],
         capture_output=True,
@@ -1039,7 +1046,7 @@ def _is_pending_continuity_file(config_dir: Path, candidate: str, *, caller_shel
     """`caller_shell_state` is bash run after sourcing the lib and before the call."""
     script = (
         "set -euo pipefail\n"
-        f". {_LIB_SH}\n"
+        f"{_SOURCE_BOTH_LIBS}\n"
         f"{caller_shell_state}\n"
         'if _lib_is_pending_continuity_file "$1" "$2"; then printf pending; else printf not-pending; fi\n'
     )
@@ -1074,7 +1081,7 @@ def _collected_pending_paths(config_dir: Path) -> list[str]:
     """The collector's array, read back through a NUL-delimited dump so a name's own bytes survive."""
     script = (
         "set -euo pipefail\n"
-        f". {_LIB_SH}\n"
+        f"{_SOURCE_BOTH_LIBS}\n"
         '_lib_collect_pending_continuity_files "$1"\n'
         "for collected_path in \"${_LIB_PENDING_CONTINUITY_FILES[@]}\"; do printf '%s\\0' \"$collected_path\"; done\n"
     )
@@ -1093,7 +1100,7 @@ def _glob_state_after_collect(config_dir: Path, caller_shell_state: str, after_c
     and reports the glob state in `_glob_state`'s format."""
     script = (
         "set -euo pipefail\n"
-        f". {_LIB_SH}\n"
+        f"{_SOURCE_BOTH_LIBS}\n"
         f"{caller_shell_state}\n"
         '_lib_collect_pending_continuity_files "$1"\n'
         f"{after_collect}\n"
@@ -1273,7 +1280,7 @@ class TestLibIsPendingContinuityFile:
         """Unsetting and re-assigning GLOBIGNORE in the caller's shell would drop its export attribute."""
         script = (
             "set -euo pipefail\n"
-            f". {_LIB_SH}\n"
+            f"{_SOURCE_BOTH_LIBS}\n"
             "export GLOBIGNORE=x\n"
             '_lib_collect_pending_continuity_files "$1"\n'
             "bash -c 'printf %s \"${GLOBIGNORE-unset}\"'\n"
@@ -1337,7 +1344,7 @@ class TestLibIsPendingContinuityFile:
 # directly against the helper, independent of any caller.
 def test_lib_sanitize_for_terminal_strips_all_three_ranges_and_preserves_tab() -> None:
     result = _run_lib_call(
-        r"_lib_sanitize_for_terminal $'a\x01b\x08c\x0ad\x1fe\x7ff\tg'",
+        rf"{_SOURCE_RESUME_LIB}; _lib_sanitize_for_terminal $'a\x01b\x08c\x0ad\x1fe\x7ff\tg'",
         env=dict(os.environ),
     )
     assert result.returncode == 0, result.stderr
@@ -1351,7 +1358,7 @@ def test_lib_sanitize_for_terminal_strips_all_three_ranges_and_preserves_tab() -
 # multi-byte sequence at a strip point.
 def test_lib_sanitize_for_terminal_passes_through_multibyte_utf8() -> None:
     result = _run_lib_call(
-        "_lib_sanitize_for_terminal 'café-handoff.md'",
+        f"{_SOURCE_RESUME_LIB}; _lib_sanitize_for_terminal 'café-handoff.md'",
         env=dict(os.environ),
     )
     assert result.returncode == 0, result.stderr
@@ -1368,7 +1375,7 @@ def test_lib_sanitize_for_terminal_passes_through_multibyte_utf8() -> None:
 # on it) and captures stdout as bytes instead.
 def test_lib_sanitize_for_terminal_does_not_strip_c1_bytes() -> None:
     result = subprocess.run(
-        ["bash", "-c", rf". {_LIB_SH}; _lib_sanitize_for_terminal $'a\x9bb'"],
+        ["bash", "-c", rf"{_SOURCE_BOTH_LIBS}; _lib_sanitize_for_terminal $'a\x9bb'"],
         capture_output=True,
         env=dict(os.environ),
         check=False,
