@@ -36,10 +36,14 @@
 #     - This is accepted for a developer-machine guardrail.
 #   - The per-repo opt-out and a false worktree_required row are advisory against the agent
 #     (docs/hooks.md § "Threat-model tiers").
-#     - Neither worktree gate judges creating the opt-out with a Bash command or in a linked
-#       worktree.
+#     - Neither worktree gate judges creating the opt-out with a Bash command.
+#     - Neither worktree gate judges creating the opt-out in a linked worktree.
+#     - Neither worktree gate judges creating the opt-out under the exempt $HOME/.claude or
+#       config dir.
 #     - Neither worktree gate judges writing the row with a Bash command or under the exempt
 #       $HOME/.claude or config dir.
+#     - Neither worktree gate judges creating the opt-out or writing the row with a file-writing
+#       tool outside the Edit|Write|MultiEdit matcher.
 #     - A tracked opt-out also exempts every clone and linked worktree that checks it out.
 #   - This gate does not judge a `NotebookEdit` write.
 #     - The `Edit|Write|MultiEdit` matcher in claude/.claude/settings.json and the tool filter
