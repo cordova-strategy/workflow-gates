@@ -264,6 +264,9 @@ Rows:
 56. [assumption] Only PRs on `github.com` are supported. The script and the skill refuse a URL on any other host, and row 24's fallback takes `--repo github.com/<owner>/<repo>`. The architect proposed this, and the engineer did not state it. [unverified] — anchors: row1, row6
 57. [assumption] `gh` picks an environment token by the host it calls: `GH_TOKEN` for `github.com` and `*.ghe.com`, and `GH_ENTERPRISE_TOKEN` for an Enterprise Server host. [verified: `docs/transcript-analysis.md:3136`, which cites `gh help environment`; the command was not run again] — anchors: row1, row56
 58. [mechanism] Two more pins on the new skill, seven in all, for the refused argument and for the wake that authorizes nothing — anchors: row6 — row 48's reason covers both.
+59. [assumption] `claude/.claude/tests/helpers.py` joins this plan's Critical files. [engineer-verified: "Yes, edit it (Recommended)"] — anchors: root
+60. [assumption] `code-file-size-exceptions.toml` joins this plan's Critical files. [engineer-verified: "Raise it by 2 (Recommended)"] — anchors: root
+61. [assumption] `claude-skills/skills/tests/test_ci_and_merge_watch_skills.py` joins this plan's Critical files. [engineer-verified: "Yes, split now (Recommended)"] — anchors: root
 
 ## Critical files
 
@@ -278,6 +281,9 @@ One `code-writer` dispatch covers every file, because the script's last line, th
 - `claude-skills/skills/tests/test_plan_pipeline_skills.py` — M7, nine rows in `_SECTION_PHRASE_PINS`, constants for the new headings, and a mention of the new pins in the module docstring.
 - `claude-skills/skills/tests/_skill_md_helpers.py` — M7, `_READY_FOR_REVIEW_CI_WATCH_HEADING`, moved here.
 - `claude-skills/skills/tests/test_ready_for_review_skill.py` — import that constant. No test's assertions change.
+- `claude/.claude/tests/helpers.py`
+- `code-file-size-exceptions.toml`
+- `claude-skills/skills/tests/test_ci_and_merge_watch_skills.py`
 - `docs/scripts.md` — an entry after `ci-watch.sh`. It must say:
   - what starts the script, and that its header lists the endings;
   - the interval, the failure limit and the time cap, and that an expired login or a PR that does not exist takes about an hour to be reported;
