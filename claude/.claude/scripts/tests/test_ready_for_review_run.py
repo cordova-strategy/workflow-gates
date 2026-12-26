@@ -731,6 +731,7 @@ class TestRunFileFaults:
         assert invoke("report", "verify", "passed") == _refused("unreadable-run")
         assert run_file.read_bytes() == content
         assert succeed("start") == _block("preconditions")
+        assert succeed("next") == _block("preconditions")
 
     @pytest.mark.parametrize("argv", [("next",), ("report", "verify", "passed")])
     def test_a_command_with_no_run_is_refused(self, invoke, argv: tuple[str, ...]) -> None:
@@ -774,6 +775,7 @@ class TestStartOverAnExistingRun:
         reach(state)
 
         assert succeed("start") == [f"REPLACED: {state}", *_block("preconditions")]
+        assert succeed("next") == _block("preconditions")
 
     @pytest.mark.parametrize("earlier", ["done", "preconditions-by-start", "preconditions-by-conflict"])
     def test_a_finished_or_unstarted_run_is_replaced_silently(self, succeed, reach, earlier: str) -> None:

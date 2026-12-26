@@ -2,7 +2,7 @@
 
 *2026-12-24.*
 
-`claude/.claude/scripts/ready-for-review-run.py` holds the current step of one `/ready-for-review` run and accepts only the transitions its `TABLE` lists. Skill prose alone leaves the agent to work out its place by hand, from text that a compaction can cut away ([skill-character-cap-for-compaction-reinjection.md](skill-character-cap-for-compaction-reinjection.md)).
+`claude/.claude/scripts/ready-for-review-run.py` holds the current step of one `/ready-for-review` run and accepts only the events its `TABLE` lists for each state. Skill prose alone leaves the agent to work out its place by hand, from text that a compaction can cut away ([skill-character-cap-for-compaction-reinjection.md](skill-character-cap-for-compaction-reinjection.md)).
 
 ## Why it advises for now
 

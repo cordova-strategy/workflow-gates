@@ -397,7 +397,7 @@ _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
         _READY_FOR_REVIEW_STEP1_HEADING,
         f"Run `{RUN_SCRIPT_COMMAND} {_run_script.Command.START}`. On a nonzero exit, halt with its "
         f"`{_run_script.OutputKey.REASON}` line, or the next bullet's `./install.sh` instruction when the script "
-        f"does not exist. Relay any `{_run_script.OutputKey.REPLACED}` line to the engineer and continue.",
+        f"does not exist. Relay any `{_run_script.OutputKey.REPLACED}` line and continue.",
     ),
     _STEP1_TICKET_CLAUSE_KEY: (
         _READY_FOR_REVIEW_STEP1_HEADING,
