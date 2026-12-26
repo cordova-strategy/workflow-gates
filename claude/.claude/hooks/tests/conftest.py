@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from config_rows import append_config_rows
 from helpers import (
+    HOOKS_DIR,
     WORKTREE_OPTOUT_RELPATH,
     absolute_git_dir,
     add_linked_worktree,
@@ -733,6 +734,48 @@ def non_repo_dir(tmp_path):
     directory = tmp_path / "not-a-repo"
     directory.mkdir()
     return directory
+
+
+RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
+# The first-line prefix and last-line trailer that review-pr-check-attribution.sh requires of a posted body.
+ATTRIBUTION_PREFIX = "**[Claude Code]**"
+ATTRIBUTION_TRAILER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+
+
+@pytest.fixture
+def current_repo_foo_bar(tmp_path):
+    """Git repo whose origin is https://github.com/foo/bar.git.
+
+    Most respond-pr tests target `foo/bar` in the command URL. The
+    cross-repo bypass compares COMMAND_REPO against the current git origin,
+    so we need the current repo to also be `foo/bar` for the gate to fire
+    as expected on same-repo commands.
+    """
+    repo = tmp_path / "foo-bar-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/foo/bar.git"],
+        cwd=repo,
+        check=True,
+    )
+    return repo
+
+
+@pytest.fixture
+def current_repo_no_origin(tmp_path):
+    """Git repo with no `origin` remote configured.
+
+    `git config --get remote.origin.url` returns empty for this repo, so
+    CURRENT_REPO is empty. The cross-repo release block is guarded on
+    CURRENT_REPO being non-empty, so it is skipped entirely here -- every
+    gated shape denies unconditionally, including reads that explicitly
+    target a different repo.
+    """
+    repo = tmp_path / "no-origin-repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    return repo
 
 
 @pytest.fixture

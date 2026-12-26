@@ -10,7 +10,6 @@ import time
 import pytest
 from helpers import (
     AWK_MATRIX_NAMES,
-    HOOKS_DIR,
     SKILLS_DIR,
     assert_gate_handles_traversal_session_id,
     awk_first_on_path_env,
@@ -33,10 +32,9 @@ from ._lib_sh_helpers import (
     active_bypass_marker_activate_command,
     write_dead_pid_active_bypass_marker,
 )
-from .conftest import _seed_session
+from .conftest import ATTRIBUTION_PREFIX, ATTRIBUTION_TRAILER, RESPOND_PR_HOOK, _seed_session
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
-RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
 RESPOND_PR_SKILL = SKILLS_DIR / "respond-pr" / "SKILL.md"
 ERROR_MODE_SKILL = SKILLS_DIR / "error-mode-analysis" / "SKILL.md"
 
@@ -44,42 +42,6 @@ ERROR_MODE_SKILL = SKILLS_DIR / "error-mode-analysis" / "SKILL.md"
 # shape (see respond-pr/SKILL.md steps 7 and the Attribution/Guidelines
 # sections).
 _FENCED_BLOCK_RE = re.compile(r"```(?:bash)?\n(.*?)```", re.DOTALL)
-
-
-@pytest.fixture
-def current_repo_foo_bar(tmp_path):
-    """Git repo whose origin is https://github.com/foo/bar.git.
-
-    Most respond-pr tests target `foo/bar` in the command URL. The
-    cross-repo bypass compares COMMAND_REPO against the current git origin,
-    so we need the current repo to also be `foo/bar` for the gate to fire
-    as expected on same-repo commands.
-    """
-    repo = tmp_path / "foo-bar-repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/foo/bar.git"],
-        cwd=repo,
-        check=True,
-    )
-    return repo
-
-
-@pytest.fixture
-def current_repo_no_origin(tmp_path):
-    """Git repo with no `origin` remote configured.
-
-    `git config --get remote.origin.url` returns empty for this repo, so
-    CURRENT_URL is empty. The cross-repo release block is guarded on
-    CURRENT_URL being non-empty, so it is skipped entirely here -- every
-    gated shape denies unconditionally, including reads that explicitly
-    target a different repo.
-    """
-    repo = tmp_path / "no-origin-repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    return repo
 
 
 class TestRequireRespondPr:
@@ -177,7 +139,7 @@ class TestRequireRespondPr:
     # -- `gh issue comment` gating -------------------------------------------
     # `gh issue comment` posts through the same POST /repos/{o}/{r}/issues/{n}/
     # comments endpoint `gh pr comment` reaches, and --edit-last/--delete-last
-    # rewrite or remove an already-posted body -- all writes, so all deny.
+    # rewrite or remove an already-posted body -- all writes; these forms deny.
 
     @pytest.mark.parametrize(
         "command",
@@ -185,9 +147,9 @@ class TestRequireRespondPr:
             "gh issue comment 5 --body hi",
             "gh issue comment 5 --edit-last --body hi",
             "gh issue comment 5 --delete-last",
-            # -R doesn't matter: writes are denied for every repo, not only
-            # the current one, so the cross-repo bypass (reads only) never
-            # applies here.
+            # Naming another repo does not release a write: the cross-repo
+            # bypass is for reads only, and the released comment form requires
+            # -R to name origin.
             "gh issue comment -R other/repo 5 --body hi",
         ],
     )
@@ -487,9 +449,9 @@ class TestRequireRespondPr:
     def test_dead_pid_bypass_marker_write_deny_names_who_may_reactivate(
         self, isolated_home, current_repo_foo_bar
     ):
-        """The write deny tells the agent to stop and ask the user about a
-        write /respond-pr cannot service, so the eviction note must carry the
-        conditions under which re-activating is wrong, not only the command."""
+        """The write deny routes only a PR review reply or a comment edit to /respond-pr, so the
+        eviction note must carry the conditions under which re-activating is
+        wrong, not only the command."""
         sid = "test-session-dead-pid-write"
         marker = write_dead_pid_active_bypass_marker(isolated_home, ".respond-pr-active.d", sid)
         reason = run_hook_reason(
@@ -1171,10 +1133,10 @@ class TestRespondPrStructuralInvariants:
         ]
         assert reply_blocks, "no `-F body=` reply-posting command blocks found in respond-pr/SKILL.md"
         for block in reply_blocks:
-            assert "**[Claude Code]**" in block, (
+            assert ATTRIBUTION_PREFIX in block, (
                 f"reply command missing the [Claude Code] prefix:\n{block}"
             )
-            assert "🤖 Generated with [Claude Code](https://claude.com/claude-code)" in block, (
+            assert ATTRIBUTION_TRAILER in block, (
                 f"reply command missing the AI-disclosure attribution trailer:\n{block}"
             )
 
@@ -1187,15 +1149,14 @@ class TestRespondPrStructuralInvariants:
         one of three accounted-for buckets --
           - the if/elif arm chain that decides whether to keep evaluating
             a command at all (a literal `[[ "$COMMAND_FLAT" =~ $PATTERN_X
-            ]]` conditional), which also covers PATTERN_MUTATING_METHOD's
-            own standalone check;
+            ]]` conditional), which also covers the standalone checks of
+            PATTERN_MUTATING_METHOD and the released-form pattern;
           - the gated_write_patterns array literal;
           - an explicit allowlist of sub-pattern-only helpers that are
             never matched directly against COMMAND_FLAT themselves
-            (PATTERN_REPO_FLAG_RUN, a repo-flag-consuming fragment
-            interpolated into PATTERN_PR_WRITE_CMD and
-            PATTERN_ISSUE_WRITE_CMD's own definitions, not a top-level
-            write-detection pattern in its own right).
+            (PATTERN_REPO_FLAG_RUN, a repo-flag fragment of the `gh` write
+            patterns, and PATTERN_REPO_SLUG, the owner/repo grammar of the
+            released form and of a printable origin).
         A pattern in none of the three is real, unaccounted-for dead code
         or a forgotten gate wiring -- either way this test should catch
         it."""
@@ -1211,7 +1172,7 @@ class TestRespondPrStructuralInvariants:
         assert array_match, "gated_write_patterns array literal not found in require-respond-pr.sh"
         array_names = set(re.findall(r'"\$(PATTERN_[A-Z_]+)"', array_match.group(1)))
 
-        sub_pattern_only_allowlist = {"PATTERN_REPO_FLAG_RUN"}
+        sub_pattern_only_allowlist = {"PATTERN_REPO_FLAG_RUN", "PATTERN_REPO_SLUG"}
 
         accounted_for = conditional_matches | array_names | sub_pattern_only_allowlist
         missing = [name for name in pattern_names if name not in accounted_for]
