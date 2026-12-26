@@ -4,6 +4,7 @@ The labeler rules in the SKILL.md are the only writer of label lines and the mod
 an example that drifts from the module makes the labeler's returns fail validation. The prompt template in the same
 file is what each dispatch sends, so its rule line must carry the rules a labeler may never see otherwise.
 """
+import dataclasses
 import json
 import re
 import shlex
@@ -143,7 +144,7 @@ def test_every_correction_labels_command_line_in_the_skill_parses_with_the_real_
         assert parsed.files == [_CANDIDATE_FILE], arguments
 
 
-def test_the_skills_command_lines_use_each_action_and_each_flag():
+def test_the_skills_command_lines_use_each_action_and_every_flag_but_pass():
     parsed = [cli.build_parser().parse_args(arguments) for arguments in skill_command_arguments()]
 
     assert {each.action for each in parsed} == {"plan", "report", "sample"}
@@ -170,6 +171,17 @@ def test_the_input_rule_holds_the_dispatch_sentence_form_the_modules_batches_car
     sentence_form = correction_labels._Batch(placeholder_file, "<first>", "<last>", "<units>").dispatch_sentence
 
     assert sentence_form in rules_section("Input")
+
+
+def test_the_input_rule_holds_the_suffix_a_second_pass_sentence_adds():
+    placeholder_file = correction_labels._CandidateFile("<file>", "<content key>", ())
+    first_pass_batch = correction_labels._Batch(placeholder_file, "<first>", "<last>", "<units>")
+    second_pass_batch = dataclasses.replace(first_pass_batch, pass_name=correction_labels.SECOND_PASS_NAME)
+
+    assert second_pass_batch.dispatch_sentence.startswith(first_pass_batch.dispatch_sentence)
+    suffix = second_pass_batch.dispatch_sentence.removeprefix(first_pass_batch.dispatch_sentence)
+    assert suffix.strip()
+    assert suffix.lstrip() in rules_section("Input")
 
 
 def test_the_prompt_template_points_at_the_rules_section_by_its_heading_and_ends_with_the_sentence_placeholder():
