@@ -65,15 +65,11 @@ A fix taken from the architect writes an ADDRESS row, never SETTLED, so no `plan
 
 Barring and the flip, narrow and revision concessions each judge a coordinated fix as one unit, not one row. Each rule that moved one row of a coordinated fix without the rest left a path to a half-applied fix, and each sentence added to close one path left the next, so the unit changed instead of a further sentence.
 
-Two costs follow. A row that shares a coordinated fix with a row whose finding is barred from DEFER loses the architect's critique. A carrying row that other rows need cannot be flipped alone. Both leave the orchestrator's fix in place.
+A carrying row that other rows need cannot be flipped alone, which leaves the orchestrator's fix in place.
 
 ## How to tell whether questions fell
 
-The owner makes a private read with `review-ledger.sh show`. It reads `--stop` rows by rule id and the `challenge:fix-*` tags, and compares rows logged before this change merged with rows logged after it. The owner makes the read once branches other than the one that carried this change have been reviewed under it, and revisits the change if the contradiction-route and round-cap stops did not fall.
-
-- It reads contradiction-route stops on finding rows with the lane `orchestrator` apart, because each row the strategy adds at another block carries that lane and can add such a stop.
-- A `STOP` row carries no lane, so it is attributed through the finding its rationale names.
-- No figure from the read is published.
+The owner revisits the change if the owner's private read of the stop records shows the contradiction-route and round-cap stops did not fall.
 
 ## Cost to every stow consumer
 
@@ -109,18 +105,14 @@ Revert the skill, agent and test edits as one unit, because the test pins equal 
 
 ## Alternatives set aside
 
-- *A separate strategy dispatch, as a new mode or a consult, before the challenge.* It adds a second Opus dispatch per round and needs both consult classifiers, `CONSULT_CLASSIFICATION_TABLE` and the round-three latch carve-out.
-- *The whole-strategy critique as narrows only.* A joint change, or a contradiction between two fixes, is not a simpler fix for one row, and a merge split across several narrows could be half-conceded.
 - *Base precedent as a ground for a flip.* It grounds a narrow, since a shape the file already uses is simpler, but never a flip toward DEFER, because "Pre-existing gap" is an invalid DEFER rationale.
-- *An architect ground for a site a fix misses.* A per-row verdict that widens a fix runs against the narrow bar. The challenge prompt names no ledger file and the agent's challenge section bars it from reading one, so the architect cannot tell which blocks the contradiction route protects. The strategy searches for no such site, so a ground for one would critique it for a step it does not take.
-- *Letting a fix edit a block the contradiction route protects.* Such an edit skips that route's undo, settled-site and count checks, and leaves no row at that block for the count.
-- *Every row of a coordinated fix taking the outcome of the row a consult or a stop takes.* Each outcome that did not fit another row needed a sentence of its own, and each such sentence closed one gap and opened the next. Setting it aside gives up three protections: a shared-cause row whose finding closes on its own lands even when its partner's edit does not, a contradiction-route consult that gives two rows of one coordinated fix different verdicts no longer stops at once, and a coordinated fix whose routed row and waiting row are both invariant-class can take two sequential stops.
+- *An architect ground for a site a fix misses.* A per-row verdict that widens a fix runs against the narrow bar. The strategy searches for no such site, so a ground for one would critique it for a step it does not take.
+- *Every row of a coordinated fix taking the outcome of the row a consult or a stop takes.* Each outcome that did not fit another row needed a sentence of its own, and each such sentence closed one gap and opened the next. Setting it aside gives up two protections: a contradiction-route consult that gives two rows of one coordinated fix different verdicts no longer stops at once, and a coordinated fix whose routed row and waiting row are both invariant-class can take two sequential stops.
 - *Re-deciding a waiting row's fix in the same round once the edit its finding needs does not land.* A re-decision needs its own outcome and ledger form for a finding no edit at its own block closes. The waiting row stays ADDRESS with nothing landed instead, and the next round's landed-fix check raises it.
 - *Searching the diff's files for every other site that states what a fix changes, and raising each as a row or naming it in its origin's fix.* Searching and editing in one step puts edits at blocks no finding names, so the contradiction route would need a clause for each way such an edit can slip past it. A site named only inside its origin's fix also leaves no row at its block, so a later round's site count misses that block. The search can be reconsidered if the owner's private read of the stop records shows re-raises at sites a fix left stale driving stops.
-- *Leaving out of an architect fix each edit at a block the contradiction route protects, and judging the rest.* It would need that route's history file at the concession for blocks the route never examined. Bounding each architect fix to where its row's fix may edit needs no ledger read the route did not already make.
+- *Leaving out of an architect fix each edit at a block the contradiction route protects, and judging the rest.* It would need that route's history file at the concession for blocks the route never examined.
 - *Running the strategy, or the challenge, in a `/review-pr` pass.* That pass reports findings and changes nothing, merges findings that share a root cause into one, and already asks the architect whether the findings are proportionate.
 - *A new `DISPOSITION_RULE` block for the strategy.* The ledger wiring test makes every block a `--stop` id, so a block that raises no stop would force a library id for nothing.
 - *Raising the character cap that `check-skill-length.sh`'s `limit_for()` sets, or a co-located auxiliary file.* `docs/skills.md` § "Skill architecture notes" says to shorten a skill by deleting restated text, not by extracting it.
-- *Moving one row at a time, with a sentence for each path where one row of a coordinated fix moves without the rest.* Each such sentence closed one path and left the next. The unit that barring and the concessions judge moves to the coordinated fix instead.
 - *Barring by block, with every other rule left moving one row.* It closes the barring paths alone. A conceded flip would still leave another finding of the coordinated fix without an edit it needs.
 - *A conceded flip that takes every row of its coordinated fix to DEFER.* The other rows' findings would end DEFER with no closed-list criterion of their own. Refusing the flip keeps every row ADDRESS with no stop instead.
