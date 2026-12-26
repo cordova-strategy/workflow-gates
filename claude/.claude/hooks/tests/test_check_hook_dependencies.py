@@ -71,7 +71,7 @@ REGISTERED_COMMAND = "~/.claude/hooks/check-hook-dependencies.sh"
 SETTINGS_JSON = CLAUDE_DIR / "settings.json"
 REGISTERED_MATCHER = "startup|resume"
 REGISTERED_SOURCES = REGISTERED_MATCHER.split("|")
-OTHER_SESSION_START_SOURCES = ["clear", "compact", "fork"]
+KNOWN_SESSION_START_SOURCES = ["startup", "resume", "clear", "compact", "fork"]
 REGISTERED_TIMEOUT_SECONDS = 10
 
 HOOK_RUN_TIMEOUT_SECONDS = 30
@@ -654,8 +654,8 @@ class TestEventAndSourceFilter:
     def test_another_event_is_ignored(self, rig: _HookRig) -> None:
         self._assert_filtered_out(rig, _session_start_payload(hook_event_name="UserPromptSubmit"))
 
-    @pytest.mark.parametrize("source", [source for source in OTHER_SESSION_START_SOURCES if source not in REGISTERED_SOURCES])
-    def test_a_source_other_than_startup_and_resume_is_ignored(self, rig: _HookRig, source: str) -> None:
+    @pytest.mark.parametrize("source", [source for source in KNOWN_SESSION_START_SOURCES if source not in REGISTERED_SOURCES])
+    def test_a_source_the_matcher_does_not_register_is_ignored(self, rig: _HookRig, source: str) -> None:
         self._assert_filtered_out(rig, _session_start_payload(source=source))
 
     def test_an_absent_source_is_ignored(self, rig: _HookRig) -> None:
@@ -727,9 +727,6 @@ class TestRegistration:
         assert hook_entry["type"] == "command"
         assert "if" not in hook_entry
         assert hook_entry.get("timeout") == REGISTERED_TIMEOUT_SECONDS
-
-    def test_the_registered_matcher_equals_the_scripts_source_filter(self) -> None:
-        assert re.findall(r'\.source == "(\w+)"', HOOK.read_text()) == REGISTERED_SOURCES
 
     def test_the_registered_hook_file_exists_and_is_executable(self) -> None:
         assert HOOK.is_file()

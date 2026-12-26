@@ -119,7 +119,7 @@ The gates read a flag's path only from the flag's own word group: a command's ar
 - A flag in a parameter expansion, as in `${x:- --body-file P }`.
 - A flag and path in a scalar variable expanded unquoted, as in `opts="--body-file P"` then `$opts`.
 
-Reading them would mean emulating bash's expansion and field splitting, which would also read prose such as `msg="fix the -F flag"` as a flag. The class covers the three redaction gates. A path word in a literal flag's group that a gate's source-path extractor matches is never a member, because the gate reads it or denies it.
+Reading them would mean emulating bash's expansion and field splitting, which would also read prose such as `msg="fix the -F flag"` as a flag. The class covers the three redaction gates. A path word in a literal flag's group that a gate's source-path extractor matches is not a member of this class.
 
 ## Memory on nested input and long chains
 
@@ -166,6 +166,14 @@ On a machine with neither `timeout` nor `gtimeout` on `PATH`, `_lib_capped_for` 
 ## Brace-built flags
 
 bash expands `{-F,/path}` into `-F` and `/path`, while shfmt's tree holds it as one literal, so the gates' words never show the flag. The `xargs` and `shlex` tokenizers miss it the same way. Only a steered agent writes such a word, and the cooperative tier waives it. The real-bash comparison in the tests leaves braces out, so it does not prove the words equal what bash passes.
+
+## Flags decoded at parse time
+
+A flag that bash decodes at parse time is written as `$'-F'`, `-$'F'`, `$'--body-file'` or `$"-F"`. `shell-syntax-tree.py` projects it with the expansion placeholder in place of the decoded part, so the extractors find no source flag and the gate neither reads nor rejects that flag's file. `-$'F'` becomes a dash plus the placeholder, and `$'-F'` becomes the placeholder alone. Neither equals `-F` in the extractors' exact flag matches. The `xargs` and `shlex` tokenizers read these spellings as words such as `$-F`, `-$F` and `$--body-file`, so neither matched the flag. The gates' tier lines omit `untrusted-input`, and the cooperative tier waives a shape only a steered agent would write.
+
+## Dash-led file names
+
+`cat "$path"` can take a path whose name starts with `-` as an option, so content can go unscanned. The `xargs -n1` tokenizer drops a `-n` word, so for `-F -n -a` it yields `-a` as the path, and a gate using it denies when no file is named `-a`. These gates keep `-n` as the path, so they can allow that command when a regular file is named `-n`. The gates' tier lines omit `untrusted-input`, and the cooperative tier waives a shape only a steered agent would write.
 
 ## The SessionStart check's working directory
 

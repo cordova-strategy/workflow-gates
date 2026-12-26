@@ -263,6 +263,13 @@
 # - A flag built by brace expansion, such as `{-F,/path}`, stays one word in shfmt's
 #   tree, so its file is neither read nor rejected and its content goes unscanned.
 #   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+# - A flag that bash decodes at parse time, such as `$'-F'`, `-$'F'`, `$'--body-file'` or `$"-F"`,
+#   is projected with the expansion placeholder in place of the decoded part, so `-$'F'` becomes a dash plus the placeholder.
+#   `$'-F'` becomes the placeholder alone.
+#   Neither equals `-F` in the extractors' exact flag matches, so the flag's file is neither read nor rejected.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Flags decoded at parse time".
+# - A source file whose name starts with `-` can be taken by `cat` as an option, so content can go unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dash-led file names".
 # - A shfmt that stops writing a key a valid command can omit, or that writes the
 #   same words another way, can leave a flag unread without any gate denying.
 #   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
