@@ -3,8 +3,8 @@
 fixed in its pull request.
 
 A dry run unless `--execute` is given. Each case launches with the environment `direnv exec` gives its repo, with
-tools off, and its result is written under the config dir that holds the case. Stdout carries counts and case labels
-only. evals/README.md's "Review marks eval" section holds the usage.
+tools off, and its result is written under the config dir that holds the case. Stdout carries no case or key
+content. evals/README.md's "Review marks eval" section holds the usage.
 """
 from __future__ import annotations
 
@@ -41,6 +41,8 @@ MAX_HUNK_CHARS = 20_000
 # Without this, the CLI can attach the file that an `@path` in the prompt names, with no tool call
 # (https://code.claude.com/docs/en/env-vars).
 ATTACHMENTS_OFF = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
+# The CLI lets this variable override `--effort` (https://code.claude.com/docs/en/env-vars).
+EFFORT_LEVEL_VARIABLE = "CLAUDE_CODE_EFFORT_LEVEL"
 # `--tools ""` can leave this one, and it reads and modifies nothing
 # (https://code.claude.com/docs/en/tools-reference).
 HARMLESS_TOOLS = frozenset({"EndConversation"})
@@ -133,8 +135,7 @@ def parse_source(source: str) -> list[tuple[int, int]]:
 
 
 def _parse_hunks(patch: str) -> list[_Hunk]:
-    """Only the hunks: file header lines are dropped. Raises ValueError for a second file's diff, because hunks are
-    picked by line number alone."""
+    """Raises ValueError for a second file's diff, because hunks are picked by line number alone."""
     hunks: list[_Hunk] = []
     # split("\n"), because splitlines() also breaks on form feeds and Unicode separators inside a diff line.
     for line in patch.removesuffix("\n").split("\n"):
@@ -190,8 +191,7 @@ def _excerpt_hunk(hunk: _Hunk, ranges: Sequence[tuple[int, int]], budget: int) -
 
 
 def select_hunks(patch: str, ranges: Sequence[tuple[int, int]]) -> HunkSelection:
-    """The hunks near a cited range, whole when they fit in MAX_HUNK_CHARS. Otherwise the nearest come first,
-    each cut to the lines closest to the citation."""
+    """The hunks near a cited range, whole when they fit in MAX_HUNK_CHARS."""
     hunks = _parse_hunks(patch)
     near = [hunk for hunk in hunks if _hunk_distance(hunk, ranges) <= HUNK_PROXIMITY_LINES]
     whole = "\n".join("\n".join([hunk.header, *hunk.lines]) for hunk in near)
@@ -254,7 +254,7 @@ def parse_verdict(output: str) -> str | None:
 def _run_launch_step(
     command: list[str], *, env: Mapping[str, str], cwd: Path, timeout_s: float, step: str,
 ) -> str:
-    """The command's stdout. Its output can hold secrets, so a failure names only `step` and the failure class."""
+    """The command's output can hold secrets, so a failure names only `step` and the failure class."""
     try:
         completed = subprocess.run(
             command, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout_s,
@@ -270,8 +270,7 @@ def _run_launch_step(
 
 
 def _capture_environment(repo: Path, *, cwd: Path, timeout_s: float) -> dict[str, str]:
-    """The environment `direnv exec` gives `repo`, with attachments off. It holds secrets, so it is never printed,
-    written to disk or put in argv."""
+    """The captured environment holds secrets, so it is never printed, written to disk or put in argv."""
     shell = {name: os.environ[name] for name in SHELL_VARIABLES if name in os.environ}
     output = _run_launch_step(
         ["direnv", "exec", str(repo), sys.executable, "-I", "-c", _CAPTURE_SNIPPET], env=shell, cwd=cwd,
@@ -283,6 +282,7 @@ def _capture_environment(repo: Path, *, cwd: Path, timeout_s: float) -> dict[str
         captured = None
     if not isinstance(captured, dict) or not all(isinstance(value, str) for value in captured.values()):
         raise _LaunchRefusedError("the repo's environment capture did not parse")
+    captured.pop(EFFORT_LEVEL_VARIABLE, None)
     # An empty value is dropped, so the config-dir check and `claude` both see it as unset.
     if not captured.get(launch.CONFIG_DIR_VARIABLE):
         captured.pop(launch.CONFIG_DIR_VARIABLE, None)
@@ -304,14 +304,14 @@ def _check_cli_version(claude: str, environment: Mapping[str, str], *, cwd: Path
 
 
 def build_model_command(claude: str, model: str) -> list[str]:
-    """`--safe-mode` keeps the account's own instruction files, skills and hooks out of the session, so they do
-    not compete with the rule file. `--tools ""` covers built-in tools only, so `--disallowedTools "*"` removes
-    every tool, MCP ones included (https://code.claude.com/docs/en/permissions). `--permission-mode dontAsk`
-    overrides the account's default mode and denies a call that would otherwise prompt
+    """`--safe-mode` keeps the account's own instruction files, skills and hooks out of the session
+    (`claude --help`), so they do not compete with the rule file. `--tools ""` covers built-in tools only, so
+    `--disallowedTools "*"` removes every tool, MCP ones included (https://code.claude.com/docs/en/permissions).
+    `--permission-mode dontAsk` overrides the account's default mode and denies a call that would otherwise prompt
     (https://code.claude.com/docs/en/permission-modes)."""
     return [
         claude, "-p", ARGV_PROMPT,
-        "--model", model,
+        "--model", model, "--effort", "high",
         "--system-prompt", SYSTEM_PROMPT,
         "--output-format", "stream-json", "--verbose",
         "--safe-mode", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands",
@@ -322,8 +322,8 @@ def build_model_command(claude: str, model: str) -> list[str]:
 
 
 def read_reply(lines: Sequence[bytes]) -> tuple[str | None, str | None, bool]:
-    """(result text, model the CLI resolved, succeeded) from a stream-json run. It succeeded only when the stream
-    shows both a session with no tools and a successful result. A failed result's text is the CLI's error."""
+    """(result text, model the CLI resolved, succeeded) from a stream-json run. A failed result's text is the CLI's
+    error."""
     raise_if_blocked_prompt_stream(lines)
     initialized, resolved_model, reply, is_success = False, None, None, False
     for line in lines:
@@ -407,7 +407,6 @@ def _conflicting_records(
     results: Mapping[store.CaseRef, Mapping[int, dict | None]], planned: Sequence[_PlannedCase], *, model: str,
     rule_sha256: str,
 ) -> int:
-    """The count of answered records that another model, rule or prompt produced."""
     prompts_of = {case.ref: (case.prompt_sha256, case.unruled_prompt_sha256) for case in planned}
     conflicts = 0
     for ref, records in results.items():
@@ -424,7 +423,7 @@ def _conflicting_records(
 def _pending_calls(
     results: Mapping[store.CaseRef, Mapping[int, dict | None]], planned: Sequence[_PlannedCase], *, reps: int,
 ) -> list[tuple[_PlannedCase, int]]:
-    """Unanswered (case, rep) pairs, rep by rep, so an interrupted run still covers every case."""
+    """Unanswered (case, rep) pairs, rep by rep."""
     return [
         (case, rep)
         for rep in range(1, reps + 1)
@@ -434,7 +433,6 @@ def _pending_calls(
 
 
 def _refusal_reason(environment: Mapping[str, str], ref: store.CaseRef) -> str | None:
-    """Why the case must not be sent with `environment`, or None."""
     config_dir_value = environment.get(launch.CONFIG_DIR_VARIABLE)
     home = Path(environment.get("HOME") or Path.home())
     config_dir = Path(config_dir_value) if config_dir_value else home / ".claude"
@@ -472,7 +470,7 @@ def _launch_environments(
 
 def _execute(
     pending: Sequence[tuple[_PlannedCase, int]], *, arm: str, model: str, rule_sha256: str, timeout_s: int,
-    direnv_timeout_s: float | None,
+    direnv_timeout_s: float | None, resolved_models: set[str | None],
 ) -> int:
     try:
         account_mod.refuse_unsafe_path(os.environ)
@@ -516,6 +514,19 @@ def _execute(
                         **provenance, "status": store.STATUS_FAILED, "verdict": None, "tools": exc.tools,
                     })
                 return 2
+            if outcome["status"] in store.ANSWERED_STATUSES:
+                resolved_models.add(outcome["resolved_model"])
+                # The scorer refuses an arm whose answers hold two resolved models.
+                if len(resolved_models) > 1:
+                    print(
+                        f"stopped at {case.ref.label} rep {rep}: the model resolved differently from the arm's earlier "
+                        "answers; recording that call as failed",
+                        file=sys.stderr,
+                    )
+                    store.write_result(
+                        case.ref, arm, rep, {**provenance, **outcome, "status": store.STATUS_FAILED, "verdict": None},
+                    )
+                    return 2
             store.write_result(case.ref, arm, rep, {**provenance, **outcome})
             statuses[outcome["status"]] += 1
             print(f"[{number}/{len(runnable)}] {case.ref.label} rep {rep}: {outcome['status']}", flush=True)
@@ -609,9 +620,14 @@ def _run(arguments: argparse.Namespace) -> int:
     if not arguments.execute:
         print("dry run: no model call made; add --execute to run")
         return 0
+    resolved_models = {
+        record.get("resolved_model")
+        for records in results.values() for record in records.values()
+        if record is not None and record["status"] in store.ANSWERED_STATUSES
+    }
     return _execute(
         pending, arm=arguments.arm, model=arguments.model, rule_sha256=rule_sha256, timeout_s=arguments.timeout_s,
-        direnv_timeout_s=arguments.direnv_timeout_s,
+        direnv_timeout_s=arguments.direnv_timeout_s, resolved_models=resolved_models,
     )
 
 

@@ -746,9 +746,6 @@ def _run_claude_to_completion(
     stdin must be subprocess.DEVNULL or a readable file positioned at its
     start. Nothing here writes to or closes a pipe, so a child reading a PIPE
     stdin waits out timeout_s.
-
-    A given env is the child's whole environment: nothing is added to it or
-    stripped from it.
     """
     if _launches_aborted.is_set():
         raise LaunchAbortedError("launch aborted before spawning")

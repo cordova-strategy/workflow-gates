@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Review marks eval scorer: compares each arm's recorded verdicts with the marks in the keys. No model call.
 
-The unit is the case, scored by the majority verdict over its parsed reps. Output is aggregate numbers, labeled
-by the key's tier and stratum values and by each project's position. evals/README.md's "Review marks eval" section
-holds the usage.
+The unit is the case, scored by the majority verdict over its parsed reps. evals/README.md's "Review marks eval"
+section holds the usage.
 """
 from __future__ import annotations
 
@@ -234,10 +233,12 @@ def _paired_report(set_name: str, cases: Sequence[tuple[str, Key]], first: ArmRe
         if first.unruled_prompts[case_id] == second.unruled_prompts[case_id]
     ]
     clusters = len({key.cluster for _case_id, key in common})
+    unequal_reps = sum(len(first.verdicts[case_id]) != len(second.verdicts[case_id]) for case_id, _key in common)
     return [
         f"paired comparison, {second.name} minus {first.name}, {set_name}: "
         f"{len(common)} cases in both arms, {clusters} clusters, "
-        f"{len(scored_in_both) - len(common)} left out because more than the rule differed",
+        f"{len(scored_in_both) - len(common)} left out because more than the rule differed, "
+        f"{unequal_reps} with unequal parsed reps",
         *(_paired_line(mark, common, first, second) for mark in store.MARKS),
     ]
 

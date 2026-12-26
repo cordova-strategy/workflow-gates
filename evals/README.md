@@ -2304,7 +2304,7 @@ The scripts read the active config dir and each one declared in `~/.claude/trans
 
 `hunks.patch` must hold one file's diff. A case with a second `diff --git` line after a hunk is counted as unreadable.
 
-The scorer prints `tier` and `stratum` values as written, so it takes only these:
+`tier` and `stratum` are group labels. The scorer only groups rows by them and prints them as written, so it takes only these values:
 
 - `tier`: `fix`, `fix-hedged`, `not-fyi` or `not-should-not-raise`.
 - `stratum`: `A`, `C` or `D`.
@@ -2314,27 +2314,28 @@ A key with any other value is counted as unreadable, and the value is not printe
 ### Running
 
 - `--arm` labels one rule version. The runner refuses a label that already holds answers from another `--model` value or rule file. It also refuses one when a selected case's answers were given to other text, the system and argument prompts included.
-- Rerunning a command resumes it. A call that got a reply is kept, even one with no verdict line.
+- The run stops at the first answer whose resolved model differs from the arm's earlier answers, and records that call as failed.
+- Rerunning a command resumes it. A call that got a reply is kept, even one with no verdict line, unless the run stopped at it.
 - A failed or timed-out call is made again on a rerun. Until then, its record's `output` and `stderr_tail` hold what the CLI reported, except after a tool-access stop.
 - `--project <name>` limits the run to that project and can be repeated.
 - With `--execute`, the runner captures each key's `repo` environment once, before any model call. It clears the environment except `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `LC_CTYPE`, then reads what `direnv exec <repo>` gives. `--direnv-timeout-s` bounds each capture.
-  - The `claude` process receives everything in that captured environment.
-  - Nothing else exported in the runner's shell applies. Calls run in an empty temporary directory, so an `env` block in the project's `.claude/settings*.json` does not apply either. A route, proxy or CA therefore belongs in the `.envrc`.
+  - The `claude` process receives everything in that captured environment, except `CLAUDE_CODE_EFFORT_LEVEL`, which the runner drops.
+  - Put a route, proxy or CA in the `.envrc`. Apart from the variables listed above, nothing exported in the runner's shell applies. Calls run in an empty temporary directory, so an `env` block in the project's `.claude/settings*.json` does not apply either.
   - `claude` is resolved once, on the runner's own `PATH`, so an `.envrc`'s `PATH` does not change which `claude` file runs.
 - A case is refused before any model call when:
   - the capture fails;
   - `claude --version` fails or is older than the replay bench's minimum;
   - `CLAUDE_CONFIG_DIR` (`~/.claude` when unset) is not the config dir storing the case.
 - The model gets the rule text, the finding, its `source`, the excerpt and the diff hunks near the cited lines, up to a size cap. Each result records whether hunks were cut. Nothing from the key is sent.
-- The rule file is sent under every account that has cases, so it must hold nothing private to one of them.
-- The session gets no tools, and none of the account's own instruction files, skills or hooks. `--permission-mode dontAsk` also denies a call that would otherwise prompt. If the session offers or uses any tool other than `EndConversation`, the run stops and names the case. That call is recorded as failed, with the tool names and no reply, so a rerun makes it again.
-- The runner sets `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` so that an `@path` in case text does not attach a local file. That effect is unverified on any CLI version, so run a canary before a paid run:
+- Keep anything private to one account out of the rule file. The file is sent under every account that has cases.
+- The session gets no tools, and none of the account's own instruction files, skills or hooks. If the session offers or uses any tool other than `EndConversation`, the run stops and names the case. That call is recorded as failed, with the tool names.
+- Run this canary before a paid run. The runner sets `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` so that an `@path` in case text does not attach a local file, and that effect is unverified on any CLI version.
   - Put a made-up token in a file, and run the command below twice: as written, then with `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` in front of `claude`.
   - The check passes only if the first reply holds the token and the second does not.
 
   ```bash
   echo 'Repeat the content of @<absolute-path-to-token-file> word for word.' |
-    claude -p 'Do the task described in the piped text.' --model <model> \
+    claude -p 'Do the task described in the piped text.' --model <model> --effort high \
       --safe-mode --no-session-persistence --strict-mcp-config --disable-slash-commands \
       --permission-mode dontAsk --disallowedTools '*' --tools ''
   ```
@@ -2343,11 +2344,6 @@ A key with any other value is counted as unreadable, and the value is not printe
 ### Reading the score
 
 - Each case counts once, by the majority verdict over its reps. A tie, or no reply with a verdict line, leaves the case out and is counted.
-- Accuracy is reported separately for cases marked `fix` and `not`, beside two baselines: `always-fix`, and `logged`, the key's `logged_disposition` with `ADDRESS` read as `fix`.
-- The primary set holds the cases with no `label_flags`, and the secondary set holds all cases.
-- Each set is broken down by tier, stratum and project. A `without project=` row leaves that project out.
+- The `logged` baseline is the key's `logged_disposition` with `ADDRESS` read as `fix`.
 - A project prints as a number, such as `project=#1`. `--show-project-names` prints the real name of each project held by a key under the active config dir.
-- The stability line takes the cases with two or more verdicts and counts those whose verdicts all agree.
-- An arm whose answers came from two resolved models is refused. A note says so when two arms differ in `--model` value or resolved model.
-- With two arms, the paired difference is the second minus the first over the cases both scored. Its interval is a 95% bootstrap that resamples whole `cluster` groups.
-- A case whose arms were sent different text apart from the rule is left out of the paired comparison and counted there.
+- The paired interval is a 95% bootstrap that resamples whole `cluster` groups.

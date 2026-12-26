@@ -72,8 +72,7 @@ def _holds_a_store(root: Path) -> bool:
 
 
 def discover_roots() -> list[Path]:
-    """The active config dir and every declared one that holds cases or keys. Sorted by real path, so a case keeps
-    its label whichever config dir is active."""
+    """Sorted by real path, so a case keeps its label whichever config dir is active."""
     declared = declared_roots_matching(lambda _candidate: True, warn_prefix="review_marks")
     roots: dict[Path, Path] = {}
     for candidate in (config_dir(), *declared):
@@ -134,7 +133,7 @@ def read_results(case: CaseRef, arm: str) -> dict[int, dict | None]:
 
 
 def write_result(case: CaseRef, arm: str, rep: int, record: dict) -> None:
-    """Atomic and owner-only: a record holds model output about private code."""
+    """Owner-only: a record holds model output about private code."""
     directory = case.root
     for part in (RESULTS_DIR_NAME, arm, case.repo_name, case.item_name):
         directory = directory / part

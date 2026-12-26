@@ -26,7 +26,7 @@ from review_marks_test_helpers import (
 
 RULE_TEXT = "SYNTHETIC-RULE: fix what matters.\n"
 
-# An invented route name, a proxy and a CA path: the settings an account can need to reach its provider.
+# The settings an account can need to reach its provider.
 ROUTE_EXPORTS = {
     "ANTHROPIC_SYNTHETIC_ROUTE": "/nonexistent/route.sock",
     "HTTPS_PROXY": "http://proxy.invalid:8080",
@@ -325,6 +325,7 @@ class TestExecute:
         for flag in ("-p", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"):
             assert flag in argv
         assert argv[argv.index("--model") + 1] == "model-x"
+        assert argv[argv.index("--effort") + 1] == "high"
         assert call["env"]["CLAUDE_CONFIG_DIR"] == str(bench.other_root)
         assert call["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
         assert "TRANSCRIPT_CONFIG_DIRS_FILE" not in call["env"]
@@ -360,6 +361,27 @@ class TestExecute:
 
         assert len(bench.calls()) == 2
         assert bench.record(rep=2)["verdict"] == "fix"
+
+    def test_a_rerun_that_resolves_to_another_model_stops_after_one_call(self, bench, capsys):
+        bench.add_case("item-01")
+        assert bench.run("--execute") == 0
+        earlier = bench.record()
+        bench.add_case("item-02")
+        bench.add_case("item-03")
+        events = reply_events("Verdict: fix")
+        events[0]["model"] = "model-resolved-later"
+        bench.respond(events)
+
+        assert bench.run("--execute") == 2
+
+        assert len(bench.calls()) == 2
+        assert bench.record() == earlier
+        record = bench.record(item="item-02")
+        assert (record["status"], record["verdict"]) == ("failed", None)
+        assert not result_path(bench.root, "arm-a", "repo-dir", "item-03", 1).exists()
+        output = capsys.readouterr()
+        assert "stopped at r1/p1/item-02 rep 1: " in output.err
+        assert "model-resolved" not in output.out + output.err
 
     @pytest.mark.parametrize(
         ("events", "exit_status"),
@@ -426,7 +448,7 @@ class TestExecute:
         assert first["unruled_prompt_sha256"] == other_rule["unruled_prompt_sha256"]
         assert other_case["unruled_prompt_sha256"] != other_rule["unruled_prompt_sha256"]
 
-    def test_calls_go_rep_by_rep_so_an_interrupted_run_covers_every_case(self, bench):
+    def test_calls_go_rep_by_rep(self, bench):
         bench.add_case("item-01", finding="FINDING-ONE")
         bench.add_case("item-02", finding="FINDING-TWO")
 
@@ -517,6 +539,15 @@ class TestLaunchEnvironment:
         (call,) = bench.calls()
         assert version_check["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
         assert call["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+
+    def test_an_envrcs_effort_level_reaches_no_call(self, bench):
+        repo = bench.add_case()
+        bench.envrc_exports[str(repo)] = {"CLAUDE_CODE_EFFORT_LEVEL": "low"}
+
+        assert bench.run("--execute") == 0
+
+        (call,) = bench.calls()
+        assert "CLAUDE_CODE_EFFORT_LEVEL" not in call["env"]
 
     @pytest.mark.parametrize("exported", [{}, {"CLAUDE_CONFIG_DIR": ""}], ids=["unset", "empty"])
     def test_a_repo_with_no_config_dir_runs_the_cases_stored_under_the_home_default(self, bench, monkeypatch, exported):

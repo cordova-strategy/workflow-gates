@@ -37,13 +37,11 @@ def report(capsys, *arms: str, show_project_names: bool = False) -> str:
 
 
 def section(text: str, heading: str) -> str:
-    """The lines from `heading` to the next blank line."""
     start = text.index(heading)
     return text[start:].split("\n\n", 1)[0]
 
 
 def row(text: str, label: str) -> str:
-    """The one line whose group label is exactly `label`."""
     (match,) = [line for line in text.splitlines() if line.strip().startswith(f"{label} |")]
     return " ".join(match.split())
 
@@ -265,6 +263,17 @@ class TestPairedComparison:
 
         assert "1 cases in both arms, 1 clusters, 1 left out because more than the rule differed" in paired
         assert "arm-a 0/1 (0.0%), arm-b 1/1 (100.0%)" in paired
+
+    def test_a_common_case_with_unequal_parsed_reps_is_counted(self, store, capsys):
+        store.add("item-01", "fix", "fix", "fix")
+        store.add("item-01", "fix", arm="arm-b")
+        store.add("item-02", "fix", None)
+        store.add("item-02", "fix", arm="arm-b")
+
+        paired = section(report(capsys, "arm-a", "arm-b"), "paired comparison, arm-b minus arm-a, primary set")
+
+        assert "2 cases in both arms, 1 clusters, 0 left out because more than the rule differed, " in paired
+        assert "1 with unequal parsed reps" in paired
 
 
 class TestRefusals:

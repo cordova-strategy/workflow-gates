@@ -24,8 +24,7 @@ index 111..222 100644
 
 
 def use_two_roots(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
-    """Two empty config dirs declared in a synthetic roots file, the first one active. The first also sorts first, so
-    its cases and projects are numbered first."""
+    """The first root sorts first, so its cases and projects are numbered first."""
     roots = (tmp_path / "config-one", tmp_path / "config-two")
     for root in roots:
         root.mkdir()
