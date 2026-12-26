@@ -129,6 +129,7 @@ Rows:
 27. `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py` joins this plan's Critical files, in PR 2b-A, to share the not-found kind text. `[engineer-verified: "Add it (Recommended)"]` anchors: root
 28. PR 2b-C also fixes what PR 2b-A's review left open: text that still describes the removed retry code or restates the code, and a missing test for a failed cell and a too-recent shared name in one run. `period_cost.py` and `test_transcript_gh_cli.py` join PR 2b-C's Critical files for the text edits. A handoff from an earlier session carries the engineer's two answers, each the label "Yes, fix in 2b-C (Recommended)". One covers the stale test name, its class docstring and the "retry-exhaustion" docstring, and the other covers the rest. What each answer covers comes from its question, not from the engineer's words. `[unverified]` anchors: root
 29. The text cleanups and the missing test of row 28, with the two files they add, stay in this plan's scope. `[engineer-verified: "Keep both (Recommended)"]` anchors: root
+30. `claude/.claude/scripts/tests/_pr_cost_helpers.py` joins this plan's Critical files, in PR 2b-B, to hold the seven column names that the tests spell out. `[engineer-verified: "Add it and move (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -160,6 +161,7 @@ Code paths are under `claude/.claude/scripts/transcript_analysis/`, and test pat
   - `test_transcript_pr_cost_ledger_uncollected_columns.py`, new: the parser, the formatter and a rewrite of the file.
   - `test_transcript_pr_cost_export_uncollected_columns.py`, new: exporting an empty cell. `test_transcript_pr_cost_export.py` is 34 lines below the limit.
   - `_routing_study_helpers.py`: the revision that the tests spell out.
+  - `_pr_cost_helpers.py`: the seven column names that the tests spell out (row 30).
   - `test_transcript_routing_study.py`: a run file whose row has the seven cells empty.
   - `test_transcript_package_module_prefixes.py`: `TEST_FILES` gains the two new files.
 - Docs:

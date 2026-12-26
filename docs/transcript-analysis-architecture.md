@@ -1082,7 +1082,8 @@ per-leaf) test file: `cost.py`'s in `tests/test_transcript_cost.py`, `denials.py
 `tests/test_transcript_read_scope.py`, `ledger_common.py`'s (`TestMachineIdentity`) in
 `tests/test_transcript_ledger_common.py`, `pr_cost_ledger.py`'s in
 `tests/test_transcript_pr_cost_ledger.py` (its capture-scope columns and short-row hint in
-`tests/test_transcript_pr_cost_ledger_capture_scope.py`), and `pr_cost_export.py`'s per-account gating, ordinals,
+`tests/test_transcript_pr_cost_ledger_capture_scope.py`, its integer and boolean columns whose cell may be empty in
+`tests/test_transcript_pr_cost_ledger_uncollected_columns.py`), and `pr_cost_export.py`'s per-account gating, ordinals,
 and provenance in `tests/test_transcript_pr_cost_export_accounts.py`. The pr-cost family splits
 further along module seams rather than one file per module: `gh_cli.py`'s own unit coverage lives
 in `tests/test_transcript_gh_cli.py`; `pr_cost.py`'s local-mechanics coverage lives in
@@ -1091,7 +1092,8 @@ in `tests/test_transcript_gh_cli.py`; `pr_cost.py`'s local-mechanics coverage li
 round-count columns) in `tests/test_transcript_pr_cost_read_mode.py`, its repo-scope default, recorded
 `capture_scope` and branch-join guard in `tests/test_transcript_pr_cost_capture_scope.py`; `pr_cost_export.py`'s export of the `capture_scope`,
 `earliest_surviving_activity_at` and `review_rounds_absence` columns in
-`tests/test_transcript_pr_cost_export_capture_scope.py`; and its remaining coverage (redaction,
+`tests/test_transcript_pr_cost_export_capture_scope.py`, and of the integer and boolean columns whose cell may be empty in
+`tests/test_transcript_pr_cost_export_uncollected_columns.py`; and its remaining coverage (redaction,
 timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`.
 `tests/test_transcript_pr_cost_enrichment_order.py` covers which PRs a `--record` run calls `gh pr view` for. Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file

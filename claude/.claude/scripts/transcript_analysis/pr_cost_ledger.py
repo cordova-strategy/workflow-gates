@@ -118,6 +118,11 @@ _PR_COST_INT_COLUMNS = (
     "distinct_top_level_dirs", "distinct_file_extensions", "invalid_usage_records",
 )
 _PR_COST_BOOL_COLUMNS = ("tests_changed", "plan_file_added", "risk_surface_flag")
+# A ledger can hold an empty cell in these, meaning not collected. Never drop a name, and never revert to code that lacks one.
+_PR_COST_NULLABLE_COLUMNS = (
+    "commit_count", "review_comment_count", "distinct_top_level_dirs", "distinct_file_extensions",
+    "tests_changed", "plan_file_added", "risk_surface_flag",
+)
 
 # status is a fixed enum carrying no embedded gh diagnostic text. A ledger can
 # hold a degraded value, marking a row whose enrichment is incomplete.
@@ -493,12 +498,18 @@ def _parse_pr_cost_ledger_row_cells(cells: list[str], line_no: int) -> dict:
             raise _PrCostLedgerParseError(f"line {line_no}: non-finite {float_col}")
 
     for int_col in _PR_COST_INT_COLUMNS:
+        if int_col in _PR_COST_NULLABLE_COLUMNS and row[int_col] == "":
+            row[int_col] = None
+            continue
         try:
             row[int_col] = int(row[int_col])
         except ValueError:
             raise _PrCostLedgerParseError(f"line {line_no}: non-numeric {int_col}") from None
 
     for bool_col in _PR_COST_BOOL_COLUMNS:
+        if bool_col in _PR_COST_NULLABLE_COLUMNS and row[bool_col] == "":
+            row[bool_col] = None
+            continue
         if row[bool_col] not in ("true", "false"):
             raise _PrCostLedgerParseError(f"line {line_no}: malformed {bool_col} (expected true/false)")
         row[bool_col] = row[bool_col] == "true"
@@ -602,7 +613,9 @@ def _format_pr_cost_ledger_row(row: dict, *, columns: Sequence[str] = _PR_COST_L
     cells: list[str] = []
     for col in columns:
         value = row[col]
-        if col in _PR_COST_BOOL_COLUMNS:
+        if value is None and col in _PR_COST_NULLABLE_COLUMNS:
+            cell = ""
+        elif col in _PR_COST_BOOL_COLUMNS:
             cell = "true" if value else "false"
         elif col in _PR_COST_FLOAT_COLUMNS:
             cell = f"{value:.6f}"
