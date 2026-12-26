@@ -510,7 +510,7 @@ class TestNoSessions:
         skill_reinjection.cmd_skill_reinjection(_this_repo_args())
 
         out = capsys.readouterr().out
-        assert out.splitlines()[0].startswith("SKILL REINJECTION SOURCES (this repo (1 project dirs);")
+        assert out.splitlines()[0].startswith("SKILL REINJECTION SOURCES (this repo (1 project dirs: 1 live, 0 unlisted);")
         assert "sessions=0 compactions=0 with_attachment=0 without_attachment=0" in out
         assert "first_compaction=none last_compaction=none" in out
         assert "truncated copies of tracked skills: none" in out
@@ -933,5 +933,7 @@ class TestScopeRefusal:
 
         skill_reinjection.cmd_skill_reinjection(_this_repo_args())
 
-        assert capsys.readouterr().out.splitlines()[0] == scope_header("skill-reinjection", "this repo (1 project dirs)")
+        assert capsys.readouterr().out.splitlines()[0] == scope_header(
+            "skill-reinjection", "this repo (1 project dirs: 1 live, 0 unlisted)",
+        )
 

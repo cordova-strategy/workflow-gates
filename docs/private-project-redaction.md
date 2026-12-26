@@ -99,7 +99,11 @@ is computed over this repository's own corpus on a single
 private-engagement record, so a figure drawn from it carries no
 engagement's fingerprint to redact. A command that selects that work by
 directory path does not see which repository each turn worked on, so
-it can admit another repository's work.
+it can admit another repository's work. Under `--this-repo` that includes
+the over-inclusions listed in
+`docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`",
+so the premise holds only while none of them belongs to another
+repository.
 
 Scope it with a command that *refuses* a wider corpus, and cite that
 command beside the figure. Avoiding a wider corpus by choosing flags
@@ -228,8 +232,9 @@ reopens this bar. A diff that widens either call's scope, or weakens a
 refusal a publication instrument depends on, is a P1 finding.
 
 Both calls also read the active account's branch-records archive, only
-under the project slugs of this checkout's current worktrees (see
-`docs/transcript-analysis.md` § "Archived transcripts"). That corpus is the
+under the project slugs that `--this-repo` admits, which include removed
+worktrees' (see `docs/transcript-analysis.md` § "Archived transcripts" and
+the over-inclusions it lists). That corpus is the
 same account's own, and this pre-clearance covers it.
 Nothing prunes the archive (see `docs/agent-branch-records.md` § "Known limits"),
 so the block can count a session of any age filed under one of those slugs.
@@ -360,14 +365,16 @@ The limits of the `cwd` test above apply to these turns too.
 
 `claude/.claude/scripts/tests/test_transcript_analysis_pr_cost_block_corpus.py`
 pins the sessions the two calls parse, so a change that lets either call
-parse another slug's or another account's sessions, live or archived,
-fails that test.
+parse an unrelated slug's or another account's sessions, live or
+archived, fails that test.
 It also pins that an ancestor directory's sessions count only their in-repo
 records.
 Such a change still reopens this bar, as the `pr-cost-section.sh` paragraph
 above says.
 The test does not pin the files-scanned count for the worktree slugs, because
 the probe behind that count opens files without parsing them.
+Near-miss slugs, such as the main slug plus a suffix, are pinned by the
+matcher's own test table in `test_transcript_scope_worktree_admission.py`.
 
 Within that scope nothing further is withheld, with one exception. The
 permission in this section does not cover a per-day series, a `--since`

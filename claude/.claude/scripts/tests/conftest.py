@@ -1672,11 +1672,6 @@ def _read_use(
     return {"type": "tool_use", "id": tool_id, "name": "Read", "input": tool_input}
 
 
-def _worktree_porcelain(*paths: str) -> str:
-    """`git worktree list --porcelain` output naming each of `paths` as a worktree, for tests that stub subprocess.run."""
-    return "\n".join(f"worktree {p}\nHEAD 0000\nbranch refs/heads/x\n" for p in paths)
-
-
 def _stub_worktree_paths(monkeypatch, worktree_paths: Sequence[str]) -> list[str]:
     """Make `scope._repo_worktree_paths` return `worktree_paths` without asking git, whose fail-closed guards need
     a real checkout. Returns the list each call's command label is appended to."""
