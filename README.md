@@ -557,7 +557,7 @@ Test trees under `claude/.claude/` that carry their own `conftest.py` are Python
 - Use 2 or fewer, the limit `CLAUDE.md` sets for a direct `pytest` run. Check xdist's startup banner to confirm a run picked up the value.
 - Agents' Bash-tool subprocesses inherit the environment `claude` had at launch rather than reading the shell live, so export it before starting that session — setting it afterward in a running session's terminal won't reach that session's test runs.
 
-CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests, which flake under sibling-worker load. The required `tests` job passes only when every leg succeeds. To reproduce a serial-pass failure locally, run `scripts/venv-run.sh pytest <file> -m timing -n0`.
+CI runs the same pin set on every PR and main push via `.github/workflows/tests.yml`. It runs pytest in two passes, each a matrix leg of one `test-slice` job: a parallel pass for everything not marked `timing`, and a serial pass for the `timing` tests. The required `tests` job passes only when every leg succeeds. To reproduce a serial-pass failure locally, run `scripts/venv-run.sh pytest <file> -m timing -n0`.
 
 For the local dev loop, `select-tests.py` runs only part of the suite and leaves the rest to CI. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree:
 
