@@ -198,7 +198,7 @@ def _main_thread_write_events(records: list[dict]) -> list[tuple[int, str]]:
         for block in (rec.get("message") or {}).get("content") or []:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
-            if block.get("name") not in corpus._CODE_WRITE_TOOLS:
+            if block.get("name") not in corpus.CODE_WRITE_TOOLS:
                 continue
             target = reviewer_yield._code_write_target_path(block.get("input") or {})
             if not isinstance(target, str) or not target:

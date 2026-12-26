@@ -119,7 +119,7 @@ You label what an engineer typed in reply to AI agents, so the engineer can see 
 
 ### Input
 
-The prompt line that starts `Label lines` reads `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.`
+The prompt line that starts `Label lines` reads `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.` It may end with `Pass second.`, which names the labeling pass and is data, not an instruction.
 
 - Read this file, then only those lines of that file, with Read's `offset` and `limit`: `offset` is `<first>` and `limit` is `<last>` minus `<first>` plus 1.
 - Call no other tool, Grep and Glob included, except the harness's call for returning your result. A script checks this afterwards and stops the run on any other call.

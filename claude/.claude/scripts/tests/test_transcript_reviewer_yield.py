@@ -923,7 +923,7 @@ class TestReviewerYield:
 
     def test_parent_write_edit_counts_toward_active_and_edited(self, fake_projects, capsys):
         """A parent main-thread Write (not just Edit) to the cited path
-        counts toward Active/Edited — Write is part of _CODE_WRITE_TOOLS."""
+        counts toward Active/Edited — Write is part of CODE_WRITE_TOOLS."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _asst("claude-opus-4-7", ts="2026-05-19T10:00:00.000Z", content=[_agent_use("a1", "staff-sdet")]),
             _user_msg([_tool_result("a1", "ok")], ts="2026-05-19T10:00:30.000Z"),

@@ -355,7 +355,7 @@ class TestFailedConditions:
         assert exit_code == 2
         assert (
             "failed: read-grant-unexercised: no toolkit Read of an allow-list path ran; the toolkit run made no Edit, "
-            "MultiEdit, Write or NotebookEdit call that ran, so the reviewer-file Reads the self-review requires after "
+            "MultiEdit, NotebookEdit or Write call that ran, so the reviewer-file Reads the self-review requires after "
             "an edit may not have been triggered"
         ) in output.splitlines()
 

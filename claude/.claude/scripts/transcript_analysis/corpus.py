@@ -319,10 +319,7 @@ def _parse_ts(ts_str: str | None) -> float | None:
         return None
 
 
-# Tool names that write code to disk, classifying a tool_use block's record
-# shape -- used by both reviewer-yield's parent-edit index and audit-routing's
-# per-turn classifier.
-_CODE_WRITE_TOOLS: frozenset[str] = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+CODE_WRITE_TOOLS: frozenset[str] = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
 # Shell operators that chain multiple invocations into one Bash command --
 # splitting on these keeps one invocation from hiding in a later segment of
