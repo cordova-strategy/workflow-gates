@@ -11,7 +11,8 @@ The goal was to stop loading the `# Main session` half of the file, which only t
 - Each of the ten agents sets `omitClaudeMd: true`, preloads an `agent-core` skill through `skills:`, and carries a startup section that tells it to read the project's instruction files.
 - `agent-core` is a copy of everything above `# Main session`, kept identical by a test.
 - A check run by `/ready-for-review` step 4 reports a reviewer transcript that holds no `agent-core` body.
-- About 1,000 changed lines were projected, and the copy would have sat within a couple hundred characters of the 19,000-character skill cap (`claude/.claude/hooks/check-skill-length.sh`), so every later Agent Core edit would have hit that cap.
+- A pre-build estimate put the change at about 1,000 lines.
+- The copy would have sat within a couple hundred characters of the 19,000-character skill cap (`claude/.claude/hooks/check-skill-length.sh`), so Agent Core could have grown very little before hitting that cap.
 
 ## What worked
 
@@ -29,7 +30,7 @@ Single probe runs, relayed and not kept in this repo, showed the mechanism is wo
    - Two independent estimates put the switch's saving small next to a branch's total cost. After the startup calls the switch itself adds, the net is smaller. The figures stay private (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
 2. **It adds failure modes that give no signal.**
    - A relayed single run, kept outside this repo, found that a `skills:` entry naming a missing skill is skipped with no error. That covers the missing case only. A disabled skill, a project setting that turns the skill off, and an open session across a `git pull` were never verified.
-   - One relayed probe, kept outside this repo, on Claude Code 2.1.330 with the auto-compaction threshold lowered to 10% of the window, found that a subagent's own compaction dropped a skill preloaded through `skills:` and nothing re-injected it. No run at the default threshold was made. `docs/skill-part-loading-behavior.md` § "After a compaction" measures a different case, an invoked skill, which can survive. A scan of reviewer transcripts found compaction in at least one run.
+   - One relayed probe, kept outside this repo, ran on Claude Code 2.1.330 with the auto-compaction threshold lowered to 10% of the window. In that probe, a subagent's own compaction dropped a skill preloaded through `skills:`, and nothing re-injected it. No run at the default threshold was made. An invoked skill is a different case. One unrepeated reading found that it can survive a compaction (`docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward"). A scan of reviewer transcripts found compaction in at least one run.
    - The `ready-for-review` check catches a persistent loss, such as a missing skill, only at step 4, after the reviews it audits. It cannot catch a one-off compaction, because the body stays in the transcript after a compaction drops it from context.
 3. **The machinery outweighs the saving.** Ten agent files, a new skill, a sync test, a change to the review bench's allowed frontmatter keys, a startup section in each agent and the step 4 check, all for a saving the engineer judged not worth it. In their words, "this now seems like it's not worth it at all".
 
