@@ -557,9 +557,7 @@ def _resolve_pr_cost_scope(
     args: argparse.Namespace, root: Path, *, include_subagents: bool,
 ) -> tuple[Iterator[tuple[Path, list[dict]]], str]:
     """The one scope resolution both transcript passes use, so a row's capture_scope describes each."""
-    return scope._resolve_project_scope(
-        args, "pr-cost", include_subagents=include_subagents, roots=[root], include_removed_worktrees=True,
-    )
+    return scope._resolve_project_scope(args, "pr-cost", include_subagents=include_subagents, roots=[root])
 
 
 def _scan_review_rounds_by_branch(args: argparse.Namespace, root: Path) -> dict[str, list[dict]]:
@@ -1395,7 +1393,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "pr-cost",
         help=(
             "Per-PR AI-tooling dollar cost, joined against PR size/rework/review-surface via"
-            " gh. Default: list uncaptured merged PRs with activity in this repo's worktrees, removed ones included."
+            f" gh. Default: list uncaptured merged PRs with activity in {scope._THIS_REPO_SCOPE_HELP}."
             " --record durably appends one row per captured PR to the pr-cost ledger (see"
             " PR_COST_LEDGER_PATH). Branch and repo values always print as labels -- no --no-redact escape hatch."
             " Branch names are still sent unredacted to the origin remote's GitHub host (see docs/pr-cost.md)."
@@ -1404,12 +1402,10 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
     )
     scope._add_project_scope_args(
         p_pr_cost,
-        this_repo_help=(
-            "Scope to this repo's own worktrees, removed ones included -- pr-cost's default (see docs/pr-cost.md)."
-        ),
+        this_repo_help=f"Scope to {scope._THIS_REPO_SCOPE_HELP}. This is pr-cost's default (see docs/pr-cost.md).",
         repo_scope_default=True,
         projects_help=(
-            "Project-dir glob. Default: this repo's own worktrees, removed ones included. An explicit glob, *"
+            f"Project-dir glob. Default: {scope._THIS_REPO_SCOPE_HELP}. An explicit glob, *"
             " included, reads every project directory it matches, and the rows it records carry capture_scope=glob"
             " (see docs/pr-cost.md § \"`--record`'s capture\", which also says which branch names a glob sends to"
             " GitHub)."

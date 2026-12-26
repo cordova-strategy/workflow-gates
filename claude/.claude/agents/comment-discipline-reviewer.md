@@ -91,6 +91,8 @@ With a diff, before the per-site angles, review the in-scope documentation the c
 
 Report each passage you delete or shorten as a Comment verbosity finding, with the text that remains as its fix. Neither a step users must take nor a reference from another passage keeps a passage that step 2's first sentence deletes; name in the cut's finding any such step that no kept passage states.
 
+In a document that records a decision, no step cuts the observations the decision rests on, such as the findings or answers it quotes, even when the verdict states the conclusion; cut only repeats of them. No other kind of document gets this exception.
+
 ## Core review angles
 
 Each angle below is a rule from the CLAUDE.md sections the opening paragraph

@@ -533,21 +533,13 @@ class TestBranchManagementWorktreeEnsureWiring:
 
 
 class TestPrDescriptionCostSectionWiring:
-    """Wiring tripwire, not a behavioral test: the `## Cost (list-price
-    estimate)` section's actual runtime behavior -- sentinel absent or mode
-    not "dollars" -> block deleted if present; mode "dollars" -> sync
-    regenerates; detached HEAD -> section omitted -- is validated
-    behaviorally by claude/.claude/scripts/tests/test_pr_cost_section.py
-    (real subprocess execution against pr-cost-section.sh), not here. The
-    account-scoped mode-grammar gate and the config-dir resolution live in
-    that script rather than in this skill body (docs/worktree-bash-guard.md),
-    so pinning their exact source shape a second time here would be
-    redundant with that behavioral suite -- same reasoning this class
-    already applies to install.sh's own _report_account_sentinel. The
+    """Wiring tripwire, not a behavioral test: pr-cost-section.sh's exit
+    statuses and stdout are tested by
+    claude/.claude/scripts/tests/test_pr_cost_section.py (real subprocess
+    execution), not here. The
     delimiters, the heading, and the reproducibility trailer are emitted by
     pr-cost-section.sh and pinned byte-exactly by test_pr_cost_section.py.
-    This class only proves the skill body still names the script, both
-    delimiters, the heading, and the raw-markdown rule.
+    This class proves only that the skill body names what each test below pins.
     """
 
     def _body(self):
@@ -571,6 +563,36 @@ class TestPrDescriptionCostSectionWiring:
         body = self._body()
         assert "raw markdown" in body
         assert "code fence" in body
+
+    def test_declares_call_ceiling_wait_and_kill_reading(self):
+        body = self._body()
+        for cost_call_clause, cost_call_context in (
+            (
+                "Resolve the section with one foreground Bash call with `timeout: 600000`:",
+                "the cost call's ceiling",
+            ),
+            (
+                "- **Moved to the background by the harness:** start no second copy, and read its exit status "
+                "and stdout as below once its completion notification arrives.",
+                "the cost call's background wait",
+            ),
+            (
+                "- **Killed by the harness timeout:** a kill is not an exit status, so re-run a killed call once.",
+                "the cost call's re-run of a killed call",
+            ),
+        ):
+            _assert_pinned_clause_right_bounded(
+                cost_call_clause,
+                body,
+                context=f"pr-description no longer carries {cost_call_context}",
+            )
+        _assert_pinned_clause_right_bounded(
+            "- **Exit 3, or a call the harness killed twice:** the cost report failed or never "
+            "finished — omit the block and note in the body that the report failed to generate, "
+            "unlike exit 1's silent deletion.",
+            body,
+            context="pr-description's exit-3 bullet no longer carries the twice-killed case and its omit-and-note outcome",
+        )
 
 
 class TestPrDescriptionProseTighteningPassWiring:

@@ -22,7 +22,7 @@ Before quoting a corpus-wide statistic from this toolkit's output, include the r
 Add one of these to the same command to widen a run whose header reads `1 root (active account only; --this-repo or --all-accounts also reads ~/.claude/transcript-config-dirs)`:
 
 - `--all-accounts` reads every declared account with no repository bound.
-- `--this-repo` reads every declared account and bounds the run to this repo's live worktrees. It replaces `--projects`, and a branch or PR question passes it, since that branch may have been worked from another account.
+- `--this-repo` reads all declared accounts, bounded to this repo's worktrees and removed ones in `<main>/.claude/worktrees/`. It replaces `--projects`. Use it for a branch or PR question, which may be another account's.
 
 Widen only for a question that needs accounts beyond the active one, not as a routine rerun. Widened output is not for publication: report it to the owner, never in a public artifact (see `docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact"). `--this-repo` together with a single top-level `--config-dir` reads one account. Quoting output publicly needs that bound, but it does not make the run a publication instrument (see `docs/private-project-redaction.md` § "This repository, one account").
 

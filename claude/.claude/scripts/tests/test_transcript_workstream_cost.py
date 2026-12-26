@@ -586,14 +586,14 @@ class TestCmdWorkstreamCostCheckPrStatusScopeAndLookup:
 
         assert _branches_asked(call_log) == ["main-tree-branch", "removed-worktree-branch"]
 
-    def test_this_repo_without_check_pr_status_leaves_out_a_removed_worktrees_sessions(
+    def test_this_repo_without_check_pr_status_counts_a_removed_worktrees_sessions_too(
         self, fake_projects, monkeypatch, capsys,
     ):
         _write_live_removed_and_foreign_sessions(fake_projects.parent, monkeypatch)
 
         workstream_cost.cmd_workstream_cost(_workstream_cost_args(this_repo=True))
 
-        assert "Branches: 1" in capsys.readouterr().out
+        assert "Branches: 2" in capsys.readouterr().out
 
     def test_a_ghe_origin_is_looked_up_on_its_own_host(self, fake_projects, monkeypatch):
         _write_jsonl(fake_projects / "sess-1.jsonl", [
@@ -698,7 +698,7 @@ class TestPrintWorkstreamSessionStats:
 
 
 class TestWorkstreamCostSubparser:
-    def test_the_this_repo_help_says_check_pr_status_reads_more_than_the_live_worktrees(self, monkeypatch, capsys):
+    def test_the_this_repo_help_says_it_reads_removed_worktrees_too(self, monkeypatch, capsys):
         monkeypatch.setenv("COLUMNS", "1000")  # no wrapping, which would split a hyphenated flag name
 
         with pytest.raises(SystemExit):
@@ -706,8 +706,7 @@ class TestWorkstreamCostSubparser:
 
         rendered_help = " ".join(capsys.readouterr().out.split())
         assert (
-            "With --check-pr-status, removed worktrees and every project directory under the main checkout's"
-            " .claude/worktrees/ are read too"
+            "and of removed worktrees under the main checkout's .claude/worktrees/"
         ) in rendered_help
 
 
