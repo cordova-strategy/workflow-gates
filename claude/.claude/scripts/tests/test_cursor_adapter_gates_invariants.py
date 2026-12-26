@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -14,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
+from helpers import CLAUDE_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
 
 from ._cursor_gates_helpers import (
     ADAPTER_DIR,
@@ -54,6 +53,16 @@ from ._cursor_gates_helpers import (
     shell_gate_payload,
 )
 from ._cursor_install_helpers import COMMAND_GROUP_CLOSER, INFORMATIONAL_COMMAND_TAIL
+from ._cursor_permissions_helpers import (
+    FAULT_TEXT,
+    FIXTURE_DENY_COMMAND,
+    FIXTURE_NEAR_MISS,
+    PERMISSIONS_GATE,
+    PERMISSIONS_LABEL,
+    PERMISSIONS_LIB_NAME,
+    copy_gate_beside_hooks,
+    run_under_fixture_home,
+)
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import load_adapter, write_sh_script  # noqa: E402 (the import needs the sys.path entry above)
@@ -234,6 +243,22 @@ ENTRIES = (
         CREDENTIAL_EXPOSURE_FAULT_TEXT,
     ),
     GateEntry(
+        PERMISSIONS_LABEL,
+        PERMISSIONS_GATE,
+        "preToolUse",
+        "^Shell$",
+        True,
+        lambda _: shell_gate_payload(FIXTURE_NEAR_MISS),
+        lambda _: shell_gate_payload(FIXTURE_DENY_COMMAND),
+        "permissionDecision",
+        {
+            "command-not-a-string": lambda payload: _replace(payload, ("tool_input", "command"), 5),
+            "claude-tool-input-not-an-object": lambda payload: _replace(payload, ("tool_input",), "x"),
+            "cursor-not-an-object": lambda payload: _replace(payload, ("cursor",), "x"),
+        },
+        FAULT_TEXT,
+    ),
+    GateEntry(
         CREDENTIAL_MCP_LABEL,
         CREDENTIAL_OUTPUT_GATE,
         "postToolUse",
@@ -269,6 +294,7 @@ EXPECTED_TIERS = {
     "gate-agent-tools.sh": "cooperative, untrusted-input",
     "gate-self-protection.sh": "cooperative, untrusted-input",
     "gate-credential-exposure.sh": "cooperative, untrusted-input, irreversible",
+    "gate-settings-permissions.sh": "cooperative, untrusted-input, irreversible",
 }
 # Every gate entry's (label, script, event, Cursor matcher, fail-closed), by equality. Only the output script's two
 # postToolUse entries are informational, and each preToolUse matcher is anchored.
@@ -278,6 +304,7 @@ EXPECTED_GATE_ENTRIES = {
     ("credential-read", "gate-credential-exposure.sh", "beforeReadFile", None, True),
     ("credential-shell", "gate-credential-exposure.sh", "preToolUse", "^Shell$", True),
     ("credential-grep", "gate-credential-exposure.sh", "preToolUse", "^Grep$", True),
+    ("permissions-deny", "gate-settings-permissions.sh", "preToolUse", "^Shell$", True),
     ("credential-mcp", "gate-credential-output.sh", "postToolUse", "MCP:", False),
     ("credential-output", "gate-credential-output.sh", "postToolUse", "Shell|Grep", False),
 }
@@ -305,6 +332,10 @@ EXPECTED_SELECTION = {
 
 
 def _run_gate(gate: Path, stdin: bytes, env: dict | None = None) -> subprocess.CompletedProcess:
+    # The settings gate reads `$HOME/.claude/settings.json`, so it alone runs under a home that holds one. Its name keys the
+    # choice, so the below-floor row's copy of it gets the same home.
+    if gate.name == PERMISSIONS_GATE.name:
+        return run_under_fixture_home(gate, stdin, env)
     return run_under_empty_home(gate, stdin, env)
 
 
@@ -426,13 +457,7 @@ class TestAdapterGateInvariants:
     def test_a_below_floor_bash_takes_the_scripts_fault_outcome(self, gate: Path, tmp_path: Path) -> None:
         """Raising the floor in a copied `_config.sh` past the running bash makes `_lib.sh` fail to source. The control run
         first shows the copied chain sources cleanly with the floor intact, so the fault cannot come from a copy defect."""
-        gate_copy = tmp_path / "scripts" / "cursor-adapter" / gate.name
-        hooks_copy = tmp_path / "hooks"
-        gate_copy.parent.mkdir(parents=True)
-        hooks_copy.mkdir()
-        shutil.copy2(gate, gate_copy)
-        for name in ("_lib.sh", "_config.sh"):
-            shutil.copy2(HOOKS_DIR / name, hooks_copy / name)
+        gate_copy, hooks_copy = copy_gate_beside_hooks(gate, tmp_path, (PERMISSIONS_LIB_NAME,))
         entry = FIRST_ENTRY_OF[gate]
         allowed_call = json.dumps(entry.allow(tmp_path)).encode()
         control = _run_gate(gate_copy, allowed_call)

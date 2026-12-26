@@ -65,16 +65,16 @@ SANDBOX_PATHS_KEY = "additionalReadwritePaths"
 SANDBOX_PRE_IMAGE_NAME = "sandbox.json.pre-install"
 SANDBOX_PRE_IMAGE_NONE_NAME = "sandbox.json.pre-install.none"
 SANDBOX_PENDING_NAME = "sandbox.pending.json"
-# The grant waits while this parity entry is listed in the parity exceptions, whatever its reason, because that gate is what
-# denies a `marker.sh` shape the engineer's permissions do not allow in a mode that gives no prompt.
-SANDBOX_GRANT_PREREQUISITE = ("adapter-gate", "gate-settings-permissions.sh")
+SETTINGS_PERMISSIONS_GATE_FILE_NAME = "gate-settings-permissions.sh"
+# The grant waits while this parity entry is listed in the parity exceptions, whatever its reason.
+SANDBOX_GRANT_PREREQUISITE = ("adapter-gate", SETTINGS_PERMISSIONS_GATE_FILE_NAME)
 SANDBOX_KEPT_SENTENCE = "Its saved pre-install file and the record stay, so a later `uninstall` can finish."
 SANDBOX_GRANT_PENDING_LINE = (
     "sandbox grant: pending. `install` writes no sandbox.json until the permissions gate (gate-settings-permissions.sh) is "
     "delivered, so an agent Shell call under a sandboxed mode cannot write a marker."
 )
 SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = "while its prerequisite (gate-settings-permissions.sh) is pending"
-SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker that no gate denies"
+SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker"
 # The routed config dir's directories that agent-run scripts write. The routed config dir itself is never listed.
 # The writers that are identity consumers: marker.sh, pr-diff-against-base.sh, the review-pr scripts and review-ledger.sh.
 # ready-for-review-run.py also writes one, and reads no session identity.
