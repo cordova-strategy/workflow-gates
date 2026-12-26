@@ -128,7 +128,7 @@ Evaluate the code against each item. Only flag items where there is a concrete i
 
 ### Clarity
 
-10. **Undocumented limitations** — Does the code make assumptions or have known constraints invisible to future readers (only handling the first element, assuming single-tenant, ignoring edge cases by design)?
+10. **Undocumented limitations** — Can even a rare case in the code's typical use break an assumption or constraint invisible to future readers, such as handling only the first element?
 
 11. **Misleading names** — Do function or variable names promise more or less than they deliver? A `validateUser` that only checks one field, an `allItems` that holds a filtered subset.
 
