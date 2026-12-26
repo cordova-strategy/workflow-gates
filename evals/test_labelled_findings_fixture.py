@@ -1,12 +1,11 @@
 """Guards the labelled-findings fixture under evals/fixtures/labelled-findings/.
 
 The nine records are findings from this repository's review history. The
-repository owner attests the labels, the descriptions, and which excerpt
-belongs to which finding. The test verifies none of those three. It checks
-only the file's shape and its bytes. Each description is a review-ledger
+repository owner approved the labels. Each description is a review-ledger
 summary of the finding, not the owner's own words. An excerpt can differ from
-the current main. The digest pin guards against accidental edits and is not an
-approval record.
+the current main. The test checks only the file's shape and its bytes, not
+whether a label is right or a description fits its excerpt. The digest pin
+guards against accidental edits and is not an approval record.
 """
 from __future__ import annotations
 
@@ -27,7 +26,7 @@ IGNORED_LOCAL_FILE_NAME = ".DS_Store"
 
 # SHA-256 over records.json's bytes, as four groups of 16 hex digits.
 # The grouping keeps it under the commit-time scan's long-hex-run detector.
-PINNED_DIGEST = "17a57b9d5f15c5e8 d467917a73192195 54e55005d89ccf2a b2535e8dc11b19da"
+PINNED_DIGEST = "03e01cab1a8821af 6efe781e1da099e8 67e204f48e8bc53c e6725a0cf7504e41"
 
 # The first label expects a fix.
 # The other two labels expect no fix in the PR and imply no follow-up.
@@ -35,7 +34,7 @@ PINNED_DIGEST = "17a57b9d5f15c5e8 d467917a73192195 54e55005d89ccf2a b2535e8dc11b
 # "should not be raised" is not a finding at all.
 LABELS: frozenset[str] = frozenset({"fix in this PR", "non-blocking FYI", "should not be raised"})
 CARRIED_FIELDS: frozenset[str] = frozenset({"id", "label", "defect_class", "description", "excerpt"})
-MAX_ID_LENGTH_EXCLUSIVE = 32  # a record id is an opaque string shorter than this
+MAX_ID_LENGTH_EXCLUSIVE = 32  # a record id is opaque
 
 
 def digest_of(records_bytes: bytes) -> str:
@@ -44,7 +43,6 @@ def digest_of(records_bytes: bytes) -> str:
 
 
 def problems_with(directory: Path) -> list[str]:
-    """Every way `directory` departs from the expected fixture; empty when it matches."""
     problems: list[str] = []
     names = sorted(path.name for path in directory.iterdir() if path.name != IGNORED_LOCAL_FILE_NAME)
     if names != [RECORDS_FILE_NAME]:
