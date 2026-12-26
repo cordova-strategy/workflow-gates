@@ -564,7 +564,7 @@ verdict = "split pending"
 seam = "Selection (`TestQualifyingCommit`, `TestSkippedCommits`, `TestThresholdsAreInclusive`), extraction parity (`TestExtractionParity`), source repos and walking (`TestSourceRepos`, `TestTrustedAuthors`, `TestWalk`), task files and prompt (`TestTaskFiles`, `TestInnerPrompt`), prune and fixture (`TestPruneOnAPlainDirectory`, `TestBuildTaskFixture`)"
 
 ["evals/test_review_bench_adjudicate.py"]
-ceiling = 3357
+ceiling = 3353
 verdict = "split pending"
 seam = "Judge input (`TestBlindOrdering`, `TestRecallJudgeInputLimitsTheFixDiffToTheDefectsPath`, `TestDescriptionAndPathsAreFramedAsData`), answer parsers (`TestRecallAnswerParser`, `TestPrecisionAnswerParser`), spot check (`TestPrecisionSpotCheckCandidates`, `TestSpotCheckSampling`), judge run lifecycle (`TestJudgeRunRetry`, `TestExecuteJudgeRunValidityWiring`, `TestCmdJudgeResume`)"
 
