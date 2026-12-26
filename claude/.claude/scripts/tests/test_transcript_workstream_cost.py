@@ -2,10 +2,12 @@
 transcript_analysis/workstream_cost.py's workstream-cost subcommand
 (cmd_workstream_cost)."""
 import json
+import re
 import subprocess
 
 import pytest
 from transcript_analysis import (
+    cli,
     corpus,
     cost,
     gh_cli,
@@ -13,12 +15,34 @@ from transcript_analysis import (
     workstream_cost,
 )
 
+from . import _gh_lookup_helpers as gh_lookup_helpers
+from ._gh_lookup_helpers import (
+    _AUTH_STATUS_ARGV_PREFIX,
+    _DISTINCTIVE_BRANCH,
+    _DISTINCTIVE_GH_ERROR,
+    _GH_LOGIN_ADVICE,
+    _HOST_AND_REPO,
+    _assert_nothing_distinctive_printed,
+    _auth_preflight_failed_line,
+    _auth_preflight_unanswered_line,
+    _branches_asked,
+    _lookup_arguments,
+    _lookup_calls,
+    _lookup_targets,
+    _raise_on_gh_auth_status,
+)
+from ._pr_cost_helpers import _MAIN_SLUG, _REMOVED_SLUG, _fake_pr_cost_subprocess_run, _stub_repo_slugs
+from ._pr_cost_record_helpers import _stub_merged_prs
 from .conftest import (
     _priced,
     _user_msg,
     _write_jsonl,
+    _write_session,
     _write_subagent_jsonl,
 )
+
+# An import would trip F811 on every test parameter that names it.
+recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 
 
 def _workstream_cost_args(*, projects: str = "*", this_repo: bool = False, check_pr_status: bool = False) -> object:
@@ -426,42 +450,186 @@ class TestComputeWorkstreamDollars:
         assert workstream["feature-j"]["last_activity_ts"] == corpus._parse_ts("2026-08-03T10:00:00.000Z")
 
 
-def _fake_workstream_cost_subprocess_run(
-    *, repo: str = "owner/repo", host: str = "github.com",
-    merged_prs: list[dict] | None = None, closed_unmerged_prs: list[dict] | None = None,
-):
-    """Minimal subprocess.run double covering exactly the local git/gh calls
-    cmd_workstream_cost's --check-pr-status path makes: origin-remote
-    resolution, gh auth preflight, gh repo view (repo-identity pin), and the
-    two gh pr list discovery calls (--state merged, --state closed) --
-    distinguished by their own --state value, unlike
-    _fake_pr_cost_subprocess_run's single-state gh pr list stub, since this
-    subcommand makes both calls in one run. Raises AssertionError on any
-    other command shape."""
-    merged_prs = merged_prs if merged_prs is not None else []
-    closed_unmerged_prs = closed_unmerged_prs if closed_unmerged_prs is not None else []
+def _run_check_pr_status(fake_projects, monkeypatch) -> None:
+    _stub_repo_slugs(monkeypatch, [fake_projects.name])
+    workstream_cost.cmd_workstream_cost(_workstream_cost_args(this_repo=True, check_pr_status=True))
 
-    def fake_run(cmd, *args, **kwargs):
-        class _Proc:
-            returncode = 0
-            stdout = ""
-            stderr = ""
 
-        proc = _Proc()
-        if cmd[:3] == ["git", "remote", "get-url"]:
-            proc.stdout = f"https://{host}/{repo}.git\n"
-        elif cmd[:2] == ["gh", "auth"]:
-            proc.stdout = ""
-        elif cmd[:3] == ["gh", "repo", "view"]:
-            proc.stdout = json.dumps({"nameWithOwner": repo, "url": f"https://{host}/{repo}"})
-        elif cmd[:3] == ["gh", "pr", "list"]:
-            state = cmd[cmd.index("--state") + 1]
-            proc.stdout = json.dumps(merged_prs if state == "merged" else closed_unmerged_prs)
-        else:
-            raise AssertionError(f"unexpected subprocess.run call in workstream-cost test: {cmd}")
-        return proc
+def _write_live_removed_and_foreign_sessions(projects_root, monkeypatch) -> None:
+    for slug, branch in (
+        (_MAIN_SLUG, "main-tree-branch"),
+        (_REMOVED_SLUG, "removed-worktree-branch"),
+        (scope._path_to_project_slug("/srv/checkouts/another"), "another-projects-branch"),
+    ):
+        _write_session(projects_root / slug / "sess.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch=branch, ts="2026-08-01T10:00:00.000Z"),
+        ])
+    _stub_repo_slugs(monkeypatch)
 
-    return fake_run
+
+def _no_pr_match_ages(out: str) -> list[float]:
+    header = "Branches with no merged or closed PR, by last-activity age (days), oldest first:"
+    section = out.split(header, 1)[1]
+    return [float(line) for line in section.split() if line != "(none)"]
+
+
+def _stopped_check_pr_status(fake_projects, monkeypatch, capsys) -> str:
+    _write_jsonl(fake_projects / "sess-1.jsonl", [
+        _priced("claude-sonnet-5", input=500_000, branch=_DISTINCTIVE_BRANCH, ts="2026-08-01T10:00:00.000Z"),
+    ])
+
+    with pytest.raises(SystemExit) as exc_info:
+        _run_check_pr_status(fake_projects, monkeypatch)
+
+    assert exc_info.value.code == 1
+    return capsys.readouterr().err
+
+
+def _assert_every_error_line_is_workstream_costs_own(err: str) -> None:
+    assert err.splitlines()[-1].startswith("workstream-cost:")
+    assert "pr-cost" not in err
+    assert not re.search(r"\brows?\b", err)
+    _assert_nothing_distinctive_printed(err)
+
+
+class TestCmdWorkstreamCostCheckPrStatusStops:
+    @pytest.mark.parametrize("scope_args", [
+        pytest.param({}, id="no-scope-flag"),
+        pytest.param({"projects": ""}, id="empty-projects"),
+        pytest.param({"projects": "the-one-project"}, id="glob-matching-one-project"),
+    ])
+    def test_without_this_repo_exits_2_before_any_gh_call(self, fake_projects, monkeypatch, capsys, scope_args):
+        if scope_args.get("projects") == "the-one-project":
+            scope_args = {"projects": fake_projects.name}
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="feature-a", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch)
+
+        with pytest.raises(SystemExit) as exc_info:
+            workstream_cost.cmd_workstream_cost(_workstream_cost_args(check_pr_status=True, **scope_args))
+
+        assert exc_info.value.code == 2
+        assert not [cmd for cmd in call_log if cmd[0] == "gh"]
+        err = capsys.readouterr().err
+        assert err.startswith("workstream-cost:")
+        assert "--this-repo" in err
+
+    def test_a_failed_origin_lookup_exits_1_under_its_own_name(self, fake_projects, monkeypatch, capsys):
+        def fake_run(cmd, *args, **kwargs):
+            raise subprocess.CalledProcessError(128, cmd)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        err = _stopped_check_pr_status(fake_projects, monkeypatch, capsys)
+
+        _assert_every_error_line_is_workstream_costs_own(err)
+
+    @pytest.mark.parametrize("returncode,stdout,stderr,expected_exit", [
+        pytest.param(1, "", f"{_DISTINCTIVE_GH_ERROR}: connection reset\n", 1, id="fails"),
+        pytest.param(0, "", "", 1, id="prints-nothing"),
+        pytest.param(
+            0, json.dumps({"nameWithOwner": "other/repo", "url": "https://github.com/other/repo"}), "", 2,
+            id="names-another-repository",
+        ),
+    ])
+    def test_an_unusable_gh_repo_view_stops_the_run_under_its_own_name(
+        self, fake_projects, monkeypatch, capsys, recorded_sleeps, returncode, stdout, stderr, expected_exit,
+    ):
+        working_run = _fake_pr_cost_subprocess_run(**_HOST_AND_REPO)
+
+        def fake_run(cmd, *args, **kwargs):
+            if cmd[:3] == ["gh", "repo", "view"]:
+                return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+            return working_run(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch=_DISTINCTIVE_BRANCH, ts="2026-08-01T10:00:00.000Z"),
+        ])
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_check_pr_status(fake_projects, monkeypatch)
+
+        assert exc_info.value.code == expected_exit
+        _assert_every_error_line_is_workstream_costs_own(capsys.readouterr().err)
+
+    @pytest.mark.parametrize("returncode,stderr", [
+        pytest.param(1, f"{_DISTINCTIVE_GH_ERROR}: connection reset\n", id="fails"),
+        pytest.param(0, "", id="prints-nothing"),
+    ])
+    def test_a_failed_or_empty_lookup_stops_the_run_under_its_own_name(
+        self, fake_projects, monkeypatch, capsys, returncode, stderr,
+    ):
+        working_run = _fake_pr_cost_subprocess_run(**_HOST_AND_REPO)
+
+        def fake_run(cmd, *args, **kwargs):
+            if _lookup_calls([cmd]):
+                return subprocess.CompletedProcess(cmd, returncode, "", stderr)
+            return working_run(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        err = _stopped_check_pr_status(fake_projects, monkeypatch, capsys)
+
+        _assert_every_error_line_is_workstream_costs_own(err)
+
+
+class TestCmdWorkstreamCostCheckPrStatusScopeAndLookup:
+    def test_the_lookup_asks_about_this_repositorys_branches_a_removed_worktrees_included(
+        self, fake_projects, monkeypatch,
+    ):
+        _write_live_removed_and_foreign_sessions(fake_projects.parent, monkeypatch)
+        call_log = _stub_merged_prs(monkeypatch)
+
+        workstream_cost.cmd_workstream_cost(_workstream_cost_args(this_repo=True, check_pr_status=True))
+
+        assert _branches_asked(call_log) == ["main-tree-branch", "removed-worktree-branch"]
+
+    def test_this_repo_without_check_pr_status_counts_a_removed_worktrees_sessions_too(
+        self, fake_projects, monkeypatch, capsys,
+    ):
+        _write_live_removed_and_foreign_sessions(fake_projects.parent, monkeypatch)
+
+        workstream_cost.cmd_workstream_cost(_workstream_cost_args(this_repo=True))
+
+        assert "Branches: 2" in capsys.readouterr().out
+
+    def test_a_ghe_origin_is_looked_up_on_its_own_host(self, fake_projects, monkeypatch):
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="feature-a", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        call_log: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(host="acme-corp.ghe.com", call_log=call_log))
+
+        _run_check_pr_status(fake_projects, monkeypatch)
+
+        assert [*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"] in call_log
+        assert _lookup_targets(call_log) == [("acme-corp.ghe.com", "owner", "repo")]
+
+    def test_a_branch_with_two_prs_is_asked_for_one_of_them_and_no_next_page(self, fake_projects, monkeypatch):
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="two-prs", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch, {"headRefName": "two-prs"}, {"headRefName": "two-prs"})
+
+        _run_check_pr_status(fake_projects, monkeypatch)
+
+        (lookup,) = _lookup_calls(call_log)
+        assert "first: 1)" in _lookup_arguments(lookup)[1]["query"]
+
+    @pytest.mark.parametrize("state,listed_count", [("CLOSED", 0), ("OPEN", 1)])
+    def test_a_branch_whose_only_pr_was_closed_is_matched_and_one_with_only_an_open_pr_is_not(
+        self, fake_projects, monkeypatch, capsys, state, listed_count,
+    ):
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="only-pr", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        _stub_merged_prs(monkeypatch, {"headRefName": "only-pr", "state": state})
+
+        _run_check_pr_status(fake_projects, monkeypatch)
+
+        assert len(_no_pr_match_ages(capsys.readouterr().out)) == listed_count
 
 
 class TestPrintWorkstreamSessionStats:
@@ -529,6 +697,19 @@ class TestPrintWorkstreamSessionStats:
         )
 
 
+class TestWorkstreamCostSubparser:
+    def test_the_this_repo_help_says_it_reads_removed_worktrees_too(self, monkeypatch, capsys):
+        monkeypatch.setenv("COLUMNS", "1000")  # no wrapping, which would split a hyphenated flag name
+
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["workstream-cost", "--help"])
+
+        rendered_help = " ".join(capsys.readouterr().out.split())
+        assert (
+            "and of removed worktrees under the main checkout's .claude/worktrees/"
+        ) in rendered_help
+
+
 class TestCmdWorkstreamCostDefaultMode:
     def test_prints_branch_count_from_corpus_scan(self, fake_projects, capsys):
         """Smoke-level wiring check: cmd_workstream_cost's own corpus scan
@@ -559,10 +740,9 @@ class TestCmdWorkstreamCostCheckPrStatus:
     def test_classifies_merged_closed_and_no_match_branches_by_last_activity_age(
         self, fake_projects, capsys, monkeypatch,
     ):
-        """Three branches, one per PR-status category: a branch matched by
-        the merged discovery call, one matched only by the closed-unmerged
-        discovery call, and one matched by neither -- only the third
-        appears in the "no PR match at all" listing."""
+        """Three branches, one per PR-status category: a branch with a merged
+        PR, one with only a closed-unmerged PR, and one with neither -- only
+        the third appears in the "no merged or closed PR" listing."""
         _write_jsonl(fake_projects / "merged-sess.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="merged-branch", ts="2026-08-01T10:00:00.000Z"),
         ])
@@ -572,20 +752,19 @@ class TestCmdWorkstreamCostCheckPrStatus:
         _write_jsonl(fake_projects / "no-match-sess.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="no-match-branch", ts="2026-08-01T10:00:00.000Z"),
         ])
-        monkeypatch.setattr(subprocess, "run", _fake_workstream_cost_subprocess_run(
-            merged_prs=[{"headRefName": "merged-branch"}],
-            closed_unmerged_prs=[{"headRefName": "closed-branch"}],
-        ))
+        _stub_merged_prs(
+            monkeypatch, {"headRefName": "merged-branch"}, {"headRefName": "closed-branch", "state": "CLOSED"},
+        )
 
-        workstream_cost.cmd_workstream_cost(_workstream_cost_args(check_pr_status=True))
+        _run_check_pr_status(fake_projects, monkeypatch)
         out = capsys.readouterr().out
 
         assert "Branches: 3" in out
-        header = "Branches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:"
+        header = "Branches with no merged or closed PR, by last-activity age (days), oldest first:"
         assert header in out
         section = out.split(header, 1)[1]
         age_lines = [ln for ln in section.splitlines() if ln.strip() and ln.strip() != "(none)"]
-        assert len(age_lines) == 1  # only no-match-branch has no PR match at all
+        assert len(age_lines) == 1  # only no-match-branch has no merged or closed PR
         # No-PR-match listing prints ages only, never branch names -- a real
         # data-exposure control since a branch name can carry sensitive content.
         assert "no-match-branch" not in out
@@ -597,29 +776,40 @@ class TestCmdWorkstreamCostCheckPrStatus:
     ):
         """--check-pr-status aborts via sys.exit(1) with a stderr message
         when _gh_auth_preflight_ok reports the gh CLI isn't authenticated,
-        confirmed here by asserting no `gh repo view` or `gh pr list` call
-        is in the captured call log -- discovery never starts."""
+        confirmed here by asserting no `gh repo view` or PR lookup call is in
+        the captured call log -- no branch name is sent."""
         _write_jsonl(fake_projects / "sess-1.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="feature-a", ts="2026-08-01T10:00:00.000Z"),
         ])
-        call_log: list[list[str]] = []
-        fake_run = _fake_workstream_cost_subprocess_run()
-
-        def logging_fake_run(cmd, *args, **kwargs):
-            call_log.append(cmd)
-            return fake_run(cmd, *args, **kwargs)
-
-        monkeypatch.setattr(subprocess, "run", logging_fake_run)
+        call_log = _stub_merged_prs(monkeypatch)
         monkeypatch.setattr(gh_cli, "_gh_auth_preflight_ok", lambda hostname: False)
 
         with pytest.raises(SystemExit) as exc_info:
-            workstream_cost.cmd_workstream_cost(_workstream_cost_args(check_pr_status=True))
+            _run_check_pr_status(fake_projects, monkeypatch)
 
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
-        assert "gh auth login" in err
+        assert _auth_preflight_failed_line("workstream-cost", "--check-pr-status") in err.splitlines()
         assert not any(c[:3] == ["gh", "repo", "view"] for c in call_log)
-        assert not any(c[:3] == ["gh", "pr", "list"] for c in call_log)
+        assert not _lookup_calls(call_log)
+
+    def test_gh_auth_status_that_cannot_start_exits_1_without_login_advice(
+        self, fake_projects, capsys, monkeypatch,
+    ):
+        _write_jsonl(fake_projects / "sess-1.jsonl", [
+            _priced("claude-sonnet-5", input=500_000, branch="feature-a", ts="2026-08-01T10:00:00.000Z"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch)
+        _raise_on_gh_auth_status(monkeypatch, FileNotFoundError("gh"))
+
+        with pytest.raises(SystemExit) as exc_info:
+            _run_check_pr_status(fake_projects, monkeypatch)
+
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert _auth_preflight_unanswered_line("workstream-cost") in err.splitlines()
+        assert _GH_LOGIN_ADVICE not in err
+        assert not any(c[0] == "gh" for c in call_log)
 
     def test_no_match_ages_sorted_oldest_first_with_multiple_branches(
         self, fake_projects, capsys, monkeypatch,
@@ -635,15 +825,11 @@ class TestCmdWorkstreamCostCheckPrStatus:
         _write_jsonl(fake_projects / "no-match-new-sess.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="no-match-new-branch", ts="2023-01-01T00:00:00.000Z"),
         ])
-        monkeypatch.setattr(subprocess, "run", _fake_workstream_cost_subprocess_run())
+        _stub_merged_prs(monkeypatch)
 
-        workstream_cost.cmd_workstream_cost(_workstream_cost_args(check_pr_status=True))
-        out = capsys.readouterr().out
+        _run_check_pr_status(fake_projects, monkeypatch)
+        ages = _no_pr_match_ages(capsys.readouterr().out)
 
-        header = "Branches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:"
-        section = out.split(header, 1)[1]
-        age_lines = [ln.strip() for ln in section.splitlines() if ln.strip() and ln.strip() != "(none)"]
-        ages = [float(ln) for ln in age_lines]
         assert len(ages) == 2
         assert ages == sorted(ages, reverse=True)
         assert ages[0] > ages[1]  # 2020 branch (older) prints before the 2023 branch (newer)
@@ -659,15 +845,12 @@ class TestCmdWorkstreamCostCheckPrStatus:
         _write_jsonl(fake_projects / "unparseable-sess.jsonl", [
             _priced("claude-sonnet-5", input=500_000, branch="unparseable-branch", ts=""),
         ])
-        monkeypatch.setattr(subprocess, "run", _fake_workstream_cost_subprocess_run())
+        _stub_merged_prs(monkeypatch)
 
-        workstream_cost.cmd_workstream_cost(_workstream_cost_args(check_pr_status=True))
+        _run_check_pr_status(fake_projects, monkeypatch)
         out = capsys.readouterr().out
 
         assert "Branches: 1" in out
-        header = "Branches with no PR match at all (merged or closed-unmerged), by last-activity age (days), oldest first:"
-        section = out.split(header, 1)[1]
-        age_lines = [ln for ln in section.splitlines() if ln.strip() and ln.strip() != "(none)"]
-        assert age_lines == []
+        assert _no_pr_match_ages(out) == []
         # No-PR-match listing prints ages only, never branch names.
         assert "unparseable-branch" not in out

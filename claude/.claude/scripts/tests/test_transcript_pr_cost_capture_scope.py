@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cli, pr_cost, pr_cost_ledger, review_rounds, scope
 
+from ._gh_lookup_helpers import _branches_asked, _lookup_failure_line_start
 from ._pr_cost_helpers import (
     _EMPTY_SCOPE_RESCOPE_HINT,
     _GLOB_RESCOPE_HINT,
@@ -51,9 +52,9 @@ _FORK_BRANCH_SKIP_LINE = (
     "pr-cost:   every merged PR for this branch is cross-repository, which the ledger never records -- skipped"
 )
 _PAYLOAD_REFUSAL_LINE = (
-    "pr-cost: gh pr list returned merged PRs this checkout cannot join (not a list of objects, each with an integer"
-    " number, a string headRefName, a string mergedAt and a boolean isCrossRepository) -- refusing to join any"
-    " PR; update gh, and report it if it repeats (see docs/pr-cost.md)"
+    "pr-cost: GitHub's reply holds merged PRs this checkout cannot join (not a list of objects, each with an integer"
+    " number, a string headRefName, a string mergedAt, a boolean isCrossRepository and integer additions, deletions"
+    " and changedFiles) -- the run stopped; report it if it repeats (see docs/pr-cost.md)"
 )
 
 _REPO_SCOPED_RUN_ARGS = [
@@ -213,10 +214,12 @@ class TestPrIsJoinable:
 
 
 class TestRequireWellFormedMergedPrs:
+    _SIZES = {"additions": 1, "deletions": 1, "changedFiles": 1}
     _GOOD_ENTRY = {
         "number": 1, "headRefName": "feature-a", "mergedAt": "2026-01-01T00:00:00Z", "isCrossRepository": False,
+        **_SIZES,
     }
-    _FLAGLESS_ENTRY = {"number": 2, "headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z"}
+    _FLAGLESS_ENTRY = {"number": 2, "headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z", **_SIZES}
 
     @pytest.mark.parametrize("payload", [
         pytest.param([_GOOD_ENTRY, _FLAGLESS_ENTRY], id="missing-flag"),
@@ -226,18 +229,20 @@ class TestRequireWellFormedMergedPrs:
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "headRefName": ["feature-b"]}], id="list-head-ref-name"),
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "headRefName": None}], id="none-head-ref-name"),
         pytest.param(
-            [_GOOD_ENTRY, {"headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False}],
+            [_GOOD_ENTRY, {
+                "headRefName": "feature-b", "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False, **_SIZES,
+            }],
             id="missing-number",
         ),
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": True}], id="boolean-number"),
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": "2"}], id="string-number"),
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2.0}], id="float-number"),
         pytest.param(
-            [_GOOD_ENTRY, {"number": 2, "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False}],
+            [_GOOD_ENTRY, {"number": 2, "mergedAt": "2026-01-02T00:00:00Z", "isCrossRepository": False, **_SIZES}],
             id="missing-head-ref-name",
         ),
         pytest.param(
-            [_GOOD_ENTRY, {"number": 2, "headRefName": "feature-b", "isCrossRepository": False}],
+            [_GOOD_ENTRY, {"number": 2, "headRefName": "feature-b", "isCrossRepository": False, **_SIZES}],
             id="missing-merged-at",
         ),
         pytest.param([_GOOD_ENTRY, {**_GOOD_ENTRY, "number": 2, "mergedAt": None}], id="none-merged-at"),
@@ -609,6 +614,7 @@ class TestMergedPrPayloadCheck:
         self, tmp_path, monkeypatch, capsys, arg_overrides,
     ):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [_branch_turn("feature-a")])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
             merged_prs=[_merged_pr(1, "feature-a")], withheld_fields=frozenset({"isCrossRepository"}),
         ))
@@ -618,6 +624,178 @@ class TestMergedPrPayloadCheck:
 
         assert exc_info.value.code == 1
         assert capsys.readouterr().err.splitlines()[-1] == _PAYLOAD_REFUSAL_LINE
+        assert not _ledger_path_of(root).exists()
+
+    @pytest.mark.parametrize("size_field", ["additions", "deletions", "changedFiles"])
+    @pytest.mark.parametrize("is_absent", [True, False], ids=["missing", "null"])
+    def test_a_pr_without_one_of_its_sizes_stops_the_run_before_any_gh_pr_view_call(
+        self, tmp_path, monkeypatch, capsys, size_field, is_absent,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [_branch_turn("feature-a")])
+        pr = {**_merged_pr(1, "feature-a"), size_field: None}
+        if is_absent:
+            del pr[size_field]
+        call_log = _stub_merged_prs(monkeypatch, pr)
+
+        with pytest.raises(SystemExit) as exc_info:
+            pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+
+        assert exc_info.value.code == 1
+        assert capsys.readouterr().err.splitlines()[-1] == _PAYLOAD_REFUSAL_LINE
+        assert _gh_pr_view_calls(call_log) == []
+        assert not _ledger_path_of(root).exists()
+
+
+class TestBranchNamesAndPrTargetsOfALookup:
+    def test_a_record_run_asks_about_its_local_branches_and_no_default_or_worktree_agent_name(
+        self, tmp_path, monkeypatch,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn(branch) for branch in ("feature-b", "main", "worktree-agent-x", "feature-a")
+        ])
+        call_log = _stub_merged_prs(monkeypatch)
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+
+        assert _branches_asked(call_log) == ["feature-a", "feature-b"]
+
+    @pytest.mark.parametrize("arg_overrides", [
+        pytest.param({}, id="read-mode"),
+        pytest.param({"record": True}, id="record"),
+    ])
+    def test_under_the_default_scope_a_foreign_project_directorys_branch_name_is_not_sent(
+        self, tmp_path, monkeypatch, arg_overrides,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "in-repo", [_branch_turn("feature-a")])
+        _write_session(root, _FOREIGN_SLUG, "foreign", [_branch_turn("foreign-only-branch")])
+        call_log = _stub_merged_prs(monkeypatch)
+
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None, **arg_overrides), _NOW, [root])
+
+        assert _branches_asked(call_log) == ["feature-a"]
+
+    def test_a_pr_target_records_a_pr_no_local_session_touched_and_sends_only_its_head_branch(
+        self, tmp_path, monkeypatch,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch, stub_repo_scope=False)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [_branch_turn("another-local-branch")])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "head-with-no-session"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, pr=1, projects=_LIVE_UNDER_PREFIX_SLUG), _NOW, [root])
+
+        assert _branches_asked(call_log) == ["head-with-no-session"]
+        assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(root))] == [1]
+
+    def test_a_branch_whose_only_pr_closed_unmerged_gets_no_row_and_the_merged_branch_still_records(
+        self, tmp_path, monkeypatch,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn("closed-work"), _branch_turn("feature-a"),
+        ])
+        _stub_merged_prs(monkeypatch, {**_merged_pr(1, "closed-work"), "state": "CLOSED"}, _merged_pr(2, "feature-a"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
+
+        assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(root))] == [2]
+
+    def test_an_open_pr_target_is_refused_as_not_among_the_merged_prs(self, tmp_path, monkeypatch, capsys):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _stub_merged_prs(monkeypatch, {**_merged_pr(7, "open-work"), "state": "OPEN"})
+
+        with pytest.raises(SystemExit) as exc_info:
+            pr_cost._pr_cost_report(_pr_cost_args(record=True, pr=7, projects=None), _NOW, [root])
+
+        assert exc_info.value.code == 1
+        assert "pr-cost: PR #7 was not found among this repo's merged PRs" in capsys.readouterr().err.splitlines()
+        assert not _ledger_path_of(root).exists()
+
+    def test_a_pr_number_github_does_not_know_exits_1_with_the_not_found_kind(self, tmp_path, monkeypatch, capsys):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        call_log = _stub_merged_prs(monkeypatch)
+
+        with pytest.raises(SystemExit) as exc_info:
+            pr_cost._pr_cost_report(_pr_cost_args(record=True, pr=999, projects=None), _NOW, [root])
+
+        assert exc_info.value.code == 1
+        err_lines = capsys.readouterr().err.splitlines()
+        line_start = _lookup_failure_line_start("pr-cost", "(not_found)", pr_number=999)
+        assert any(line.startswith(line_start) for line in err_lines)
+        assert _branches_asked(call_log) == []
+        assert not _ledger_path_of(root).exists()
+
+    def test_a_read_run_lists_two_uncaptured_merged_prs_without_a_gh_pr_view_call(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn("feature-a"), _branch_turn("feature-b"),
+        ])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
+
+        assert _listed_pr_numbers(capsys.readouterr().out) == [1, 2]
+        assert _gh_pr_view_calls(call_log) == []
+
+    def test_a_read_run_with_a_pr_target_lists_the_same_uncaptured_prs_as_one_without(
+        self, tmp_path, monkeypatch, capsys,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
+            _branch_turn("feature-a"), _branch_turn("feature-b"),
+        ])
+        _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
+
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
+        listed_without_target = _listed_pr_numbers(capsys.readouterr().out)
+        pr_cost._pr_cost_report(_pr_cost_args(projects=None, pr=1), _NOW, [root])
+
+        assert listed_without_target == [1, 2]
+        assert _listed_pr_numbers(capsys.readouterr().out) == listed_without_target
+
+    def test_an_all_accounts_pr_target_makes_no_gh_pr_view_call_for_an_account_with_no_session_on_its_branch(
+        self, tmp_path, monkeypatch,
+    ):
+        off_branch_root, on_branch_root = _arrange_roots(tmp_path, monkeypatch, all_accounts=True)
+        _write_session(off_branch_root, _LIVE_UNDER_PREFIX_SLUG, "other", [_branch_turn("another-branch")])
+        _write_session(on_branch_root, _LIVE_UNDER_PREFIX_SLUG, "target", [_branch_turn("feature-a")])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+
+        pr_cost._pr_cost_report(
+            _pr_cost_args(record=True, pr=1, projects=None, all_accounts=True), _NOW, [off_branch_root, on_branch_root],
+        )
+
+        assert _viewed_pr_numbers(call_log) == ["1"]
+        assert not _ledger_path_of(off_branch_root).exists()
+        assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(on_branch_root))] == [1]
+
+
+class TestEmptyProjectsValueIsRefused:
+    @pytest.mark.parametrize("arg_overrides", [
+        pytest.param({}, id="read-mode"),
+        pytest.param({"record": True}, id="record"),
+    ])
+    def test_an_empty_projects_value_exits_2_before_any_scan_or_gh_call(
+        self, tmp_path, monkeypatch, capsys, arg_overrides,
+    ):
+        (root,) = _arrange_roots(tmp_path, monkeypatch)
+        _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [_branch_turn("feature-a")])
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        spy = _spy_on_scans(monkeypatch)
+
+        with pytest.raises(SystemExit) as exc_info:
+            pr_cost._pr_cost_report(_pr_cost_args(projects="", **arg_overrides), _NOW, [root])
+
+        assert exc_info.value.code == 2
+        assert capsys.readouterr().err.splitlines() == [
+            "pr-cost: --projects must not be empty (omit it for this repo's scope; see docs/pr-cost.md)",
+        ]
+        assert [cmd for cmd in call_log if cmd[0] == "gh"] == []
+        assert spy.scope_calls == []
         assert not _ledger_path_of(root).exists()
 
 

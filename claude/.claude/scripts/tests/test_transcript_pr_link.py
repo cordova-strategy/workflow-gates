@@ -7,6 +7,14 @@ import subprocess
 import pytest
 from transcript_analysis import cli, gh_cli, pr_link
 
+from ._gh_lookup_helpers import (
+    _AUTH_KIND_TEXT,
+    _HOST_MISMATCH_KIND_TEXT,
+    _NETWORK_KIND_TEXT,
+    _RATE_LIMIT_KIND,
+    _RATE_LIMIT_KIND_TEXT,
+    _force_gh_color_in_synthetic_environment,
+)
 from .conftest import _asst, _table_cols, _write_jsonl
 
 
@@ -167,11 +175,11 @@ class TestPrLink:
         assert "--repo" in err
 
     @pytest.mark.parametrize("stderr,expected_kind", [
-        ("gh: Not logged into any GitHub hosts. Run gh auth login", "auth"),
+        ("gh: Not logged into any GitHub hosts. Run gh auth login", _AUTH_KIND_TEXT),
         ("none of the git remotes configured for this repository correspond to the GH_HOST environment variable",
-         "host_mismatch"),
-        ("API rate limit exceeded for user", "rate_limit"),
-        ("GraphQL: Could not resolve to a Repository with the name 'no/such-repo'.", "network or unrecognized"),
+         _HOST_MISMATCH_KIND_TEXT),
+        ("API rate limit exceeded for user", _RATE_LIMIT_KIND_TEXT),
+        ("GraphQL: Could not resolve to a Repository with the name 'no/such-repo'.", _NETWORK_KIND_TEXT),
     ])
     def test_gh_failure_prints_classified_diagnostic_without_raw_stderr(
         self, fake_projects, monkeypatch, capsys, stderr, expected_kind,
@@ -256,7 +264,7 @@ class TestPrLink:
         pr_link.cmd_pr_link(self._pr_link_args(repo="owner/repo", branches="feat-fail,feat-ok"))
         captured = capsys.readouterr()
         diagnostic_lines = [ln for ln in captured.err.splitlines() if ln.startswith("pr-link:")]
-        assert diagnostic_lines == ["pr-link: gh pr list failed for branch feat-fail (rate_limit)"]
+        assert diagnostic_lines == [f"pr-link: gh pr list failed for branch feat-fail {_RATE_LIMIT_KIND}"]
         cols = _table_cols(captured.out, header_contains="Branch", row_contains="feat-ok")
         assert cols["PR"] == "9"
 
@@ -354,6 +362,48 @@ class TestPrLink:
         assert cols["ReviewCmt"] == "-1"
         diagnostic_lines = [ln for ln in captured.err.splitlines() if ln.startswith("pr-link:")]
         assert diagnostic_lines == ["pr-link: gh api comments failed for branch feat-y (timeout)"]
+
+    def test_empty_gh_pr_list_output_shows_gh_err_for_that_branch_and_the_next_branch_still_runs(
+        self, fake_projects, monkeypatch, capsys,
+    ):
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _asst("claude-sonnet-4-6", branch="feat-empty"),
+            _asst("claude-sonnet-4-6", branch="feat-ok"),
+        ])
+
+        def fake_run(cmd, *_, **__):
+            if "list" in cmd:
+                stdout = "" if "feat-empty" in cmd else json.dumps([{"number": 9}])
+                return subprocess.CompletedProcess(cmd, 0, stdout, "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        pr_link.cmd_pr_link(self._pr_link_args(repo="owner/repo", branches="feat-empty,feat-ok"))
+
+        captured = capsys.readouterr()
+        diagnostic_lines = [ln for ln in captured.err.splitlines() if ln.startswith("pr-link:")]
+        assert diagnostic_lines == ["pr-link: gh pr list failed for branch feat-empty (unparseable gh output)"]
+        # The gh-err row leaves ReviewCmt blank, so _table_cols cannot label its cells.
+        (empty_row,) = [ln.split() for ln in captured.out.splitlines() if ln.startswith("feat-empty ")]
+        assert (empty_row[1], empty_row[-1]) == ("?", "gh-err")
+        assert _table_cols(captured.out, header_contains="Branch", row_contains="feat-ok")["PR"] == "9"
+
+    def test_every_gh_call_gets_the_callers_environment_without_the_color_forcing_variables(
+        self, fake_projects, monkeypatch,
+    ):
+        _write_jsonl(fake_projects / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat-y")])
+        expected_environment = _force_gh_color_in_synthetic_environment(monkeypatch)
+        fake_run, recorded = self._kwarg_recording_run(
+            pr_list_stdout=json.dumps([{"number": 5}]), issues_stdout="alice\n", pulls_stdout="alice\n",
+        )
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        pr_link.cmd_pr_link(self._pr_link_args(repo="owner/repo"))
+
+        assert set(recorded) == {"list", "issues", "pulls"}
+        for kwargs in recorded.values():
+            assert kwargs["env"] == expected_environment
 
     @staticmethod
     def _kwarg_recording_run(pr_list_stdout: str, issues_stdout: str, pulls_stdout: str):
