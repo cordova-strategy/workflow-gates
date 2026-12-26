@@ -10,7 +10,7 @@ injection, since resolve_tty/_ps_lstart's default-bound seam parameters
 would not be reachable by monkeypatching the module attribute after import
 (the default is bound at function-definition time).
 
-CI runs on ubuntu-24.04 (.github/workflows/tests.yml), not Darwin, so any
+CI runs this file on ubuntu-24.04 only (.github/workflows/tests.yml), not Darwin, so any
 test that calls main() end-to-end beyond the platform guard itself
 monkeypatches platform.system() to "Darwin" -- every other function here is
 called directly and never touches that guard.

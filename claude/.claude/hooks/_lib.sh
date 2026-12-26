@@ -2027,7 +2027,7 @@ _lib_git_global_flag_takes_value() {
   return 1
 }
 
-# Builtins that `git --list-cmds=builtins` prints on git 2.43, CI's git.
+# Builtins that `git --list-cmds=builtins` prints on git 2.43.
 # Internal helpers and platform-conditional daemons are left off.
 # Git ignores an alias that hides one of these names.
 _LIB_GIT_BUILTIN_SUBCOMMANDS=(

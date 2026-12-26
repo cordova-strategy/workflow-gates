@@ -21,10 +21,9 @@ from helpers import (
     scaled_shim_sleep,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
-    xargs_is_gnu,
 )
 
-from ._lib_sh_helpers import _LIB_SH, _run_lib_call
+from ._lib_sh_helpers import _LIB_SH, _run_lib_call, requires_gnu_xargs
 
 # --- _lib_command_words and the extractors built on it -----------------
 #
@@ -36,10 +35,7 @@ from ._lib_sh_helpers import _LIB_SH, _run_lib_call
 
 _SPLITTER = HOOKS_DIR / "split-command-words.py"
 
-# Cases marked `requires_gnu_xargs` skip on any other xargs. On GNU, each asserts its xargs
-# precondition so a changed xargs fails with this message instead of a bare mismatch.
 _GNU_XARGS_ASSUMPTION = "this case assumes GNU xargs behavior, which BSD xargs does not share"
-requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 # Each command makes plain `xargs -n1` fail after it has printed the early flag's path.
 _XARGS_FAILING_COMMANDS_WITH_EARLY_FLAG = {
@@ -61,11 +57,14 @@ _XARGS_FAILING_BODY_COMMAND = 'gh pr create --title "a\nb" --body-file /x'
 # _LIB_COMMAND_WORDS_NO_WORDS_STATUS in _lib.sh: the fallback tokenizer exited 0 with no words.
 _NO_WORDS_STATUS = int(_sourced_value("_LIB_COMMAND_WORDS_NO_WORDS_STATUS"))
 
+# BSD xargs accepts the past-limit command.
+_GNU_ONLY_FAILING_COMMAND_NAME = "word-past-the-xargs-limit"
+
 # Every xargs-failing command the shell-side tests use; the retry-stream layout must hold for each.
 _ALL_XARGS_FAILING_COMMANDS = {
     **_XARGS_FAILING_COMMANDS_WITH_EARLY_FLAG,
     "newline-inside-double-quotes-gh-body": _XARGS_FAILING_BODY_COMMAND,
-    "word-past-the-xargs-limit": _PAST_XARGS_LIMIT_COMMAND,
+    _GNU_ONLY_FAILING_COMMAND_NAME: _PAST_XARGS_LIMIT_COMMAND,
 }
 
 
@@ -176,15 +175,20 @@ def test_command_words_single_line_does_not_need_python3(tmp_path: Path) -> None
     assert result.stdout == _plain_xargs_stdout(command)
 
 
-@requires_gnu_xargs
-@pytest.mark.parametrize("command_name", sorted(_ALL_XARGS_FAILING_COMMANDS))
+@pytest.mark.parametrize(
+    "command_name",
+    [
+        pytest.param(name, marks=[requires_gnu_xargs] if name == _GNU_ONLY_FAILING_COMMAND_NAME else [])
+        for name in sorted(_ALL_XARGS_FAILING_COMMANDS)
+    ],
+)
 def test_command_words_after_xargs_failure_prints_xargs_words_then_blank_line_then_retry_words(
     command_name: str, tmp_path: Path
 ) -> None:
     """Monotonicity: the retry only adds words after what xargs printed, so an extractor never finds fewer paths."""
     command = _ALL_XARGS_FAILING_COMMANDS[command_name]
     plain_xargs = _plain_xargs(command)
-    assert plain_xargs.returncode != 0, f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should fail on this command"
+    assert plain_xargs.returncode != 0, "precondition: xargs should fail on this command"
 
     result = _run_lib_helper_on_command("_lib_command_words", command, tmp_path)
 
@@ -192,15 +196,14 @@ def test_command_words_after_xargs_failure_prints_xargs_words_then_blank_line_th
     assert result.stdout == plain_xargs.stdout + "\n" + _splitter_stdout(command)
 
 
-@requires_gnu_xargs
 @pytest.mark.parametrize("command_name", sorted(_XARGS_FAILING_COMMANDS_WITH_EARLY_FLAG))
 def test_command_words_after_xargs_failure_keeps_the_early_path_and_adds_the_late_path(
     command_name: str, tmp_path: Path
 ) -> None:
     command = _XARGS_FAILING_COMMANDS_WITH_EARLY_FLAG[command_name]
     xargs_lines = _plain_xargs_stdout(command).split("\n")
-    assert "/early/msg" in xargs_lines, f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should print the early path"
-    assert "/late/msg" not in xargs_lines, f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should drop the late path"
+    assert "/early/msg" in xargs_lines, "precondition: xargs should print the early path"
+    assert "/late/msg" not in xargs_lines, "precondition: xargs should drop the late path"
 
     result = _run_lib_helper_on_command("_lib_command_words", command, tmp_path)
 
@@ -223,12 +226,11 @@ def test_gh_body_source_paths_after_multiline_value_prints_late_file_path(tmp_pa
     assert result.stdout.split("\n") == ["/late/body.md", "/late/template.md", ""]
 
 
-@requires_gnu_xargs
 def test_xargs_failing_pending_flag_is_closed_by_a_blank_path_before_the_retry_words(tmp_path: Path) -> None:
     """xargs's partial output ends in -F, so the blank separator is that flag's empty path."""
     command = 'git commit -F "line one\nline two" -m x'
     xargs_lines = _plain_xargs_stdout(command).split("\n")
-    assert xargs_lines[-2] == "-F", f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should stop right after -F"
+    assert xargs_lines[-2] == "-F", "precondition: xargs should stop right after -F"
 
     result = _run_lib_helper_on_command("_lib_git_commit_message_source_paths", command, tmp_path)
 
@@ -236,13 +238,10 @@ def test_xargs_failing_pending_flag_is_closed_by_a_blank_path_before_the_retry_w
     assert result.stdout == "\nline one line two\n"
 
 
-@requires_gnu_xargs
 def test_unrelated_tools_flag_after_the_xargs_failure_point_reaches_the_extractor(tmp_path: Path) -> None:
     """Documented over-deny: the retry exposes `ssh -T host` to a body-flag extractor that xargs never reached."""
     command = 'gh pr create --title "line one\nline two" --repo r && ssh -T host'
-    assert "host" not in _plain_xargs_stdout(command).split("\n"), (
-        f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should fail before reaching host"
-    )
+    assert "host" not in _plain_xargs_stdout(command).split("\n"), "precondition: xargs should fail before reaching host"
 
     result = _run_lib_helper_on_command("_lib_gh_body_source_paths", command, tmp_path)
 
@@ -250,7 +249,6 @@ def test_unrelated_tools_flag_after_the_xargs_failure_point_reaches_the_extracto
     assert "host" in result.stdout.split("\n")
 
 
-@requires_gnu_xargs
 @pytest.mark.parametrize(
     ("extractor", "source_flag"),
     [("_lib_gh_body_source_paths", "--body-file"), ("_lib_git_commit_message_source_paths", "-F")],
@@ -264,12 +262,10 @@ def test_backslash_newline_between_a_flag_and_its_path_hides_the_path_from_the_e
     """
     command = f"tool {source_flag} \\\n  /tmp/b.md --repo r"
     plain_xargs = _plain_xargs(command)
-    assert plain_xargs.returncode == 0, f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should accept the command"
+    assert plain_xargs.returncode == 0, "precondition: xargs should accept the command"
     xargs_lines = plain_xargs.stdout.split("\n")
     flag_index = xargs_lines.index(source_flag)
-    assert xargs_lines[flag_index + 1] == "", (
-        f"precondition: {_GNU_XARGS_ASSUMPTION}; xargs should print an empty word after {source_flag}"
-    )
+    assert xargs_lines[flag_index + 1] == "", f"precondition: xargs should print an empty word after {source_flag}"
 
     result = _run_lib_helper_on_command(extractor, command, tmp_path)
 

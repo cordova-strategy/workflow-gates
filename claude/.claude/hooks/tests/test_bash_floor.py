@@ -17,7 +17,7 @@ Sections:
 - sourcing `_config.sh` below, at and above the floor;
 - the scripts that source `_config.sh` and stop when it fails;
 - sourcing the copies under a real below-floor bash, where one is available;
-- the CI runner's bash equals the floor.
+- the Ubuntu CI runner's bash equals the floor.
 
 The platform-specific message sections are asserted in `test_install_sh_bash_floor.py`.
 The tripwire does not scan the gate pre-bootstrap region or the script pre-source region,
@@ -227,9 +227,9 @@ class TestCopyParity:
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)
     def test_call_line_and_return_are_the_pinned_text(self, copy: Path) -> None:
-        """Only a text pin catches a call site that passes literal numbers or
-        a parsed `$BASH_VERSION`: while CI's bash equals the floor, no
-        behavioral test can tell those from `BASH_VERSINFO`."""
+        """On the Ubuntu CI job, whose bash equals the floor, a call site
+        passing the floor's literal numbers behaves like one that reads
+        `BASH_VERSINFO`, so only the text pin catches it."""
         text = _normalized(copy.read_text())
         assert text.count(_CALL_LINE) == 1, f"{copy.name}: expected exactly one pinned call line"
         invocations = re.findall(r"\b_bash_version_meets_floor (?!\()", text)
@@ -338,8 +338,7 @@ def _floor_region(path: Path) -> str:
 
 class TestFloorCheckRegionAvoidsPost32Syntax:
     """Text-level tripwire: a bash below the floor can only be run where one is installed,
-    and CI never has one, so these constructs would otherwise reach a user as a parse error
-    instead of the fix message.
+    and the Ubuntu CI job has none, so its behavioral tests miss these constructs.
 
     The module docstring lists the scanned and unscanned regions.
 
@@ -507,8 +506,8 @@ class TestCallersStopWhenConfigShFails:
 
 @requires_sub_floor_bash
 class TestCopiesUnderARealBelowFloorBash:
-    """Everything down to each copy's `return 1` must parse and run on the older bash,
-    which only a bash below the floor can show (macOS `/bin/bash` is one)."""
+    """bash 3.2.57 returns 1 for a syntax error in a sourced file (observed with macOS `/bin/bash`),
+    so under it `test_sourcing_returns_1` does not show that a copy parses."""
 
     @pytest.mark.parametrize("copy", _FLOOR_COPY_PARAMS)
     def test_sourcing_returns_1(self, copy: Path) -> None:

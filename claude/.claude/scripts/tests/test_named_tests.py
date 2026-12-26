@@ -325,6 +325,10 @@ class TestOverrides:
             (".github/workflows/tests.yml", "claude/.claude/hooks/tests/test_python_floor.py"),
             (".github/workflows/tests.yml", "claude/.claude/scripts/tests/test_ci_python_pin_lib.py"),
             (".github/workflows/tests.yml", "claude/.claude/tests/test_ci_python_matches_dev_interpreter.py"),
+            (".github/workflows/macos-gate-tests.yml", "claude/.claude/tests/test_ci_macos_gate_workflow.py"),
+            (".github/workflows/macos-gate-tests.yml", "claude/.claude/tests/test_ci_python_matches_dev_interpreter.py"),
+            (".github/workflows/macos-gate-tests.yml", "claude/.claude/hooks/tests/test_shfmt_floor.py"),
+            ("scripts/ci-install-pinned-shfmt.sh", "claude/.claude/hooks/tests/test_shfmt_floor.py"),
             (".claude/settings.json", "claude/.claude/hooks/tests/test_hook_alignment.py"),
             (".claude/settings.json", "claude/.claude/hooks/tests/test_claude_md_excludes.py"),
             (".claude/settings.json", "claude/.claude/scripts/tests/test_review_pr_post.py"),
@@ -374,7 +378,8 @@ class TestOverrides:
         assert pinning_test in selected[changed]
 
     def test_every_file_carrying_the_bash_floor_copy_selects_the_below_floor_tests(self):
-        """CI has no bash below the floor, so only a local run on such a machine checks these files under one."""
+        """The Ubuntu CI job has no bash below the floor, so only a machine that has one,
+        such as the macOS job's runner, checks these files under it."""
         repo_files = _real_repo_files()
         floor_copies = [path.relative_to(REPO_ROOT).as_posix() for path in FLOOR_COPIES]
         assert {"claude/.claude/hooks/_config.sh", "plugins/npm-semver/hooks/_lib.sh"} <= set(floor_copies)

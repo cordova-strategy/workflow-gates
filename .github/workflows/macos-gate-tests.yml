@@ -1,0 +1,154 @@
+# Runs the gate tests on macOS against main, so a gate test that fails only on macOS shows after the change merges.
+# It does not gate pull requests, and the required `tests` check does not include it.
+# Hosted macOS arm64 jobs can fail without ever acquiring a runner (https://github.com/actions/runner-images/issues/15291), which would block a merge for a reason unrelated to the change.
+# This workflow configures no alert of its own, for a red run or for a day with no run.
+# GitHub's docs on notifications for workflow runs say a scheduled run notifies one user: the workflow's creator, or whoever later changed its cron syntax or re-enabled it.
+# The same docs say this happens only if that user enabled Actions notifications.
+
+name: macOS gate tests
+
+on:
+  schedule:
+    # GitHub's docs on the `schedule` event say a run can be delayed, or dropped, under high load, which includes the start of every hour.
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+  # Lets a change to this workflow or its install script run before it merges.
+  pull_request:
+    paths:
+      - .github/workflows/macos-gate-tests.yml
+      - scripts/ci-install-pinned-shfmt.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-gate-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos-gate-tests:
+    runs-on: macos-15
+    # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
+    timeout-minutes: 45
+    env:
+      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # test_ci_python_matches_dev_interpreter.py fails on a second minor.
+          python-version: '3.14'
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # The gates need bash at the floor or newer, `timeout` and `sha256sum`.
+      # They come from Homebrew's bash and coreutils, the two formulae `README.md` § "Requirements" tells a macOS user to install.
+      # Linking coreutils' whole gnubin directory would put GNU tools over the BSD ones this job exists to test against.
+      - name: Install bash and coreutils
+        run: |
+          set -euo pipefail
+          brew install bash coreutils
+          brew list --versions bash coreutils
+
+          bash_prefix="$(brew --prefix bash)"
+          gnubin_dir="$(brew --prefix coreutils)/libexec/gnubin"
+          tool_dir="$RUNNER_TEMP/gate-tools"
+          mkdir -p "$tool_dir"
+          ln -sf "$bash_prefix/bin/bash" "$tool_dir/bash"
+          ln -sf "$gnubin_dir/timeout" "$gnubin_dir/sha256sum" "$tool_dir/"
+          echo "$tool_dir" >> "$GITHUB_PATH"
+
+      # Several tests skip without jq.
+      - name: Require jq
+        run: jq --version
+
+      # The comment above tests.yml's `pin-shfmt` step documents the pin and how to bump it.
+      # The digest is the darwin arm64 asset's, taken from `gh release verify v3.14.0 -R mvdan/sh`.
+      - name: Install the pinned shfmt binary
+        id: pin-shfmt
+        env:
+          CI_SHFMT_VERSION: "3.14.0"
+          CI_SHFMT_PLATFORM: "darwin_arm64"
+          CI_SHFMT_SHA256: "4710ba8074a74334069719d5b82f8cb97532e5623bfe43ef7cdb3442101b9cb2"
+        run: bash scripts/ci-install-pinned-shfmt.sh
+
+      # Under a non-GNU `timeout`, the cases that depend on GNU behavior would skip.
+      # The first `command -v` line leaves a record of whether the gate tests ran against the system's BSD text and file tools, and which `realpath` builds resolved.
+      - name: Report runner tool versions
+        run: |
+          set -euo pipefail
+          command -v awk sed grep xargs stat date tr readlink sort realpath grealpath
+          command -v bash
+          # sed reads all its input, so `pipefail` cannot fail the step on a closed pipe.
+          bash --version | sed -n 1p
+          timeout --version | grep -F 'GNU coreutils'
+          sha256sum --version | grep -F 'GNU coreutils'
+          git --version
+          gh --version
+          sysctl -n hw.ncpu
+
+      # TEMPORARY, remove before merge: prints the call stack behind bash's CoreFoundation plist warning, before and after the parallel gate tests, then stops the job.
+      - name: Probe the bash plist warning
+        run: |
+          set -uo pipefail
+          marker="$RUNNER_TEMP/probe-start"
+          touch "$marker"
+          probe_launch() {
+            echo "== $1: two guard cases"
+            pytest claude/.claude/scripts/tests/test_cursor_adapter_generate.py -k 'TestLaunchGuard and missing-shim and bash' -n0 -q || true
+            echo "== $1: bash under lldb"
+            # Launches what the missing-shim fail-closed case launches. The time cap ends a debugger that cannot attach.
+            PYTHONPATH=claude/.claude/tests:claude/.claude/scripts timeout 120 python - <<'PY' || echo "status $?"
+          import os, subprocess, tempfile
+          from pathlib import Path
+          from tests.test_cursor_adapter_generate import LABELS, ODD_HOME_NAME, SHELLS, GuardWorld, load_adapter
+          scratch = Path(tempfile.mkdtemp())
+          os.environ["HOME"] = str(scratch / ODD_HOME_NAME)
+          world = GuardWorld(scratch, load_adapter())
+          (world.stow / "hook-shim.py").unlink()
+          command = world.entry(LABELS["fail-closed"]).entry["command"]
+          debugger = ["lldb", "--batch"]
+          for symbol in ("_CFPropertyListMissingSemicolon", "_CFPropertyListMissingSemicolonOrValue"):
+              debugger += ["-o", f"breakpoint set -n {symbol}"]
+          debugger += ["-o", "process launch -X false", "-o", "bt all", "--", SHELLS["bash"], "-c", command]
+          environment = {"HOME": str(world.home), "PATH": os.environ["PATH"]}
+          subprocess.run(debugger, input=b"{}", env=environment, cwd=scratch, check=False)
+          PY
+          }
+          probe_launch before
+          pytest claude/.claude/hooks/tests/ plugins/lovable-cloud/tests/ claude/.claude/scripts/tests/test_cursor_adapter_*.py \
+            --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor \
+            --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor \
+            --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs \
+            --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input \
+            -v -m "not timing" || true
+          probe_launch after
+          echo "== preference files changed since the probe started"
+          find "$HOME/Library/Preferences" /Library/Preferences -type f -newer "$marker" -print -exec plutil -lint {} \; 2>&1 || true
+          exit 1
+
+      # The deselected tests require what the Ubuntu setup of tests.yml's `test-slice` job provides, and none runs a gate hook:
+      # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
+      # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.
+      # - test_ci_runner_has_gnu_xargs and test_xargs_zero_composition_exits_nonzero_on_empty_input require GNU xargs, and macOS has BSD xargs.
+      - name: Run gate tests (parallel, then serial timing)
+        run: |
+          set -euo pipefail
+          gate_tests=(
+            claude/.claude/hooks/tests/
+            plugins/lovable-cloud/tests/
+            claude/.claude/scripts/tests/test_cursor_adapter_*.py
+            --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor
+            --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor
+            --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs
+            --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input
+          )
+          status=0
+          pytest "${gate_tests[@]}" -v -m "not timing" || status=1
+          pytest "${gate_tests[@]}" -v -m timing -n0 || status=1
+          exit "$status"

@@ -147,7 +147,7 @@ def _marker_is_symlink(tmp_path: Path) -> dict[str, str]:
     ],
 )
 def test_account_directory_matches_the_bash_writer(tmp_path, build_env):
-    """Covers case-sensitive, non-normalizing filesystems only, as CI's is: another can spell one path two ways."""
+    """Covers case-sensitive, non-normalizing filesystems only: another can spell one path two ways."""
     env = build_env(tmp_path)
     report = run_status(tmp_path, env)
     assert report.state == "ready", report.reason

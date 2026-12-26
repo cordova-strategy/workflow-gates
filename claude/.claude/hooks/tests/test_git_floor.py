@@ -25,13 +25,14 @@ from pathlib import Path
 import pytest
 from helpers import (
     BASH_PATH,
-    PIN_STEP_LOGGING_STUB,
+    CI_PIN_GIT_STEP_ID,
     REPO_ROOT,
+    STEP_LOGGING_STUB,
     ci_test_slice_step,
     completed_process_output,
-    pin_step_calls_to,
     pin_step_sudo_stub,
-    run_pin_step_script,
+    run_step_script_with_stubs,
+    step_stub_calls_to,
     write_prewarmed_stub,
 )
 
@@ -42,7 +43,6 @@ from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requi
 _output_of = completed_process_output
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
-_PIN_STEP_ID = "pin-git"
 _CONFIG_SH_REPO_PATH = Path("claude") / ".claude" / "hooks" / "_config.sh"
 
 _FIXTURE_START = "# INSTALL_TEST_FIXTURE: git-floor-check — start\n"
@@ -342,7 +342,7 @@ class TestMinimumVersionMatchesTheDocumentedRequirement:
 
 def _pin_step() -> dict:
     """The `pin-git` step of tests.yml's `test-slice` job, located by id."""
-    return ci_test_slice_step(_PIN_STEP_ID)
+    return ci_test_slice_step(CI_PIN_GIT_STEP_ID)
 
 
 def _pin_step_env() -> dict:
@@ -360,7 +360,8 @@ class TestCiGitPinMatchesTheFloor:
         """The pinned build's major.minor is the floor, so a floor change cannot leave CI testing another git."""
         pinned_package_version = _pin_step_env().get("CI_GIT_PACKAGE_VERSION")
         assert isinstance(pinned_package_version, str), (
-            f"tests.yml's {_PIN_STEP_ID} step env CI_GIT_PACKAGE_VERSION must be a quoted string, got {pinned_package_version!r}"
+            f"tests.yml's {CI_PIN_GIT_STEP_ID} step env CI_GIT_PACKAGE_VERSION must be a quoted string, "
+            f"got {pinned_package_version!r}"
         )
 
         upstream_version = _upstream_version_of(pinned_package_version)
@@ -381,7 +382,7 @@ def test_ci_git_equals_the_floor() -> None:
     ).stdout.strip()
     floor_change_sites = (
         'A floor change touches install.sh (GIT_MINIMUM_VERSION), README.md § "Requirements", '
-        f"and the {_PIN_STEP_ID} step's env in .github/workflows/tests.yml."
+        f"and the {CI_PIN_GIT_STEP_ID} step's env in .github/workflows/tests.yml."
     )
 
     assert running_git == f"git version {_upstream_version_of(pinned_package_version)}", (
@@ -410,14 +411,14 @@ _APT_POLICY_TABLE_MARKER = "stub apt-cache policy table"
 # Stubs for the commands the pin step calls.
 # The `apt-get` stub exits 100 on the subcommand named by STUB_APT_GET_FAILS_ON, after an error line of its own.
 _APT_GET_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """if [ "$1" = "${STUB_APT_GET_FAILS_ON:-}" ]; then
   echo "E: stub apt-get $1 failed" >&2
   exit 100
 fi
 """
 )
-_APT_CACHE_STUB = PIN_STEP_LOGGING_STUB + f"echo '{_APT_POLICY_TABLE_MARKER}'\n"
+_APT_CACHE_STUB = STEP_LOGGING_STUB + f"echo '{_APT_POLICY_TABLE_MARKER}'\n"
 _SUDO_STUB = pin_step_sudo_stub("apt-get", "apt-mark")
 _GIT_VERSION_STUB = """#!/bin/bash
 echo 'git version 2.50.0'
@@ -433,14 +434,14 @@ def _run_pin_step(
     """Run the `pin-git` step's `run:` body under bash against stub commands; return the result and the stubs' call log."""
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
-    return run_pin_step_script(
+    return run_step_script_with_stubs(
         tmp_path,
         _pin_step()["run"],
         stub_dir=stub_dir,
         stub_texts={
             "sudo": _SUDO_STUB,
             "apt-get": _APT_GET_STUB,
-            "apt-mark": PIN_STEP_LOGGING_STUB,
+            "apt-mark": STEP_LOGGING_STUB,
             "apt-cache": _APT_CACHE_STUB,
             "git": _GIT_VERSION_STUB,
         },
@@ -480,8 +481,8 @@ class TestPinStepRunBody:
         assert result.returncode != 0, completed_process_output(result)
         assert "E: stub apt-get update failed" in result.stdout + result.stderr, completed_process_output(result)
         assert "sudo apt-get <update> <--error-on=any>" in call_log, call_log
-        assert not [line for line in pin_step_calls_to(call_log, "apt-get") if " <install> " in line], call_log
-        assert pin_step_calls_to(call_log, "apt-mark") == [], call_log
+        assert not [line for line in step_stub_calls_to(call_log, "apt-get") if " <install> " in line], call_log
+        assert step_stub_calls_to(call_log, "apt-mark") == [], call_log
 
     def test_a_failing_install_exits_1_explains_the_failure_and_does_not_hold(self, tmp_path: Path) -> None:
         result, call_log = _run_pin_step(tmp_path, env_overrides={"STUB_APT_GET_FAILS_ON": "install"})
@@ -492,6 +493,6 @@ class TestPinStepRunBody:
         assert _APT_POLICY_TABLE_MARKER in result.stdout, completed_process_output(result)
         assert "E: stub apt-get install failed" in result.stdout + result.stderr, completed_process_output(result)
         assert [
-            line for line in pin_step_calls_to(call_log, "apt-get") if line.startswith("sudo apt-get <install> ")
+            line for line in step_stub_calls_to(call_log, "apt-get") if line.startswith("sudo apt-get <install> ")
         ], call_log
-        assert pin_step_calls_to(call_log, "apt-mark") == [], call_log
+        assert step_stub_calls_to(call_log, "apt-mark") == [], call_log

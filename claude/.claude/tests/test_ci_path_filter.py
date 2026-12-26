@@ -17,18 +17,20 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from helpers import (
     REPO_ROOT,
     ci_test_slice_job,
+    execute_ci_detect_step,
     extract_ci_detect_step_run_block,
     init_ci_detect_step_test_repo,
     install_shell_exec_guard,
+    path_with_failing_tool_shim,
     run_ci_detect_step,
 )
+from pytest_node_ids import collected_node_ids
 
 
 @pytest.fixture(autouse=True)
@@ -223,6 +225,47 @@ class TestDetectStepFailOpenSetsChanged:
             f"paths, even when there's more than one; got outputs: {outputs}"
         )
 
+    def test_pull_request_event_diffs_the_pull_request_base_and_head(self, tmp_path: Path):
+        """The changed file is asserted in the diff listing because the fail-open exit also sets `changed=true` but
+        lists no file."""
+        repo, base_sha, head_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        result, github_output = execute_ci_detect_step(
+            repo, head_sha, "unused-in-pull-request-branch", pull_request_shas=(base_sha, head_sha)
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "claude/.claude/CLAUDE.md" in result.stdout, (
+            f"Expected the diff of the pull request's base and head SHAs; got: {result.stdout}"
+        )
+        assert "changed=true" in github_output.read_text().splitlines()
+
+
+    def test_rename_into_a_deny_listed_name_sets_changed_true(self, tmp_path: Path):
+        repo, _base_sha, base_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        subprocess.run(["git", "mv", "claude/.claude/CLAUDE.md", "SECURITY.md"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "rename"], cwd=repo, check=True)
+
+        outputs = run_ci_detect_step(repo, base_sha, "HEAD")
+
+        assert outputs.get("changed") == "true", (
+            f"Expected changed=true for the renamed source path; got outputs: {outputs}"
+        )
+
+    @pytest.mark.parametrize("failing_grep_flag", ["-E", "-vE"])
+    def test_failing_grep_fails_the_step(self, tmp_path: Path, failing_grep_flag: str):
+        repo, base_sha, head_sha = init_ci_detect_step_test_repo(
+            tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
+        )
+        path_env = path_with_failing_tool_shim(tmp_path / "stubs", "grep", failing_grep_flag, 2)
+
+        result, github_output = execute_ci_detect_step(repo, base_sha, head_sha, path_env=path_env)
+
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "changed=" not in github_output.read_text()
+
 
 def _matching_pytest_line(step: dict, *required_phrases: str) -> str | None:
     """Returns the first `run:` line of `step` that invokes pytest and contains
@@ -301,17 +344,9 @@ class TestParallelPassCollectsTheLint:
         lint_node_id = (
             "claude/.claude/hooks/tests/test_shellcheck.py::TestRepoIsClean::test_all_discovered_files_pass_shellcheck"
         )
-        # `--verbosity=-1` overrides the workflow line's `-v`, so collect-only prints one node id per line.
-        argv = [sys.executable, "-m", "pytest", *_parallel_pytest_argv()[1:], "--collect-only", "--verbosity=-1"]
+        node_ids = collected_node_ids(_parallel_pytest_argv()[1:])
 
-        completed = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
-
-        assert completed.returncode == 0, (
-            f"collect-only of the parallel pytest invocation failed ({completed.returncode}); "
-            f"stdout tail: {completed.stdout[-2000:]!r}; stderr tail: {completed.stderr[-2000:]!r}"
-        )
-        collected_node_ids = [line.strip() for line in completed.stdout.splitlines() if "::" in line]
-        assert lint_node_id in collected_node_ids, (
+        assert lint_node_id in node_ids, (
             f"the parallel pytest invocation no longer collects {lint_node_id}, the repo shell lint's only CI home; "
-            f"{len(collected_node_ids)} node ids collected"
+            f"{len(node_ids)} node ids collected"
         )

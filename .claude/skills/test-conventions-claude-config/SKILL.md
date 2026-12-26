@@ -6,12 +6,13 @@ disable-model-invocation: true
 
 ## Filesystem fixtures must not collide under case-insensitive filesystems
 
-CI runs Linux only (`.github/workflows/tests.yml`), and contributors run the same
-suite on macOS, whose default volume is case-insensitive and case-preserving. Two
-paths in one directory that differ only by case are one path there. A second
-`mkdir()` raises `FileExistsError`, a second `write_text()` silently overwrites the
-first, and `exists()` returns True for the wrong case — on a contributor's machine,
-never in CI.
+CI runs the full suite on Linux only (`.github/workflows/tests.yml`), and a daily
+macOS run of `main` covers only part of it. Contributors run the suite on macOS,
+whose default volume is case-insensitive and case-preserving. Two paths in one
+directory that differ only by case are one path there. A second `mkdir()` raises
+`FileExistsError`, a second `write_text()` silently overwrites the first, and
+`exists()` returns True for the wrong case — on a contributor's machine, and never
+in CI's Linux jobs.
 
 No two entries in one fixture directory may address the same file on a
 case-insensitive volume, and a test must not rely on `exists()` telling

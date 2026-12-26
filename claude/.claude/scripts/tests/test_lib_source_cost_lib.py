@@ -1188,7 +1188,7 @@ _ARABIC_INDIC_DIGIT_THREE = "٣"
 
 
 def _locale_that_widens_digit_ranges() -> str:
-    """Unlike the letter probe, this skips under CI too: no runner is known to ship a locale that widens a digit range."""
+    """Skips under CI too: no runner is known to ship a locale that widens a digit range."""
     absent_message = "no installed locale makes a bracket range accept a non-ASCII digit"
     try:
         return installed_locale_where(
