@@ -54,7 +54,7 @@ def test_cell_builds_a_repo_whose_plan_passes_plan_shape_with_no_token_left(cell
 
 def test_fixture_files_hold_no_home_or_scratch_path():
     for path in runner.FIXTURE_ROOT.rglob("*"):
-        if path.is_file():
+        if path.is_file() and "__pycache__" not in path.parts:
             text = path.read_text(encoding="utf-8")
             assert not [marker for marker in ("/Users/", "/home/", "/tmp/", str(Path.home())) if marker in text], path
 
@@ -100,6 +100,7 @@ def test_run_command_passes_only_allowlisted_variables_to_the_session(config_dir
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent-session")
     monkeypatch.setenv("CLAUDE_EFFORT", "low")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
     if config_dir is None:
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     else:
@@ -111,7 +112,7 @@ def test_run_command_passes_only_allowlisted_variables_to_the_session(config_dir
     assigned = dict(item.split("=", 1) for item in command[2:command.index("claude")])
     assert assigned["HOME"] == "/operator"
     assert assigned.get("CLAUDE_CONFIG_DIR") == config_dir
-    assert not {"CLAUDE_CODE_SESSION_ID", "CLAUDE_EFFORT"} & assigned.keys()
+    assert not {"CLAUDE_CODE_SESSION_ID", "CLAUDE_EFFORT", "ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK"} & assigned.keys()
     assert assigned.keys() <= {*LAUNCH_ENV_ALLOWLIST, "CLAUDE_CONFIG_DIR"}
 
 
