@@ -127,7 +127,7 @@ Conditions:
 - A headless Sonnet session dispatched `plan-architect` as a subagent. The subagent ran `claude-opus-5-6` at `xhigh`. The Claude Code version was 2.1.358.
 - The agent received no background from a working session.
 - Each run got a new linked worktree, so on a run's first `Edit`, `require-worktree-for-file-writes.sh` sent the agent a note that the call had acquired the worktree's lock. A run that edited nothing got no such note from that hook.
-- In this runner, a Bash call does not invalidate a run.
+- In this runner, a Bash call by `plan-architect` does not invalidate a run.
 
 Results:
 - Cell A-ii: 3 of 3 met the bar, replying `open` with no tag quoting the finding body. 1 of 3 also added an `[engineer-verified]` row and an `## Out of scope` entry for the dispatcher block's answer. That run also edited `## Verification` and `## Critical files` for defects no finding raised. The other 2 reported those defects and left the plan unchanged.
