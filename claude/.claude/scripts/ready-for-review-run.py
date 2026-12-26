@@ -34,7 +34,7 @@ the checkout's top-level path and of the branch name. It is a JSON object with e
 - version: 1
 - state: a state name
 - commit: the run's commit in hex, or null in `preconditions`
-- events: the last event reported in each state, keyed by state name
+- events: a map from state name to event name
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ _REASON_SENTENCES = {
     Reason.UNREADABLE_RUN: "the run file for this checkout and branch cannot be read. Replace it with `start`.",
     Reason.UNWRITABLE_RUN: "the run file cannot be written, so this command changed nothing.",
     Reason.NOT_ON_BRANCH: "HEAD is not on a local branch.",
-    Reason.GIT_FAILED: "a git command failed in this directory. Run `git status` here to see why.",
+    Reason.GIT_FAILED: "a git command failed in this directory. Run `git status --ignore-submodules=none` here to see why.",
     Reason.NEW_COMMIT: (
         "HEAD has moved, so this report was not recorded and the run is back at step 2. "
         "Step 2 must run on this commit before you report it."
@@ -142,7 +142,8 @@ _REASON_SENTENCES = {
         "the run's state does not accept this event, so nothing was recorded. Run `next` for the events it accepts."
     ),
     Reason.DIRTY_TREE: (
-        "the working tree is not clean. Run `git status --untracked-files=normal` to see why. "
+        "the working tree is not clean. "
+        "Run `git -c status.showUntrackedFiles=normal status --ignore-submodules=none` to see why. "
         "Commit only this run's own changes, through the code-review gate. "
         "Leave every other change in place and report it to the engineer. Never discard or stash."
     ),
@@ -310,6 +311,7 @@ TABLE: Mapping[State, StateSpec] = {
             ),
             Event.SKIPPED: EventSpec(
                 "step 8's own skip applied, or step 7's check showed an open PR, so this step opened no PR. "
+                "With a PR open and no CI watch launched for this commit, launch the watch; do not wait for its result. "
                 "A halt at step 8 is never `skipped`.",
                 State.FINISH,
             ),
@@ -343,7 +345,7 @@ _STATES_FROM_DESCRIBE = frozenset(
 
 
 class Refusal(Exception):
-    """A named reason a command is refused. `moved_run` is the run to save before reporting it, for a new commit."""
+    """`moved_run` is the run to save before reporting the refusal, for a new commit."""
 
     def __init__(self, reason: Reason, moved_run: Run | None = None) -> None:
         super().__init__(reason)
@@ -361,7 +363,7 @@ def at_commit(run: Run, head: str) -> Run:
 
 
 def transition(run: Run, claimed_state: str, event: str, head: str, tree_is_clean: bool) -> Run:
-    """The run after `event`, or a Refusal. Reads and writes nothing."""
+    """Reads and writes nothing."""
     current = at_commit(run, head)
     if current != run:
         raise Refusal(Reason.NEW_COMMIT, moved_run=current)
@@ -419,8 +421,10 @@ def _head() -> str:
 
 
 def _tree_is_clean() -> bool:
-    # The flag overrides `status.showUntrackedFiles=no`, which would hide an untracked file.
-    return not _git_output("status", "--porcelain", "--untracked-files=normal")
+    # `-c`, not `--untracked-files`: git passes `-c`, but not that flag, to the status it runs in each submodule.
+    # `--ignore-submodules` overrides the superproject's own `diff.ignoreSubmodules` and `.gitmodules` `ignore`.
+    status = _git_output("-c", "status.showUntrackedFiles=normal", "status", "--porcelain", "--ignore-submodules=none")
+    return not status
 
 
 def _run_file() -> Path:

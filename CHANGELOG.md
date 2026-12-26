@@ -10,8 +10,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Any new commit after step 1 sends the run back to step 2.
   - Step 4 now skips a second pass over its own fix only when `findings` was reported before the fix commit.
   - Step 1 halts when the script refuses `start`, and where the script is not linked yet, until `./install.sh` runs. A script error at any step also stops the run.
-  - Step 7 tells the agent to write the completion marker only when the script says the run is at that step. A run whose step 6 report the script refuses over an uncommitted or untracked file therefore stays at step 6, so step 7 does not allow its marker until that report is accepted. An untracked file counts even when `status.showUntrackedFiles=no` hides it.
+  - Step 7 tells the agent to write the completion marker only when the script says the run is at that step. A run whose step 6 report the script refuses over an uncommitted or untracked file therefore gets no marker until that report is accepted. An untracked file counts even when `status.showUntrackedFiles=no` hides it. A submodule change counts too, whichever of the repository's ignore settings hides it, and can stop step 1 as well as step 6.
   - When step 5 ends with a drafted PR description, step 7 asks `gh` whether a PR is open before it writes the completion marker. If one is open, or `gh` gives no answer twice, the run gets no marker. After a check with no answer, a branch with no PR cannot open one from that run, because the PR gate denies `gh pr create` without the marker.
+  - The gate signals the branch ready for human review only when the run recorded the completion marker as written. A run that withholds the marker, such as after a failed or denied edit of the PR body, gives no ready signal.
   - The script keeps one run per checkout and branch. When another session there resets a run, step 7 holds the marker back from the first session only while the replacing run is not itself at step 7.
   - A clean run in Cursor's documented run mode asks for approval 10 more times when a PR is open and 13 when the run opens one, and each fix loop adds more.
 

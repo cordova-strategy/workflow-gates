@@ -19,7 +19,7 @@ from ready_for_review_run_helpers import (
 )
 
 from ._fsmonitor_hook_helpers import fsmonitor_marker_hook
-from .conftest import _clean_env, _git
+from .conftest import _SUBMODULE_NAME, _clean_env, _git, _make_submodule_worktree
 
 _SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"
 
@@ -113,6 +113,7 @@ _EXPECTED_TABLE: dict[str, tuple[int | None, dict[str, tuple[str, str]]]] = {
         ),
         "skipped": (
             "step 8's own skip applied, or step 7's check showed an open PR, so this step opened no PR. "
+            "With a PR open and no CI watch launched for this commit, launch the watch; do not wait for its result. "
             "A halt at step 8 is never `skipped`.",
             "finish",
         ),
@@ -145,7 +146,10 @@ _REASON_LINES = {
     ),
     "unwritable-run": "REASON: unwritable-run: the run file cannot be written, so this command changed nothing.",
     "not-on-branch": "REASON: not-on-branch: HEAD is not on a local branch.",
-    "git-failed": "REASON: git-failed: a git command failed in this directory. Run `git status` here to see why.",
+    "git-failed": (
+        "REASON: git-failed: a git command failed in this directory. "
+        "Run `git status --ignore-submodules=none` here to see why."
+    ),
     "new-commit": (
         "REASON: new-commit: HEAD has moved, so this report was not recorded and the run is back at step 2. "
         "Step 2 must run on this commit before you report it."
@@ -159,7 +163,8 @@ _REASON_LINES = {
         "Run `next` for the events it accepts."
     ),
     "dirty-tree": (
-        "REASON: dirty-tree: the working tree is not clean. Run `git status --untracked-files=normal` to see why. "
+        "REASON: dirty-tree: the working tree is not clean. "
+        "Run `git -c status.showUntrackedFiles=normal status --ignore-submodules=none` to see why. "
         "Commit only this run's own changes, through the code-review gate. "
         "Leave every other change in place and report it to the engineer. Never discard or stash."
     ),
@@ -521,23 +526,64 @@ def _corrupt_index(repo: Path) -> None:
     assert status.returncode != 0 and status.stderr, "the fixture must make git status fail loudly"
 
 
+def _write_hidden_submodule_file(checkout: Path) -> None:
+    (checkout / _SUBMODULE_NAME / "untracked.txt").write_text("new\n")
+    assert _git(checkout, "status", "--porcelain") == "", "the fixture must hide the change from a plain status"
+
+
+def _hide_submodule_change(checkout: Path) -> None:
+    _git(checkout, "config", "diff.ignoreSubmodules", "all")
+    _write_hidden_submodule_file(checkout)
+
+
+def _hide_submodule_untracked(checkout: Path) -> None:
+    _git(checkout / _SUBMODULE_NAME, "config", "status.showUntrackedFiles", "no")
+    _write_hidden_submodule_file(checkout)
+
+
+def _same_checkout(repo: Path, tmp_path: Path) -> Path:
+    return repo
+
+
+def _submodule_checkout(repo: Path, tmp_path: Path) -> Path:
+    worktree = tmp_path.resolve() / "submodule-worktree"
+    _make_submodule_worktree(tmp_path, "feat/submodule", worktree, populate=True)
+    return worktree
+
+
+def _ignoring_submodule_checkout(repo: Path, tmp_path: Path) -> Path:
+    checkout = _submodule_checkout(repo, tmp_path)
+    _git(checkout, "config", "--file", ".gitmodules", f"submodule.{_SUBMODULE_NAME}.ignore", "all")
+    _git(checkout, "add", ".gitmodules")
+    _commit(checkout)
+    return checkout
+
+
 class TestCleanTreeGuard:
     @pytest.mark.parametrize("state", ["preconditions", "hygiene"])
     @pytest.mark.parametrize(
-        ("dirty", "reason"),
+        ("checkout_for", "dirty", "reason"),
         [
-            (_modify, "dirty-tree"),
-            (_stage_only, "dirty-tree"),
-            (_write_untracked, "dirty-tree"),
-            (_hide_untracked, "dirty-tree"),
-            (_corrupt_index, "git-failed"),
+            (_same_checkout, _modify, "dirty-tree"),
+            (_same_checkout, _stage_only, "dirty-tree"),
+            (_same_checkout, _write_untracked, "dirty-tree"),
+            (_same_checkout, _hide_untracked, "dirty-tree"),
+            (_submodule_checkout, _hide_submodule_change, "dirty-tree"),
+            (_submodule_checkout, _hide_submodule_untracked, "dirty-tree"),
+            (_ignoring_submodule_checkout, _write_hidden_submodule_file, "dirty-tree"),
+            (_same_checkout, _corrupt_index, "git-failed"),
         ],
     )
     def test_passed_is_refused_over_a_tree_that_is_not_known_clean(
-        self, invoke, reach, config: Path, repo: Path, state: str, dirty, reason: str
+        self, invoke, reach, config: Path, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capfdbinary: pytest.CaptureFixture, state: str, checkout_for, dirty, reason: str,
     ) -> None:
+        checkout = checkout_for(repo, tmp_path)
+        # Building a checkout can print, and the first command's captured output would include it.
+        capfdbinary.readouterr()
+        monkeypatch.chdir(checkout)
         reach(state)
-        dirty(repo)
+        dirty(checkout)
         before = _run_file(config).read_bytes()
 
         assert invoke("report", state, "passed") == _refused(reason)

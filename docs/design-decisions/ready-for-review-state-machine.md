@@ -41,7 +41,7 @@ After a check with no answer, a branch with no PR cannot open one from that run,
 What stays open after the check:
 
 - Nothing enforces it. An agent can skip or misreport it, like every other rule in step 7.
-- `edited` and `in-sync` count on the agent's report, with no check at step 7.
+- `edited` and `in-sync` count on the agent's report, with no `gh` check at step 7.
 - The check does not see a PR that someone opens after `gh` has answered. The marker then covers a PR body that the run never checked.
 
 ## Fix loops
@@ -60,19 +60,21 @@ What stays open after the check:
 
 A step 4 fix committed before `findings` is reported has its late report refused, and step 4 runs once more. That costs one reviewer pass and skips nothing.
 
+Any commit moves a run at `fidelity-fix` to `verify` and keeps `fidelity: findings`, so step 4 does not run again. A step-4 batch can mix a code fix with a finding answered without code. No report then covers the second finding, and only step 7's bar on an unresolved finding holds the completion marker back. This residual is accepted.
+
 ## Alternatives set aside
 
 - **A read-only `next` that works the step out from git and the markers.** The records it needs do not exist for steps 4 and 5 and for parts of steps 6 and 8, so it would name later steps over unfinished ones.
-- **Only a line telling the agent to re-read the skill after a compaction.** It recovers the text but not the place in the run. The skill's Overview carries that line as well.
+- **Only a line telling the agent to re-read the skill after a compaction.** It recovers the text but not the place in the run.
 - **A Claude Code mod.** It could advance the steps itself, but nothing shows that Cursor loads a mod. It would still need this table, and can call the script later.
 - **A state-machine library.** The table is small, and a dependency would have to be installed on every consumer's machine.
 - **A record in the run file of whether the branch has a PR.** See "Why the script holds no PR state".
 - **A `halted` state.** Nothing would read it. A run that ends early keeps its step until the next `start`.
 - **Continuing an unfinished run at `start`.** An abandoned run could then skip steps for a session that never did them.
 - **An event of its own, `edit-failed`, for a failed or denied edit of the PR's body.** It would bar the marker only in the pass that sent the edit, because a later pass that drafts overwrites it. It would also leave open both routes that start with a failed lookup.
-- **`gh pr list --head <branch>` for step 7's check.** An empty list is easier to tell from a failure. But it matches on the branch name alone, so it misses a PR whose head branch has another name, and it can show another fork's PR. Steps 1 and 5 and the push gate all look the PR up with `gh pr view`.
+- **`gh pr list --head <branch>` for step 7's check.** An empty list is easier to tell from a failure. But it matches on the branch name alone: `gh pr list --help` describes `--head` as `Filter by head branch ("<owner>:<branch>" syntax not supported)`. So it misses a PR whose head branch has another name, and it can show another fork's PR. Steps 1 and 5 and the push gate all look the PR up with `gh pr view`.
 - **Counting `gh`'s error in a repository with no GitHub remote as "no PR open".** The marker would be of no use there, because it releases only PR commands and a push to a branch with an open PR, and such a repository has no PR. The run would still stop at step 8, and the error's wording is not confirmed.
-- **The check inside the script, or inside `marker.sh write`.** In the script it would move the rule on complete outcomes out of the skill's text. In `marker.sh` it would change a gate, which needs its own change.
+- **The check inside the script, or inside `marker.sh write`.** In the script it would move the rule on complete outcomes out of the skill's text. In `marker.sh` it would change a gate.
 
 ## Cursor
 

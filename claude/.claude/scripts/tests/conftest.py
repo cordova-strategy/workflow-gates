@@ -2079,11 +2079,15 @@ def _make_worktree(repo: Path, branch_name: str, wt_path: Path) -> None:
     )
 
 
+# The submodule's path, and also its `.gitmodules` name because `submodule add` gets no `--name`.
+_SUBMODULE_NAME = "sm"
+
+
 def _make_submodule_worktree(
     tmp_path: Path, branch: str, wt_path: Path, *, populate: bool
 ) -> tuple[Path, Path]:
     """Return (local_repo, bare_remote) where `branch` is checked out in a
-    linked worktree at wt_path whose tree carries one submodule, `sm`.
+    linked worktree at wt_path whose tree carries one submodule, `_SUBMODULE_NAME`.
     With populate=True the submodule is initialized in the worktree, so
     `git worktree remove` refuses it; otherwise it stays uninitialized."""
     submodule_remote = tmp_path / "submodule-remote.git"
@@ -2097,7 +2101,7 @@ def _make_submodule_worktree(
     local, bare = _make_repo_with_remote(tmp_path)
     allow_file_protocol = ["git", "-c", "protocol.file.allow=always"]
     subprocess.run(
-        [*allow_file_protocol, "submodule", "add", "-q", str(submodule_remote), "sm"], cwd=local, check=True,
+        [*allow_file_protocol, "submodule", "add", "-q", str(submodule_remote), _SUBMODULE_NAME], cwd=local, check=True,
     )
     subprocess.run(["git", "commit", "-q", "-m", "add submodule"], cwd=local, check=True)
     subprocess.run(["git", "push", "-q", "origin", "main"], cwd=local, check=True)

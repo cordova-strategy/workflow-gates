@@ -29,7 +29,7 @@ world = install_helpers.world
 fast_world = install_helpers.fast_world
 
 
-# --- the directories the grant lists, written by each of their writers ---
+# --- the directories the grant lists ---
 
 # marker.sh's kinds that need more than a repository with one staged change, and the consumers no row drives. The meta row
 # below fails a kind that is in neither a row nor this table.
