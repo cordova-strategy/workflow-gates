@@ -47,8 +47,6 @@ SECTION_3_5_ANCHOR_SHAPES = (
 
 CONFIDENCE_TAGS = ("[engineer-confirmed]", "[verified:", "[assumed]")
 
-# A selection of the checklist items this script cannot mechanize. The full set
-# is in `handoff/SKILL.md` § "Pre-write checklist".
 RESIDUAL_CHECKLIST_ITEMS = (
     "§2 Status is consistent with §3 Next concrete step and §6 Open questions",
     'no "done" claim for a step whose verification is still pending',
