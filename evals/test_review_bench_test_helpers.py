@@ -13,10 +13,15 @@ def test_a_call_inside_the_bound_returns_its_result_and_reenables_the_collector(
     assert gc.isenabled()
 
 
+def spin_for_cpu_seconds(cpu_seconds: float) -> None:
+    started = time.process_time()
+    while time.process_time() - started < cpu_seconds:
+        pass
+
+
 def test_a_call_over_the_bound_fails_and_reenables_the_collector() -> None:
-    # No elapsed time is below zero, so the call is always over this bound.
     with pytest.raises(AssertionError):
-        run_within(lambda: None, 0)
+        run_within(lambda: spin_for_cpu_seconds(0.02), 0.01)
     assert gc.isenabled()
 
 
