@@ -1,5 +1,5 @@
 """Tests for transcript_analysis/gh_cli.py (gh stderr classification, rate-limit backoff, auth
-preflight, effective-repo pinning, and merged/closed PR discovery)."""
+preflight, effective-repo pinning, the PR lookup by branch or number, and the PR list)."""
 import json
 import os
 import shutil
@@ -17,8 +17,40 @@ from transcript_analysis import (
     scope,
 )
 
-from ._pr_cost_helpers import _enable_pr_cost, _fake_pr_cost_subprocess_run, _pr_cost_args
+from . import _gh_lookup_helpers as gh_lookup_helpers
+from ._gh_lookup_helpers import (
+    _AUTH_FAILURE_STDERR,
+    _AUTH_KIND,
+    _AUTH_STATUS_ARGV_PREFIX,
+    _COLOR_FORCING_ENVIRONMENT,
+    _DISTINCTIVE_BRANCH,
+    _DISTINCTIVE_HOST,
+    _DISTINCTIVE_REPO,
+    _HOST_MISMATCH_FAILURE_STDERR,
+    _HOST_MISMATCH_KIND,
+    _LOOKUP_NAMES_PER_REQUEST,
+    _NETWORK_KIND,
+    _ONE_TRY_TIMEOUT_S,
+    _RATE_LIMIT_FAILURE_STDERR,
+    _RATE_LIMIT_KIND,
+    _TRANSIENT_GH_FAILURES,
+    _answer_gh_lookup,
+    _assert_nothing_distinctive_printed,
+    _branches_asked,
+    _failed_gh_call,
+    _force_gh_color_in_synthetic_environment,
+    _lookup_arguments,
+    _lookup_calls,
+    _lookup_failure_line_start,
+    _lookup_stopped_line,
+    _pr_not_found_message,
+)
+from ._pr_cost_helpers import _enable_pr_cost, _fake_pr_cost_subprocess_run, _merged_pr, _pr_cost_args
+from ._pr_cost_record_helpers import _write_account_session
 from .conftest import _commit, _init_repo
+
+# An import would trip F811 on every test parameter that names it.
+recorded_sleeps = gh_lookup_helpers.recorded_sleeps
 
 
 # ---------------------------------------------------------------------------
@@ -26,110 +58,6 @@ from .conftest import _commit, _init_repo
 # gh's effective-repo-identity pinning (_resolve_pinned_gh_repo), cross-repo
 # ledger isolation, and redaction of every gh-integration print site.
 # ---------------------------------------------------------------------------
-class TestGhDiscoverMergedPrsPagination:
-    def test_passes_explicit_limit_well_above_ghs_own_default(self, monkeypatch):
-        """gh pr list's own default (30) silently truncates a larger
-        population with no error -- _gh_discover_merged_prs must always pass
-        an explicit --limit."""
-        captured: dict = {}
-
-        def fake_run(cmd, *a, **kw):
-            captured["cmd"] = cmd
-            return type("R", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        gh_cli._gh_discover_merged_prs("github.com", "owner/repo")
-
-        argv = captured["cmd"]
-        assert "--limit" in argv
-        limit_value = int(argv[argv.index("--limit") + 1])
-        assert limit_value == gh_cli._PR_COST_GH_PR_LIST_LIMIT
-        assert limit_value > 30  # gh pr list's own truncating default
-
-
-class TestGhDiscoverClosedUnmergedPrBranches:
-    """_gh_discover_closed_unmerged_pr_branches: same gh pr list call shape
-    as _gh_discover_merged_prs, --state closed instead of --state merged --
-    workstream-cost's own sibling discovery call."""
-
-    def test_passes_state_closed_and_explicit_limit(self, monkeypatch):
-        captured: dict = {}
-
-        def fake_run(cmd, *a, **kw):
-            captured["cmd"] = cmd
-            return type("R", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
-        argv = captured["cmd"]
-        assert argv[argv.index("--state") + 1] == "closed"
-        assert "--limit" in argv
-        assert int(argv[argv.index("--limit") + 1]) == gh_cli._PR_COST_GH_PR_LIST_LIMIT
-
-    def test_returns_headref_name_set_from_closed_prs(self, monkeypatch):
-        """Returns a set of branch names (headRefName), not the raw PR dict
-        list _gh_discover_merged_prs returns -- workstream-cost only needs
-        set membership for its merged/closed-unmerged/no-match classification."""
-        payload = [
-            {"number": 1, "headRefName": "abandoned-a"},
-            {"number": 2, "headRefName": "abandoned-b"},
-        ]
-        monkeypatch.setattr(
-            subprocess, "run",
-            lambda cmd, *a, **kw: type("R", (), {"returncode": 0, "stdout": json.dumps(payload), "stderr": ""})(),
-        )
-        result = gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-        assert result == {"abandoned-a", "abandoned-b"}
-
-    def test_entry_with_no_headref_name_filtered_out_of_result(self, monkeypatch):
-        """An entry with no headRefName key (or an empty one) is dropped
-        from the returned set -- mirrors the `if pr.get("headRefName")`
-        truthy filter guarding each entry."""
-        payload = [
-            {"number": 1, "headRefName": "abandoned-a"},
-            {"number": 2},
-            {"number": 3, "headRefName": ""},
-        ]
-        monkeypatch.setattr(
-            subprocess, "run",
-            lambda cmd, *a, **kw: type("R", (), {"returncode": 0, "stdout": json.dumps(payload), "stderr": ""})(),
-        )
-        result = gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-        assert result == {"abandoned-a"}
-
-    def test_gh_call_failure_aborts_with_exit_1_not_a_partial_result(self, monkeypatch, capsys):
-        """A failed gh pr list (closed) call aborts the whole run via
-        _pr_cost_abort_on_gh_failure. Discovery has no per-row granularity
-        to degrade into, so it does not return a partial or empty set
-        silently."""
-        def fake_run(cmd, *a, **kw):
-            return type("R", (), {
-                "returncode": 1, "stdout": "", "stderr": "not logged into any GitHub hosts\n",
-            })()
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
-        assert exc_info.value.code == 1
-        assert "gh pr list (closed) failed" in capsys.readouterr().err
-
-    def test_malformed_json_stdout_aborts_with_exit_1_not_a_partial_result(self, monkeypatch, capsys):
-        """A successful gh call (returncode 0) whose stdout is not valid
-        JSON aborts via sys.exit(1) rather than raising JSONDecodeError
-        uncaught or returning a partial/empty set silently."""
-        def fake_run(cmd, *a, **kw):
-            return type("R", (), {"returncode": 0, "stdout": "not json", "stderr": ""})()
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
-        assert exc_info.value.code == 1
-        assert "unparseable JSON" in capsys.readouterr().err
-
-
 class TestClassifyGhError:
     @pytest.mark.parametrize("stderr", [
         "You are not logged into any GitHub hosts. Run gh auth login to authenticate.\n",
@@ -139,15 +67,8 @@ class TestClassifyGhError:
     def test_auth_shaped_stderr_classified_as_auth(self, stderr):
         assert gh_cli._classify_gh_error(stderr) == gh_cli._GH_ERROR_KIND_AUTH
 
-    @pytest.mark.parametrize("stderr", [
-        # Verified against gh 2.97.0's own stderr for an ambient GH_HOST that
-        # doesn't match any configured git remote.
-        "none of the git remotes configured for this repository correspond to the"
-        " GH_HOST environment variable. Try adding a matching remote or unsetting"
-        " the variable\n",
-    ])
-    def test_gh_host_mismatch_stderr_classified_as_host_mismatch(self, stderr):
-        assert gh_cli._classify_gh_error(stderr) == gh_cli._GH_ERROR_KIND_HOST_MISMATCH
+    def test_gh_host_mismatch_stderr_classified_as_host_mismatch(self):
+        assert gh_cli._classify_gh_error(_HOST_MISMATCH_FAILURE_STDERR) == gh_cli._GH_ERROR_KIND_HOST_MISMATCH
 
     @pytest.mark.parametrize("stderr", [
         "API rate limit exceeded for user ID 123.\n",
@@ -164,6 +85,11 @@ class TestClassifyGhError:
     ])
     def test_unrecognized_stderr_falls_back_to_network(self, stderr):
         assert gh_cli._classify_gh_error(stderr) == gh_cli._GH_ERROR_KIND_NETWORK
+
+    def test_a_missing_pull_request_is_classified_as_not_found(self):
+        stderr = f"gh: {_pr_not_found_message(999999)}\n"
+
+        assert gh_cli._classify_gh_error(stderr) == gh_cli._GH_ERROR_KIND_NOT_FOUND
 
 
 class TestGitRemoteOriginHostAndOwnerRepoRegex:
@@ -334,7 +260,7 @@ class TestGhAuthPreflightOkHostnameScoping:
 
         monkeypatch.setattr(subprocess, "run", fake_run)
         assert gh_cli._gh_auth_preflight_ok("acme-corp.ghe.com") is True
-        assert call_log == [["gh", "auth", "status", "--hostname", "acme-corp.ghe.com"]]
+        assert call_log == [[*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"]]
 
     def test_nonzero_exit_returns_false(self, monkeypatch):
         monkeypatch.setattr(
@@ -344,15 +270,15 @@ class TestGhAuthPreflightOkHostnameScoping:
         assert gh_cli._gh_auth_preflight_ok("github.com") is False
 
     @pytest.mark.parametrize("raised", [
-        subprocess.TimeoutExpired(cmd=["gh", "auth", "status"], timeout=1),
+        subprocess.TimeoutExpired(cmd=_AUTH_STATUS_ARGV_PREFIX, timeout=1),
         OSError("gh not found"),
     ])
-    def test_timeout_or_os_error_returns_false(self, monkeypatch, raised):
+    def test_timeout_or_os_error_is_unknown(self, monkeypatch, raised):
         def fake_run(cmd, *a, **kw):
             raise raised
 
         monkeypatch.setattr(subprocess, "run", fake_run)
-        assert gh_cli._gh_auth_preflight_ok("github.com") is False
+        assert gh_cli._gh_auth_preflight_ok("github.com") is None
 
 
 class TestGhCallWithBackoffFailureClassBehavior:
@@ -366,9 +292,7 @@ class TestGhCallWithBackoffFailureClassBehavior:
         def fake_run(cmd, *a, **kw):
             nonlocal call_count
             call_count += 1
-            return type("R", (), {
-                "returncode": 1, "stdout": "", "stderr": "not logged into any GitHub hosts\n",
-            })()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": _AUTH_FAILURE_STDERR})()
 
         sleep_calls: list[float] = []
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -388,16 +312,11 @@ class TestGhCallWithBackoffFailureClassBehavior:
         and the abort message names the actual fix (unset/correct GH_HOST)
         without echoing gh's own raw stderr."""
         call_count = 0
-        gh_stderr = (
-            "none of the git remotes configured for this repository correspond to the"
-            " GH_HOST environment variable. Try adding a matching remote or unsetting"
-            " the variable\n"
-        )
 
         def fake_run(cmd, *a, **kw):
             nonlocal call_count
             call_count += 1
-            return type("R", (), {"returncode": 1, "stdout": "", "stderr": gh_stderr})()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": _HOST_MISMATCH_FAILURE_STDERR})()
 
         sleep_calls: list[float] = []
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -412,7 +331,7 @@ class TestGhCallWithBackoffFailureClassBehavior:
         err = capsys.readouterr().err
         assert "GH_HOST" in err
         assert "unset" in err
-        assert gh_stderr.strip() not in err  # gh's own raw stderr text is never surfaced
+        assert _HOST_MISMATCH_FAILURE_STDERR.strip() not in err  # gh's own raw stderr text is never surfaced
 
     def test_rate_limit_shaped_failure_retries_before_returning_degraded(self, monkeypatch):
         call_count = 0
@@ -420,9 +339,7 @@ class TestGhCallWithBackoffFailureClassBehavior:
         def fake_run(cmd, *a, **kw):
             nonlocal call_count
             call_count += 1
-            return type("R", (), {
-                "returncode": 1, "stdout": "", "stderr": "API rate limit exceeded (HTTP 403)\n",
-            })()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": _RATE_LIMIT_FAILURE_STDERR})()
 
         sleep_calls: list[float] = []
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -492,9 +409,7 @@ class TestGhCallWithBackoffElapsedBudgetCap:
 
     def test_default_backoff_exhausts_at_max_attempts_with_expected_sleep_sequence(self, monkeypatch):
         def fake_run(cmd, *a, **kw):
-            return type("R", (), {
-                "returncode": 1, "stdout": "", "stderr": "API rate limit exceeded (HTTP 403)\n",
-            })()
+            return type("R", (), {"returncode": 1, "stdout": "", "stderr": _RATE_LIMIT_FAILURE_STDERR})()
 
         sleep_calls: list[float] = []
         monkeypatch.setattr(subprocess, "run", fake_run)
@@ -739,16 +654,20 @@ class TestResolvePinnedGhRepoIdentity:
         monkeypatch.setattr(scope, "config_dir", lambda: active)
         extra = tmp_path / "aaa-extra"  # resolved-path-sorts before "zzz-active" despite being scanned second
         (extra / "projects").mkdir(parents=True)
+        # A branch in scope, so a lookup would be sent if the mismatch did not stop the run first.
+        _write_account_session(extra / "projects")
+        call_log: list[list[str]] = []
         monkeypatch.setattr(
             subprocess, "run",
             _fake_pr_cost_subprocess_run(repo="git-side-owner/git-side-repo",
-                                          gh_repo_name_with_owner="gh-side-owner/gh-side-repo"),
+                                          gh_repo_name_with_owner="gh-side-owner/gh-side-repo", call_log=call_log),
         )
 
         with pytest.raises(SystemExit) as exc_info:
             pr_cost.cmd_pr_cost(_pr_cost_args(extra_config_dirs=[str(extra)], all_accounts=True))
 
         assert exc_info.value.code == 2
+        assert _lookup_calls(call_log) == []
         err = capsys.readouterr().err
         assert "gh-side-owner/gh-side-repo" not in err
         assert "git-side-owner/git-side-repo" not in err
@@ -788,43 +707,28 @@ class TestResolvePinnedGhRepoIdentity:
         assert rows[0]["repo"] == "owner/repo"
 
 
-class TestResolvePinnedGhRepoRetryExhaustion:
-    def test_perpetual_rate_limit_failure_on_gh_repo_view_exits_1_after_max_attempts_no_row_written(
-        self, fake_projects, tmp_path, monkeypatch, capsys,
+class TestResolvePinnedGhRepoSingleTry:
+    @pytest.mark.parametrize("stderr,kind", _TRANSIENT_GH_FAILURES)
+    def test_a_failed_gh_repo_view_is_tried_once_for_30_seconds_and_exits_1_with_its_kind(
+        self, monkeypatch, capsys, recorded_sleeps, stderr, kind,
     ):
-        """Distinct from a genuine identity mismatch (exit 2): exhausting
-        the shared retry budget on `gh repo view` itself aborts the whole
-        run (exit 1, since no row exists yet to degrade into) before ever
-        reaching the comparison that could disagree. The abort message must
-        never surface gh's own raw stderr text either, only this module's
-        generic one."""
-        gh_repo = "gh-side-owner/gh-side-repo"
-        corpus_repo = "git-side-owner/git-side-repo"
-        rate_limit_stderr = "API rate limit exceeded (HTTP 403)\n"
-        call_log: list[list[str]] = []
-        sleep_calls: list[float] = []
-        monkeypatch.setattr(
-            subprocess, "run",
-            _fake_pr_cost_subprocess_run(
-                repo=corpus_repo, gh_repo_name_with_owner=gh_repo,
-                gh_repo_view_failure_stderr=rate_limit_stderr, call_log=call_log,
-            ),
-        )
-        monkeypatch.setattr(time, "sleep", lambda s: sleep_calls.append(s))
+        view_calls: list[dict] = []
+
+        def fake_run(cmd, *a, **kw):
+            view_calls.append(kw)
+            return _failed_gh_call(cmd, stderr, kw)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
 
         with pytest.raises(SystemExit) as exc_info:
-            pr_cost._pr_cost_report(_pr_cost_args(), datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
-        assert exc_info.value.code == 1  # exhaustion, not the mismatch path's exit(2)
+            gh_cli._resolve_pinned_gh_repo(_DISTINCTIVE_HOST, _DISTINCTIVE_REPO, ordinal=1)
 
-        gh_repo_view_calls = [c for c in call_log if c[:3] == ["gh", "repo", "view"]]
-        assert len(gh_repo_view_calls) == gh_cli._PR_COST_RATE_LIMIT_MAX_ATTEMPTS
-        assert len(sleep_calls) == gh_cli._PR_COST_RATE_LIMIT_MAX_ATTEMPTS - 1
-
+        assert exc_info.value.code == 1  # not the identity mismatch's exit 2
+        assert [kw["timeout"] for kw in view_calls] == [_ONE_TRY_TIMEOUT_S]
+        assert recorded_sleeps == []
         err = capsys.readouterr().err
-        assert gh_repo not in err
-        assert corpus_repo not in err
-        assert rate_limit_stderr.strip() not in err  # gh's own raw stderr text is never surfaced
-        assert not (tmp_path / "pr-cost-ledger.tsv").exists()
+        assert any(line.startswith(f"pr-cost: repo view failed {kind}") for line in err.splitlines())
+        _assert_nothing_distinctive_printed(err)
 
 
 class TestResolvePinnedGhRepoHostMismatchAbort:
@@ -832,27 +736,19 @@ class TestResolvePinnedGhRepoHostMismatchAbort:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         """Distinct from a genuine identity mismatch (exit 2): a GH_HOST-
-        mismatch-shaped failure on `gh repo view` itself -- the new failure
-        kind this PR introduces at this call site -- aborts the whole run
-        (exit 1, since no row exists yet to degrade into) before ever
-        reaching the identity comparison, and without retrying (a local
-        shell-config mismatch doesn't self-resolve by waiting). Mirrors
-        TestResolvePinnedGhRepoRetryExhaustion's rate-limit-shaped case
-        above for this call site's other no-retry failure kind."""
+        mismatch-shaped failure on `gh repo view` itself aborts the whole run
+        (exit 1) before ever reaching the identity comparison, and without
+        retrying (a local shell-config mismatch doesn't self-resolve by
+        waiting)."""
         gh_repo = "gh-side-owner/gh-side-repo"
         corpus_repo = "git-side-owner/git-side-repo"
-        host_mismatch_stderr = (
-            "none of the git remotes configured for this repository correspond to the"
-            " GH_HOST environment variable. Try adding a matching remote or unsetting"
-            " the variable\n"
-        )
         call_log: list[list[str]] = []
         sleep_calls: list[float] = []
         monkeypatch.setattr(
             subprocess, "run",
             _fake_pr_cost_subprocess_run(
                 repo=corpus_repo, gh_repo_name_with_owner=gh_repo,
-                gh_repo_view_failure_stderr=host_mismatch_stderr, call_log=call_log,
+                gh_repo_view_failure_stderr=_HOST_MISMATCH_FAILURE_STDERR, call_log=call_log,
             ),
         )
         monkeypatch.setattr(time, "sleep", lambda s: sleep_calls.append(s))
@@ -868,7 +764,7 @@ class TestResolvePinnedGhRepoHostMismatchAbort:
         err = capsys.readouterr().err
         assert gh_repo not in err
         assert corpus_repo not in err
-        assert host_mismatch_stderr.strip() not in err  # gh's own raw stderr text is never surfaced
+        assert _HOST_MISMATCH_FAILURE_STDERR.strip() not in err  # gh's own raw stderr text is never surfaced
         assert not (tmp_path / "pr-cost-ledger.tsv").exists()
 
 
@@ -882,240 +778,214 @@ class TestGhHostQualifiedRepo:
 # Exact-output characterization of gh_cli.py: full gh argv, every stderr message site, and
 # empty/non-list stdout handling.
 # ---------------------------------------------------------------------------
-_MERGED_PR_LIST_FIELDS = "number,headRefName,additions,deletions,changedFiles,mergedAt,isCrossRepository"
-_AUTH_FAILURE_STDERR = "not logged into any GitHub hosts\n"
-_HOST_MISMATCH_FAILURE_STDERR = (
-    "none of the git remotes configured for this repository correspond to the"
-    " GH_HOST environment variable. Try adding a matching remote or unsetting"
-    " the variable\n"
-)
-
-
 def _gh_result(returncode: int = 0, stdout: str = "", stderr: str = ""):
     return type("R", (), {"returncode": returncode, "stdout": stdout, "stderr": stderr})()
 
 
-@pytest.fixture
-def recorded_sleeps(monkeypatch) -> list[float]:
-    """Replaces time.sleep so no test waits out a backoff, and returns the list of requested durations."""
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(time, "sleep", lambda seconds: sleep_calls.append(seconds))
-    return sleep_calls
+def _stub_lookup(monkeypatch, *prs: dict) -> list[list[str]]:
+    call_log: list[list[str]] = []
+
+    def fake_run(cmd, *a, **kw):
+        call_log.append(cmd)
+        return _answer_gh_lookup(cmd, list(prs))
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return call_log
 
 
-class TestGhDiscoveryArgv:
-    def test_merged_discovery_issues_exactly_this_gh_pr_list_argv(self, monkeypatch, recorded_sleeps):
-        call_log: list[list[str]] = []
-
-        def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(stdout="[]")
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        gh_cli._gh_discover_merged_prs("acme-corp.ghe.com", "owner/repo")
-
-        assert call_log == [[
-            "gh", "pr", "list", "--repo", "acme-corp.ghe.com/owner/repo", "--state", "merged",
-            "--limit", str(gh_cli._PR_COST_GH_PR_LIST_LIMIT), "--json", _MERGED_PR_LIST_FIELDS,
-        ]]
-        assert recorded_sleeps == []
-
-    def test_closed_discovery_issues_exactly_this_gh_pr_list_argv(self, monkeypatch, recorded_sleeps):
-        call_log: list[list[str]] = []
-
-        def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(stdout="[]")
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        gh_cli._gh_discover_closed_unmerged_pr_branches("acme-corp.ghe.com", "owner/repo")
-
-        assert call_log == [[
-            "gh", "pr", "list", "--repo", "acme-corp.ghe.com/owner/repo", "--state", "closed",
-            "--limit", str(gh_cli._PR_COST_GH_PR_LIST_LIMIT), "--json", "headRefName",
-        ]]
-        assert recorded_sleeps == []
+def _lookup_merged(branches: list[str], **overrides) -> list[dict]:
+    return gh_cli._gh_lookup_prs_by_branch("github.com", "owner/repo", branches, states=("MERGED",), **overrides)
 
 
-class TestGhDiscoveryStderrAndEmptyOutput:
-    """Exact stderr of each discovery helper's abort and unparseable-JSON paths, and what each returns for empty
-    or non-list stdout. The abort path prints the backoff helper's own message first, then the abort line."""
+class TestGhLookupBatches:
+    @pytest.mark.parametrize("name_count,request_sizes", [
+        (0, []),
+        (_LOOKUP_NAMES_PER_REQUEST, [_LOOKUP_NAMES_PER_REQUEST]),
+        (_LOOKUP_NAMES_PER_REQUEST + 1, [_LOOKUP_NAMES_PER_REQUEST, 1]),
+    ])
+    def test_sends_one_request_per_20_names_and_none_for_no_names(self, monkeypatch, name_count, request_sizes):
+        branches = [f"feature-{index}" for index in range(name_count)]
+        call_log = _stub_lookup(monkeypatch, *[_merged_pr(index + 1, branch) for index, branch in enumerate(branches)])
 
-    def test_merged_discovery_auth_failure_prints_backoff_then_abort_line_and_exits_1(
-        self, monkeypatch, capsys, recorded_sleeps,
-    ):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_AUTH_FAILURE_STDERR))
+        prs = _lookup_merged(branches)
 
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_merged_prs("github.com", "owner/repo")
+        assert [len(_branches_asked([cmd])) for cmd in call_log] == request_sizes
+        assert sorted(pr["number"] for pr in prs) == list(range(1, name_count + 1))
 
-        assert exc_info.value.code == 1
-        assert capsys.readouterr().err == (
-            "pr-cost: pr list failed (auth), not retrying (auth failures don't self-resolve)\n"
-            "pr-cost: gh pr list failed (degraded_auth) before any row could be captured\n"
+    def test_a_branch_name_travels_as_a_string_variable_and_never_in_the_query_text(self, monkeypatch):
+        branches = ["@file-like", "@-", "key=value", 'quo"te', "bra{ce}"]
+        call_log = _stub_lookup(monkeypatch, *[_merged_pr(index + 1, branch) for index, branch in enumerate(branches)])
+
+        prs = _lookup_merged(branches)
+
+        (cmd,) = call_log
+        query = _lookup_arguments(cmd)[1]["query"]
+        assert [branch for branch in branches if branch in query] == []
+        for position, branch in enumerate(branches):
+            assert cmd[cmd.index(f"b{position}={branch}") - 1] == "-f"
+        assert [pr["headRefName"] for pr in prs] == branches
+
+
+class TestGhLookupPaging:
+    def test_a_name_with_more_prs_than_a_page_is_asked_again_until_its_last_page(self, monkeypatch):
+        monkeypatch.setattr(gh_cli, "_GH_LOOKUP_PRS_PER_PAGE", 1)
+        call_log = _stub_lookup(
+            monkeypatch, _merged_pr(1, "long"), _merged_pr(2, "long"), _merged_pr(3, "long"), _merged_pr(4, "short"),
         )
-        assert recorded_sleeps == []
 
-    def test_closed_discovery_auth_failure_prints_backoff_then_abort_line_and_exits_1(
-        self, monkeypatch, capsys, recorded_sleeps,
-    ):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_AUTH_FAILURE_STDERR))
+        prs = _lookup_merged(["long", "short"])
 
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
+        assert sorted(pr["number"] for pr in prs) == [1, 2, 3, 4]
+        assert [_branches_asked([cmd]) for cmd in call_log] == [["long", "short"], ["long"], ["long"]]
 
-        assert exc_info.value.code == 1
-        assert capsys.readouterr().err == (
-            "pr-cost: pr list (closed) failed (auth), not retrying (auth failures don't self-resolve)\n"
-            "pr-cost: gh pr list (closed) failed (degraded_auth) before any row could be captured\n"
+    def test_two_names_in_one_request_each_follow_their_own_next_page(self, monkeypatch):
+        monkeypatch.setattr(gh_cli, "_GH_LOOKUP_PRS_PER_PAGE", 1)
+        call_log = _stub_lookup(
+            monkeypatch, _merged_pr(1, "first"), _merged_pr(2, "first"),
+            _merged_pr(3, "second"), _merged_pr(4, "second"), _merged_pr(5, "second"),
         )
-        assert recorded_sleeps == []
 
-    def test_merged_discovery_unparseable_json_prints_exact_message_and_exits_1(
-        self, monkeypatch, capsys, recorded_sleeps,
-    ):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="not json"))
+        prs = _lookup_merged(["first", "second"])
 
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_merged_prs("github.com", "owner/repo")
+        assert sorted(pr["number"] for pr in prs) == [1, 2, 3, 4, 5]
+        assert [_branches_asked([cmd]) for cmd in call_log] == [["first", "second"], ["first", "second"], ["second"]]
 
-        assert exc_info.value.code == 1
-        assert capsys.readouterr().err == "pr-cost: gh pr list returned unparseable JSON -- no row was captured\n"
+    def test_one_pr_per_name_takes_the_first_and_asks_for_no_next_page(self, monkeypatch):
+        call_log = _stub_lookup(monkeypatch, _merged_pr(1, "long"), _merged_pr(2, "long"))
 
-    def test_closed_discovery_unparseable_json_prints_exact_message_and_exits_1(
-        self, monkeypatch, capsys, recorded_sleeps,
-    ):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="not json"))
+        prs = _lookup_merged(["long"], one_per_branch=True)
 
-        with pytest.raises(SystemExit) as exc_info:
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
-        assert exc_info.value.code == 1
-        assert capsys.readouterr().err == "pr-cost: gh pr list (closed) returned unparseable JSON\n"
-
-    @pytest.mark.parametrize("empty_stdout", ["", None], ids=["empty_string", "none"])
-    def test_merged_discovery_empty_stdout_returns_empty_list(self, monkeypatch, recorded_sleeps, empty_stdout):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout=empty_stdout))
-
-        assert gh_cli._gh_discover_merged_prs("github.com", "owner/repo") == []
-
-    @pytest.mark.parametrize("empty_stdout", ["", None], ids=["empty_string", "none"])
-    def test_closed_discovery_empty_stdout_returns_empty_set(self, monkeypatch, recorded_sleeps, empty_stdout):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout=empty_stdout))
-
-        assert gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo") == set()
-
-    def test_merged_discovery_returns_a_dict_payload_unchanged(self, monkeypatch, recorded_sleeps):
-        """No shape check: a dict payload reaches the caller as-is."""
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout='{"message": "unexpected"}'))
-
-        assert gh_cli._gh_discover_merged_prs("github.com", "owner/repo") == {"message": "unexpected"}
-
-    def test_merged_discovery_returns_a_null_payload_as_none(self, monkeypatch, recorded_sleeps):
-        """No shape check: a null payload reaches the caller as-is."""
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="null"))
-
-        assert gh_cli._gh_discover_merged_prs("github.com", "owner/repo") is None
-
-    # Real `gh --json` never emits a non-list payload. These three tests guard that the closed helper does no
-    # shape check, so the exception types below are incidental. Flip them deliberately if a shape check is added.
-    def test_closed_discovery_empty_dict_payload_returns_empty_set(self, monkeypatch, recorded_sleeps):
-        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="{}"))
-
-        assert gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo") == set()
-
-    def test_closed_discovery_non_empty_dict_payload_raises_attribute_error(self, monkeypatch, capsys, recorded_sleeps):
-        call_log: list[list[str]] = []
-
-        def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(stdout='{"headRefName": "x"}')
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-
-        with pytest.raises(AttributeError):
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
+        assert [pr["number"] for pr in prs] == [1]
         assert len(call_log) == 1
-        assert capsys.readouterr().err == ""
-
-    def test_closed_discovery_null_payload_raises_type_error(self, monkeypatch, capsys, recorded_sleeps):
-        call_log: list[list[str]] = []
-
-        def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(stdout="null")
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-
-        with pytest.raises(TypeError):
-            gh_cli._gh_discover_closed_unmerged_pr_branches("github.com", "owner/repo")
-
-        assert len(call_log) == 1
-        assert capsys.readouterr().err == ""
 
 
-_DISCOVERY_HELPER_CASES = [
-    pytest.param("_gh_discover_merged_prs", "pr list", "gh pr list", id="merged"),
-    pytest.param("_gh_discover_closed_unmerged_pr_branches", "pr list (closed)", "gh pr list (closed)", id="closed"),
+def _look_up_by_branch() -> list[dict]:
+    return gh_cli._gh_lookup_prs_by_branch(
+        _DISTINCTIVE_HOST, _DISTINCTIVE_REPO, [_DISTINCTIVE_BRANCH, "other-branch"], states=("MERGED",),
+        command_name="some-command",
+    )
+
+
+_LOOKED_UP_PR_NUMBER = 5
+
+
+def _look_up_by_number() -> str:
+    return gh_cli._gh_lookup_pr_head_branch(
+        _DISTINCTIVE_HOST, _DISTINCTIVE_REPO, _LOOKED_UP_PR_NUMBER, command_name="some-command",
+    )
+
+
+_COMPLETE_BRANCH_ANSWER = {"nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}
+_COMPLETE_BY_BRANCH = {"b0": _COMPLETE_BRANCH_ANSWER, "b1": _COMPLETE_BRANCH_ANSWER}
+_COMPLETE_BY_NUMBER = {"pullRequest": {"headRefName": "some-head"}}
+
+
+def _reply(repository: dict | None, **extra) -> str:
+    return json.dumps({"data": {"repository": repository}, **extra})
+
+
+def _unusable_reply_cases(look_up, complete: dict, shape: str) -> list:
+    cases = [
+        ("empty-output", "", "printed nothing"),
+        ("not-json", "not json", "printed text that is not JSON"),
+        ("null", "null", "returned no answer"),
+        ("errors-beside-a-complete-answer", _reply(complete, errors=[{}]), "returned a reply with errors"),
+        ("no-repository", _reply(None), "returned no answer"),
+    ]
+    return [pytest.param(look_up, stdout, problem, id=f"{shape}-{case}") for case, stdout, problem in cases]
+
+
+_UNUSABLE_LOOKUP_REPLIES = [
+    *_unusable_reply_cases(_look_up_by_branch, _COMPLETE_BY_BRANCH, "by-branch"),
+    *_unusable_reply_cases(_look_up_by_number, _COMPLETE_BY_NUMBER, "by-number"),
+    *[
+        pytest.param(look_up, _reply(repository), "returned an incomplete answer", id=case)
+        for case, look_up, repository in (
+            ("one-name-missing", _look_up_by_branch, {"b0": _COMPLETE_BRANCH_ANSWER}),
+            ("one-name-null", _look_up_by_branch, {**_COMPLETE_BY_BRANCH, "b1": None}),
+            ("null-pr-in-a-name", _look_up_by_branch, {
+                **_COMPLETE_BY_BRANCH, "b1": {**_COMPLETE_BRANCH_ANSWER, "nodes": [None]},
+            }),
+            ("number-missing", _look_up_by_number, {}),
+            ("number-null", _look_up_by_number, {"pullRequest": None}),
+        )
+    ],
 ]
 
 
-class TestGhDiscoveryBackoffWiring:
-    """Each discovery helper hands the shared backoff its own label and default budget, and aborts with the
-    backoff's final status in the abort line."""
-
-    @pytest.mark.parametrize("helper_name,retry_label,abort_label", _DISCOVERY_HELPER_CASES)
-    def test_rate_limit_exhaustion_retries_four_times_then_aborts_with_degraded_rate_limit(
-        self, monkeypatch, capsys, recorded_sleeps, helper_name, retry_label, abort_label,
+class TestGhLookupUnusableReply:
+    @pytest.mark.parametrize("look_up,stdout,problem", _UNUSABLE_LOOKUP_REPLIES)
+    def test_a_reply_at_exit_0_that_is_not_a_complete_answer_exits_1_under_the_commands_name(
+        self, monkeypatch, capsys, look_up, stdout, problem,
     ):
-        call_log: list[list[str]] = []
+        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout=stdout))
+
+        with pytest.raises(SystemExit) as exc_info:
+            look_up()
+
+        assert exc_info.value.code == 1
+        err = capsys.readouterr().err
+        assert err.splitlines() == [f"some-command: gh api graphql {problem} -- the run stopped"]
+        _assert_nothing_distinctive_printed(err)
+
+
+class TestGhLookupFailedCall:
+    @pytest.mark.parametrize(
+        "look_up,pr_number", [(_look_up_by_branch, None), (_look_up_by_number, _LOOKED_UP_PR_NUMBER)],
+        ids=["by-branch", "by-number"],
+    )
+    @pytest.mark.parametrize("stderr,kind", _TRANSIENT_GH_FAILURES)
+    def test_is_tried_once_for_30_seconds_and_exits_1_with_its_kind(
+        self, monkeypatch, capsys, recorded_sleeps, look_up, pr_number, stderr, kind,
+    ):
+        lookup_kwargs: list[dict] = []
 
         def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n")
+            lookup_kwargs.append(kw)
+            return _failed_gh_call(cmd, stderr, kw)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
 
         with pytest.raises(SystemExit) as exc_info:
-            getattr(gh_cli, helper_name)("github.com", "owner/repo")
+            look_up()
 
         assert exc_info.value.code == 1
-        assert len(call_log) == 5
-        assert recorded_sleeps == [60.0, 120.0, 240.0, 480.0]
-        assert capsys.readouterr().err == (
-            f"pr-cost: {retry_label} failed (rate_limit), retrying in 60s (attempt 1)...\n"
-            f"pr-cost: {retry_label} failed (rate_limit), retrying in 120s (attempt 2)...\n"
-            f"pr-cost: {retry_label} failed (rate_limit), retrying in 240s (attempt 3)...\n"
-            f"pr-cost: {retry_label} failed (rate_limit), retrying in 480s (attempt 4)...\n"
-            f"pr-cost: {retry_label} failed (rate_limit), giving up after 5 attempt(s)\n"
-            f"pr-cost: {abort_label} failed (degraded_rate_limit) before any row could be captured\n"
-        )
-
-    @pytest.mark.parametrize("helper_name,retry_label,abort_label", _DISCOVERY_HELPER_CASES)
-    def test_host_mismatch_failure_aborts_with_degraded_host_mismatch_without_retrying(
-        self, monkeypatch, capsys, recorded_sleeps, helper_name, retry_label, abort_label,
-    ):
-        call_log: list[list[str]] = []
-
-        def fake_run(cmd, *a, **kw):
-            call_log.append(cmd)
-            return _gh_result(1, stderr=_HOST_MISMATCH_FAILURE_STDERR)
-
-        monkeypatch.setattr(subprocess, "run", fake_run)
-
-        with pytest.raises(SystemExit) as exc_info:
-            getattr(gh_cli, helper_name)("github.com", "owner/repo")
-
-        assert exc_info.value.code == 1
-        assert len(call_log) == 1
+        assert [kw["timeout"] for kw in lookup_kwargs] == [_ONE_TRY_TIMEOUT_S]
         assert recorded_sleeps == []
-        assert capsys.readouterr().err == (
-            f"pr-cost: {retry_label} failed (host_mismatch), not retrying -- gh's ambient GH_HOST"
-            " environment variable does not match this repo's own git remote host;"
-            " unset GH_HOST or point it at the correct host\n"
-            f"pr-cost: {abort_label} failed (degraded_host_mismatch) before any row could be captured\n"
-        )
+        err = capsys.readouterr().err
+        line_start = _lookup_failure_line_start("some-command", kind, pr_number=pr_number)
+        assert any(line.startswith(line_start) for line in err.splitlines())
+        assert _lookup_stopped_line("some-command") in err.splitlines()
+        _assert_nothing_distinctive_printed(err)
+
+    @pytest.mark.parametrize("failing_call,branch_count,page_size,failure", [
+        pytest.param(1, _LOOKUP_NAMES_PER_REQUEST + 1, 100, "failed-call", id="first-of-two-batches"),
+        pytest.param(2, _LOOKUP_NAMES_PER_REQUEST + 1, 100, "failed-call", id="second-batch-fails"),
+        pytest.param(2, _LOOKUP_NAMES_PER_REQUEST + 1, 100, "empty-reply", id="second-batch-empty"),
+        pytest.param(2, 1, 1, "failed-call", id="second-page-fails"),
+        pytest.param(2, 1, 1, "empty-reply", id="second-page-empty"),
+    ])
+    def test_a_request_that_fails_stops_the_lookup_with_exit_1_and_sends_no_later_request(
+        self, monkeypatch, recorded_sleeps, failing_call, branch_count, page_size, failure,
+    ):
+        monkeypatch.setattr(gh_cli, "_GH_LOOKUP_PRS_PER_PAGE", page_size)
+        branches = [f"feature-{index}" for index in range(branch_count)]
+        prs = [_merged_pr(1, "feature-0"), _merged_pr(2, "feature-0")]
+        call_log: list[list[str]] = []
+
+        def fake_run(cmd, *a, **kw):
+            call_log.append(cmd)
+            if len(call_log) != failing_call:
+                return _answer_gh_lookup(cmd, prs)
+            return _gh_result() if failure == "empty-reply" else _failed_gh_call(cmd, "connection reset\n", kw)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            _lookup_merged(branches)
+
+        assert exc_info.value.code == 1
+        assert len(call_log) == failing_call
 
 
 class TestGhCallWithBackoffStderrMessages:
@@ -1136,7 +1006,7 @@ class TestGhCallWithBackoffStderrMessages:
         gh_cli._gh_call_with_backoff(["gh", "repo", "view"], label="repo view")
 
         assert capsys.readouterr().err == (
-            "pr-cost: repo view failed (auth), not retrying (auth failures don't self-resolve)\n"
+            f"pr-cost: repo view failed {_AUTH_KIND}, not retrying (auth failures don't self-resolve)\n"
         )
 
     def test_host_mismatch_failure_prints_actionable_message(self, monkeypatch, capsys, recorded_sleeps):
@@ -1147,24 +1017,24 @@ class TestGhCallWithBackoffStderrMessages:
         gh_cli._gh_call_with_backoff(["gh", "repo", "view"], label="repo view")
 
         assert capsys.readouterr().err == (
-            "pr-cost: repo view failed (host_mismatch), not retrying -- gh's ambient GH_HOST"
+            f"pr-cost: repo view failed {_HOST_MISMATCH_KIND}, not retrying -- gh's ambient GH_HOST"
             " environment variable does not match this repo's own git remote host;"
             " unset GH_HOST or point it at the correct host\n"
         )
 
     def test_rate_limit_exhaustion_prints_each_retry_line_then_giving_up(self, monkeypatch, capsys, recorded_sleeps):
         monkeypatch.setattr(
-            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n"),
+            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_RATE_LIMIT_FAILURE_STDERR),
         )
 
         gh_cli._gh_call_with_backoff(["gh", "pr", "view", "1"], label="pr view 1")
 
         assert capsys.readouterr().err == (
-            "pr-cost: pr view 1 failed (rate_limit), retrying in 60s (attempt 1)...\n"
-            "pr-cost: pr view 1 failed (rate_limit), retrying in 120s (attempt 2)...\n"
-            "pr-cost: pr view 1 failed (rate_limit), retrying in 240s (attempt 3)...\n"
-            "pr-cost: pr view 1 failed (rate_limit), retrying in 480s (attempt 4)...\n"
-            "pr-cost: pr view 1 failed (rate_limit), giving up after 5 attempt(s)\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 60s (attempt 1)...\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 120s (attempt 2)...\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 240s (attempt 3)...\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 480s (attempt 4)...\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, giving up after 5 attempt(s)\n"
         )
         assert recorded_sleeps == [60.0, 120.0, 240.0, 480.0]
 
@@ -1177,11 +1047,11 @@ class TestGhCallWithBackoffStderrMessages:
         gh_cli._gh_call_with_backoff(["gh", "pr", "view", "1"], label="pr view 1")
 
         assert capsys.readouterr().err == (
-            "pr-cost: pr view 1 failed (network), retrying in 60s (attempt 1)...\n"
-            "pr-cost: pr view 1 failed (network), retrying in 120s (attempt 2)...\n"
-            "pr-cost: pr view 1 failed (network), retrying in 240s (attempt 3)...\n"
-            "pr-cost: pr view 1 failed (network), retrying in 480s (attempt 4)...\n"
-            "pr-cost: pr view 1 failed (network), giving up after 5 attempt(s)\n"
+            f"pr-cost: pr view 1 failed {_NETWORK_KIND}, retrying in 60s (attempt 1)...\n"
+            f"pr-cost: pr view 1 failed {_NETWORK_KIND}, retrying in 120s (attempt 2)...\n"
+            f"pr-cost: pr view 1 failed {_NETWORK_KIND}, retrying in 240s (attempt 3)...\n"
+            f"pr-cost: pr view 1 failed {_NETWORK_KIND}, retrying in 480s (attempt 4)...\n"
+            f"pr-cost: pr view 1 failed {_NETWORK_KIND}, giving up after 5 attempt(s)\n"
         )
 
     def test_retry_after_hint_replaces_the_backoff_duration_in_the_retry_line(self, monkeypatch, capsys, recorded_sleeps):
@@ -1192,7 +1062,7 @@ class TestGhCallWithBackoffStderrMessages:
 
         assert degraded == ""
         assert proc.stdout == "ok"
-        assert capsys.readouterr().err == "pr-cost: pr view 1 failed (rate_limit), retrying in 7s (attempt 1)...\n"
+        assert capsys.readouterr().err == f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 7s (attempt 1)...\n"
         assert recorded_sleeps == [7.0]
 
     def test_elapsed_budget_exhaustion_prints_capped_retry_line_then_giving_up_after_two_attempts(
@@ -1206,8 +1076,8 @@ class TestGhCallWithBackoffStderrMessages:
         gh_cli._gh_call_with_backoff(["gh", "pr", "view", "1"], label="pr view 1")
 
         assert capsys.readouterr().err == (
-            "pr-cost: pr view 1 failed (rate_limit), retrying in 900s (attempt 1)...\n"
-            "pr-cost: pr view 1 failed (rate_limit), giving up after 2 attempt(s)\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, retrying in 900s (attempt 1)...\n"
+            f"pr-cost: pr view 1 failed {_RATE_LIMIT_KIND}, giving up after 2 attempt(s)\n"
         )
 
 
@@ -1309,7 +1179,7 @@ class TestGhCallWithBackoffMaxAttempts:
 
         def fake_run(cmd, *a, **kw):
             call_log.append(cmd)
-            return _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n")
+            return _gh_result(1, stderr=_RATE_LIMIT_FAILURE_STDERR)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
 
@@ -1319,7 +1189,7 @@ class TestGhCallWithBackoffMaxAttempts:
         assert degraded == pr_cost_ledger._PR_COST_STATUS_DEGRADED_RATE_LIMIT
         assert len(call_log) == 1
         assert recorded_sleeps == []
-        assert capsys.readouterr().err == "pr-cost: pr list failed (rate_limit), giving up after 1 attempt(s)\n"
+        assert capsys.readouterr().err == f"pr-cost: pr list failed {_RATE_LIMIT_KIND}, giving up after 1 attempt(s)\n"
 
     def test_max_attempts_three_retries_twice_then_gives_up(self, monkeypatch, capsys, recorded_sleeps):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr="connection reset\n"))
@@ -1327,7 +1197,9 @@ class TestGhCallWithBackoffMaxAttempts:
         gh_cli._gh_call_with_backoff(["gh", "pr", "list"], label="pr list", max_attempts=3)
 
         assert recorded_sleeps == [60.0, 120.0]
-        assert capsys.readouterr().err.splitlines()[-1] == "pr-cost: pr list failed (network), giving up after 3 attempt(s)"
+        assert capsys.readouterr().err.splitlines()[-1] == (
+            f"pr-cost: pr list failed {_NETWORK_KIND}, giving up after 3 attempt(s)"
+        )
 
     @pytest.mark.parametrize("max_attempts", [0, -1])
     def test_max_attempts_below_one_raises_before_any_call(self, monkeypatch, recorded_sleeps, max_attempts):
@@ -1394,8 +1266,6 @@ class TestGhCallWithBackoffTimeout:
 
 
 class TestGhCallWithBackoffEnvironment:
-    """`env` reaches the gh child verbatim; None passes no environment, so the child inherits this process's."""
-
     def test_env_argument_reaches_subprocess_run(self, monkeypatch):
         recorded_kwargs: list[dict] = []
 
@@ -1410,7 +1280,7 @@ class TestGhCallWithBackoffEnvironment:
 
         assert [kw["env"] for kw in recorded_kwargs] == [child_environment]
 
-    def test_default_passes_no_environment_so_the_child_inherits(self, monkeypatch):
+    def test_the_callers_environment_loses_exactly_the_two_color_variables(self, monkeypatch):
         recorded_kwargs: list[dict] = []
 
         def fake_run(cmd, *a, **kw):
@@ -1418,10 +1288,27 @@ class TestGhCallWithBackoffEnvironment:
             return _gh_result()
 
         monkeypatch.setattr(subprocess, "run", fake_run)
+        child_environment = {"PATH": "/usr/bin", "GH_TOKEN": "kept", **_COLOR_FORCING_ENVIRONMENT}
+
+        gh_cli._gh_call_with_backoff(["gh", "pr", "list"], label="pr list", env=child_environment)
+
+        assert [kw["env"] for kw in recorded_kwargs] == [{"PATH": "/usr/bin", "GH_TOKEN": "kept"}]
+
+    def test_with_no_environment_the_child_gets_this_processs_own_without_the_two_color_variables(
+        self, monkeypatch,
+    ):
+        recorded_kwargs: list[dict] = []
+
+        def fake_run(cmd, *a, **kw):
+            recorded_kwargs.append(kw)
+            return _gh_result()
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        expected_environment = _force_gh_color_in_synthetic_environment(monkeypatch)
 
         gh_cli._gh_call_with_backoff(["gh", "pr", "list"], label="pr list")
 
-        assert [kw["env"] for kw in recorded_kwargs] == [None]
+        assert [kw["env"] for kw in recorded_kwargs] == [expected_environment]
 
     def test_environment_without_gh_tokens_drops_exactly_the_four_token_variables(self, monkeypatch):
         for name in gh_cli._GH_TOKEN_ENV_VARS:
@@ -1445,7 +1332,7 @@ class TestGhCallWithBackoffCommandName:
         gh_cli._gh_call_with_backoff(["gh", "pr", "list"], label="pr list", command_name="period-cost")
 
         assert capsys.readouterr().err == (
-            "period-cost: pr list failed (auth), not retrying (auth failures don't self-resolve)\n"
+            f"period-cost: pr list failed {_AUTH_KIND}, not retrying (auth failures don't self-resolve)\n"
         )
 
     def test_host_mismatch_message_uses_command_name(self, monkeypatch, capsys, recorded_sleeps):
@@ -1456,14 +1343,14 @@ class TestGhCallWithBackoffCommandName:
         gh_cli._gh_call_with_backoff(["gh", "pr", "list"], label="pr list", command_name="period-cost")
 
         assert capsys.readouterr().err == (
-            "period-cost: pr list failed (host_mismatch), not retrying -- gh's ambient GH_HOST"
+            f"period-cost: pr list failed {_HOST_MISMATCH_KIND}, not retrying -- gh's ambient GH_HOST"
             " environment variable does not match this repo's own git remote host;"
             " unset GH_HOST or point it at the correct host\n"
         )
 
     def test_retry_and_giving_up_messages_use_command_name(self, monkeypatch, capsys, recorded_sleeps):
         monkeypatch.setattr(
-            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n"),
+            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_RATE_LIMIT_FAILURE_STDERR),
         )
 
         gh_cli._gh_call_with_backoff(
@@ -1471,8 +1358,8 @@ class TestGhCallWithBackoffCommandName:
         )
 
         assert capsys.readouterr().err == (
-            "period-cost: pr list failed (rate_limit), retrying in 60s (attempt 1)...\n"
-            "period-cost: pr list failed (rate_limit), giving up after 2 attempt(s)\n"
+            f"period-cost: pr list failed {_RATE_LIMIT_KIND}, retrying in 60s (attempt 1)...\n"
+            f"period-cost: pr list failed {_RATE_LIMIT_KIND}, giving up after 2 attempt(s)\n"
         )
 
 
@@ -1528,8 +1415,13 @@ class TestGhPrList:
         assert capsys.readouterr().err == ""
 
     @pytest.mark.parametrize("empty_stdout", ["", None], ids=["empty_string", "none"])
-    def test_empty_stdout_returns_empty_list_and_empty_status(self, monkeypatch, recorded_sleeps, empty_stdout):
+    def test_empty_stdout_returns_the_unparseable_status(self, monkeypatch, recorded_sleeps, empty_stdout):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout=empty_stdout))
+
+        assert _gh_pr_list_all() == (None, gh_cli._GH_PR_LIST_UNPARSEABLE)
+
+    def test_an_empty_array_reads_as_no_prs(self, monkeypatch, recorded_sleeps):
+        monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="[]"))
 
         assert _gh_pr_list_all() == ([], "")
 
@@ -1555,7 +1447,7 @@ class TestGhPrList:
 
         assert _gh_pr_list_all() == (None, gh_cli._GH_CALL_DEGRADED_AUTH)
         assert capsys.readouterr().err == (
-            "pr-cost: pr list failed (auth), not retrying (auth failures don't self-resolve)\n"
+            f"pr-cost: pr list failed {_AUTH_KIND}, not retrying (auth failures don't self-resolve)\n"
         )
 
     def test_max_attempts_one_makes_exactly_one_call_and_never_sleeps(self, monkeypatch, recorded_sleeps):
@@ -1563,7 +1455,7 @@ class TestGhPrList:
 
         def fake_run(cmd, *a, **kw):
             call_log.append(cmd)
-            return _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n")
+            return _gh_result(1, stderr=_RATE_LIMIT_FAILURE_STDERR)
 
         monkeypatch.setattr(subprocess, "run", fake_run)
 
@@ -1602,14 +1494,14 @@ class TestGhPrList:
 
     def test_command_name_prefixes_the_backoff_messages(self, monkeypatch, capsys, recorded_sleeps):
         monkeypatch.setattr(
-            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr="API rate limit exceeded (HTTP 403)\n"),
+            subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_RATE_LIMIT_FAILURE_STDERR),
         )
 
         _gh_pr_list_all(command_name="period-cost", max_attempts=2)
 
         assert capsys.readouterr().err == (
-            "period-cost: pr list failed (rate_limit), retrying in 60s (attempt 1)...\n"
-            "period-cost: pr list failed (rate_limit), giving up after 2 attempt(s)\n"
+            f"period-cost: pr list failed {_RATE_LIMIT_KIND}, retrying in 60s (attempt 1)...\n"
+            f"period-cost: pr list failed {_RATE_LIMIT_KIND}, giving up after 2 attempt(s)\n"
         )
 
 
