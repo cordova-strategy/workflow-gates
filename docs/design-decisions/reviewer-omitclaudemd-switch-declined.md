@@ -12,6 +12,7 @@ The goal was to stop loading the `# Main session` half of the file, which only t
 
 - Each of the ten agents sets `omitClaudeMd: true`, preloads an `agent-core` skill through `skills:`, and carries a startup section that tells it to read the project's instruction files.
 - `agent-core` is a copy of everything above `# Main session`, kept identical by a test.
+- A change to the review bench's allowed frontmatter keys.
 - A check run by `/ready-for-review` step 4 reports a reviewer transcript that holds no `agent-core` body.
 - A pre-build estimate put the change at about 1,000 lines.
 - The copy would have sat within a couple hundred characters of the 19,000-character skill cap (`claude/.claude/hooks/check-skill-length.sh`).
@@ -34,7 +35,7 @@ The probes showed the mechanism is workable:
    - A probe found that a `skills:` entry naming a missing skill is skipped with no error. That covers the missing case only. A disabled skill, a project setting that turns the skill off, and an open session across a `git pull` were never verified.
    - One probe ran on Claude Code 2.1.330 with the auto-compaction threshold lowered to 10% of the window. In that probe, a subagent's own compaction dropped a skill preloaded through `skills:`, and nothing re-injected it. No run at the default threshold was made.
    - The `ready-for-review` check catches a persistent loss, such as a missing skill, only at step 4, after the reviews it audits. It cannot catch a one-off compaction.
-3. **The machinery outweighs the saving.** Ten agent files, a new skill, a sync test, a change to the review bench's allowed frontmatter keys, a startup section in each agent and the step 4 check, all for a saving the engineer judged not worth it. In their words, "this now seems like it's not worth it at all".
+3. **Not worth it.** In the engineer's words, "this now seems like it's not worth it at all".
 
 ## What was not pursued
 
