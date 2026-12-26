@@ -1277,8 +1277,6 @@ Detail of the `PRICING INTEGRITY` narrowing, the spawn-side re-read and the othe
 - In that mode the `PRICING INTEGRITY` banner narrows on both canary sides: usage drift, and spawns with no subagent turn. The usage-drift side reads only the sessions `cost` parses, so a usage-drift warning in a parsed session still raises the banner. The spawn side can stay silent when the parsed sessions hold no spawn, even if a skipped session holds spawns with no subagent turn.
 - The spawn-without-subagent-turn re-read runs when the parsed sessions hold spawns but no subagent turn. It drops the spawn-side `WARNING` and banner trigger if any admitted session holds a subagent turn.
 - That re-read parses the admitted sessions again, skipped ones included, up to the first one that holds a subagent turn.
-- The re-read's sidechain test counts raw sidechain records, not deduped turns.
-- A malformed record in a session these four commands skip, such as a line that is not a JSON object, does not abort them. A line whose parse raises an error other than a JSON or UTF-8 decode error, in a skipped session the re-read reaches, still aborts the run.
 - `cost` and `cost-counts` print their non-contiguous-merge NOTICE and usage-drift WARNING lines only for the sessions they parse.
 - The skip test applies to archived sessions too, and opens the newest generation of the archived copy. A live session the test skips therefore never lets its archived copy through unfiltered.
 
@@ -1810,7 +1808,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 ## cost-ledger
 
-**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/cost-ledger.md` by default, overridable via `COST_LEDGER_PATH`) of this repo's own weekly cost/efficiency figures — the retention `cost-trend` can't provide on its own, since Claude Code deletes the transcripts `cost-trend` re-derives every week from. See `docs/cost-ledger.md` for the row schema and `.claude/plans/cost-trend-ledger.md` for the full design rationale.
+**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/cost-ledger.md` by default, overridable via `COST_LEDGER_PATH`) of weekly cost/efficiency figures — the retention `cost-trend` can't provide on its own, since Claude Code deletes the transcripts `cost-trend` re-derives every week from. See `docs/cost-ledger.md` for the row schema and `.claude/plans/cost-trend-ledger.md` for the full design rationale.
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above)
@@ -1830,7 +1828,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 ## pr-cost
 
-**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of this repo's own per-PR AI-tooling dollar cost, joined against GitHub PR size, rework, and review-surface data via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
+**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of per-PR AI-tooling dollar cost, joined against GitHub PR size, rework, and review-surface data via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above). With neither flag the run reads this checkout's repo scope. An explicit `--projects` glob, `*` included, makes `--record` write `capture_scope=glob`. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
