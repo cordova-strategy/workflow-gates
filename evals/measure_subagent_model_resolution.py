@@ -46,7 +46,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -723,7 +723,7 @@ def _read_stderr_tail(stderr_file) -> str:
 
 def _run_claude_to_completion(
     cmd: list[str], cwd: Path, timeout_s: int, *, outcome: LaunchOutcome | None = None,
-    stdin: int | IO[bytes] = subprocess.DEVNULL,
+    stdin: int | IO[bytes] = subprocess.DEVNULL, env: Mapping[str, str] | None = None,
 ) -> tuple[list[bytes], bool]:
     """Run cmd to completion (or timeout_s), returning (raw stdout lines,
     timed_out).
@@ -746,11 +746,15 @@ def _run_claude_to_completion(
     stdin must be subprocess.DEVNULL or a readable file positioned at its
     start. Nothing here writes to or closes a pipe, so a child reading a PIPE
     stdin waits out timeout_s.
+
+    A given env is the child's whole environment: nothing is added to it or
+    stripped from it.
     """
     if _launches_aborted.is_set():
         raise LaunchAbortedError("launch aborted before spawning")
-    env = environment_without_git_local_vars()
-    env.pop("CLAUDECODE", None)
+    if env is None:
+        env = environment_without_git_local_vars()
+        env.pop("CLAUDECODE", None)
     buf = b""
     all_lines: list[bytes] = []
     timed_out = False

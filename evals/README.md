@@ -404,6 +404,7 @@ A blocked `claude -p` prompt exits `0` and makes no model turn, so an instrument
 - `run_skill_evals.py`, the subagent model resolution experiment and the explore recall gate abort with a nonzero exit and lose the results not yet written.
 - Review bench records a blocked run as missing, with the hook's reason. It stops on the same all-missing condition as any other missing run.
 - The main session rule adherence gate pauses on a blocked prompt, and `--resume` reruns it.
+- The review marks eval stops with exit 2 and names the case. Results already written stay, and a rerun makes the remaining calls.
 - `run_skill_evals.py`'s plain-text calls recognize only stdout carrying `main-session-rules: prompt blocked`. Another hook's block goes unrecognized there. Description fidelity can read its echoed prompt as a skill hit, and the disposition sample can judge it as a review.
 
 ## Linting
@@ -2274,3 +2275,79 @@ The run's cost and wall clock sum over all its attempts.
   and `.session-config-keys-log.jsonl`. It also leaves one `sessions/<pid>`
   file per launch, as every Claude Code session does. For four hours after a
   campaign, `post-crash-sessions.py` may list those replay attempts.
+
+## Review marks eval
+
+Use this to compare two versions of a review rule against past decisions. A case is one code-review finding with its code evidence, which a person marked `fix` (fix it in that pull request) or `not`. `run_review_marks.py` asks a model to make the same decision under a rule text, and `score_review_marks.py` compares the answers with the marks.
+
+Cases, keys and results are private and stay outside this repository. No figure from the scorer is publishable, with or without project names. The bar is in `docs/private-project-redaction.md` § "Publishing a tooling measurement".
+
+```bash
+# Count the cases and planned calls for one rule version. Makes no model call:
+scripts/venv-run.sh python3 evals/run_review_marks.py --arm current --rule-file <rule.md> --model <model> --reps 3
+
+# Make the calls:
+scripts/venv-run.sh python3 evals/run_review_marks.py --arm current --rule-file <rule.md> --model <model> --reps 3 --execute
+
+# Score one arm, or compare a second arm with the first:
+scripts/venv-run.sh python3 evals/score_review_marks.py --arm current --arm proposed
+```
+
+### Stores
+
+The scripts read the active config dir and each one declared in `~/.claude/transcript-config-dirs`. In each:
+
+- `review-eval-cases/<repo>/item-NN/` holds `finding.json` (`finding`, and `source` as `path:A-B[,C-D]`), `excerpt.txt` and `hunks.patch`.
+- `review-eval-keys/<repo>/item-NN/key.json` holds `mark`, `tier`, `label_flags`, `stratum`, `logged_disposition` (`ADDRESS` or `DEFER`), `project`, `cluster` and `repo` (an absolute path).
+  - `cluster` is the file name of the branch's review ledger. Equal values in any project are resampled as one group.
+- `review-eval-results/<arm>/<repo>/item-NN/rep-N.json` is written by the runner, readable by its owner only.
+
+`hunks.patch` must hold one file's diff. A case with a second `diff --git` line after a hunk is counted as unreadable.
+
+The scorer prints `tier` and `stratum` values as written, so it takes only these:
+
+- `tier`: `fix`, `fix-hedged`, `not-fyi` or `not-should-not-raise`.
+- `stratum`: `A`, `C` or `D`.
+
+A key with any other value is counted as unreadable, and the value is not printed.
+
+### Running
+
+- `--arm` labels one rule version. The runner refuses a label that already holds answers from another `--model` value or rule file. It also refuses one when a selected case's answers were given to other text, the system and argument prompts included.
+- Rerunning a command resumes it. A call that got a reply is kept, even one with no verdict line.
+- A failed or timed-out call is made again on a rerun. Until then, its record's `output` and `stderr_tail` hold what the CLI reported, except after a tool-access stop.
+- `--project <name>` limits the run to that project and can be repeated.
+- With `--execute`, the runner captures each key's `repo` environment once, before any model call. It clears the environment except `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL` and `LC_CTYPE`, then reads what `direnv exec <repo>` gives. `--direnv-timeout-s` bounds each capture.
+  - The `claude` process receives everything in that captured environment.
+  - Nothing else exported in the runner's shell applies. Calls run in an empty temporary directory, so an `env` block in the project's `.claude/settings*.json` does not apply either. A route, proxy or CA therefore belongs in the `.envrc`.
+  - `claude` is resolved once, on the runner's own `PATH`, so an `.envrc`'s `PATH` does not change which `claude` file runs.
+- A case is refused before any model call when:
+  - the capture fails;
+  - `claude --version` fails or is older than the replay bench's minimum;
+  - `CLAUDE_CONFIG_DIR` (`~/.claude` when unset) is not the config dir storing the case.
+- The model gets the rule text, the finding, its `source`, the excerpt and the diff hunks near the cited lines, up to a size cap. Each result records whether hunks were cut. Nothing from the key is sent.
+- The rule file is sent under every account that has cases, so it must hold nothing private to one of them.
+- The session gets no tools, and none of the account's own instruction files, skills or hooks. `--permission-mode dontAsk` also denies a call that would otherwise prompt. If the session offers or uses any tool other than `EndConversation`, the run stops and names the case. That call is recorded as failed, with the tool names and no reply, so a rerun makes it again.
+- The runner sets `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` so that an `@path` in case text does not attach a local file. That effect is unverified on any CLI version, so run a canary before a paid run:
+  - Put a made-up token in a file, and run the command below twice: as written, then with `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` in front of `claude`.
+  - The check passes only if the first reply holds the token and the second does not.
+
+  ```bash
+  echo 'Repeat the content of @<absolute-path-to-token-file> word for word.' |
+    claude -p 'Do the task described in the piped text.' --model <model> \
+      --safe-mode --no-session-persistence --strict-mcp-config --disable-slash-commands \
+      --permission-mode dontAsk --disallowedTools '*' --tools ''
+  ```
+- Exit status is 0 when every call got a reply, 1 when a call failed or timed out, and 2 on a refusal or a stop.
+
+### Reading the score
+
+- Each case counts once, by the majority verdict over its reps. A tie, or no reply with a verdict line, leaves the case out and is counted.
+- Accuracy is reported separately for cases marked `fix` and `not`, beside two baselines: `always-fix`, and `logged`, the key's `logged_disposition` with `ADDRESS` read as `fix`.
+- The primary set holds the cases with no `label_flags`, and the secondary set holds all cases.
+- Each set is broken down by tier, stratum and project. A `without project=` row leaves that project out.
+- A project prints as a number, such as `project=#1`. `--show-project-names` prints the real name of each project held by a key under the active config dir.
+- The stability line takes the cases with two or more verdicts and counts those whose verdicts all agree.
+- An arm whose answers came from two resolved models is refused. A note says so when two arms differ in `--model` value or resolved model.
+- With two arms, the paired difference is the second minus the first over the cases both scored. Its interval is a 95% bootstrap that resamples whole `cluster` groups.
+- A case whose arms were sent different text apart from the rule is left out of the paired comparison and counted there.

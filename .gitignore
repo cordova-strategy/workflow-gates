@@ -76,6 +76,12 @@ claude/.claude/credential-value-patterns.md
 # accidental copy inside the stowed tree from being committed.
 claude/.claude/transcript-config-dirs
 
+# The review marks eval's stores (evals/review_marks_store.py) hold private findings, code and model output under
+# each config dir. These entries keep them out of git when that dir is stow-folded into this tree.
+claude/.claude/review-eval-cases/
+claude/.claude/review-eval-keys/
+claude/.claude/review-eval-results/
+
 # Same belt-and-suspenders for the user-local output-preferences file described
 # in README.md's Output preferences section. It is never committed; this entry
 # prevents a copy inside the stowed tree from landing in git history.
