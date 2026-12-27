@@ -39,7 +39,7 @@ If the hard block fires again during this wait, that's expected, not a new probl
 
 ## Before writing: create the handoffs directory
 
-Run the command below before writing — the directory is not guaranteed to exist yet.
+Run the command below before writing — the directory may not exist yet.
 
 <!-- HOOK_TEST_FIXTURE: write-target — the skill test suite executes this exact recipe in an isolated $HOME to verify the directory is created at the expected path, not just that the prose says so. Do not duplicate the recipe elsewhere; the test re-reads it from here. -->
 ```bash
@@ -133,7 +133,7 @@ Steps the prior agent flagged as irreversible or shared-state — do not execute
 **Underlying principle:** if the action mutates shared state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts), it belongs in §3.5, not §3. Exception: a commit, a plain `git push`, and `gh pr create` belong in §3, not here, unless the engineer stated a hold on them. A push is always of the current branch, never `--force` and never to the default branch. A hold the engineer stated goes in §3.5, not §1.5, as a quote of the engineer's words.
 
 ## §4 Files modified this session
-Header line: working directory + current git branch. Derive both from the worktree the work actually lives in rather than from ambient shell state — a session that drifted reports the main checkout and the default branch, sending the resuming session to the wrong tree with a header that looks authoritative. When the work lives in a linked worktree, name that path as where these changes live. Direct the resuming session to re-enter §7's directory (its `--cwd`, or this header's directory when §7 is bare) before running any command or dispatching any subagent. The anchor is session-scoped and does not survive the session boundary, so a resumed session starts in the main checkout. Then list paths edited this session and their state (staged / unstaged / committed). Include the most recent uncommitted work.
+Header line: working directory + current git branch. Derive both from the worktree the work actually lives in rather than from ambient shell state — a session that drifted reports the main checkout and the default branch, sending the resuming session to the wrong tree with a header that looks authoritative. When the work lives in a linked worktree, name that path as where these changes live. Direct the resuming session to re-enter §7's directory (its `--cwd`, or this header's directory when §7 is bare) before running any command or dispatching any subagent. The anchor is session-scoped and does not survive the session boundary, so a resumed session starts in the main checkout. Then list paths edited this session and their state (staged / unstaged / committed).
 
 ## §5 Gates / markers
 
@@ -151,7 +151,7 @@ Name the directory the resumed session starts in, then write the command for it:
 - Write `resume-context --cwd <worktree path> <config-dir>/handoffs/<slug>-handoff.md`.
 - Write the bare form `resume-context <config-dir>/handoffs/<slug>-handoff.md` instead only when that directory is the one this session runs in outside any linked worktree and §4's header names it too. In every other case write the first form alone.
 
-Relay the resume route the announce hook names after the write to the engineer. `--cwd` makes the launched session start in that directory regardless of where the resume command is actually run from — do not use a `cd <path> &&` prefix instead, which only works if the invoker happens to already be positioned to run it. The command moves the file to a fresh temp path and launches a new session with it loaded.
+Relay the resume route the announce hook names after the write to the engineer. `--cwd` makes the launched session start in that directory regardless of where the resume command is actually run from — do not use a `cd <path> &&` prefix instead, which only works if the invoker happens to already be positioned to run it. The command moves the file to a fresh temp path and launches a new session with it loaded, so nothing depends on the resuming session remembering to read or delete the file.
 
 ## You may drop
 
@@ -197,7 +197,7 @@ Once the handoff file is written and verified:
 ~/.claude/scripts/handoff-record-conversion.sh
 ```
 
-Best-effort: silently skips the log append if this session's id can't be resolved — a conversion metric, not a gate.
+Best-effort: silently skips the log append if this session's id can't be resolved.
 
 ## After writing: deactivate the handoff bypass marker
 
