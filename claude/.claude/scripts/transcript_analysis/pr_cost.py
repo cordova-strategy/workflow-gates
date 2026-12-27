@@ -83,11 +83,7 @@ def _pr_is_joinable(pr: dict) -> bool:
 
 
 def _resolve_branch_pr(matches: Sequence[dict]) -> tuple[dict, str]:
-    """The joinable PR in `matches` that merged last, the higher number winning a tie, with the join's grade.
-
-    `matches` is every merged PR on one head name (see _direct_headref_matches) and holds at least one joinable PR.
-    A cross-repository PR counts toward the grade, so a name shared with a fork grades low.
-    """
+    """`matches` is every merged PR on one head name (see _direct_headref_matches) and holds at least one joinable PR."""
     newest = max((pr for pr in matches if _pr_is_joinable(pr)), key=lambda pr: (pr["mergedAt"], pr["number"]))
     if len(matches) > 1:
         return newest, pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW
@@ -458,8 +454,6 @@ def _new_pr_cost_row(
     review_rounds_cell: dict | None, review_rounds_absence: str | None, capture_scope: str,
 ) -> dict:
     """Assemble one ledger row dict from every piece the main loop resolved.
-    The pr_cost_ledger._PR_COST_NULLABLE_COLUMNS are copied from `superseded_row` when its status is ok, and are
-    otherwise empty.
     head_branch is the SCRUBBED form (_assign_root_scoped_redact_label) --
     the join itself already ran on the raw `branch` value passed in here;
     this is the write boundary, the only point this run's branch value is
@@ -649,8 +643,6 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     --pr run exits 1 at once, and --all-accounts skips that account and exits
     1 after its summary. A re-capture that moves a row into the repo capture
     scope may carry fewer or less complete rounds (see _review_rounds_force_refusal).
-    A head name that several joinable PRs share, whose newest PR merged too recently, gets a warning and no row: a
-    single-account --pr run exits 1 at once, and any other run finishes, prints a closing line and exits 1.
     A refusing transcript archive ends every other run before any `gh` call.
     Under --all-accounts --record it instead skips each opted-in account whose archive refuses,
     and exits 1 after the summary.

@@ -84,7 +84,12 @@ from ._pr_cost_helpers import (
     _write_four_round_corpus,
     _write_ledger_row_on_lock_acquire,
 )
-from ._pr_cost_record_helpers import _fail_check_on_calls, _too_recently_merged_line, _write_account_session
+from ._pr_cost_record_helpers import (
+    _fail_check_on_calls,
+    _refuse_every_ledger_write,
+    _too_recently_merged_line,
+    _write_account_session,
+)
 from ._pr_cost_round_rule_helpers import (
     _HIGHER_COMPARABLE_RULE,
     _OLDER_COMPARABLE_RULE,
@@ -1785,13 +1790,7 @@ class TestPrCostRecordDegradesOnBreakdownCheckFailure:
             ledger_path, [_sample_pr_cost_row(pr_number=50, head_branch=_PRIOR_ROW_MARKER)],
         )
         _fail_check_on_calls(monkeypatch, {1})
-
-        def refuse_every_write(path, rows):
-            raise pr_cost_ledger._PrCostLedgerParseError(
-                "refusing to write the ledger (ledger unchanged): test double"
-            )
-
-        monkeypatch.setattr(pr_cost_ledger, "_write_pr_cost_ledger_file", refuse_every_write)
+        _refuse_every_ledger_write(monkeypatch, "refusing to write the ledger (ledger unchanged): test double")
 
         with pytest.raises(SystemExit) as exc_info:
             pr_cost._pr_cost_report(_pr_cost_args(record=True), _NOW, [fake_projects.parent])

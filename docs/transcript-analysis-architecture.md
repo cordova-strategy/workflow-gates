@@ -1099,8 +1099,9 @@ The integer and boolean columns whose cell may be empty have their own test file
 `tests/test_transcript_pr_cost_ledger_uncollected_columns.py` for the ledger and
 `tests/test_transcript_pr_cost_export_uncollected_columns.py` for the export.
 `tests/test_transcript_pr_cost_pr_selection.py` covers which PR a `--record` run gives the row, which it skips and the
-shared-head-name rules; `tests/test_transcript_pr_cost_uncollected_columns.py` covers what a `--record` run copies or
-leaves empty. Every
+shared-head-name rules.
+`tests/test_transcript_pr_cost_uncollected_columns.py` covers what a `--record` run copies or leaves empty.
+Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file
 itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers import it as
 `from ._pr_cost_helpers import ...`), share the family-only fixtures the legacy pr-cost tests used:

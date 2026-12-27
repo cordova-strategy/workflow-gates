@@ -32,6 +32,7 @@ from ._pr_cost_record_helpers import (
     _SHARED_NAME_WARNING_STEM,
     _fail_check_on_calls,
     _fork_pr,
+    _refuse_every_ledger_write,
     _shared_name_closing_line,
     _shared_name_row_line,
     _shared_name_warning_line,
@@ -321,11 +322,7 @@ class TestTheSharedNameRowLine:
     def test_it_does_not_print_when_the_ledger_write_is_refused(self, fake_projects, tmp_path, monkeypatch, capsys):
         _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
         _stub_merged_prs(monkeypatch, *_shared_pr_pair())
-
-        def refuse_the_write(path, rows):
-            raise pr_cost_ledger._PrCostLedgerParseError("refusing to write the ledger")
-
-        monkeypatch.setattr(pr_cost_ledger, "_write_pr_cost_ledger_file", refuse_the_write)
+        _refuse_every_ledger_write(monkeypatch, "refusing to write the ledger")
 
         with pytest.raises(SystemExit) as exc_info:
             _run_record(fake_projects)

@@ -182,8 +182,6 @@ class TestPrCostFailedLookupStopsTheRun:
 
 class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
     def test_every_post_resolution_gh_call_names_the_resolved_repository(self, fake_projects, tmp_path, monkeypatch):
-        """Every PR lookup this run makes after _resolve_pinned_gh_repo resolves the identity must name that
-        repository."""
         _enable_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
@@ -225,8 +223,6 @@ class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
 
 class TestPrCostGheOriginScopesGhCalls:
     def test_ghe_origin_scopes_auth_preflight_and_lookup_to_its_host(self, fake_projects, tmp_path, monkeypatch):
-        """A GHE origin (acme-corp.ghe.com, not github.com) must scope `gh auth status` and the PR lookup to that
-        host."""
         _enable_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))

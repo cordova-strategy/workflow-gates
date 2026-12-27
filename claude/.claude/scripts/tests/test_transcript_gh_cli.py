@@ -812,8 +812,6 @@ class TestGhLookupFailedCall:
 
 
 class TestGhCallStderrMessages:
-    """Exact stderr text on success, on an auth failure and on a GH_HOST mismatch."""
-
     def test_success_prints_nothing(self, monkeypatch, capsys):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="ok"))
 

@@ -36,7 +36,7 @@ _PR_COST_LEDGER_PRE_MODEL_COLUMNS: tuple[str, ...] = (
     "turn_count", "session_count",
     "opus_dollars", "opus_dollar_share_pct",
     "sum_context_at_turn", "mean_context_at_turn",
-    # PR size, then commit and review counts. Only older rows fetched the counts: a new row leaves them empty or copies them.
+    # PR size, then commit and review counts. A new row leaves the counts empty or copies them.
     "additions", "deletions", "changed_files", "commit_count", "review_comment_count",
     # Review-surface proxies over the changed files, empty or copied as the counts above are.
     "distinct_top_level_dirs", "distinct_file_extensions",
