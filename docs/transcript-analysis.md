@@ -1838,7 +1838,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 ## pr-cost
 
-**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of per-PR AI-tooling dollar cost, joined against GitHub PR size, rework, and review-surface data via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
+**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of per-PR AI-tooling dollar cost, joined against GitHub PR size via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above). With neither flag the run reads this checkout's repo scope. An explicit `--projects` glob, `*` included, makes `--record` write `capture_scope=glob`. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
@@ -1847,19 +1847,18 @@ Each session's file is read twice — once by the shared scope iterator, once mo
   - a row was recorded without its per-model breakdown;
   - the review-round pass or a cell's write-time check failed for a row this run recorded;
   - a `--force` re-capture was refused because it would lose captured review rounds;
-  - an `--all-accounts` run skipped an opted-in account whose transcript archive refused (see "Archived transcripts").
+  - an `--all-accounts` run skipped an opted-in account whose transcript archive refused (see "Archived transcripts");
+  - a head name that several same-repository merged PRs share was left unrecorded because its newest PR merged too recently (a single-account `--pr` run exits there at once).
 
-  See `docs/pr-cost.md` § "Write-time check failures" and § "The re-record contract".
+  See `docs/pr-cost.md` § "Write-time check failures", § "The re-record contract" and § "`--record`'s capture".
 - `--pr N` — with `--record`, select PR N's head branch instead of every branch with local corpus activity. Read mode ignores it.
 - `--machine-label LABEL` — narrows read mode's uncaptured-PR listing to one machine: an opaque token matching `^[a-z0-9]{1,8}$`. Refused (exit 1) together with `--record` — machine identity is generated and persisted automatically there (see `docs/pr-cost.md`'s "Machine identity").
 - `--force` — with `--record` and `--pr`, append a correcting row for an already-captured PR instead of refusing, unless the guard detects a loss of captured review rounds (see `docs/pr-cost.md` § "The re-record contract").
 - `--asof-window-days DAYS` — close-out window a merged PR must clear before it's eligible for capture (default `3`, a provisional placeholder — see `docs/pr-cost.md`).
-- `--plan-file-glob GLOB` — glob checked against a PR's added files for the plan-slug join cross-check (default `.claude/plans/*.md`).
-- `--risk-surface-glob GLOB` — glob pattern considered risk surface for the `risk_surface_flag` proxy (repeatable; replaces the claude-config defaults entirely when given).
 
 **Default (read) output.** Every row currently in the ledger file, each ending in three per-skill round-count columns (`code-review-rounds`, `plan-review-rounds`, `ready-for-review-rounds`; `docs/pr-cost.md` § "The `review_rounds` cell" states what they count), followed by every merged PR with local-corpus activity that no row has captured yet — the gap between "recorded" and "still recoverable," mirroring `cost-ledger`'s own uncaptured-week listing. The uncaptured-PR listing reads the run's scope, the repo scope by default, and never names a fork PR or a PR with a guarded head, which `--record` records nothing for (see `docs/pr-cost.md` § "Default (read) output").
 
-**Two modes, one opt-in key.** Read mode makes only the `gh` calls that check authentication, confirm the repository and look up the merged PRs of the branches in scope, so it stays cheap enough to run often as a capture-trigger check. A failed lookup exits 1, after that account's ledger rows have printed. `docs/pr-cost.md` § "`--record`'s capture" says which branch names the lookup sends to GitHub. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
+**Two modes, one opt-in key.** Both modes make only the `gh` calls that check authentication, confirm the repository and look up merged PRs, so read mode stays cheap enough to run often as a capture-trigger check. A failed lookup exits 1. Read mode prints that account's ledger rows first. `docs/pr-cost.md` § "`--record`'s capture" says which branch names the lookup sends to GitHub. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
 
 **When to reach for it.** Run in read mode routinely to catch merged PRs about to age out of the local transcript window; run `--record` once a PR clears the as-of window to capture its row permanently before that happens.
 
@@ -2140,7 +2139,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 - Each account's ledger lives beside its `projects` directory, at the `pr-cost` default path. A non-empty `PR_COST_LEDGER_PATH` replaces every account's path with that one file, so the command honors it at one root and exits 2 across several.
 - Only a row whose `host` and `repo` equal this checkout's `origin` remote is read. A row superseded by a later capture of the same PR on the same machine is ignored, so a newer degraded row over an older `ok` row is the row read.
 - A row with an empty `review_rounds` cell is set aside before any other check. It counts only when no other row of that PR carries a cell.
-- A degraded `status` excludes nothing. A row's size and rounds do not come from the per-PR enrichment call that `status` reports on.
+- A degraded `status` excludes nothing. It marks an older row whose commit, review and file columns could not be fetched, and neither a row's size nor its rounds are among them.
 - A round flagged `after_merge` is removed and counted, because its window opened at or after the PR's merge. A round with no `after_merge` flag stays, because the writer omits the flag only when it cannot place the round against the merge.
 - A PR is excluded and counted under the first reason it meets:
   - No row of the PR carries a `review_rounds` cell.
@@ -3234,7 +3233,7 @@ The skill puts every re-run-or-continue notice to the engineer before any fence,
 **Presentation and `--sample`.** The skill shows the report inside a four-backtick fence so the report's own triple-backtick blocks survive, and the engineer copies it from the chat into Slack. `--sample` prints the same text as the sample at the end of this section, so the skill's first-use check goes through the same Bash result, chat fence, and copy path as a real report.
 
 **gh behavior.**
-- **One attempt, no preflight.** Each list call makes one attempt and never sleeps: a re-run costs one local scan. github.com repositories are listed directly, with no auth preflight, and every call passes a host-qualified `--repo`.
+- **One attempt, no preflight.** Each list call makes one attempt: a re-run costs one local scan. github.com repositories are listed directly, with no auth preflight, and every call passes a host-qualified `--repo`.
 - **Stored logins.**
   - `gh help environment` says `GH_TOKEN` and `GITHUB_TOKEN` apply to github.com and subdomains of `ghe.com` and take precedence over stored credentials. It says `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` apply to GitHub Enterprise Server hosts, and it states precedence over stored credentials only for `GH_TOKEN` and `GITHUB_TOKEN`.
   - For a host other than github.com, `gh auth status --hostname <host>` runs once with those four variables removed from its environment, so it sees stored logins only. An ambient token never makes a host with no stored login pass, and a failing check makes no list call.

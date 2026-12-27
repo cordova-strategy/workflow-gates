@@ -108,8 +108,8 @@ def _current_rows_for_repo(rows_by_account: Sequence[Sequence[dict]], host: str,
 def select_ledger_prs(rows_by_account: Sequence[Sequence[dict]], host: str, repo: str) -> LedgerRead:
     """The PRs whose single current row can be trusted for `host` and `repo`, with the rest counted by reason.
 
-    A degraded status excludes nothing, because a row's size and rounds do not come from the enrichment call that
-    status reports on.
+    A degraded status excludes nothing. It marks an older row whose commit, review and file columns could not be
+    fetched, and neither a row's size nor its rounds are among them.
     """
     rows_by_pr: dict[int, list[dict]] = {}
     for row in _current_rows_for_repo(rows_by_account, host, repo):
