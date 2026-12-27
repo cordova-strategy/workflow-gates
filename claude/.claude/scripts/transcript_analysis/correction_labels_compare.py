@@ -24,7 +24,7 @@ _LEFT_OUT_REASONS = (_LEFT_OUT_UNLABELLED, _LEFT_OUT_CANNOT_JUDGE)
 
 @dataclass(frozen=True)
 class _ComparedUnit:
-    """A unit both passes judged."""
+    """A unit both passes labelled. One label's act may be `cannot_judge` when the other names a problem."""
 
     first: correction_labels._LabelledUnit
     second: correction_labels_returns.Label
@@ -41,7 +41,8 @@ class _ComparedUnit:
 def _left_out_reason(labels: Sequence[correction_labels_returns.Label | None]) -> str | None:
     if any(label is None for label in labels):
         return _LEFT_OUT_UNLABELLED
-    if any(label.act == correction_labels_returns.ACT_CANNOT_JUDGE for label in labels):
+    either_cannot_judge = any(label.act == correction_labels_returns.ACT_CANNOT_JUDGE for label in labels)
+    if either_cannot_judge and not any(label.problems for label in labels):
         return _LEFT_OUT_CANNOT_JUDGE
     return None
 
@@ -74,14 +75,19 @@ def _count_lines(compared_units: Sequence[_ComparedUnit], left_out_counts: Count
     second_only_count = sum(not compared.first.label.problems for compared in disputed)
     same_count = sum(bool(compared.second.problems) and not compared.is_disputed for compared in compared_units)
     none_count = len(compared_units) - len(disputed) - same_count
-    same_act_count = sum(compared.first.label.act == compared.second.act for compared in compared_units)
+    # `cannot_judge` stands in place of an act, so a unit with one has no act agreement to count.
+    both_acted = [
+        compared for compared in compared_units
+        if correction_labels_returns.ACT_CANNOT_JUDGE not in (compared.first.label.act, compared.second.act)
+    ]
+    same_act_count = sum(compared.first.label.act == compared.second.act for compared in both_acted)
     left_out = ", ".join(f"{reason} {left_out_counts[reason]}" for reason in _LEFT_OUT_REASONS)
     return [
         f"compared {len(compared_units)}; left out: {left_out}",
         f"problems: same in both {same_count}; disputed {len(disputed)} (first only {first_only_count},"
         f" second only {second_only_count}, different {len(disputed) - first_only_count - second_only_count});"
         f" none in either {none_count}",
-        f"acts: same in {same_act_count} of {len(compared_units)}",
+        f"acts: same in {same_act_count} of {len(both_acted)}",
     ]
 
 
@@ -158,7 +164,8 @@ def _run_compare(args: argparse.Namespace) -> None:
             args.page,
         )
     correction_labels._print_lines(lines)
-    if exit_status:
+    # The harness's redaction hook does not run on a command that exits non-zero, and `compare` prints message text.
+    if exit_status == correction_labels._EXIT_STOPPED:
         sys.exit(exit_status)
 
 

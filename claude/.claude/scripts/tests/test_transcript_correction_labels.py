@@ -769,12 +769,16 @@ class TestExitWiring:
                 label_whole_file(path, label_line(2, 0), pass_name=pass_name)
 
     @pytest.mark.parametrize(
-        ("state", "expected_status"),
-        [("missing", 3), ("incomplete", 3), ("complete", 0)],
-        ids=["missing", "incomplete", "complete"],
+        ("action", "state", "expected_status"),
+        [
+            pytest.param(action, state, expected_status, id=f"{state}-{action}")
+            for state, expected_status in [("missing", 3), ("incomplete", 3), ("complete", 0)]
+            for action in ACTIONS
+            # `compare` exits 0 on an unfinished pass.
+            if expected_status == 0 or action != "compare"
+        ],
     )
-    @pytest.mark.parametrize("action", ACTIONS)
-    def test_every_action_exits_by_the_batch_statuses_and_still_prints(
+    def test_an_action_exits_by_the_batch_statuses_and_still_prints(
         self, monkeypatch, capsys, make_candidate_file, action, state, expected_status,
     ):
         path = make_candidate_file("a.jsonl", prompt_records(2))

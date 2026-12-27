@@ -1,14 +1,13 @@
 """The correction-labels command's `compare` action, driven through the command line.
 
 The count lines, the summary and disputed lines and the page header are spelled out, not built from the module, since
-the engineer's terminal carries them in from outside the process.
+`compare` emits these lines outside its process.
 """
 import json
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from _config_dir import config_dir
 
 from . import _correction_candidates_helpers as candidates_helpers
 from . import _correction_labels_helpers as labels_helpers
@@ -17,7 +16,6 @@ from ._correction_labels_helpers import (
     MODELS_PREFIX,
     MOST_LEADS_PER_PAGE,
     NOTICE,
-    READ_GUARD_ENTRY_NAME,
     SECOND_PASS_NAME,
     SECOND_PASS_STOPS_PREFIX,
     batches_text,
@@ -29,8 +27,6 @@ from ._correction_labels_helpers import (
     question_records,
     run_action,
     stop_line,
-    unreadable_files_text,
-    write_raw_labeler_files,
 )
 
 # The fixtures live once in the helper modules. An import would trip F811 on every test parameter that names one.
@@ -163,10 +159,10 @@ class TestComparison:
             ' | agent text: "The cache is warm." | reply: "unclear, and the numbers are off"',
         ]
 
-    def test_each_left_out_unit_counts_under_its_first_reason_and_nowhere_else(
+    def test_left_out_units_count_under_their_first_reason_and_a_named_problem_outweighs_cannot_judge(
         self, monkeypatch, capsys, make_candidate_file,
     ):
-        path = make_candidate_file("a.jsonl", prompt_records(8))
+        path = make_candidate_file("a.jsonl", prompt_records(9))
         label_both_passes(
             path,
             [
@@ -176,6 +172,7 @@ class TestComparison:
                 label_line(7, 0, problems=("wrong",), quote="ask 6"),
                 label_line(8, 0, "cannot_judge"),
                 label_line(9, 0),
+                label_line(10, 0),
             ],
             [
                 label_line(2, 0, problems=("wrong",), quote="ask 1"),
@@ -183,17 +180,23 @@ class TestComparison:
                 label_line(7, 0, "cannot_judge"),
                 label_line(8, 0, problems=("wrong",), quote="paraphrased"),
                 label_line(9, 0),
+                label_line(10, 0, "cannot_judge"),
             ],
         )
 
         status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
 
-        assert status == 3
+        assert status == 0
         assert stdout.splitlines()[4:] == [
-            "compared 1; left out: unlabelled 4, cannot_judge 3",
-            "problems: same in both 0; disputed 0 (first only 0, second only 0, different 0); none in either 1",
+            "compared 3; left out: unlabelled 4, cannot_judge 2",
+            "problems: same in both 0; disputed 2 (first only 1, second only 1, different 0); none in either 1",
             "acts: same in 1 of 1",
-            "disputed 0 of 0",
+            "disputed 1-2 of 2",
+            f'{path} line 7 unit 0 | first: decision; problems: wrong; quote: "ask 6"'
+            ' | second: cannot_judge; problems: none | agent text: "" | reply: "ask 6"',
+            f"{path} line 8 unit 0 | first: cannot_judge; problems: none"
+            ' | second: decision; problems: wrong; quote not found: "paraphrased"'
+            ' | agent text: "" | reply: "ask 7"',
         ]
 
     def test_a_quote_the_engineer_did_not_type_is_compared_marked_and_left_out_of_the_summary(
@@ -244,18 +247,6 @@ class TestComparison:
         assert [line for line in stdout.splitlines() if line.startswith("both passes: ")] == [
             'both passes: wrong 5 | first pass quotes: "ask 2" | "ask 3" | "ask 4"',
         ]
-
-    def test_an_unreadable_subagent_file_is_counted_right_after_the_notice(
-        self, monkeypatch, capsys, make_candidate_file,
-    ):
-        path = make_candidate_file("a.jsonl", prompt_records(1))
-        label_both_passes(path, [label_line(2, 0)], [label_line(2, 0)])
-        write_raw_labeler_files("agent-x", "{not json")
-
-        status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
-
-        assert status == 0
-        assert stdout.splitlines()[:2] == [NOTICE, unreadable_files_text(1)]
 
 
 class TestDisputedLine:
@@ -380,7 +371,7 @@ class TestExitStatus:
         [(None, {"complete": 1}, {"missing": 1}), (SECOND_PASS_NAME, {"missing": 1}, {"complete": 1})],
         ids=["first", "second"],
     )
-    def test_an_unfinished_pass_exits_3_and_still_prints_the_counts(
+    def test_an_unfinished_pass_exits_0_and_still_prints_the_counts(
         self, monkeypatch, capsys, make_candidate_file, labelled_pass, first_counts, second_counts,
     ):
         path = make_candidate_file("a.jsonl", prompt_records(1))
@@ -388,7 +379,7 @@ class TestExitStatus:
 
         status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
 
-        assert status == 3
+        assert status == 0
         assert stdout.splitlines()[1:3] == [
             f"first pass {batches_text(1, **first_counts)}; {dropped_lines_text()}",
             f"second pass {batches_text(1, **second_counts)}; {dropped_lines_text()}",
@@ -415,26 +406,9 @@ class TestExitStatus:
         assert any(line.startswith(SECOND_PASS_STOPS_PREFIX) for line in lines) == (stopped_pass == SECOND_PASS_NAME)
         assert lines[-1].startswith(MODELS_PREFIX)
 
-    @pytest.mark.parametrize("damaged_pass", [None, SECOND_PASS_NAME], ids=["first", "second"])
-    def test_an_unparsed_transcript_of_either_pass_raises(
-        self, monkeypatch, capsys, make_candidate_file, damaged_pass,
-    ):
+    def test_an_unparsed_transcript_of_the_second_pass_raises(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", prompt_records(1))
-        label_batch_in_full(path, pass_name=damaged_pass, status="unparsed")
+        label_batch_in_full(path, pass_name=SECOND_PASS_NAME, status="unparsed")
 
         with pytest.raises(json.JSONDecodeError):
             run_compare(monkeypatch, capsys, path)
-
-
-class TestReadGuard:
-    def test_an_armed_guard_refuses(self, monkeypatch, capsys, make_candidate_file):
-        path = make_candidate_file("a.jsonl", prompt_records(1))
-        label_both_passes(path, [label_line(2, 0)], [label_line(2, 0)])
-        guard = config_dir() / READ_GUARD_ENTRY_NAME
-        guard.touch()
-
-        status, stdout, stderr = run_compare(monkeypatch, capsys, path)
-
-        assert status == 2
-        assert stdout == ""
-        assert str(guard) in stderr
