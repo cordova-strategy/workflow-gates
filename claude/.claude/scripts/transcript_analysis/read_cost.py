@@ -344,7 +344,7 @@ def _scan_window(
     repeated_reads = 0
 
     for rec in records:
-        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(rec):
             boundary_turns.append(turn_index)
             continue
         # Attachment records are not conversation records, so the filter below would drop them.
