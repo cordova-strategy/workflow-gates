@@ -224,7 +224,7 @@ verdict = "split pending"
 seam = "Test-class families following the ledger library's validation and render halves: append (`TestReviewLedgerAppendHappyPath`, `TestReviewLedgerRoundValidation`), render (`TestReviewLedgerRenderOutConfinement`), `TestReviewLedgerShow`, `TestReviewLedgerCarryAcrossSessions` and `TestReviewLedgerCreationMode`"
 
 ["claude/.claude/hooks/tests/test_send_back_skipped_self_review.py"]
-ceiling = 2425
+ceiling = 2422
 verdict = "split pending"
 seam = "Test families by concern as plain functions: path floor (`test_path_floor_reviewers_table`), transcript parsing (`test_extract_tool_calls_is_error_absent_false_and_true`), assessment rules (`test_missing_diff_reread_after_last_edit_fails_r5_only`) and hook envelope handling (`test_allow_envelope_preserves_every_other_tool_input_field`)"
 
@@ -399,7 +399,7 @@ verdict = "split pending"
 seam = "Test-class families: label helpers (`TestDropDenialCommandFlagValues`, `TestIsNongateFrictionKind`, `TestFrictionKindLabel`), hook-label enumeration (`TestDenialHookLabelEnumeration`, `TestDenialHookLabelEnumerationRealHooks`), gate conformance (`TestDenyGateLabelConformance`), cause classification (`TestDenialCauseKind`)"
 
 ["claude/.claude/scripts/tests/test_transcript_gh_cli.py"]
-ceiling = 1879
+ceiling = 1871
 verdict = "split pending"
 seam = "Test-class families by helper: lookup and list (`TestGhLookupBatches`, `TestGhLookupPaging`, `TestGhPrList`), single call (`TestGhCallSingleTry`, `TestGhCallStderrMessages`), repo identity (`TestResolvePinnedGhRepoIdentity`, `TestGhHostQualifiedRepo`), origin parsing (`TestGitRemoteOriginHostAndOwnerRepoRegex`, `TestOriginIdentityFromUrl`, `TestOriginIdentityAtRealGit`)"
 
@@ -534,7 +534,7 @@ verdict = "split pending"
 seam = "Fixture schema (`TestParseFixtureCases`, `TestLoadFixture`), final-answer reader (`TestScanSubagentFinalAnswerText`, `TestReadFinalAnswer`), scoring and aggregation (`TestScoreSample`, `TestAggregateModelResults`), gate (`TestEvaluateGate`, `TestWilsonLowerBound`), dispatch mechanics (`TestExecuteOneSampleAttempt`, `TestRunBatch`, `TestRunRecallGate`)"
 
 ["evals/test_measure_main_session_rule_adherence.py"]
-ceiling = 5599
+ceiling = 5594
 verdict = "split pending"
 seam = "Statistics (`TestNewcombeDifferenceInterval`, `TestSizing`, `TestOperatingCharacteristics`), scorers and attempt classification (`TestScorers`, `TestClassifyAttempt`), arms and project files (`TestArms`, `TestProjectFiles`), run log and resume (`TestRunLog`, `TestResume`), stage loop under a scripted launcher (`TestCalibrationStages`, `TestCostAccounting`, `TestFaultsAndPauses`), live run (`TestLiveRun`), report (`TestReport`, `TestCli`)"
 
@@ -564,7 +564,7 @@ verdict = "split pending"
 seam = "Selection (`TestQualifyingCommit`, `TestSkippedCommits`, `TestThresholdsAreInclusive`), extraction parity (`TestExtractionParity`), source repos and walking (`TestSourceRepos`, `TestTrustedAuthors`, `TestWalk`), task files and prompt (`TestTaskFiles`, `TestInnerPrompt`), prune and fixture (`TestPruneOnAPlainDirectory`, `TestBuildTaskFixture`)"
 
 ["evals/test_review_bench_adjudicate.py"]
-ceiling = 3353
+ceiling = 3354
 verdict = "split pending"
 seam = "Judge input (`TestBlindOrdering`, `TestRecallJudgeInputLimitsTheFixDiffToTheDefectsPath`, `TestDescriptionAndPathsAreFramedAsData`), answer parsers (`TestRecallAnswerParser`, `TestPrecisionAnswerParser`), spot check (`TestPrecisionSpotCheckCandidates`, `TestSpotCheckSampling`), judge run lifecycle (`TestJudgeRunRetry`, `TestExecuteJudgeRunValidityWiring`, `TestCmdJudgeResume`)"
 

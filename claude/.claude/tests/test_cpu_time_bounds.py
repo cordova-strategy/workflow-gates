@@ -5,7 +5,7 @@ import math
 import time
 
 import pytest
-from review_bench_test_helpers import run_within
+from cpu_time_bounds import run_within
 
 
 def test_a_call_inside_the_bound_returns_its_result_and_reenables_the_collector() -> None:

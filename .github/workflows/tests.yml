@@ -34,8 +34,7 @@ jobs:
     # Each leg runs one pytest pass (see the "Run tests" steps below): the
     # parallel leg runs a pass under -n auto covering everything not marked
     # `timing`, and the timing leg runs a serial (-n0) pass covering only the
-    # wall-clock-sensitive `timing` tests, which would flake under
-    # sibling-worker load. The parallel leg dominates. It includes the
+    # `timing` tests. The parallel leg dominates. It includes the
     # repo-wide lint in claude/.claude/hooks/tests/test_shellcheck.py, which
     # runs one shellcheck process over every discovered file, so more xdist
     # workers cannot shorten it. Re-derive this cap whenever the parallel

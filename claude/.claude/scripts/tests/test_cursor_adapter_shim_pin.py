@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from cpu_time_bounds import run_within
 from helpers import CLAUDE_DIR
 
 from ._cursor_shim_helpers import (
@@ -685,9 +686,8 @@ class TestDirectoryPin:
     @pytest.mark.timing
     def test_a_200_kb_single_line_command_is_classified_within_the_payload_size_smoke_bound(self, tmp_path: Path) -> None:
         roots = SHIM_MODULE.Roots([str(tmp_path)], "")
-        started = time.monotonic()
-        assert SHIM_MODULE.recognize_pin("echo " + "a" * 200_000, roots)[1] is False
-        assert time.monotonic() - started < 2.0
+        command = "echo " + "a" * 200_000
+        assert run_within(lambda: SHIM_MODULE.recognize_pin(command, roots), 2.0)[1] is False
 
     @pytest.mark.timing
     def test_a_pin_prefixed_200_kb_command_is_recognized_within_the_payload_size_smoke_bound(self, tmp_path: Path) -> None:
