@@ -4,9 +4,9 @@ They pin the library's source-time check of the core functions it calls, that _l
 it, and how each consumer behaves when the library is missing or empty. The helpers' own behavior is
 in test_resume_continuity_lib.py.
 
-No static check makes a consumer source the library. Each consumer's baseline arm below fails when
-that consumer stops sourcing it, and nothing covers a fifth consumer. The "core never sources the
-library" cases cannot see a source inside a core function that no test calls.
+Each consumer's baseline arm below fails when that consumer stops sourcing the library, and nothing
+covers a fifth consumer. The "core never sources the library" cases cannot see a source inside a
+core function that no test calls.
 """
 from __future__ import annotations
 
@@ -145,7 +145,6 @@ class TestSourceTimeCheck:
     def test_guarded_source_fails_with_the_one_line_and_defines_nothing(
         self, tmp_path: Path, dropped_function: str | None
     ) -> None:
-        """The announce hook's shape: `set -uo pipefail` and a guarded source, so the shell runs on after the failure."""
         run = _run_source_script(_GUARDED_SOURCE_SCRIPT, _failing_case_prelude(tmp_path, dropped_function))
 
         assert run.stderr == SOURCE_CHECK_FAILURE_LINE
@@ -160,7 +159,6 @@ class TestSourceTimeCheck:
     def test_plain_source_under_errexit_stops_with_the_one_line(
         self, tmp_path: Path, dropped_function: str | None
     ) -> None:
-        """The scripts' shape: `set -euo pipefail` and a plain `. lib`, which stops before any later line runs."""
         run = _run_source_script(_PLAIN_SOURCE_SCRIPT, _failing_case_prelude(tmp_path, dropped_function))
 
         assert run.returncode == 1
