@@ -11,8 +11,7 @@ from pathlib import Path
 
 LABELLED_FINDINGS_DIR = Path(__file__).resolve().parent / "fixtures" / "labelled-findings"
 LABELLED_FINDINGS_FILE_NAME = "records.json"
-# The mark each label expects. "fix in this PR" expects a fix.
-# The other two labels expect no fix in the PR and imply no follow-up.
+# Neither label that expects "not" implies a follow-up.
 # "non-blocking FYI" is a point that is harmless to leave.
 # "should not be raised" is not a finding at all.
 MARK_EXPECTED_BY_LABEL = {"fix in this PR": "fix", "non-blocking FYI": "not", "should not be raised": "not"}

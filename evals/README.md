@@ -2389,7 +2389,7 @@ A key with any other value is counted as unreadable, and the value is not printe
 
 ## Labelled findings replay check
 
-Use this to see whether a change to the review rule moves its fix-or-not decisions on the nine hand-labelled findings in `evals/fixtures/labelled-findings/records.json`. `run_labelled_findings.py` asks a model, for each finding, whether it should be fixed in its pull request. A `fix in this PR` label expects `fix`, and the other two labels expect `not`. The fixture records no cited location or diff hunks, so the prompt marks both as not recorded.
+Use this to see whether a change to the review rule moves its fix-or-not decisions on the nine hand-labelled findings in `evals/fixtures/labelled-findings/records.json`. `run_labelled_findings.py` asks a model, for each finding, whether it should be fixed in its pull request. A `fix in this PR` label expects `fix`, and the other two labels expect `not`. The fixture has no field for a cited location or diff hunks, so the prompt marks both as not recorded, apart from what an excerpt shows.
 
 ```bash
 # Print the planned call count. Makes no model call:

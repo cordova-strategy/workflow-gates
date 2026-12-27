@@ -52,7 +52,6 @@ from run_skill_evals import BlockedPromptError, build_disposition_prompt
 from score_review_marks import ArmResults
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "labelled-findings" / "records.json"
-# "fix in this PR" expects a fix. The other two labels expect no fix in the PR.
 EXPECTED_MARK_BY_LABEL = {
     "fix in this PR": store.MARK_FIX,
     "non-blocking FYI": store.MARK_NOT,

@@ -44,7 +44,6 @@ class Reply:
 
 
 def verdict_reply(verdict: str | None) -> Reply:
-    """A reply whose last line is `Verdict: <verdict>`, or with no verdict line when `verdict` is None."""
     return Reply(reply_events("I cannot decide." if verdict is None else f"Reasoning.\nVerdict: {verdict}"))
 
 
@@ -168,6 +167,7 @@ def test_votes_are_filed_under_the_record_that_got_them(bench):
             assert (row.fix_count, row.not_count, row.result) == (0, 0, run_labelled_findings.UNDECIDED)
         else:
             assert (row.fix_count, row.not_count) == (3, 0)
+    assert "I cannot decide." in bench.out
     # Every other record gets `fix` three times, so a record whose label expects `not` prints `differs`.
     printed_rows = bench.report().splitlines()
     for record in RECORDS:
