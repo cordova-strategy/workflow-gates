@@ -9,6 +9,8 @@ from transcript_analysis import corpus
 
 from .conftest import (
     _asst,
+    _compact_boundary_rec,
+    _non_boundary_system_rec,
     _opus,
     _read_use,
     _user_msg,
@@ -28,6 +30,22 @@ class TestParseTs:
 
     def test_parse_ts_invalid_string(self):
         assert corpus._parse_ts("not-a-date") is None
+
+
+class TestIsCompactBoundary:
+    def test_system_record_with_compact_boundary_subtype_matches(self):
+        assert corpus.is_compact_boundary(_compact_boundary_rec()) is True
+
+    def test_other_system_subtype_does_not_match(self):
+        assert corpus.is_compact_boundary(_non_boundary_system_rec()) is False
+
+    def test_compact_boundary_subtype_on_non_system_type_does_not_match(self):
+        assert corpus.is_compact_boundary({**_compact_boundary_rec(), "type": "user"}) is False
+
+    def test_system_record_without_subtype_does_not_match(self):
+        record = _compact_boundary_rec()
+        del record["subtype"]
+        assert corpus.is_compact_boundary(record) is False
 
 
 def _text_marker_assistant(marker: str, *, sidechain: bool = True) -> dict:

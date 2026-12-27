@@ -392,7 +392,7 @@ def copies_after_last_boundary(records: Sequence[object]) -> list[tuple[str, str
     for record in records:
         if not isinstance(record, dict) or record.get("isSidechain"):
             continue
-        if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(record):
             copies = []
         elif copies is not None and record.get("type") == "attachment":
             copies.extend(_skill_copies(record.get("attachment")))

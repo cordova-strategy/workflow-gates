@@ -17,6 +17,7 @@ from .conftest import (
     _api_request_blob_rec,
     _asst,
     _bash_use,
+    _compact_boundary_rec,
     _non_boundary_system_rec,
     _tool_result,
     _user_msg,
@@ -231,7 +232,7 @@ class TestCompaction:
             "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 10},
         }
         seq1[3]["message"]["usage"] = {"cache_read_input_tokens": 20, "cache_creation_input_tokens": 1}
-        compact_boundary = {"type": "system", "subtype": "compact_boundary"}
+        compact_boundary = _compact_boundary_rec()
         # seq2's own item uses a different category (tool_result) than seq1's plain user text,
         # so its own weighted contribution can't blend into the user_text assertion below.
         seq2 = [
@@ -262,7 +263,7 @@ class TestCompaction:
         records = [
             _user_msg("a", ts="2026-05-19T10:00:00.000Z"),
             _asst("claude-sonnet-5", content=[], ts="2026-05-19T10:00:05.000Z"),
-            {"type": "system", "subtype": "compact_boundary"},
+            _compact_boundary_rec(),
             _user_msg("b", ts="2026-05-19T10:00:10.000Z"),
             _asst("claude-sonnet-5", content=[], ts="2026-05-19T10:00:15.000Z"),
         ]

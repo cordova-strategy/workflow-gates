@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from transcript_analysis import gh_cli, period_cost
+from transcript_analysis import gh_cli, period_cost, redaction
 
 from .conftest import _dollars_per_output_token, _priced, _write_jsonl
 
@@ -113,7 +113,7 @@ def _fake_period_cost_run(
             and cmd[6:] == ["remote", "get-url", "origin"]
         ):
             assert env is not None, "the git child must get an explicit environment"
-            leaked = set(env) & (set(gh_cli._GIT_REPOSITORY_LOCAL_ENV_VARS) | set(gh_cli._GH_TOKEN_ENV_VARS))
+            leaked = set(env) & (set(redaction.GIT_LOCAL_ENV_VARS) | set(gh_cli._GH_TOKEN_ENV_VARS))
             assert not leaked, f"git child environment leaks {sorted(leaked)}"
             assert "GIT_CEILING_DIRECTORIES" in env, "the git child must pin GIT_CEILING_DIRECTORIES"
             origin = origins_by_dir.get(cmd[5])
