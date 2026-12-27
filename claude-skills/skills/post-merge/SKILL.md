@@ -47,7 +47,10 @@ A follow-up is one that this session raised or deferred, or that the handoff it 
    - Otherwise its work starts on a new branch through `branch-management` and then `/plan-it`, because `/plan-it` keeps a feature branch it finds checked out.
    - If there is a follow-up, name it in one line.
 2. **There is a follow-up worth doing.** Recommend one. Look nowhere else for work.
-3. **Neither applies.** Name any PR that waits to merge, and say that the session is done. If the series or the status of a listed PR is unknown, a plan the work came from has no copy to read, or work still waits on the engineer's answer or authorization, say that instead, and never that the session is done.
+3. **Neither applies.** Name any PR that waits to merge, and say that the session is done. Never say the session is done in these cases, and say which applies instead:
+   - the series or the status of a listed PR is unknown;
+   - a plan the work came from has no copy to read;
+   - work still waits on the engineer's answer or authorization.
 
 ## Limits
 

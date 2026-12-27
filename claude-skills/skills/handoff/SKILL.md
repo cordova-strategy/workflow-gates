@@ -115,7 +115,9 @@ If none: write "None."
 Problems or facts found along the way that no plan phase and no engineer decision has made part of the work. A finding is never a prerequisite and never moves into §2.5. When one makes §3's next step unsafe, §3 names a safe step instead. When one needs the engineer's call, also ask it in §6. If none, write "None."
 
 ## §3 Next concrete step (safe to execute autonomously)
-The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default. When a PR this work opened is still unmerged, end this section with "Before the first step, run `~/.claude/scripts/merge-watch.sh <pr-url>` via `Bash` with `run_in_background: true`. When it ends, follow the line in its output file." §7 skips that line.
+The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default.
+
+When a PR this work opened is still open, end this section with "Before the first step, run `~/.claude/scripts/merge-watch.sh <pr-url>` via `Bash` with `run_in_background: true`. When it ends, follow the line in its output file." §7 skips that line.
 
 ## §3.5 Pending engineer authorization
 

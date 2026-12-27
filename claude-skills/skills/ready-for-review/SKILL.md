@@ -175,7 +175,9 @@ Summarize for the user, then (and only then) signal that the branch is ready for
 
 ## CI watch (out-of-band)
 
-**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. Run `~/.claude/scripts/merge-watch.sh <pr-url>` the same way unless one still runs for this PR. When it ends, follow the line in its output file. Neither is a gate step. `ci-watch.sh` prints `LAUNCH_SHA: <oid>` when it starts and one terminal line the harness returns with its completion notification:
+**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. Run `~/.claude/scripts/merge-watch.sh <pr-url>` the same way unless one still runs for this PR. When it ends, follow the line in its output file. Neither is a gate step.
+
+`ci-watch.sh` prints `LAUNCH_SHA: <oid>` at start and one terminal line the harness returns with its completion notification:
 
 | Terminal line | Do this |
 |---|---|

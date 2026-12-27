@@ -84,7 +84,7 @@ The other eight carry TRIGGER blocks and may fire via description match on older
 | `/brief` | Cold-start task briefing for a fresh session to pick up well-scoped work |
 | `/handoff` | Cross-session handoff file capturing mid-flight session state |
 | `/pr-description` | PR-body authoring and accuracy sync; dispatched from `/ready-for-review` and the `/handoff` pre-write checklist |
-| `/post-merge` | Report after a PR merges: confirm the merge, then one next step or "done"; reached by name from `merge-watch.sh`'s line or typed by the engineer |
+| `/post-merge` | Report after a PR merges |
 | `/read-docx-comments` | Extract comments from `.docx` files (Google Docs / Word feedback) |
 | `/transcript-analysis` | Reference guide for the `transcript-analysis.py` toolkit |
 | `/transcript-narrative` | Narrative case study / annotated timeline from session transcripts: verbatim prompts, phase buckets, quantitative appendix, extracted lessons |

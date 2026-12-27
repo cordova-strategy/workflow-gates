@@ -1,9 +1,7 @@
 """Tests for merge-watch.sh.
 
-`gh`, `timeout` and `sleep` are bash shims on PATH, so no case reaches GitHub or waits. The `gh` shim answers lookup N
-with line N of a reply list and writes marker text to stderr on every call. The `timeout` shim logs its arguments and
-runs the command with no cap. `_assert_ending` also checks the `gh` shim's call count, so a `gh` call made outside
-`timeout` fails. test_lib_capped_for.py covers what the cap itself does.
+`_assert_ending` checks the `gh` shim's call count, so a `gh` call made outside `timeout` fails. test_lib_capped_for.py
+covers what the cap itself does.
 """
 from __future__ import annotations
 
@@ -42,7 +40,7 @@ class _WatchRun(NamedTuple):
 
 
 def _lookup_call(pr_url: str) -> list[str]:
-    return ["-k", "2", "10", "gh", "pr", "view", pr_url, "--json", "state", "--jq", ".state"]
+    return ["10", "gh", "pr", "view", pr_url, "--json", "state", "--jq", ".state"]
 
 
 def _gh_shim_source(replies_file: Path, cursor_file: Path) -> str:
@@ -81,9 +79,10 @@ def _run_watch(
     shim_dir = Path(env["PATH"].split(os.pathsep)[0])
     timeout_log = tmp_path / "timeout-calls.log"
     sleep_log = tmp_path / "sleep-calls.log"
-    # `shift 3` drops `-k 2 <seconds>`, leaving the command the cap would have run.
+    # The first shift drops the kill-after option, which test_lib_capped_for.py covers. The second drops the seconds.
     write_prewarmed_stub(
-        shim_dir / "timeout", f'#!/usr/bin/env bash\n{_shim_call_logging_command(timeout_log)}shift 3\nexec "$@"\n'
+        shim_dir / "timeout",
+        f'#!/usr/bin/env bash\nshift 2\n{_shim_call_logging_command(timeout_log)}shift\nexec "$@"\n',
     )
     write_prewarmed_stub(shim_dir / "sleep", f"#!/usr/bin/env bash\n{_shim_call_logging_command(sleep_log)}")
     env.pop("CLAUDE_CODE_ENTRYPOINT", None)

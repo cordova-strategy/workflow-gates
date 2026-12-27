@@ -4,17 +4,10 @@
 #
 # Started via `Bash` `run_in_background` by ready-for-review/SKILL.md's "CI
 # watch (out-of-band)" section, and by the line handoff/SKILL.md §3 adds to a
-# handoff. The script's exit wakes the session, and the line says what to do.
+# handoff. The script's exit wakes the session.
 #
-# Each ending, its exit status and its line:
-#   merged             0  -- sends the session to /post-merge <pr-url>
-#   closed             0  -- closed without merging; how to start a new watch
-#   gave up            1  -- the state is unknown after FAILED_LOOKUP_LIMIT
-#                            failed lookups in a row; gives the last lookup's
-#                            exit status, which _lib_capped_for's header in
-#                            ../hooks/_lib.sh explains
-#   bad argument       2  -- the form the argument takes; no lookup
-#   not a cli session  0  -- no watch is running; no lookup
+# `_lib_capped_for`'s header in ../hooks/_lib.sh explains the exit status in the
+# gave-up line.
 #
 # Nothing GitHub or gh wrote reaches stdout or stderr, because the file the
 # harness saves this command's output to may hold both.

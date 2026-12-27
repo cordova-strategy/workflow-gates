@@ -7,11 +7,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 ### Added
 
 - **A session now reports its PR's merge and recommends one next step, or says that it is done.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads, and it waits for you.
-  - The watch runs only in a `cli` session. A quit followed by `--resume`, or a crash, leaves no watch that can wake the session. A resumed handoff starts a new watch and does not stop the old one. `/post-merge <pr-url>` gives the report without a watch.
+  - The watch runs only in a `cli` session.
   - A PR on a host other than `github.com` gets no watch and no report.
-  - Each wake costs one turn that reads the session's whole context again, at the uncached rate if the prompt cache has expired by then.
-  - No switch turns the watch off. Ask the session to stop the background command to stop it for one PR. The next gate run for that PR, or a resumed handoff that carries it, starts it again.
-  - `README.md` § "Updating after git pull" says when the change is live: the new files are nested under directories `~/.claude` already links, so a `git pull` puts them on disk, and a running session may need a restart to read them.
+  - A running session may need a restart to read the new files.
 - **`post-crash-sessions --json --details` also reports each session's name, Remote Control id, branches, last work time and last exit at the prompt, plus the restart history on macOS.** The flag changes no classification rule and no `schema_version`. The `post-crash-sessions.py` entry in `docs/scripts.md` lists the fields.
   - A run without `--details` can now list more sessions, classify some differently, newly show a directory and git branch for an already listed session, and newly refuse:
     - The search for a transcript's first working directory no longer stops after a fixed number of records.
