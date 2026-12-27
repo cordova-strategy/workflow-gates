@@ -45,6 +45,14 @@ from review_bench import runner as bench_runner
 from review_bench.identifiers import InvalidIdentifierError, validate_base_ref
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
+# The import below carries `noqa: E402` because it follows the code above. This module keeps its own insert so
+# it does not rely on `run_skill_evals`'s import-time insert.
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from transcript_analysis import redaction  # noqa: E402
+
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 DISPATCH_PROJECT_FIXTURE = FIXTURES_DIR / "dispatch-project"
 TEMP_PROJECT_FIXTURE = FIXTURES_DIR / "temp-project"
@@ -3020,7 +3028,7 @@ def _validated_paths(args: argparse.Namespace) -> None:
 def remove_git_local_env_vars() -> None:
     """Drops the git-local variables from this process, so no git subprocess it causes reaches a repository other than
     the one it was given, including the ones run_skill_evals.seed_temp_project_git starts without an explicit env."""
-    for name in msmr._GIT_LOCAL_ENV_VARS:
+    for name in redaction.GIT_LOCAL_ENV_VARS:
         os.environ.pop(name, None)
 
 
