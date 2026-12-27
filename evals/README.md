@@ -2399,7 +2399,7 @@ scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-sk
 scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-skills/skills/code-review/SKILL.md --model <full-model-id> --reps 3 --execute
 ```
 
-- A run sends the whole rule file on each call, and uses the shell's account and environment.
+- A run sends the whole rule file on each call and launches from the calling shell, so it uses that shell's account, with git's local variables, `CLAUDECODE` and `CLAUDE_CODE_EFFORT_LEVEL` removed and attachments turned off.
 - Replies print in full, so only public rule text belongs in `--rule-file`.
 - The report has one row per finding, with no total and no pass bar. Only a comparison of two runs means anything:
   - Write the earlier rule text to a scratch file with `git show <base>:<path>`.

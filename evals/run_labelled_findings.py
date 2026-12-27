@@ -3,9 +3,9 @@
 evals/fixtures/labelled-findings/records.json should be fixed in its pull request, and prints how the answers compare
 with each finding's hand label. It sets no pass bar. Compare two runs, one on the rule before a change and one after.
 evals/README.md's "Labelled findings replay check" section holds the usage.
-
-A dry run unless `--execute` is given. A run uses the calling shell's own account and environment, with tools off.
-Each answered call prints its full reply, so only public rule text belongs in `--rule-file`.
+A dry run unless `--execute` is given. A run launches from the calling shell, so it uses that shell's account, with
+git's local variables, `CLAUDECODE` and `CLAUDE_CODE_EFFORT_LEVEL` removed and attachments and tools turned off. Each
+answered call prints its full reply, so only public rule text belongs in `--rule-file`.
 
 Exit status:
   0  every call got a reply, whatever the answers say.
@@ -14,9 +14,9 @@ Exit status:
      check, an unreadable or non-UTF-8 rule file, a session that offered or used a tool, and a hook that blocked the
      prompt. Any other I/O error also ends the run with exit 2 and prints its class name.
 
-A record is undecided when its parsed verdicts tie, or when none of its calls gave a parsed verdict. A resolved-model
-count above 1 means the run mixed models, so a comparison that uses it is not valid. A failed call prints no CLI text.
-Run `claude -p` by hand in the same shell to see the error.
+  - A finding is undecided when its parsed verdicts tie, or when none of its calls gave a parsed verdict.
+  - A resolved-model count above 1 means the run mixed models, so a comparison that uses it is not valid.
+  - A failed call prints no CLI text. Run `claude -p` by hand in the same shell to see the error.
 """
 from __future__ import annotations
 
