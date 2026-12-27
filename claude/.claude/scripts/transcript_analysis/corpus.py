@@ -26,6 +26,10 @@ _GIT_BRANCH_FIELD_RE = re.compile(rb'"gitBranch"[ \t\r]*:[ \t\r]*"([^"\\\x00-\x1
 CONVERSATION_RECORD_TYPES = frozenset({"assistant", "user", "human"})
 
 
+def is_compact_boundary(record: dict) -> bool:
+    return record.get("type") == "system" and record.get("subtype") == "compact_boundary"
+
+
 def _index_subagent_dispatches(jsonl: Path) -> tuple[dict[str, tuple[Path, str | None]], int]:
     """Map each subagent dispatch's toolUseId to (its paired .jsonl path,
     requested model), for one session.

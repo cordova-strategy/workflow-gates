@@ -194,7 +194,7 @@ def count_session(records: Sequence[object], counted_uuids: set[str], totals: Re
             continue
         if record.get("isSidechain"):
             continue
-        if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(record):
             window_open = True
             window_paired = False
             window_counted = _count_boundary(record, counted_uuids, totals)
