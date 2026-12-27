@@ -1,12 +1,9 @@
-"""Helpers shared by two or more test modules that exercise _lib.sh, the resume-continuity library or resume-context.sh.
-
-Among them are the test_lib*.py files, the test_resume_continuity_lib*.py files, and the resume-context tests that
-need the on-disk names resume-context.sh writes.
-"""
+"""Helpers shared by two or more test modules that exercise _lib.sh, the resume-continuity library or resume-context.sh."""
 from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import textwrap
@@ -172,6 +169,24 @@ def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
         check=False,
         env=env,
     )
+
+
+def replace_linked_library(link: Path, content: str | None) -> None:
+    """Unlinks first because the link points at the checkout's tracked file, so writing through it would change that file.
+
+    `None` leaves no file."""
+    link.unlink()
+    if content is not None:
+        link.write_text(content)
+
+
+def core_shim_text(*, dropped_function: str | None = None, then_sources: Path | None = None) -> str:
+    lines = [f". {shlex.quote(str(_LIB_SH))}"]
+    if dropped_function is not None:
+        lines.append(f"unset -f {dropped_function}")
+    if then_sources is not None:
+        lines.append(f". {shlex.quote(str(then_sources))}")
+    return "\n".join(lines) + "\n"
 
 
 def _gh_shim_dir(

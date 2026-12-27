@@ -29,7 +29,12 @@ from helpers import (
     write_input,
 )
 
-from ._lib_sh_helpers import TRANSCRIPT_UNREADABLE_CAUSE, TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX
+from ._lib_sh_helpers import (
+    _RESUME_CONTINUITY_LIB_SH,
+    TRANSCRIPT_UNREADABLE_CAUSE,
+    TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX,
+    core_shim_text,
+)
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
 _SETTINGS_PATH = HOOKS_DIR.parent / "settings.json"
@@ -172,9 +177,9 @@ def _run_hook_with_stubbed_file_target(
     stub_hooks_dir.mkdir()
     hook_copy = stub_hooks_dir / ANNOUNCE_HOOK.name
     shutil.copy2(ANNOUNCE_HOOK, hook_copy)
-    (stub_hooks_dir / "_lib.sh").write_text(f". {shlex.quote(str(HOOKS_DIR / '_lib.sh'))}\n")
+    (stub_hooks_dir / "_lib.sh").write_text(core_shim_text())
     (stub_hooks_dir / "_resume-continuity-lib.sh").write_text(
-        f". {shlex.quote(str(HOOKS_DIR / '_resume-continuity-lib.sh'))}\n"
+        f". {shlex.quote(str(_RESUME_CONTINUITY_LIB_SH))}\n"
         "_lib_continuity_file_resume_cwd() { printf '%s' \"$STUBBED_FILE_TARGET\"; }\n"
     )
     return _run_hook_raw(

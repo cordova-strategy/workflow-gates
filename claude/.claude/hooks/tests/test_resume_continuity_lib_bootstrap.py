@@ -35,6 +35,8 @@ from ._lib_sh_helpers import (
     _LIB_SH,
     _RESUME_CONTINUITY_LIB_SH,
     CONSUMED_DAY_FILE_GLOB,
+    core_shim_text,
+    replace_linked_library,
     resume_context_destinations,
     resume_context_index_dir,
 )
@@ -108,15 +110,13 @@ def _run_process(argv: list[str], env: dict[str, str], *, stdin: str | None = No
 
 
 def _write_core_shim(directory: Path, *, dropped_function: str | None = None, sources_library: bool = False) -> Path:
-    """A `_lib.sh` stand-in that sources the checkout's own, then optionally drops one function or sources the library."""
     directory.mkdir(exist_ok=True)
     shim = directory / "_lib.sh"
-    lines = [f". {shlex.quote(str(_LIB_SH))}"]
-    if dropped_function is not None:
-        lines.append(f"unset -f {dropped_function}")
-    if sources_library:
-        lines.append(f". {shlex.quote(str(_RESUME_CONTINUITY_LIB_SH))}")
-    shim.write_text("\n".join(lines) + "\n")
+    shim.write_text(
+        core_shim_text(
+            dropped_function=dropped_function, then_sources=_RESUME_CONTINUITY_LIB_SH if sources_library else None
+        )
+    )
     return shim
 
 
@@ -268,12 +268,25 @@ def layout(isolated_home: Path, git_repo: Path, tmp_path: Path) -> _Layout:
 
 
 def _put_library_in_state(layout: _Layout, state: str) -> None:
-    """Replaces the library link, never writing through it into the checkout's own file."""
-    layout.library_link.unlink()
-    if state == "empty":
-        layout.library_link.write_text("")
+    assert state in ("removed", "empty"), f"unknown library state: {state}"
+    replace_linked_library(layout.library_link, "" if state == "empty" else None)
+
+
+@pytest.mark.parametrize("content", ["replacement\n", "", None], ids=["text", "empty", "none"])
+def test_replace_linked_library_never_writes_through_the_link(tmp_path: Path, content: str | None) -> None:
+    target = tmp_path / "tracked.sh"
+    target.write_text("tracked\n")
+    link = tmp_path / "linked.sh"
+    link.symlink_to(target)
+
+    replace_linked_library(link, content)
+
+    assert target.read_text() == "tracked\n"
+    if content is None:
+        assert not os.path.lexists(link)
     else:
-        assert state == "removed", f"unknown library state: {state}"
+        assert not link.is_symlink()
+        assert link.read_text() == content
 
 
 def _run_script(layout: _Layout, script_name: str, *args: str) -> _Run:
@@ -331,9 +344,7 @@ class TestConsumersWithoutTheLibrary:
     def test_announce_hook_is_silent_when_the_core_lacks_a_function_the_library_checks(self, layout: _Layout) -> None:
         written_file = layout.pending_file("announced")
         assert _announced_route_of(_run_announce(layout, written_file)) == "load"
-        core_link = layout.hooks_dir / "_lib.sh"
-        core_link.unlink()
-        _write_core_shim(layout.hooks_dir, dropped_function="_lib_capped")
+        replace_linked_library(layout.hooks_dir / "_lib.sh", core_shim_text(dropped_function="_lib_capped"))
 
         run = _run_announce(layout, written_file)
 
@@ -366,14 +377,16 @@ class TestConsumersWithoutTheLibrary:
         baseline_file = layout.pending_file("baseline")
         baseline = _run_script(layout, "resume-context-same-session.sh", baseline_file.name)
         assert baseline.returncode == 0, baseline.stderr
-        assert "LOAD: " in baseline.stdout
+        assert not baseline_file.exists()
+        consumed_copies = resume_context_destinations(layout.tmpdir_root)
+        assert any(str(copy) in baseline.stdout for copy in consumed_copies)
 
         _put_library_in_state(layout, library_state)
         pending_file = layout.pending_file("pending")
         run = _run_script(layout, "resume-context-same-session.sh", pending_file.name)
 
         assert run.returncode != 0
-        assert "LOAD: " not in run.stdout
+        assert resume_context_destinations(layout.tmpdir_root) == consumed_copies
         assert pending_file.exists()
         if library_state == "removed":
             assert _library_source_error_names_the_library(layout, run)
@@ -400,7 +413,8 @@ class TestConsumersWithoutTheLibrary:
         baseline = _run_consume_hook(layout, baseline_file)
         assert baseline.returncode == 0, baseline.stderr
         assert not baseline_file.exists()
-        assert "Continuity file moved to" in json.loads(baseline.stdout)["systemMessage"]
+        consumed_copies = resume_context_destinations(layout.tmpdir_root)
+        assert any(str(copy) in json.loads(baseline.stdout)["systemMessage"] for copy in consumed_copies)
 
         _put_library_in_state(layout, "removed")
         pending_file = layout.pending_file("pending")
@@ -440,9 +454,9 @@ class TestAnnounceLoadsTheLibraryOnlyForAContinuityFileWrite:
         self, layout: _Layout, relative_path: str, library_is_loaded: bool
     ) -> None:
         load_marker = layout.home / "library-loaded"
-        layout.library_link.unlink()
-        layout.library_link.write_text(
-            f"printf loaded >> {shlex.quote(str(load_marker))}\n. {shlex.quote(str(_RESUME_CONTINUITY_LIB_SH))}\n"
+        replace_linked_library(
+            layout.library_link,
+            f"printf loaded >> {shlex.quote(str(load_marker))}\n. {shlex.quote(str(_RESUME_CONTINUITY_LIB_SH))}\n",
         )
         written_file = write_continuity_file(layout.home / relative_path, None)
 

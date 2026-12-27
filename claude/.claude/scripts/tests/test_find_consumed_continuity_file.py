@@ -162,9 +162,9 @@ def test_matches_source_field_only_not_timestamp(tmp_path: Path) -> None:
 # the writer's structurally identical [ -O "$dir" ] guard. It's closed by
 # the same POSIX argument there: ownership can't be forged without
 # privilege an attacker doesn't have.
-# test_o_operator_guards_both_the_writer_directory_and_the_reader_destination
-# below pins the literal check in source instead, so a future edit
-# weakening either guard fails loudly.
+# test_source_contains_both_o_operator_ownership_check_literals below
+# pins the literal check in source instead, so an edit that changes
+# either `[ -O ... ]` literal fails loudly.
 def test_skips_a_row_whose_destination_is_a_symlink(tmp_path: Path) -> None:
     """A symlinked destination is never printed, even if its target exists
     and is readable -- this is the integrity control on a surface whose
@@ -503,9 +503,8 @@ def test_accepts_a_dest_planted_directly_without_going_through_resume_context_sh
     assert printed_dest == str(planted_dest)
 
 
-def test_o_operator_guards_both_the_writer_directory_and_the_reader_destination() -> None:
-    """Source-grep pin: a future edit weakening either ownership guard --
-    e.g. swapping `-O` for `-w` or `-r` -- should fail this test loudly
-    rather than regress silently."""
+def test_source_contains_both_o_operator_ownership_check_literals() -> None:
+    """Source-grep pin: an edit that changes either `[ -O ... ]` literal --
+    e.g. swapping `-O` for `-w` or `-r` -- fails this test loudly."""
     assert '[ -O "$dir" ]' in _RESUME_CONTINUITY_LIB_SH.read_text()
     assert '[ -O "$dest" ]' in _SCRIPT.read_text()
