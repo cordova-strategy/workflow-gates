@@ -78,9 +78,6 @@ The `--this-repo` admission rule, session iteration over scan roots and their tr
 record, and transcript counting and root attribution. `scope.py` and `redaction.py` import it, not the reverse. Its
 callers pass the scan roots.
 
-`_RepoProjectDirMatcher` is the worktree-name matcher: it admits a project dir whose name is a listed worktree's slug,
-or the main checkout's slug followed by `--claude-worktrees-` and a directory name.
-
 `session_scan.py` also owns the live-then-archived merge. `iter_root_sessions` is the one enumeration of a single root,
 and the multi-root iterators merge each root's archived sessions after its live ones through
 `_iter_archived_root_sessions`. `resolve_transcript_archives` and `classify_transcript_archives` are the HOME seam
@@ -1071,9 +1068,9 @@ scan-traversal, scan-gap, glob-selection, branch-prefilter-gap and redaction-ord
 `tests/test_transcript_session_scan_archive.py`, and its ancestor-directory arm in
 `tests/test_transcript_session_scan_ancestor_sessions.py`. `scope.py`'s `_resolve_project_scope` decisions on scan gaps,
 transcript archives and ancestor directories are tested in `tests/test_transcript_scope_project_scope.py`, what it
-caches, passes on or refuses under `--this-repo` in `tests/test_transcript_scope_worktree_admission.py`, its absolute
-`--projects` value class in `tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
-`tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
+caches, passes on or refuses under `--this-repo` in `tests/test_transcript_scope_worktree_admission.py`.
+`scope.py`'s absolute `--projects` value class is tested in `tests/test_transcript_scope_absolute_projects.py`, its
+active-account narrowing helpers in `tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
 `tests/test_transcript_scope_no_redact.py`, the `--projects` keywords of `_add_project_scope_args` in
 `tests/test_transcript_scope_repo_scope.py`, and the rest of `scope.py` in
 `tests/test_transcript_scope.py`. `branch_attribution.py`'s tests live in

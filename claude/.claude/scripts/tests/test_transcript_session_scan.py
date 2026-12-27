@@ -814,8 +814,7 @@ class TestBranchPrefilterGaps:
 class TestRedactionOrdinalStability:
     """_redaction_ordinals assigns the same ordinal to the same physical
     root regardless of which profile is active (list order) -- guards
-    against the bug a local-sort-inside-_build_redact_map approach would
-    reintroduce."""
+    against sorting locally inside _build_redact_map."""
 
     def test_same_two_roots_different_scan_order_yield_identical_ordinals(self, tmp_path):
         root_a = tmp_path / "acct-a"
@@ -833,9 +832,9 @@ class TestRedactionOrdinalStability:
     def test_cost_report_assigns_same_account_label_regardless_of_which_profile_is_active(
         self, tmp_path, capsys
     ):
-        """End-to-end version of the ordinal-stability fix: the same physical
-        root reads as the same account-N whether it's scanned as the active
-        profile (scanned first) or as a declared extra (scanned second)."""
+        """The same physical root reads as the same account-N whether it's
+        scanned as the active profile (scanned first) or as a declared extra
+        (scanned second)."""
         root_alpha = _write_cost_root(tmp_path, "acct-alpha", "-home-user-repo-alpha", "sess-alpha",
                                        [_priced("claude-sonnet-5", input=1_000_000)])
         root_zulu = _write_cost_root(tmp_path, "acct-zulu", "-home-user-repo-zulu", "sess-zulu",

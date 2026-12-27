@@ -156,11 +156,6 @@ class TestThisRepoUnionsAcrossRoots:
         assert len(sessions) == 2  # root_c_alias contributes no duplicate of root_a's session
 
     def test_this_repo_excludes_foreign_project_dirs_under_extra_root(self, tmp_path):
-        """The minimization guard that replaces the (out-of-scope-here)
-        refusal on cost's --this-repo + --config-dir combination — must not
-        be skipped: a directory under a declared
-        root that isn't one of the resolved worktree slugs stays excluded,
-        proving the union doesn't widen matching to every project on that root."""
         root_a = tmp_path / "acct-a"
         proj_a = root_a / "-repo-main"
         proj_a.mkdir(parents=True)

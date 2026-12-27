@@ -55,7 +55,7 @@ class _RepoProjectDirMatcher(NamedTuple):
 
 
 def _repo_project_dir_matcher(slugs: Sequence[str]) -> _RepoProjectDirMatcher:
-    """`slugs[0]` is the first worktree `git worktree list` prints, as `_repo_scoped_project_slugs` returns it.
+    """`slugs[0]` is the first worktree `git worktree list` prints, as `scope._repo_scoped_project_slugs` returns it.
 
     Callers must not reorder `slugs`.
 
@@ -69,7 +69,7 @@ def _path_stripped_scan_error(exc: OSError) -> OSError:
     """Same exception type, with any embedded absolute path removed from the
     message.
 
-    Mirrors _iter_scoped_sessions' own root-level diagnostic, which uses
+    Mirrors _iter_admitted_sessions' own root-level diagnostic, which uses
     `exc.strerror or 'permission denied'` rather than `str(exc)`. `str(exc)`
     can embed the offending path. `OSError(errno, strerror)` reconstructs
     the correct subclass (e.g. `PermissionError`) from `errno`. A caller
@@ -108,13 +108,9 @@ def _dedup_new_project_dirs(
     real path, recording it into `visited_dirs` (mutated in place) as it's
     yielded.
 
-    Shared across every multi-root project-dir scan in this file
-    (`_iter_scoped_sessions`, `_iter_glob_scoped_sessions`,
-    `_scan_root_transcripts`) — extracted after a cumulative review found
-    three near-identical copies of this same five-line pattern. Pass one
-    `visited_dirs` set across an entire multi-root loop (not a fresh one per
-    root) so a project dir aliased, by symlink, to one already yielded from a
-    prior root is caught too — not just two roots resolving to the same
+    Pass one `visited_dirs` set across an entire multi-root loop (not a fresh
+    one per root) so a project dir aliased, by symlink, to one already yielded
+    from a prior root is caught too — not just two roots resolving to the same
     directory.
 
     A candidate that is not a directory is skipped: a missing path, a
@@ -144,15 +140,10 @@ def _redaction_ordinals(roots: Sequence[Path]) -> dict[Path, int]:
     """Assign each root a stable 1-based ordinal ("account-N"), sorted by
     resolved path once here rather than by each caller's own list order.
 
-    resolve_scan_roots' scan order puts the active profile first, so a
+    scope.resolve_scan_roots' scan order puts the active profile first, so a
     position-based ordinal (each caller enumerating `roots` itself) would
     renumber every other declared root depending on which profile produced
-    the report. Sorting once, here, and having every ordinal-assigning site
-    -- redaction.py's _build_redact_map, cost's per-row redact key, and its
-    --by-project account column -- look up the same dict keeps the same
-    physical root at the same account-N regardless of scan order, and keeps
-    all three sites from independently deriving (and risking desyncing) the
-    same number. Lives in session_scan.py, not redaction.py, despite being
+    the report. Lives in session_scan.py, not redaction.py, despite being
     redaction-adjacent: the iterators here call it, and redaction.py depends
     on this module, so defining it there would close an import cycle.
     """
@@ -160,10 +151,8 @@ def _redaction_ordinals(roots: Sequence[Path]) -> dict[Path, int]:
     return {resolved_root: ordinal for ordinal, resolved_root in enumerate(resolved, start=1)}
 
 
-# Level tags for the scan-gap counter (_list_dir_recording_gaps,
-# _iter_project_dir_sessions, _iter_scoped_sessions' own root-level except).
-# A key never holds a path or an account ordinal, so the counter itself is
-# not a per-account dimension.
+# Level tags for the scan-gap counter. A key never holds a path or an account
+# ordinal, so the counter itself is not a per-account dimension.
 _SCAN_GAP_ROOT = "root"
 _SCAN_GAP_PROJECT_DIR = "project-dir"
 _SCAN_GAP_SESSION_FILE = "session-file"
@@ -329,7 +318,7 @@ def _iter_scoped_sessions(
     A plain function, not a generator, so a refusing transcript archive exits
     here, before the caller reads a session or prints a `scanning root` line.
 
-    `slugs` keeps the order `_repo_scoped_project_slugs` returns, because the first one anchors the matcher's
+    `slugs` keeps the order `scope._repo_scoped_project_slugs` returns, because the first one anchors the matcher's
     worktrees-directory prefix.
 
     `branch_prefilter` skips a session unparsed only when no `gitBranch` field of its files holds one of its names.
@@ -362,8 +351,7 @@ def _scoped_sessions(
     yielded_by_root: dict[Path, set[tuple[str, str]]] = {}
     multi_root = len(roots) > 1
     # Ordinal, not scan-order index: the same physical root must read as the
-    # same account-N here as in every other multi-root diagnostic in this
-    # file (_cost_report's per-root summary, --by-project's account column).
+    # same account-N here as in every other multi-root diagnostic.
     ordinals = _redaction_ordinals(roots) if multi_root else {}
     for root, archive in zip(roots, archives, strict=True):
         resolved_root = root.resolve()
@@ -448,15 +436,15 @@ def _iter_glob_scoped_sessions(
 ) -> Iterator[tuple[Path, list[dict]]]:
     """Chain iter_sessions' glob match across more than one root.
 
-    Used when len(roots) > 1 (cost's --config-dir), and by period-cost with a
-    single root for its scan-gap counter. Dedups
-    matched project directories by resolved real path, spanning all roots —
-    covers a --config-dir root nested inside another root's tree, not just
-    two roots that resolve to the same directory (already deduped earlier at
-    the CLI boundary).
+    Used when len(roots) > 1, and by period-cost with a single root for its
+    scan-gap counter. Dedups matched project directories by resolved real
+    path, spanning all roots — covers a --config-dir root nested inside another
+    root's tree, not just two roots that resolve to the same directory (already
+    deduped earlier at the CLI boundary).
 
-    projects_glob must name one directory level; see _single_level_projects_glob's
-    docstring for why, and which callers enforce it before calling here.
+    projects_glob must name one directory level; see
+    scope._single_level_projects_glob's docstring for why, and which callers
+    enforce it before calling here.
 
     Same contract as `_iter_scoped_sessions`: a plain function, so a refusing archive exits before any read.
     """
@@ -473,8 +461,7 @@ def _glob_scoped_sessions(
     yielded_by_root: dict[Path, set[tuple[str, str]]] = {}
     multi_root = len(roots) > 1
     # Ordinal, not scan-order index: the same physical root must read as the
-    # same account-N here as in every other multi-root diagnostic in this
-    # file (_cost_report's per-root summary, --by-project's account column).
+    # same account-N here as in every other multi-root diagnostic.
     ordinals = _redaction_ordinals(roots) if multi_root else {}
     for root, archive in zip(roots, archives, strict=True):
         resolved_root = root.resolve()
@@ -513,7 +500,7 @@ def iter_root_sessions(
 def _slug_selector(slugs: Sequence[str] | None = None, projects_glob: str = "*") -> Callable[[str], bool]:
     """The names `_RepoProjectDirMatcher` admits when `slugs` is given, else `projects_glob`.
 
-    The archive merge and the per-root count share it. `slugs` keeps `_repo_scoped_project_slugs`' order.
+    The archive merge and the per-root count share it. `slugs` keeps `scope._repo_scoped_project_slugs`' order.
     """
     if slugs is not None:
         return _repo_project_dir_matcher(slugs).admits
@@ -612,14 +599,14 @@ def _scan_root_transcripts(
 
     `slugs`, when given, restricts the scan to the project dirs
     `_RepoProjectDirMatcher` admits for them (mirroring _iter_scoped_sessions,
-    not a glob) instead of `projects_glob` — required for --this-repo, whose _projects_glob(args) is
-    always "*" regardless of scope. Without this, the diagnostic line would
-    report the whole config dir's transcript count under --this-repo, masking
-    a genuinely-empty repo-scoped result behind an unrelated nonzero total —
-    the exact silent-zero failure Step 8 exists to surface. Both branches dedup
-    matched project dirs by resolved real path via _dedup_new_project_dirs, so
-    a project dir aliased to another (by symlink, whether reached by name or
-    by glob) doesn't double-count in this diagnostic either.
+    not a glob) instead of `projects_glob` — required for --this-repo, whose
+    scope._projects_glob(args) is always "*" regardless of scope. Without this,
+    the diagnostic line would report the whole config dir's transcript count
+    under --this-repo, masking a genuinely-empty repo-scoped result behind an
+    unrelated nonzero total. Both branches dedup matched project dirs by
+    resolved real path via _dedup_new_project_dirs, so a project dir aliased to
+    another (by symlink, whether reached by name or by glob) doesn't
+    double-count in this diagnostic either.
 
     A `projects_glob` with a `..` component counts nothing (0, 0) when
     `slugs` is None, mirroring iter_sessions' own check in corpus.py.
@@ -645,8 +632,8 @@ def _scan_root_transcripts(
         jsonl
         # Throwaway counter: a non-None scan_gaps makes _dedup_new_project_dirs skip a
         # project dir whose stat fails instead of raising. An EACCES raise would reach the
-        # callers' PermissionError handler (cost.py, transcript-analysis.py), which reports
-        # it and zeroes the whole root. Nothing reads the counter back.
+        # callers' PermissionError handler, which reports it and zeroes the whole root.
+        # Nothing reads the counter back.
         for proj_dir in _dedup_new_project_dirs(candidates, visited_dirs, scan_gaps=Counter())
         for jsonl in proj_dir.glob("*.jsonl")
     ]
@@ -714,12 +701,10 @@ def _root_index_for_path(jsonl: Path, resolved_roots: Sequence[Path]) -> int:
     Returns the FIRST matching root by list order when one declared root is a
     genuine filesystem descendant of another (not just a symlink alias back
     to it, which the dedup guards upstream already collapse to one root's
-    worth of sessions) — attributing every session under the nested root to
-    whichever sorts earlier, always the default config dir. Untested and
-    low-realism given this repo's own per-account layout (sibling
-    directories under `~/.config/claude-accounts/`, never nested); revisit if
-    `--config-dir` is ever pointed at a directory nested inside another
-    declared root.
+    worth of sessions). Untested and low-realism given this repo's own
+    per-account layout (sibling directories under `~/.config/claude-accounts/`,
+    never nested); revisit if `--config-dir` is ever pointed at a directory
+    nested inside another declared root.
     """
     resolved = jsonl.resolve()
     for idx, resolved_root in enumerate(resolved_roots):
