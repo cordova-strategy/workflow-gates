@@ -552,7 +552,7 @@ class TestComputeReviewRoundCosts:
         """An isSidechain record's own gitBranch can be an isolation:"worktree"
         subagent dispatch's ephemeral worktree-agent-* branch, not this
         session's real one -- it must never become last_branch for
-        branch_totals purposes, mirroring scope._session_branch_index's
+        branch_totals purposes, mirroring branch_attribution._session_branch_index's
         main-thread-only timeline. The sidechain record's own dollars
         (it is itself a priced assistant record) must land on the real
         branch ("feat"), never a phantom worktree-agent-* bucket."""

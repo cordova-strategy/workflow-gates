@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
-from transcript_analysis import cli, corpus, cost, pricing, review_rounds, review_trace, scope
+from transcript_analysis import branch_attribution, cli, corpus, cost, pricing, review_rounds, review_trace, scope
 
 from ._transcript_archive_helpers import (
     SECOND_MTIME_NS,
@@ -341,7 +341,7 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
     from the session's own records."""
     jsonl = _write_attribution_session(tmp_path / "-repo-main", shape)
     records, group_boundaries = review_trace._fresh_records_and_group_boundaries(jsonl, [], include_subagents=True)
-    branch_context = scope._session_branch_context(records)
+    branch_context = branch_attribution._session_branch_context(records)
     own_tags = {rec["gitBranch"] for rec in records if rec.get("gitBranch")}
     events, _tool_use_commands, _pre_regime = review_trace._review_trace_session_events(
         records, None, None, None, group_boundaries=group_boundaries,
@@ -349,7 +349,7 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
     if shape != "no-main-tag":
         assert events, f"{shape}: review-trace yielded no event, so its branch leg would pass empty"
 
-    record_level_branches = {scope._attributed_branch(rec, branch_context) for rec in records}
+    record_level_branches = {branch_attribution._attributed_branch(rec, branch_context) for rec in records}
     record_level_branches |= set(review_rounds._session_record_branches(records, []))
     for branch in sorted(b for b in record_level_branches if b):
         assert branch in own_tags, f"{shape}: {branch!r} is no record's gitBranch"

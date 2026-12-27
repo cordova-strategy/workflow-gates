@@ -2,8 +2,8 @@
 sequence with its failing rate and longest failing streak, the TEST_RUNNER_RE and
 FAILED_RE patterns friction_count.py also reads, and its subparser registration.
 
-Imports render and scope by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import re
 import sys
 from collections import defaultdict
 
-from transcript_analysis import render, scope
+from transcript_analysis import branch_attribution, render, scope
 
 TEST_RUNNER_RE = re.compile(
     r"\b(vitest|jest|pytest|deno\s+test|npm\s+run\s+(verify|test|lint)|ruff\s+check|cargo\s+test|go\s+test)\b"
@@ -51,7 +51,7 @@ def cmd_fail_seq(args: argparse.Namespace) -> None:
 
         pending: dict[str, str] = {}  # tool_use_id → model_family
         current_branch: str = ""
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
 
         for rec in records:
             # The pending-pair reset follows the record's literal tag: it marks a physical
@@ -61,7 +61,7 @@ def cmd_fail_seq(args: argparse.Namespace) -> None:
             if literal_branch != current_branch:
                 pending.clear()
                 current_branch = literal_branch
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch not in branches or bool(rec.get("isSidechain")):
                 continue
 
