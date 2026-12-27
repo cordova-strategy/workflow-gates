@@ -1093,6 +1093,9 @@ round-count columns) in `tests/test_transcript_pr_cost_read_mode.py`, its repo-s
 `earliest_surviving_activity_at` and `review_rounds_absence` columns in
 `tests/test_transcript_pr_cost_export_capture_scope.py`; and its remaining coverage (redaction,
 timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`.
+The integer and boolean columns whose cell may be empty have their own test files:
+`tests/test_transcript_pr_cost_ledger_uncollected_columns.py` for the ledger and
+`tests/test_transcript_pr_cost_export_uncollected_columns.py` for the export.
 `tests/test_transcript_pr_cost_enrichment_order.py` covers which PRs a `--record` run calls `gh pr view` for. Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file
 itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers import it as
