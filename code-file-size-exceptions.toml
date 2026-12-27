@@ -30,9 +30,9 @@
 # Verdict rationale and the review bench's harness-closure files are in
 # docs/reports/2026-11-19-code-file-size-offenders/findings.md.
 ["claude-skills/skills/tests/test_ready_for_review_skill.py"]
-ceiling = 1032
+ceiling = 1028
 verdict = "split pending"
-seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewFixLoopRule`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
+seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewOverviewRunList`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
 
 ["claude-skills/skills/tests/test_trigger_detector.py"]
 ceiling = 1377
@@ -269,7 +269,7 @@ verdict = "split pending"
 seam = "The `append` subcommand arm (flag parsing, validation and row construction) apart from the `show`, `render` and `clear-stale` arms and the sweep helpers (`_sweep_archive_ledger_file`, `_sweep_stale_ledger_files`)"
 
 ["claude/.claude/scripts/tests/conftest.py"]
-ceiling = 2202
+ceiling = 2206
 verdict = "split pending"
 seam = "Transcript-record builders (`_asst`, `_priced`, `_user_msg`, `_write_jsonl`), git repo and worktree builders (`_make_worktree`, `_make_repo_with_remote`, `_init_repo`), direnv shim sources (`_shimmed_env`, `_noop_direnv_shim_source`), command shims (`_make_gh_pr_view_shim`, `_git_shim_that_fails_on_subcommand`)"
 
@@ -314,7 +314,7 @@ verdict = "split pending"
 seam = "Test-class families by migration concern: migration matrix (`TestMigrationMatrixStateFileAbsent`, `TestMigrationMatrixStateFilePresentKeyRowPresent`), rerun safety (`TestHandEditSurvivesRerun`, `TestDoubleInvocationIdempotency`), delete prompt (`TestDeleteConfirmationPrompt`), enforcement-critical import (`TestTTYInvarianceOfEnforcementCriticalImport`, `TestEnforcementCriticalDirectionAwareImport`), failure isolation and validation (`TestPerKeyFailureIsolation`, `TestSchemaRowValidation`)"
 
 ["claude/.claude/scripts/tests/test_plan_push_preflight.py"]
-ceiling = 1787
+ceiling = 1779
 verdict = "split pending"
 seam = "Test-class families by check: URL parsing and checks (`TestRawUrlCheck`, `TestParsePushUrl`, `TestRemoteUrlVariants`), host rule and allowlists (`TestGhHostRule`, `TestAllowlists`), argv guard (`TestReadOnlyGitArgvGuard`), output (`TestOutputSplitting`, `TestSanitizerAndLine`)"
 
