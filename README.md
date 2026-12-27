@@ -351,10 +351,10 @@ Enforcement produces an untracked `.claude/worktrees/` directory in every repo y
 ```bash
 f=$(git config --path --get core.excludesFile || echo "${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore")
 mkdir -p "$(dirname "$f")"
-grep -qxF '**/.claude/worktrees/' "$f" 2>/dev/null || echo '**/.claude/worktrees/' >> "$f"
+grep -qxF '**/.claude/worktrees/' "$f" 2>/dev/null || printf '\n%s\n' '**/.claude/worktrees/' >> "$f"
 ```
 
-Without this, a `git add -A` in a repo that never got the per-repo `.gitignore` line (see above) can sweep live worktrees into a commit.
+Without this, a `git add -A` in a repo that never got the per-repo `.gitignore` line (see above) can sweep live worktrees into a commit. The nested worktrees are visible to non-git tooling run from the main tree, such as a `docker build .` context or a test-runner, bundler or watcher glob. The tool's own ignore file, not the git exclude, carries the exclusion.
 
 #### Turning enforcement off
 
@@ -365,7 +365,7 @@ root=$(git rev-parse --show-toplevel)
 mkdir -p "$root/.claude" && touch "$root/.claude/worktree-optout"
 f=$(git rev-parse --git-path info/exclude)
 mkdir -p "$(dirname "$f")"
-grep -qxF .claude/worktree-optout "$f" 2>/dev/null || echo .claude/worktree-optout >> "$f"
+grep -qxF .claude/worktree-optout "$f" 2>/dev/null || printf '\n%s\n' .claude/worktree-optout >> "$f"
 ```
 
 The engineer runs this snippet, because exempting a repo is the engineer's decision. A repo needs the opt-out when:

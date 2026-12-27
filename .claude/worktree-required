@@ -3,9 +3,7 @@
 # Presence of this file at the repo root keeps
 # ~/.claude/hooks/require-worktree-for-git-writes.sh and
 # ~/.claude/hooks/require-worktree-for-file-writes.sh enforcing in this
-# repo, whatever any opt-out or machine-level false setting says:
-# non-read-only git operations (commit, push, rebase, reset, etc.)
-# are denied unless the session runs inside a linked worktree.
+# repo, whatever any opt-out or machine-level false setting says.
 #
 # Motivation: concurrent Claude Code sessions on the same working tree
 # can race — one session's `git reset --hard` or `git stash` can

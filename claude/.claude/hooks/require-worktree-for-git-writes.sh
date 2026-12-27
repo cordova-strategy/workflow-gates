@@ -147,6 +147,8 @@
 #       so in auto mode such a command may get no review beyond those rules.
 #     - That allow is accepted debt, with no issue filed, until a risky command
 #       chained on that call is observed (docs/hooks.md § "Threat-model tiers").
+#     - The allow reaches the first write into each new linked worktree in every repo
+#       where enforcement is on, not only repos that opted in.
 #   - The collision guard's liveness check can't distinguish a dead PID from
 #     one owned by a different user on a shared machine — out of scope for
 #     this guardrail's single-developer-machine threat model.
@@ -221,6 +223,10 @@
 #     So a write aimed at an enforced repository through `cd` or `git -C` is
 #     not judged from a cwd where the lookup yields no root or enforcement is off.
 #   - No git write is judged while that lookup fails.
+#   - This hook unsets only GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
+#     - It does not scrub GIT_COMMON_DIR, so an inherited value changes which repository the
+#       gate judges and the gate can allow or deny the wrong write.
+#     - Any other inherited git variable can change what `git rev-parse` reports.
 #
 # Scope boundary: `_lib.sh`'s `_lib_split_fragments`/`_lib_extract_git_subcmd`/
 # `_lib_fragment_invokes_git` (used by deny-pii-in-commits.sh,

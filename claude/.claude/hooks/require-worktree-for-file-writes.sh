@@ -23,6 +23,8 @@
 #       (docs/design-decisions/code-writer-self-review-send-back.md § "The `allow` on a spent marker").
 #     - That allow is accepted debt, with no issue filed, until a risky write
 #       let through on that call is observed (docs/hooks.md § "Threat-model tiers").
+#     - The allow reaches the first write into each new linked worktree in every repo
+#       where enforcement is on, not only repos that opted in.
 #   - No worktree hook judges `git worktree unlock`, the `git worktree remove -f -f`
 #     and `move -f -f` that git's refusal on a locked worktree advises, or a
 #     write to or removal of `<git-dir>/locked`.
@@ -53,6 +55,10 @@
 #     - The settings.json group that registers this hook also registers the other write-tool
 #       hooks, so naming `NotebookEdit` in its matcher changes what all of them see.
 #     - The Cursor adapter must map the new matcher token.
+#   - This hook unsets only GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
+#     - It does not scrub GIT_COMMON_DIR, so an inherited value changes which repository the
+#       gate judges and the gate can allow or deny the wrong write.
+#     - Any other inherited git variable can change what `git rev-parse` reports.
 #
 # Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
 # exemption block below states.
