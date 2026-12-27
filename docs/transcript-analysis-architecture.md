@@ -791,9 +791,8 @@ convention. The record schema and the typed-prompt rule live in `docs/transcript
 
 The correction-labels command: `cmd_correction_labels`, which checks the correction-candidates files it is given,
 splits their lines into batches for read-only `Explore` labelers, and runs one of three nested actions
-(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration, which returns the
-action object. The parent parser binds `cmd_correction_labels`, which dispatches on those actions and exits 2 when no
-action is given. The command
+(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent parser
+binds `cmd_correction_labels`, which dispatches on those actions and exits 2 when no action is given. The command
 joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own

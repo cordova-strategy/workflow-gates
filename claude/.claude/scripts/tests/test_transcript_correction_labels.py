@@ -537,6 +537,7 @@ class TestReadGuard:
         if location == "home-claude-dir":
             monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other-config"))
         label_whole_file(path, label_line(2, 0))
+        label_whole_file(path, label_line(2, 0), pass_name=labels_helpers.SECOND_PASS_NAME)
         guard_dir = config_dir() if location == "active-config-dir" else isolated_home / ".claude"
         guard = arm_read_guard(guard_dir) if armed else guard_dir / READ_GUARD_ENTRY_NAME
 
@@ -569,6 +570,7 @@ class TestWritesNothing:
     ):
         path = make_candidate_file("a.jsonl", prompt_records(1))
         label_whole_file(path, label_line(2, 0, "correction", ("wrong",), "ask 1"))
+        label_whole_file(path, label_line(2, 0), pass_name=labels_helpers.SECOND_PASS_NAME)
         watched_roots = [out_dir, config_dir(), isolated_home]
         trees_before = [file_tree(root) for root in watched_roots]
 
@@ -760,10 +762,11 @@ class TestStopLinePrintedFields:
 class TestExitWiring:
     @staticmethod
     def _prepare(path: Path, state: str) -> None:
-        if state == "complete":
-            label_whole_file(path, label_line(2, 0), label_line(3, 0))
-        elif state == "incomplete":
-            label_whole_file(path, label_line(2, 0))
+        for pass_name in (None, labels_helpers.SECOND_PASS_NAME):
+            if state == "complete":
+                label_whole_file(path, label_line(2, 0), label_line(3, 0), pass_name=pass_name)
+            elif state == "incomplete":
+                label_whole_file(path, label_line(2, 0), pass_name=pass_name)
 
     @pytest.mark.parametrize(
         ("state", "expected_status"),

@@ -83,6 +83,7 @@ disputed 1-4 of 4
 16. This plan goes ahead at its `Projected diff:` without a split. [engineer-verified: "Proceed anyway"] — anchors: root
 17. A reply is disputed, and so listed, when the passes differ on which problem it shows. [engineer-verified: "Problems only (Recommended)"] Two sets of problems that share one and are not equal differ, so they are disputed too. — anchors: root
 18. `compare` takes no `--pass`, which the design plan required, so the command is just `compare FILE...`. [engineer-verified: "Drop it (Recommended)"] — anchors: root
+19. `claude/.claude/scripts/tests/_correction_labels_helpers.py` and `claude/.claude/scripts/tests/test_transcript_correction_labels_returns.py` join this plan's Critical files. [engineer-verified: "Include them (Recommended)"] — anchors: root
 
 **Publication.** The design plan's "What may be published" governs every text in this PR. Every example, fixture and number is invented.
 
@@ -119,6 +120,8 @@ One phase and one `code-writer` dispatch, because the new module and the helpers
   - a stop in either pass exits 4 with its stop line and no count, summary or reply, and an unparsed transcript of either pass raises;
   - an armed read guard refuses.
 - `claude/.claude/scripts/tests/test_transcript_correction_labels.py`: a prompt line whose agent text is not a string and a question line without the field are refused, and the bare-subcommand refusal names `compare`.
+- `claude/.claude/scripts/tests/_correction_labels_helpers.py`
+- `claude/.claude/scripts/tests/test_transcript_correction_labels_returns.py`
 - `claude/.claude/scripts/tests/test_transcript_correction_labels_batching.py`: the in-memory record in `TestUnitsOfLine` gains the field.
 - `claude/.claude/scripts/tests/test_transcript_package_module_prefixes.py`: the new module in `PRODUCTION_MODULES`.
 - `docs/transcript-analysis.md`:

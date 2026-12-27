@@ -4,6 +4,7 @@ The count lines, the summary and disputed lines and the page header are spelled 
 the engineer's terminal carries them in from outside the process.
 """
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -37,13 +38,12 @@ stubbed_git_check = candidates_helpers.stubbed_git_check
 out_dir = candidates_helpers.out_dir
 isolated_home = labels_helpers.isolated_home
 make_candidate_file = labels_helpers.make_candidate_file
+make_leads_file = labels_helpers.make_leads_file
 
 _OPUS = "claude-opus-4-1"
-_PASS_NAMES = [pytest.param(None, id="first"), pytest.param(SECOND_PASS_NAME, id="second")]
 
 
 def exchange_records(*exchanges: tuple[str, str]) -> list:
-    """For each `(agent text, reply)` pair, the agent's message and then the typed prompt that answers it."""
     records = []
     for index, (agent_text, reply) in enumerate(exchanges):
         records.append(candidates_helpers.assistant_text(agent_text, timestamp=candidates_helpers.ts(2 * index + 1)))
@@ -65,11 +65,18 @@ def disputed_lines(stdout: str) -> list[str]:
 
 
 @pytest.fixture()
-def eleven_disputed_file(make_candidate_file) -> Path:
-    path = make_candidate_file("a.jsonl", prompt_records(11))
-    first_labels = [label_line(number, 0, problems=("wrong",), quote=f"ask {number - 1}") for number in range(2, 13)]
-    label_both_passes(path, first_labels, [label_line(number, 0) for number in range(2, 13)])
-    return path
+def make_disputed_file(make_leads_file) -> Callable[[int], Path]:
+    """Both passes name `wrong` on every reply, so a summary line prints above each page."""
+
+    def make(disputed_count: int) -> Path:
+        path = make_leads_file(disputed_count, "wrong")
+        second_labels = [
+            label_line(number, 0, problems=("omitted", "wrong"), quote="ask") for number in range(2, disputed_count + 2)
+        ]
+        label_whole_file(path, *second_labels, pass_name=SECOND_PASS_NAME, model=_OPUS)
+        return path
+
+    return make
 
 
 class TestComparison:
@@ -122,12 +129,15 @@ class TestComparison:
         status, stdout, _stderr = run_compare(monkeypatch, capsys, a_path, b_path)
 
         assert status == 0
-        assert stdout.splitlines() == [
+        lines = stdout.splitlines()
+        models_line = lines.pop(3)
+        assert models_line.startswith(MODELS_PREFIX)
+        assert models_line.index("sonnet 2") < models_line.index("opus 2")
+        assert lines == [
             NOTICE,
             f"first pass {batches_text(2, complete=2)}; {dropped_lines_text()}",
             f"second pass {batches_text(2, complete=2)}; {dropped_lines_text()}",
-            f"{MODELS_PREFIX}first pass sonnet 2; second pass opus 2",
-            "compared 8; left out: unlabelled 0, cannot_judge 0, quote not found 0",
+            "compared 8; left out: unlabelled 0, cannot_judge 0",
             "problems: same in both 1; disputed 6 (first only 3, second only 2, different 1); none in either 1",
             "acts: same in 4 of 8",
             'both passes: unclear 2 | first pass quotes: "what does that mean" | "unclear"',
@@ -156,7 +166,7 @@ class TestComparison:
     def test_each_left_out_unit_counts_under_its_first_reason_and_nowhere_else(
         self, monkeypatch, capsys, make_candidate_file,
     ):
-        path = make_candidate_file("a.jsonl", prompt_records(10))
+        path = make_candidate_file("a.jsonl", prompt_records(8))
         label_both_passes(
             path,
             [
@@ -165,9 +175,7 @@ class TestComparison:
                 label_line(6, 0, "cannot_judge"),
                 label_line(7, 0, problems=("wrong",), quote="ask 6"),
                 label_line(8, 0, "cannot_judge"),
-                label_line(9, 0, problems=("wrong",), quote="paraphrased"),
-                label_line(10, 0, problems=("wrong",), quote="ask 9"),
-                label_line(11, 0),
+                label_line(9, 0),
             ],
             [
                 label_line(2, 0, problems=("wrong",), quote="ask 1"),
@@ -175,8 +183,6 @@ class TestComparison:
                 label_line(7, 0, "cannot_judge"),
                 label_line(8, 0, problems=("wrong",), quote="paraphrased"),
                 label_line(9, 0),
-                label_line(10, 0, problems=("wrong",), quote="paraphrased"),
-                label_line(11, 0),
             ],
         )
 
@@ -184,21 +190,59 @@ class TestComparison:
 
         assert status == 3
         assert stdout.splitlines()[4:] == [
-            "compared 1; left out: unlabelled 4, cannot_judge 3, quote not found 2",
+            "compared 1; left out: unlabelled 4, cannot_judge 3",
             "problems: same in both 0; disputed 0 (first only 0, second only 0, different 0); none in either 1",
             "acts: same in 1 of 1",
             "disputed 0 of 0",
         ]
 
+    def test_a_quote_the_engineer_did_not_type_is_compared_marked_and_left_out_of_the_summary(
+        self, monkeypatch, capsys, make_candidate_file,
+    ):
+        path = make_candidate_file("a.jsonl", exchange_records(
+            ("I skipped the test run.", "you left out the test"),
+            ("I added a flag.", "that is wrong"),
+            ("The cache is warm.", "say that again"),
+        ))
+        label_both_passes(
+            path,
+            [
+                label_line(2, 0, problems=("wrong",), quote="you left out the test"),
+                label_line(3, 0, problems=("wrong",), quote="that is wrong"),
+                label_line(4, 0, problems=("unclear",), quote="asks for clarity"),
+            ],
+            [
+                label_line(2, 0, problems=("omitted",), quote="the test is missing"),
+                label_line(3, 0, problems=("wrong",), quote="this is incorrect"),
+                label_line(4, 0, problems=("unclear",), quote="say that again"),
+            ],
+        )
+
+        status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
+
+        assert status == 0
+        assert stdout.splitlines()[4:] == [
+            "compared 3; left out: unlabelled 0, cannot_judge 0",
+            "problems: same in both 2; disputed 1 (first only 0, second only 0, different 1); none in either 0",
+            "acts: same in 3 of 3",
+            "both passes: unclear 1",
+            'both passes: wrong 1 | first pass quotes: "that is wrong"',
+            "disputed 1-1 of 1",
+            f'{path} line 2 unit 0 | first: decision; problems: wrong; quote: "you left out the test"'
+            ' | second: decision; problems: omitted; quote not found: "the test is missing"'
+            ' | agent text: "I skipped the test run." | reply: "you left out the test"',
+        ]
+
     def test_a_shared_problem_shows_at_most_three_quotes(self, monkeypatch, capsys, make_candidate_file):
-        path = make_candidate_file("a.jsonl", prompt_records(4))
-        labels = [label_line(number, 0, problems=("wrong",), quote=f"ask {number - 1}") for number in range(2, 6)]
+        path = make_candidate_file("a.jsonl", prompt_records(5))
+        labels = [label_line(number, 0, problems=("wrong",), quote=f"ask {number - 1}") for number in range(3, 7)]
+        labels = [label_line(2, 0, problems=("wrong",), quote="paraphrased"), *labels]
         label_both_passes(path, labels, labels)
 
         _status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
 
         assert [line for line in stdout.splitlines() if line.startswith("both passes: ")] == [
-            'both passes: wrong 4 | first pass quotes: "ask 1" | "ask 2" | "ask 3"',
+            'both passes: wrong 5 | first pass quotes: "ask 2" | "ask 3" | "ask 4"',
         ]
 
     def test_an_unreadable_subagent_file_is_counted_right_after_the_notice(
@@ -222,24 +266,27 @@ class TestDisputedLine:
         answer = "no,\ndrop\x07 it and the ali\u200bas"
         path = make_candidate_file("a.jsonl", [
             candidates_helpers.assistant_text("I changed\nthe par\u200bser\x07.", timestamp=candidates_helpers.ts(1)),
-            candidates_helpers.ask_record([candidates_helpers.question_spec(question)], minute=2),
-            candidates_helpers.ask_answer_record(answers={question: answer}, timestamp=candidates_helpers.ts(3)),
+            candidates_helpers.ask_record(
+                [candidates_helpers.question_spec("Rename it?"), candidates_helpers.question_spec(question)], minute=2,
+            ),
+            candidates_helpers.ask_answer_record(
+                answers={"Rename it?": "Yes", question: answer}, timestamp=candidates_helpers.ts(3),
+            ),
         ])
         label_both_passes(
             path,
-            [label_line(2, 0, "correction", ("wrong",), "drop\x07 it and the ali\u200bas")],
-            [label_line(2, 0, "correction", ("omitted", "wrong"), "no,\ndrop\x07 it")],
+            [label_line(2, 0), label_line(2, 1, "correction", ("wrong",), "drop\x07 it and the ali\u200bas")],
+            [label_line(2, 0), label_line(2, 1, "correction", ("omitted", "wrong"), "no,\ndrop\x07 it")],
         )
 
-        # The extractor holds back a file whose every answer is free text, as this one's is.
-        status, stdout, _stderr = run_compare(monkeypatch, capsys, path, flags=("--include-held",))
+        status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
 
         assert status == 0
         assert [line for line in stdout.splitlines() if line.startswith("both passes: ")] == [
             'both passes: wrong 1 | first pass quotes: "drop it and the alias"',
         ]
         assert disputed_lines(stdout) == [
-            f'{path} line 2 unit 0 | first: correction; problems: wrong; quote: "drop it and the alias"'
+            f'{path} line 2 unit 1 | first: correction; problems: wrong; quote: "drop it and the alias"'
             ' | second: correction; problems: omitted, wrong; quote: "no, drop it"'
             ' | agent text: "I changed the parser. asking now"'
             ' | reply: "no, drop it and the alias" | question: "Keep the old parser?"',
@@ -284,18 +331,24 @@ class TestPages:
         ],
     )
     def test_a_page_holds_up_to_ten_disputed_replies(
-        self, monkeypatch, capsys, eleven_disputed_file, flags, header, line_numbers,
+        self, monkeypatch, capsys, make_disputed_file, flags, header, line_numbers,
     ):
-        status, stdout, _stderr = run_compare(monkeypatch, capsys, eleven_disputed_file, flags=flags)
+        path = make_disputed_file(11)
+        _status, page_1_stdout, _stderr = run_compare(monkeypatch, capsys, path)
+
+        status, stdout, _stderr = run_compare(monkeypatch, capsys, path, flags=flags)
 
         assert status == 0
-        assert header in stdout.splitlines()
+        lines, page_1_lines = stdout.splitlines(), page_1_stdout.splitlines()
+        assert header in lines
+        page_1_header_index = page_1_lines.index(f"disputed 1-{MOST_LEADS_PER_PAGE} of 11")
+        assert lines[: lines.index(header)] == page_1_lines[:page_1_header_index]
         assert [line.split(" | ")[0] for line in disputed_lines(stdout)] == [
-            f"{eleven_disputed_file} line {number} unit 0" for number in line_numbers
+            f"{path} line {number} unit 0" for number in line_numbers
         ]
 
-    def test_a_page_past_the_last_exits_2_and_prints_nothing(self, monkeypatch, capsys, eleven_disputed_file):
-        status, stdout, stderr = run_compare(monkeypatch, capsys, eleven_disputed_file, flags=("--page", "3"))
+    def test_a_page_past_the_last_exits_2_and_prints_nothing(self, monkeypatch, capsys, make_disputed_file):
+        status, stdout, stderr = run_compare(monkeypatch, capsys, make_disputed_file(11), flags=("--page", "3"))
 
         assert status == 2
         assert stdout == ""
@@ -340,7 +393,7 @@ class TestExitStatus:
             f"first pass {batches_text(1, **first_counts)}; {dropped_lines_text()}",
             f"second pass {batches_text(1, **second_counts)}; {dropped_lines_text()}",
         ]
-        assert "compared 0; left out: unlabelled 1, cannot_judge 0, quote not found 0" in stdout.splitlines()
+        assert "compared 0; left out: unlabelled 1, cannot_judge 0" in stdout.splitlines()
 
     @pytest.mark.parametrize(
         ("stopped_pass", "other_pass"),
@@ -362,7 +415,7 @@ class TestExitStatus:
         assert any(line.startswith(SECOND_PASS_STOPS_PREFIX) for line in lines) == (stopped_pass == SECOND_PASS_NAME)
         assert lines[-1].startswith(MODELS_PREFIX)
 
-    @pytest.mark.parametrize("damaged_pass", _PASS_NAMES)
+    @pytest.mark.parametrize("damaged_pass", [None, SECOND_PASS_NAME], ids=["first", "second"])
     def test_an_unparsed_transcript_of_either_pass_raises(
         self, monkeypatch, capsys, make_candidate_file, damaged_pass,
     ):

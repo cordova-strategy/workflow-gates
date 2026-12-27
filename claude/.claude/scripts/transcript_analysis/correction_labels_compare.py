@@ -1,9 +1,6 @@
 """The correction-labels command's `compare` action: the two labeling passes' labels side by side, and the
 registration that attaches it to the command.
 
-It prints the counts, a summary of the problems both passes name on a unit and pages of the replies the passes dispute,
-which are the units where the two passes name different sets of problems.
-
 Reaches `correction_labels` and `correction_labels_returns` by attribute access; see `scope.py`'s top-of-file comment.
 """
 from __future__ import annotations
@@ -22,13 +19,12 @@ _SUMMARY_QUOTES = 3
 _AGENT_TEXT_CHARS = 300
 _LEFT_OUT_UNLABELLED = "unlabelled"
 _LEFT_OUT_CANNOT_JUDGE = "cannot_judge"
-_LEFT_OUT_QUOTE_NOT_FOUND = "quote not found"
-_LEFT_OUT_REASONS = (_LEFT_OUT_UNLABELLED, _LEFT_OUT_CANNOT_JUDGE, _LEFT_OUT_QUOTE_NOT_FOUND)
+_LEFT_OUT_REASONS = (_LEFT_OUT_UNLABELLED, _LEFT_OUT_CANNOT_JUDGE)
 
 
 @dataclass(frozen=True)
 class _ComparedUnit:
-    """A unit both passes judged, with the quote of every problem either names found in the engineer's own words."""
+    """A unit both passes judged."""
 
     first: correction_labels._LabelledUnit
     second: correction_labels_returns.Label
@@ -42,20 +38,11 @@ class _ComparedUnit:
         return set(self.first.label.problems) != set(self.second.problems)
 
 
-def _left_out_reason(
-    unit: correction_labels._Unit, labels: Sequence[correction_labels_returns.Label | None],
-) -> str | None:
-    """Why a unit is not compared, the first reason that applies to either pass's label, or None."""
+def _left_out_reason(labels: Sequence[correction_labels_returns.Label | None]) -> str | None:
     if any(label is None for label in labels):
         return _LEFT_OUT_UNLABELLED
     if any(label.act == correction_labels_returns.ACT_CANNOT_JUDGE for label in labels):
         return _LEFT_OUT_CANNOT_JUDGE
-    # A paraphrased quote would otherwise read as "no problem" and list a false dispute.
-    if any(
-        label.problems and not correction_labels._quote_is_typed(correction_labels._LabelledUnit(unit, label))
-        for label in labels
-    ):
-        return _LEFT_OUT_QUOTE_NOT_FOUND
     return None
 
 
@@ -72,7 +59,7 @@ def _compare_units(
     for first_outcome, second_outcome in zip(first_outcomes, second_outcomes, strict=True):
         for pair, unit in sorted(first_outcome.units.items()):
             first_label, second_label = first_outcome.labels.get(pair), second_outcome.labels.get(pair)
-            reason = _left_out_reason(unit, (first_label, second_label))
+            reason = _left_out_reason((first_label, second_label))
             if reason is None:
                 first = correction_labels._LabelledUnit(unit, first_label)
                 compared_units.append(_ComparedUnit(first, second_label))
@@ -99,21 +86,30 @@ def _count_lines(compared_units: Sequence[_ComparedUnit], left_out_counts: Count
 
 
 def _summary_lines(compared_units: Sequence[_ComparedUnit]) -> list[str]:
-    """One line per problem both passes name on a unit, disputed or not, with the first pass's quotes."""
     lines = []
     for problem in correction_labels_returns.PROBLEMS:
-        quotes = [compared.first.label.quote for compared in compared_units if problem in compared.shared_problems]
-        if quotes:
-            first_quote, *later_quotes = [correction_labels._quoted(quote) for quote in quotes[:_SUMMARY_QUOTES]]
-            summary_fields = [f"both passes: {problem} {len(quotes)}", f"first pass quotes: {first_quote}", *later_quotes]
-            lines.append(" | ".join(summary_fields))
+        sharing_units = [compared for compared in compared_units if problem in compared.shared_problems]
+        if not sharing_units:
+            continue
+        typed_quotes = [
+            correction_labels._quoted(compared.first.label.quote)
+            for compared in sharing_units
+            if correction_labels._quote_is_typed(compared.first)
+        ]
+        summary_fields = [f"both passes: {problem} {len(sharing_units)}"]
+        if typed_quotes:
+            first_quote, *later_quotes = typed_quotes[:_SUMMARY_QUOTES]
+            summary_fields += [f"first pass quotes: {first_quote}", *later_quotes]
+        lines.append(" | ".join(summary_fields))
     return lines
 
 
-def _label_field(pass_label: str, label: correction_labels_returns.Label) -> str:
+def _label_field(pass_label: str, labelled: correction_labels._LabelledUnit) -> str:
+    label = labelled.label
     parts = [f"{pass_label}: {label.act}", f"problems: {', '.join(label.problems) or 'none'}"]
     if label.problems:
-        parts.append(f"quote: {correction_labels._quoted(label.quote)}")
+        quote_name = "quote" if correction_labels._quote_is_typed(labelled) else "quote not found"
+        parts.append(f"{quote_name}: {correction_labels._quoted(label.quote)}")
     return "; ".join(parts)
 
 
@@ -126,8 +122,8 @@ def _disputed_line(compared: _ComparedUnit) -> str:
     first_pass_label, second_pass_label = _PASS_LABELS
     return " | ".join([
         f"{unit.file.literal_path} line {unit.line} unit {unit.index}",
-        _label_field(first_pass_label, compared.first.label),
-        _label_field(second_pass_label, compared.second),
+        _label_field(first_pass_label, compared.first),
+        _label_field(second_pass_label, correction_labels._LabelledUnit(unit, compared.second)),
         f"agent text: {correction_labels._quoted(_agent_text_end(unit.agent_text))}",
         *correction_labels._reply_fields(unit),
     ])

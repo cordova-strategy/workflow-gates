@@ -610,7 +610,6 @@ def _is_dispatchable(outcome: _BatchOutcome) -> bool:
 
 
 def _outcomes_by_pass(outcomes: Sequence[_BatchOutcome]) -> list[list[_BatchOutcome]]:
-    """The outcomes of each pass of `_ALL_PASSES`, in that order."""
     return [[outcome for outcome in outcomes if outcome.batch.pass_name == pass_name] for pass_name in _ALL_PASSES]
 
 
@@ -724,7 +723,7 @@ def _refuse_negative_page(page_number: int) -> None:
 
 
 def _paged_lines(noun: str, lines_above: Sequence[str], item_lines: Sequence[str], page_number: int) -> list[str]:
-    """`lines_above`, the page's header and its items. Exit 2 when `page_number` is past the last page."""
+    """Exit 2 when `page_number` is past the last page."""
     widest_header = _page_header(noun, range(len(item_lines) - 1, len(item_lines)), len(item_lines))
     pages = _lead_pages(item_lines, sum(_line_bytes(line) for line in [*lines_above, widest_header]))
     if page_number > len(pages):
