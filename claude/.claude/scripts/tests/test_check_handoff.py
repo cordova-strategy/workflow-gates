@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -47,35 +48,169 @@ class TestExtractFixture:
         assert _mod.extract_fixture(skill_text, "artifact-preamble") is None
 
 
-class TestCheckFenceMarkersBalanced:
+class TestCheckCodeFences:
     def test_passes_when_no_fences_are_present(self):
-        assert _mod.check_fence_markers_balanced(_doc()) == []
+        assert _mod.check_code_fences(_doc()) == []
 
-    def test_passes_when_fence_count_is_even(self):
+    def test_passes_when_a_fence_is_closed(self):
         draft = _doc(overrides={3: "```\ncode\n```"})
-        assert _mod.check_fence_markers_balanced(draft) == []
+        assert _mod.check_code_fences(draft) == []
 
     def test_fails_when_a_fence_is_left_unterminated(self):
         draft = _doc(overrides={3: "```\ncode that never closes"})
-        problems = _mod.check_fence_markers_balanced(draft)
-        assert any("odd number" in p for p in problems)
+        problems = _mod.check_code_fences(draft)
+        assert any("never closed" in p for p in problems)
 
     def test_unterminated_fence_followed_by_later_placeholder_is_still_flagged(self):
-        """The failure mode this check guards against: an unterminated fence
-        in one section pairs with the next ``` anywhere later in the
-        document, silently stripping a genuine placeholder between them from
-        check_placeholder_text's view. Either check firing proves the draft
-        is never silently accepted."""
+        """An unterminated fence in one section must not pair with a later
+        fence and hide a placeholder between them. Either check firing proves
+        the draft is not silently accepted."""
         draft = _doc(overrides={
             3: "See below:\n```\nsome quoted diff\n",
             5: "TODO: still need to fill this in.\n```\nend of a real quoted block\n```",
         })
-        fence_problems = _mod.check_fence_markers_balanced(draft)
+        fence_problems = _mod.check_code_fences(draft)
         placeholder_problems = _mod.check_placeholder_text(draft)
         assert fence_problems or placeholder_problems, (
             "neither check flagged a draft with an unterminated fence hiding "
             "a placeholder -- the draft would be silently accepted"
         )
+
+    @pytest.mark.parametrize("opener", ["- ```", "> ```"])
+    def test_fails_for_an_unterminated_list_item_or_blockquote_fence(self, opener):
+        draft = _doc(overrides={3: f"{opener}\ncode that never closes"})
+        problems = _mod.check_code_fences(draft)
+        assert any("never closed" in p for p in problems)
+
+    @pytest.mark.parametrize(
+        "body,shown_closing_line",
+        [
+            ("> ```\n> x\nStatus is TBD.\n```", "'> ```'"),
+            ("- ```\n  x\nStatus is TBD.\n```", "'  ```'"),
+        ],
+        ids=["blockquote", "list_item"],
+    )
+    def test_a_bare_run_does_not_close_a_prefixed_fence_and_the_exact_closing_line_is_shown(
+        self, body, shown_closing_line
+    ):
+        problems = _mod.check_code_fences(body)
+        assert [p.split(":")[0] for p in problems] == ["line 4", "line 1"]
+        assert all(shown_closing_line in p for p in problems)
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "``` x ``` is an inline span.",
+            "``` `x` ``` wraps a backticked token.",
+            "Write ``` `x` ``` mid-line.",
+        ],
+        ids=["line_starting_with_a_span", "span_around_a_token", "mid_line_span_around_a_token"],
+    )
+    def test_does_not_flag_a_triple_backtick_inline_span(self, body):
+        draft = _doc(overrides={3: body})
+        assert _mod.check_code_fences(draft) == []
+
+    @pytest.mark.parametrize("run", ["```", "~~~"])
+    def test_fails_for_an_unpaired_mid_line_run(self, run):
+        draft = _doc(overrides={3: f"A fence opens with {run} in Markdown."})
+        assert _mod.check_code_fences(draft) != []
+
+    @pytest.mark.parametrize(
+        "text,line_number",
+        [
+            ("first\nA fence opens with ``` in Markdown.", 2),
+            ("```\ncode```\n```", 2),
+            ("first\n\n~~~\ncode that never closes", 3),
+        ],
+        ids=["run_outside_a_fence", "run_inside_a_fence", "unclosed_fence"],
+    )
+    def test_a_failure_names_its_line(self, text, line_number):
+        problems = _mod.check_code_fences(text)
+        assert problems[0].startswith(f"line {line_number}:")
+
+
+# Shapes whose backtick or tilde runs are easy to pair wrongly.
+_FENCE_HAZARDS = {
+    "opener_after_a_label": "- **Command:** ```bash\nls\n```",
+    "opener_after_a_task_box": "- [ ] ```bash\nls\n```",
+    "glued_closer": "```\nls```",
+    "closer_followed_by_inline_code": "```\nls\n``` `pwd`",
+    "info_string_opener_while_open": "```\nls\n```bash",
+    "quoted_list_item_fence_line": "```\n- ```\n```",
+    "unpaired_mid_line_run": "A fence opens with ``` in Markdown.",
+    "tilde_opener_after_a_label": "- **Command:** ~~~bash\nls\n~~~",
+    "tilde_glued_closer": "~~~\nls~~~",
+    "tilde_unpaired_mid_line_run": "A fence opens with ~~~ in Markdown.",
+    "quoted_blockquote_fence_line": "```\n> ```\n```",
+    "quoted_indented_fence_line": "```\n    ```\n```",
+    "deeper_blockquote_fence_line": "> ```\n> > ```\n> ```",
+}
+
+
+class TestFenceHazards:
+    """For each hazard shape, a placeholder outside every real fence is
+    flagged, or the fence check fails."""
+
+    @pytest.mark.parametrize("hazard", _FENCE_HAZARDS.values(), ids=_FENCE_HAZARDS.keys())
+    @pytest.mark.parametrize(
+        "template",
+        ["{hazard}\nStatus is TBD.", "{hazard}\nStatus is TBD.\n```\ncode\n```"],
+        ids=["before_the_tbd", "before_the_tbd_and_a_later_fence"],
+    )
+    def test_one_hazard_does_not_silently_hide_a_placeholder(self, template, hazard):
+        draft = _doc(overrides={3: template.format(hazard=hazard)})
+        assert _mod.check_code_fences(draft) or _mod.check_placeholder_text(draft)
+
+    @pytest.mark.parametrize("second", _FENCE_HAZARDS.values(), ids=_FENCE_HAZARDS.keys())
+    @pytest.mark.parametrize("first", _FENCE_HAZARDS.values(), ids=_FENCE_HAZARDS.keys())
+    def test_a_pair_of_hazards_does_not_silently_hide_a_placeholder(self, first, second):
+        draft = _doc(overrides={3: f"{first}\nStatus is TBD.\n{second}"})
+        assert _mod.check_code_fences(draft) or _mod.check_placeholder_text(draft)
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            "```bash\nTBD\n```",
+            "````\n- ```\nTBD\n````",
+            "````\n```\nTBD\n````",
+            "        - ```\n          TBD\n          ```",
+            "10. ```\n    TBD\n    ```",
+            "~~~\n```\nTBD\n~~~",
+            "> ```\n> TBD\n> ```",
+            "- ```\n  TBD\n  ```",
+            "```\nTBD\n`````",
+            "```\r\nTBD\r\n```\r",
+        ],
+        ids=[
+            "info_string",
+            "four_backticks_quoting_a_list_item_fence_line",
+            "four_backticks_quoting_a_bare_fence_line",
+            "deeply_indented_bullet",
+            "two_digit_marker",
+            "tildes_quoting_a_backtick_fence_line",
+            "blockquote",
+            "list_item",
+            "longer_closer",
+            "crlf_line_endings",
+        ],
+    )
+    def test_a_real_fence_passes_and_hides_only_its_own_content(self, block):
+        draft = _doc(overrides={3: block})
+        assert _mod.check_code_fences(draft) == []
+        assert _mod.check_placeholder_text(draft) == []
+
+        with_later_placeholder = _doc(overrides={3: f"{block}\nStatus is TBD."})
+        assert _mod.check_code_fences(with_later_placeholder) == []
+        assert _mod.check_placeholder_text(with_later_placeholder) != []
+
+    def test_a_fence_problem_in_one_section_stops_both_scans_skipping_fences_in_section_3(self):
+        """The fence check's messages say neither scan skipped fenced text."""
+        draft = _doc(overrides={
+            1: "A fence opens with ``` in Markdown.",
+            3: "```\nrm -rf /tmp/scratch\nTBD\n```",
+        })
+        assert _mod.check_section3_anchor_shapes(draft) != []
+        assert _mod.check_placeholder_text(draft) != []
 
 
 class TestCheckPreamble:
@@ -162,6 +297,52 @@ class TestCheckPlaceholderText:
         draft = _doc(overrides={3: "TODO: legacy comment, still unresolved"})
         problems = _mod.check_placeholder_text(draft)
         assert any("TODO" in p for p in problems)
+
+    def test_mid_line_triple_backticks_do_not_hide_a_placeholder_between_them(self):
+        draft = _doc(overrides={
+            1: "A fence opens with ``` in Markdown.",
+            2: "Status is TBD.",
+            3: "It closes with ``` too.",
+        })
+        problems = _mod.check_placeholder_text(draft)
+        assert any("TBD" in p for p in problems)
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "Use ``` to open a fence.\nStatus is TBD.\n\n```\ncode\n```",
+            "``` x ``` is an inline span.\nStatus is TBD.\n\n```\ncode\n```",
+            "- ```\n  code\n  ```\nStatus is TBD.\n- ```\n  code\n  ```",
+            "```\ncode\n``` Status is TBD.",
+        ],
+        ids=[
+            "after_one_inline_mention",
+            "after_a_line_starting_with_an_inline_span",
+            "between_two_list_item_fences",
+            "after_a_closing_fence_on_its_line",
+        ],
+    )
+    def test_fires_on_a_placeholder_outside_every_fence(self, body):
+        draft = _doc(overrides={3: body})
+        problems = _mod.check_placeholder_text(draft)
+        assert any("TBD" in p for p in problems)
+
+    @pytest.mark.parametrize(
+        "opener,indent",
+        [
+            ("- ", "  "),
+            ("* ", "  "),
+            ("+ ", "  "),
+            ("1. ", "   "),
+            ("1) ", "   "),
+            ("> ", "> "),
+            ("- > ", "  > "),
+        ],
+    )
+    def test_list_item_or_blockquote_fence_closes_and_hides_its_content(self, opener, indent):
+        draft = _doc(overrides={3: f"{opener}```\n{indent}TBD\n{indent}```"})
+        assert _mod.check_code_fences(draft) == []
+        assert _mod.check_placeholder_text(draft) == []
 
 
 class TestCheckSection7ResolvedAndNamed:
@@ -342,6 +523,33 @@ class TestCli:
         assert "WARN: §3 matches a §3.5 anchor shape ('rm -rf')" in result.stdout
         assert "Not checked by this script" in result.stdout
 
+    def test_soft_warning_alone_exits_0_and_suppresses_its_pass_line(self, tmp_path):
+        draft = tmp_path / "my-task-handoff.md"
+        text = self._clean_draft("my-task-handoff.md")
+        draft.write_text(
+            text.replace("Run the test suite. [assumed]", "Run rm -rf on the scratch dir. [assumed]")
+        )
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "WARN: §3 matches a §3.5 anchor shape ('rm -rf')" in result.stdout
+        assert "PASS: §3 vs §3.5 anchor shapes" not in result.stdout
+
+    def test_unclosed_fence_prints_fail_with_its_line_and_exits_1(self, tmp_path):
+        draft = tmp_path / "my-task-handoff.md"
+        text = self._clean_draft("my-task-handoff.md")
+        draft.write_text(
+            text.replace("Run the test suite. [assumed]", "Run the test suite. [assumed]\n```\nls")
+        )
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "FAIL: line" in result.stdout
+
     def test_output_states_what_the_script_does_not_check(self, tmp_path):
         draft = tmp_path / "my-task-handoff.md"
         draft.write_text(self._clean_draft("my-task-handoff.md"))
@@ -350,55 +558,48 @@ class TestCli:
             capture_output=True, text=True,
         )
         assert "Not checked by this script" in result.stdout
-        assert "(a selection;" in result.stdout
+        assert 'handoff/SKILL.md § "Pre-write checklist"' in result.stdout
         assert "PASS: §1-§7 present and non-empty (dotted sections such as §3.5 not checked)" in result.stdout
-        # Not a RESIDUAL_ITEM_KEYWORDS phrase: those must also appear in SKILL.md.
-        assert "§2.5/§2.6 presence and content fidelity (neither is checked here)" in result.stdout
 
-
-class TestResidualChecklistItemsDriftGuard:
-    """RESIDUAL_CHECKLIST_ITEMS restates, in its own independently-worded
-    prose, the same "script cannot check this" bullets handoff/SKILL.md's
-    Pre-write checklist section states separately. Nothing else keeps the
-    two in sync -- this is a loose sync check, not exact-string equality, so
-    a minor rewording on either side doesn't break it."""
-
-    # Each keyword was hand-verified against handoff/SKILL.md's "The script
-    # cannot check these" bullet list at the time this test was written, in
-    # the same order as RESIDUAL_CHECKLIST_ITEMS.
-    RESIDUAL_ITEM_KEYWORDS = (
-        ("consistent with §3 Next concrete step and §6 Open questions",),
-        ("verification is still pending",),
-        ("§2.6",),
-        ("did not complete this session", "pr-description", "context-budget deferral"),
-        ("sed -n",),
-    )
-
-    def _checklist_section_text(self) -> str:
-        skill_text = _mod.SKILL_MD_PATH.read_text(encoding="utf-8")
-        after_header = skill_text.split("## Pre-write checklist", 1)[1]
-        return after_header.split("\n## ", 1)[0]
-
-    def test_residual_checklist_items_count_matches_keyword_count(self):
-        """A keyword-only check can't catch an item added to one tuple and
-        forgotten in the other -- pin the two lengths together so a mismatch
-        fails loudly instead of silently under-covering."""
-        assert len(_mod.RESIDUAL_CHECKLIST_ITEMS) == len(self.RESIDUAL_ITEM_KEYWORDS)
-
-    @pytest.mark.parametrize(
-        "item,phrases",
-        list(zip(_mod.RESIDUAL_CHECKLIST_ITEMS, RESIDUAL_ITEM_KEYWORDS, strict=False)),
-    )
-    def test_printed_item_contains_its_phrases(self, item, phrases):
-        for phrase in phrases:
-            assert phrase in item
-
-    @pytest.mark.parametrize(
-        "keyword", [phrase for phrases in RESIDUAL_ITEM_KEYWORDS for phrase in phrases]
-    )
-    def test_keyword_appears_in_skill_md_pre_write_checklist_section(self, keyword):
-        assert keyword in self._checklist_section_text(), (
-            f"{keyword!r} not found in handoff/SKILL.md's Pre-write checklist "
-            "section -- RESIDUAL_CHECKLIST_ITEMS and SKILL.md's prose may "
-            "have drifted apart"
+    def test_pass_lines_say_code_quoted_text_is_skipped(self, tmp_path):
+        draft = tmp_path / "my-task-handoff.md"
+        draft.write_text(self._clean_draft("my-task-handoff.md"))
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
         )
+        assert "PASS: no placeholder text outside code spans and fences" in result.stdout
+        assert "PASS: §3 vs §3.5 anchor shapes outside code spans and fences" in result.stdout
+
+    @pytest.mark.parametrize(
+        "missing_section,suppressed_pass_line",
+        [
+            (2, "PASS: confidence tags in §2/§3/§6"),
+            (3, "PASS: confidence tags in §2/§3/§6"),
+            (3, "PASS: §3 vs §3.5 anchor shapes"),
+            (6, "PASS: confidence tags in §2/§3/§6"),
+            (7, "PASS: §7 names the checked file and has no <config-dir> or <slug> token"),
+        ],
+    )
+    def test_no_pass_line_for_a_check_whose_section_is_missing(
+        self, tmp_path, missing_section, suppressed_pass_line
+    ):
+        draft = tmp_path / "my-task-handoff.md"
+        text = self._clean_draft("my-task-handoff.md")
+        draft.write_text(text)
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert suppressed_pass_line in result.stdout
+        draft.write_text(text.replace(f"## §{missing_section} Body", "## Untitled"))
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert f"FAIL: §{missing_section} header is missing" in result.stdout
+        assert suppressed_pass_line not in result.stdout
+
+    def test_skill_md_has_the_checklist_heading_the_output_points_to(self):
+        skill_text = _mod.SKILL_MD_PATH.read_text(encoding="utf-8")
+        assert re.search(r"^## Pre-write checklist$", skill_text, re.MULTILINE)
