@@ -3,20 +3,22 @@
 # tier-threat-model: cooperative, untrusted-input, irreversible
 # Gate, under the Cursor adapter only: carries the `Bash` entries of `~/.claude/settings.json`'s `permissions.deny` and
 # `permissions.ask` on a preToolUse `Shell` call, as Claude Code's permission engine does.
-# The shim's `gate` mode runs it on the shim's Claude-shaped payload with the key `cursor` added, the payload as Cursor sent
-# it, and with the pin prefix stripped from `tool_input.command`.
+# The shim's `gate` mode runs it on the shim's Claude-shaped payload plus a `cursor` key.
+# The `cursor` key holds the payload as Cursor sent it.
+# `tool_input.command` has the pin prefix stripped.
 # It picks its arm from `cursor.hook_event_name` and `cursor.tool_name` alone:
 #   - preToolUse `Shell`: the command is checked.
-#   - any other call, a payload with no `cursor` key included: allowed with exit 0 and no output.
-#   - a `cursor` that is not an object: the fault deny.
+#   - any other call, a payload whose `cursor` key is absent or JSON `null` included: allowed with exit 0 and no output.
+#   - a `cursor` that is neither an object nor JSON `null`: the fault deny.
 # A checked call reads `permissions` from `$HOME/.claude/settings.json` on every call, so a change takes effect with no install.
 # `settings_permissions_verdict` in hooks/_settings-permissions-lib.sh matches the command against both lists:
 #   - a fragment that matches a deny entry is denied, wherever a fragment that matches an ask entry sits.
 #   - otherwise a fragment that matches an ask entry gets an `ask` envelope, which the shim turns into the ask-in-chat deny,
 #     so the engineer runs that command in a terminal.
 # Fails closed: a missing _lib.sh or a lib that serves no verdict denies with a recovery text, and every other fault denies
-# with one fixed text. The faults are an unparsable payload, a command that is absent or not a string, a settings file that is
-# absent, unreadable, not one JSON object, or holds a wrong-typed `permissions`, `deny` or `ask`, and a failed verdict call.
+# with one fixed text. The faults include an unparsable payload, a command that is absent or not a string, a failed verdict call,
+# and each settings-read cause that `docs/cursor-adapter.md` § "A permissions-deny fault on every Shell call" lists.
+# A `permissions`, `deny` or `ask` of JSON `null` or `false` reads as absent and allows.
 # Every text it prints is a constant that quotes no part of the payload.
 # Untrusted input: the command is a payload value that fetched or repository content can steer.
 #
@@ -33,9 +35,10 @@
 #   - Shell indirection passes.
 #   - A case variant passes on a case-insensitive volume.
 #   - A backslash-newline break inside an entry's fixed words passes, the space before a trailing `*` included.
-#   - A backslash-newline break after the last word of an entry that has no `*`, where the next line starts with an operator or
-#     is empty, passes. That covers each ask entry and `Bash(sudo)`.
-#   - A trailing redirect such as `2>&1` on an ask entry's command passes, because the splitter does not cut at `>`.
+#   - A backslash-newline break after the last word of an entry with no trailing `*`, where the next line starts with an operator
+#     or is empty, passes.
+#   - A trailing redirect such as `2>&1` on the command of a deny or ask entry with no trailing `*` passes, because the
+#     splitter does not cut at `>`.
 #   - A bare `<command>` passes a `Bash(<command> *)` entry, which needs a space and an argument.
 #   - An entry whose pattern holds a quote or a backslash passes.
 #   - An entry whose pattern holds a splitting operator (`;`, `&&`, `||`, `|`, `$(` or a backtick) passes.

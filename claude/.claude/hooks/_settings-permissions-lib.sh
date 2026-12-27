@@ -2,7 +2,6 @@
 # _settings-permissions-lib.sh — the permissions matcher of the Cursor adapter's gate-settings-permissions.sh.
 #
 # Sourced by gate-settings-permissions.sh after `_lib.sh`, whose _lib_strip_shell_quotes and _lib_split_fragments it calls.
-# Not executable on its own; source it, do not invoke it directly.
 #
 # Provides:
 #   settings_permissions_verdict  — takes a command and a newline-separated list of records, one per `Bash(...)` entry of the

@@ -520,7 +520,7 @@ class TestNoPayloadQuoted:
         assert verdict_of(result) == expected
         printed = result.stdout.decode() + result.stderr.decode()
         assert PAYLOAD_TOKEN not in printed
-        # The override reaches stdout raw, or JSON-escaped as `‮` in either letter case.
+        # Neither the raw override nor its JSON escape, in either letter case, may reach stdout or stderr.
         assert BIDI_OVERRIDE not in printed
         assert "\\u202e" not in printed.lower()
 
