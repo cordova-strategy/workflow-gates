@@ -15,6 +15,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import textwrap
 import time
@@ -55,6 +56,7 @@ TASK_NOTIFICATION_TEXT = (
 )
 
 _CI_TESTS_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+_CI_MACOS_GATE_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "macos-gate-tests.yml"
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
@@ -2945,6 +2947,14 @@ def run_skill_command(command: str, cwd: Path, isolated_home: Path) -> None:
 
 
 CI_TEST_SLICE_JOB_ID = "test-slice"
+CI_MACOS_GATE_JOB_ID = "macos-gate-tests"
+CI_DETECT_STEP_ID = "detect"
+CI_PIN_GIT_STEP_ID = "pin-git"
+CI_PIN_SHFMT_STEP_ID = "pin-shfmt"
+CI_INSTALL_STOW_STEP_NAME = "Install stow and direnv"
+CI_SHFMT_VERSION_ENV = "CI_SHFMT_VERSION"
+CI_SHFMT_PLATFORM_ENV = "CI_SHFMT_PLATFORM"
+CI_SHFMT_SHA256_ENV = "CI_SHFMT_SHA256"
 
 
 def ci_tests_workflow() -> dict:
@@ -2960,19 +2970,34 @@ def ci_test_slice_job() -> dict:
     return ci_tests_workflow_jobs()[CI_TEST_SLICE_JOB_ID]
 
 
-def ci_test_slice_step(step_id: str) -> dict:
-    """The step of tests.yml's `test-slice` job with `id: step_id`, located by id."""
-    matching_steps = [step for step in ci_test_slice_job()["steps"] if step.get("id") == step_id]
+def ci_macos_gate_workflow() -> dict:
+    return yaml.safe_load(_CI_MACOS_GATE_WORKFLOW_PATH.read_text())
+
+
+def ci_macos_gate_job() -> dict:
+    return ci_macos_gate_workflow()["jobs"][CI_MACOS_GATE_JOB_ID]
+
+
+def ci_step_with_name(job: dict, name: str) -> dict:
+    return next(step for step in job["steps"] if step.get("name") == name)
+
+
+def ci_job_step(job: dict, step_id: str) -> dict:
+    matching_steps = [step for step in job["steps"] if step.get("id") == step_id]
     assert len(matching_steps) == 1, (
-        f"Expected exactly one step with id: {step_id} in tests.yml -- did the step move or get renamed?"
+        f"Expected exactly one step with id: {step_id} in the workflow job -- did the step move or get renamed?"
     )
     return matching_steps[0]
 
 
-# The base of every stub a pin-step run-body test runs: it appends one line per call to the file STUB_LOG names.
+def ci_test_slice_step(step_id: str) -> dict:
+    return ci_job_step(ci_test_slice_job(), step_id)
+
+
+# A logging base for the stubs a step's `run:` body test runs: it appends one line per call to the file STUB_LOG names.
 # The line holds `sudo ` when STUB_VIA_SUDO is set, then the command name, then each argument wrapped in `<` `>`,
 # so a space inside one argument stays visible and the log does not depend on the shebang bash's quoting rules.
-PIN_STEP_LOGGING_STUB = """#!/bin/bash
+STEP_LOGGING_STUB = """#!/bin/bash
 { printf '%s%s' "${STUB_VIA_SUDO:+sudo }" "${0##*/}"; printf ' <%s>' "$@"; printf '\\n'; } >> "$STUB_LOG"
 """
 
@@ -3017,9 +3042,13 @@ esac
 """
 
 
-def pin_step_calls_to(call_log: list[str], command: str) -> list[str]:
-    """The lines of a pin-step stub log for `command`, whether or not `sudo` ran it."""
+def step_stub_calls_to(call_log: list[str], command: str) -> list[str]:
+    """The lines of a step's stub log for `command`, whether or not `sudo` ran it."""
     return [line for line in call_log if line.startswith((f"{command} ", f"sudo {command} "))]
+
+
+def step_stub_call_arguments(call_line: str) -> list[str]:
+    return re.findall(r"<([^>]*)>", call_line)
 
 
 # The bash that runs a script a test launches by name.
@@ -3031,7 +3060,7 @@ def completed_process_output(result: subprocess.CompletedProcess) -> str:
     return f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
 
-def run_pin_step_script(
+def run_step_script_with_stubs(
     tmp_path: Path,
     step_run: str,
     *,
@@ -3040,7 +3069,7 @@ def run_pin_step_script(
     env: dict[str, str],
     timeout_seconds: float,
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """Run a pin step's `run:` body under bash and return the result and the lines the stubs logged.
+    """Run a step's `run:` body under bash and return the result and the lines the stubs logged.
 
     Each of `stub_texts` is written into the existing `stub_dir` as a prewarmed stub named for its key.
     `env` is the whole environment except HOME, which is `tmp_path`, and STUB_LOG, the log the stubs append to.
@@ -3049,7 +3078,7 @@ def run_pin_step_script(
         write_prewarmed_stub(stub_dir / command, text)
     call_log = tmp_path / "stub-calls.log"
     call_log.touch()
-    script_path = tmp_path / "pin-step.sh"
+    script_path = tmp_path / "step.sh"
     script_path.write_text(step_run)
     result = subprocess.run(
         [BASH_PATH, str(script_path)],
@@ -3063,15 +3092,7 @@ def run_pin_step_script(
 
 
 def extract_ci_detect_step_run_block() -> str:
-    """Pull the `run:` script for tests.yml's step with `id: detect` via
-    pyyaml, locating the step by id rather than regexing the YAML."""
-    steps = ci_test_slice_job()["steps"]
-    detect_steps = [step for step in steps if step.get("id") == "detect"]
-    assert len(detect_steps) == 1, (
-        "Expected exactly one step with id: detect in tests.yml — did "
-        "the step move or get renamed?"
-    )
-    return detect_steps[0]["run"]
+    return ci_test_slice_step(CI_DETECT_STEP_ID)["run"]
 
 
 SETUP_PYTHON_ACTION = "actions/setup-python"
@@ -3087,21 +3108,24 @@ def setup_python_steps(workflow: dict) -> list[tuple[str, dict]]:
     return labelled_steps
 
 
-def substitute_ci_detect_step_expressions(script: str, base_sha: str, head_sha: str) -> str:
+def substitute_ci_detect_step_expressions(
+    script: str, base_sha: str, head_sha: str, *, pull_request_shas: tuple[str, str] | None = None
+) -> str:
     """Replace GitHub Actions `${{ }}` expressions with literal values.
 
     This textual substitution is the one unavoidable fidelity gap in this
     test: the real Actions runner evaluates these expressions with its own
     expression engine before handing bash the resulting script, and that
     evaluator isn't available here, so plain string substitution stands in
-    for it. Forcing github.event_name to a non-"pull_request" value routes
-    through the push-event branch, which is the one that reads
-    github.event.before / github.sha into BASE/HEAD.
+    for it.
     """
+    event_name = "push" if pull_request_shas is None else "pull_request"
+    unused_shas = ("unused-in-push-branch", "unused-in-push-branch")
+    pull_request_base_sha, pull_request_head_sha = pull_request_shas or unused_shas
     substitutions = {
-        "${{ github.event_name }}": "push",
-        "${{ github.event.pull_request.base.sha }}": "unused-in-push-branch",
-        "${{ github.event.pull_request.head.sha }}": "unused-in-push-branch",
+        "${{ github.event_name }}": event_name,
+        "${{ github.event.pull_request.base.sha }}": pull_request_base_sha,
+        "${{ github.event.pull_request.head.sha }}": pull_request_head_sha,
         "${{ github.event.before }}": base_sha,
         "${{ github.sha }}": head_sha,
     }
@@ -3132,17 +3156,30 @@ def init_ci_detect_step_test_repo(
     return repo, base_sha, head_sha
 
 
-def run_ci_detect_step(repo: Path, base_sha: str, head_sha: str) -> dict[str, str]:
-    """Run the substituted detect script under bash; parse GITHUB_OUTPUT."""
+def execute_ci_detect_step(
+    repo: Path,
+    base_sha: str,
+    head_sha: str,
+    *,
+    pull_request_shas: tuple[str, str] | None = None,
+    path_env: str | None = None,
+) -> tuple[subprocess.CompletedProcess[str], Path]:
     script = substitute_ci_detect_step_expressions(
-        extract_ci_detect_step_run_block(), base_sha, head_sha
+        extract_ci_detect_step_run_block(), base_sha, head_sha, pull_request_shas=pull_request_shas
     )
     github_output = repo / "github_output.txt"
     github_output.write_text("")
     env = {**os.environ, "GITHUB_OUTPUT": str(github_output)}
+    if path_env is not None:
+        env["PATH"] = path_env
     result = subprocess.run(
         ["bash", "-c", script], cwd=repo, env=env, capture_output=True, text=True
     )
+    return result, github_output
+
+
+def run_ci_detect_step(repo: Path, base_sha: str, head_sha: str) -> dict[str, str]:
+    result, github_output = execute_ci_detect_step(repo, base_sha, head_sha)
     assert result.returncode == 0, (
         f"detect step exited nonzero: {result.stdout}\n{result.stderr}"
     )
@@ -4036,21 +4073,26 @@ def _installed_utf8_locale_names() -> list[str]:
     return [name for name in result.stdout.split() if "utf8" in name.lower() or "utf-8" in name.lower()]
 
 
-def installed_locale_where(bash_condition: str, probe_argument: str, *, absent_message: str) -> str:
+def installed_locale_where(
+    bash_condition: str, probe_argument: str, *, absent_message: str, absent_on_macos: bool = False
+) -> str:
     """The first installed UTF-8 locale under which bash's `bash_condition` holds for `probe_argument` (its `$1`).
     A test of a locale-dependent bash behaviour takes its locale from here, because `C.UTF-8` is not guaranteed to show it.
     With no such locale installed, fails under CI so a runner that lost its locale cannot lose the discrimination unnoticed.
-    Skips otherwise."""
+    `absent_on_macos` declares that no macOS locale shows the behaviour, so CI on macOS skips it.
+    An empty locale list still fails there, because no locale was searched."""
     import pytest  # imported here because the module header keeps pytest out of the runtime imports
 
-    for name in _installed_utf8_locale_names():
+    installed_names = _installed_utf8_locale_names()
+    for name in installed_names:
         probe = subprocess.run(
             ["bash", "-c", bash_condition, "bash", probe_argument],
             env={**os.environ, "LC_ALL": name}, capture_output=True, check=False,
         )
         if probe.returncode == 0:
             return name
-    if os.environ.get("CI"):
+    expected_absent_here = absent_on_macos and sys.platform == "darwin" and bool(installed_names)
+    if os.environ.get("CI") and not expected_absent_here:
         pytest.fail(f"{absent_message}; CI must provide one")
     pytest.skip(absent_message)
 
@@ -4061,6 +4103,7 @@ def locale_that_widens_ascii_ranges() -> str:
     return installed_locale_where(
         '[[ "$1" =~ ^[A-Za-z]+$ ]]', "\u00e9",
         absent_message="no installed locale makes a bracket range accept a non-ASCII letter",
+        absent_on_macos=True,
     )
 
 
@@ -4070,6 +4113,7 @@ def locale_that_folds_ascii_capital_i_to_a_non_ascii_letter() -> str:
     return installed_locale_where(
         'folded="${1,,}"; [ "$folded" != "i" ]', "I",
         absent_message="no installed locale lower-cases ASCII I to a non-ASCII letter",
+        absent_on_macos=True,
     )
 
 

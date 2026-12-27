@@ -358,7 +358,7 @@ class TestBsdDateBranchExercised:
     """Forces the "no GNU date support" detection outcome and asserts the
     BSD-form invocation (`date -j -u -f '%Y-%m-%dT%H:%M:%SZ' ...`) runs and
     parses a known ISO8601 timestamp correctly. Otherwise this branch ships
-    as dead code from CI's perspective (this repo's dev/CI is Linux-only)."""
+    as dead code from CI's perspective (CI runs this file on Linux only)."""
 
     def test_idle_branch_removed_via_bsd_date_form(self, tmp_path, fake_gh, bsd_date_path):
         local, _ = _make_repo_with_remote(tmp_path)

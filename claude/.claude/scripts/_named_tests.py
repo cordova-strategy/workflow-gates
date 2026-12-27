@@ -66,7 +66,7 @@ _CURSOR_TABLE_TESTS = (
     f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
 )
 
-# Its cases that run each floor-check copy under a bash below the floor skip in CI, which has no such bash.
+# Its cases that run each floor-check copy under a bash below the floor skip on the Ubuntu CI job, which has no such bash.
 _BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
 
 # Files whose name does not lead to all of their tests, or leads to another file's tests, mapped to test-file patterns.
@@ -77,6 +77,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ".claude/claude-config-identity": (f"{_HOOKS_TESTS}/test_require_stow_reminder.py",),
     ".claude/private-projects-optin": (f"{_HOOKS_TESTS}/test_deny_private_project_refs.py",),
     ".claude/settings.json": (*_BOTH_SETTINGS_TESTS, f"{_SCRIPTS_TESTS}/test_select_tests_ask_rules.py"),
+    ".github/workflows/macos-gate-tests.yml": (
+        f"{_CLAUDE_TESTS}/test_ci_macos_gate_workflow.py",
+        f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
+        f"{_HOOKS_TESTS}/test_shfmt_floor.py",
+    ),
     ".github/workflows/tests.yml": (
         f"{_CLAUDE_TESTS}/test_ci_path_filter.py",
         f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
@@ -94,7 +99,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_config_lib.py",
         f"{_SCRIPTS_TESTS}/test_config_parser_parity.py",
         f"{_SCRIPTS_TESTS}/test_config_py.py",
-        # Each has a case that runs _config.sh under a bash below the floor and skips in CI.
+        # Each has a case that runs _config.sh under a bash below the floor and skips on the Ubuntu CI job.
         f"{_HOOKS_TESTS}/test_announce_branch_review_history.py",
         f"{_HOOKS_TESTS}/test_check_python_floor.py",
         f"{_HOOKS_TESTS}/test_install_sh_bash_floor.py",
@@ -204,6 +209,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         "plugins/lovable-cloud/tests/test_new_migration.py",
         "plugins/lovable-cloud/tests/test_validate_migration_filename.py",
     ),
+    "scripts/ci-install-pinned-shfmt.sh": (f"{_HOOKS_TESTS}/test_shfmt_floor.py",),
     "scripts/dev/fork-topology-probe.sh": (),
     # test_shellcheck.py runs this script too. It is left to CI because it lints every shell file.
     "scripts/list-shell-files.sh": (
