@@ -881,7 +881,7 @@ if [ -f "$SETTINGS_FILE" ]; then
     . "$REPO_DIR/claude/.claude/scripts/_plugin-install-lib.sh"
 
     # INSTALL_TEST_FIXTURE: project-scope-plugin-install — start
-    if ! existing_project_plugins="$(claude plugin list --json 2>/dev/null | jq -r '.[] | select(.scope == "project") | "\(.id)\t\(.projectPath)"')"; then
+    if ! existing_project_plugins="$(set -o pipefail; claude plugin list --json 2>/dev/null | jq -r '.[] | select(.scope == "project") | "\(.id)\t\(.projectPath)"')"; then
       echo "[install] warning: could not read installed project-scope plugins via 'claude plugin list --json' — proceeding as if none are installed" >&2
       existing_project_plugins=""
     fi
