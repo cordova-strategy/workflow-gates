@@ -241,7 +241,7 @@ When no Change-type rows match the diff, write: *"Spawn decisions: no Change-typ
 
 The **Spawn decisions:** line also states whether the staged-diff responsibility boundary applied to this invocation, with a short tag naming the specific reason it did or didn't — e.g., `scope: staged-diff (narrowed)` when it applied, or `scope: cumulative diff (unnarrowed — RFR cumulative pass)` / `scope: cumulative diff (unnarrowed — default-branch guard)` when it didn't — not a restatement of the whole rule.
 
-**Project-layer scope:** the mandatory Spawn decisions format is base-skill-only. Project-layer skills (`code-review-*/SKILL.md`, loaded at Step 0.5) compose by extending checklists — they do not override the output format.
+**Project-layer scope:** the Spawn decisions format is base-skill-only. Project-layer skills (loaded at Step 0.5) extend checklists and may add output fields in a new section they own, never overriding the output format.
 
 For each finding, state:
 
