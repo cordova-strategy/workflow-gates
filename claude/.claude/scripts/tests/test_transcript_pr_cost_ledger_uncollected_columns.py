@@ -1,5 +1,7 @@
 """Tests for the integer and boolean columns of transcript_analysis/pr_cost_ledger.py whose cell may be empty,
 meaning the value was not collected."""
+import csv
+
 import pytest
 from transcript_analysis import pr_cost_ledger
 
@@ -18,10 +20,6 @@ _OTHER_INT_COLUMNS = (
 )
 
 
-def _cell_in_line(line: str, column: str) -> str:
-    return line.split("\t")[pr_cost_ledger._PR_COST_LEDGER_COLUMNS.index(column)]
-
-
 class TestUncollectedCell:
     @pytest.mark.parametrize("column", _UNCOLLECTED_COLUMNS)
     def test_an_empty_cell_reads_as_none_and_writes_back_empty(self, column):
@@ -37,11 +35,12 @@ class TestUncollectedCell:
         *((column, False, "false") for column in _UNCOLLECTED_BOOL_COLUMNS),
     ])
     def test_a_zero_or_false_is_written_and_read_back_as_a_value(self, column, value, cell):
-        line = pr_cost_ledger._format_pr_cost_ledger_row(_sample_pr_cost_row(**{column: value}))
-        row = pr_cost_ledger._parse_pr_cost_ledger_file_text(_current_ledger_text_with_cell(column, cell))[0]
+        ledger_text = _current_ledger_text_with_cell(column, cell)
 
-        assert _cell_in_line(line, column) == cell
+        row = pr_cost_ledger._parse_pr_cost_ledger_file_text(ledger_text)[0]
+
         assert (row[column], type(row[column])) == (value, type(value))
+        assert pr_cost_ledger._format_pr_cost_ledger_row(row) == ledger_text.splitlines()[1]
 
     @pytest.mark.parametrize("column", _OTHER_INT_COLUMNS)
     def test_an_empty_cell_in_any_other_integer_column_is_refused(self, column):
@@ -80,7 +79,7 @@ class TestRewriteOfAFileWithUncollectedCells:
 
         pr_cost_ledger._write_pr_cost_ledger_file(ledger_path, [*prior_rows, _sample_pr_cost_row(pr_number=43)])
 
-        _header, empty_line, zero_line, new_line = ledger_path.read_text().splitlines()
-        assert {column: _cell_in_line(empty_line, column) for column in _UNCOLLECTED_COLUMNS} == empty_cells
-        assert {column: _cell_in_line(zero_line, column) for column in _UNCOLLECTED_COLUMNS} == zero_cells
-        assert _cell_in_line(new_line, "pr_number") == "43"
+        empty_row, zero_row, new_row = csv.DictReader(ledger_path.read_text().splitlines(), dialect=csv.excel_tab)
+        assert {column: empty_row[column] for column in _UNCOLLECTED_COLUMNS} == empty_cells
+        assert {column: zero_row[column] for column in _UNCOLLECTED_COLUMNS} == zero_cells
+        assert new_row["pr_number"] == "43"
