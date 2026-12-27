@@ -18,6 +18,7 @@ from ._correction_labels_helpers import (
     NOTICE,
     SECOND_PASS_NAME,
     SECOND_PASS_STOPS_PREFIX,
+    SHARED_FAMILY_WARNING_PREFIX,
     batches_text,
     dropped_lines_text,
     label_batch_in_full,
@@ -247,6 +248,17 @@ class TestComparison:
         assert [line for line in stdout.splitlines() if line.startswith("both passes: ")] == [
             'both passes: wrong 5 | first pass quotes: "ask 2" | "ask 3" | "ask 4"',
         ]
+
+    def test_two_passes_of_one_model_family_print_the_warning_after_the_models_line(
+        self, monkeypatch, capsys, make_candidate_file,
+    ):
+        path = make_candidate_file("a.jsonl", prompt_records(1))
+        label_batch_in_full(path)
+        label_batch_in_full(path, pass_name=SECOND_PASS_NAME)
+
+        _status, stdout, _stderr = run_compare(monkeypatch, capsys, path)
+
+        assert stdout.splitlines()[4].startswith(SHARED_FAMILY_WARNING_PREFIX)
 
 
 class TestDisputedLine:
