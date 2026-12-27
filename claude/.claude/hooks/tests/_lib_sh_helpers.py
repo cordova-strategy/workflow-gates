@@ -239,9 +239,7 @@ def _assert_valid_tree_oid(repo: Path, oid: str) -> None:
 
 def _build_conflicted_merge_via_origin(tmp_path: Path) -> Path:
     """A conflicted merge whose MERGE_HEAD is trusted via the origin/<default>
-    anchor -- clone edits `f`, origin independently edits `f`, merge conflicts,
-    resolve and stage. Returns the clone with the conflict resolved and staged,
-    ready for `git commit`."""
+    anchor. Returns the clone with the resolution staged."""
     bare, clone = bare_remote_with_default_branch(tmp_path)
     (clone / "f").write_text("ours-edit\n")
     subprocess.run(["git", "add", "f"], cwd=clone, check=True)
@@ -260,15 +258,12 @@ def _build_conflicted_merge_via_origin(tmp_path: Path) -> Path:
 
 def _merge_tree_base(repo: Path) -> str:
     """Independently computes the same reference tree
-    _lib_gate_diff_base's merge row computes, via the documented recipe
-    directly (not by calling the shell function under test). The literal
-    MERGE_HEAD *OID*, not the ref name, is passed as the argument -- git
-    embeds a merge-tree argument's own textual form into the conflict
-    marker label (`>>>>>>> MERGE_HEAD` vs `>>>>>>> <sha>`), so passing the
-    ref name here would silently compute a byte-different tree than
-    production's `merge-tree --write-tree HEAD "$state_oid"`, which reads
-    the OID straight from the gitdir file. Exit status is deliberately not
-    checked: `merge-tree --write-tree` exits 0 for a clean merge and 1 for a
+    _lib_gate_diff_base's merge row computes. It passes the literal MERGE_HEAD
+    OID, not the ref name, to merge-tree. Git embeds an argument's textual form
+    in the conflict marker label (`>>>>>>> MERGE_HEAD` vs `>>>>>>> <sha>`), and
+    production reads the OID from the gitdir file, so the ref name would
+    compute a byte-different tree. Exit status is deliberately not checked:
+    `merge-tree --write-tree` exits 0 for a clean merge and 1 for a
     conflicted one, and writes the tree on its first stdout line in both
     cases."""
     merge_head_oid = (absolute_git_dir(repo) / "MERGE_HEAD").read_text().strip()
@@ -282,16 +277,12 @@ def _merge_tree_base(repo: Path) -> str:
 def _build_forged_anchor_clean_merge(
     tmp_path: Path, name: str = "repo", payload_content: str = "payload\n"
 ) -> Path:
-    """The forged-anchor + clean-merge attack: builds M via `git
-    commit-tree` (no `git commit` subprocess), forges
-    refs/remotes/origin/main to point at M directly (plain plumbing -- no
-    push, no fetch, no attacker infrastructure), then runs an ordinary `git
-    merge --no-ff --no-commit` against that forged ref. The merge
-    auto-stages M's payload file with no conflict, so the base-relative diff
-    is empty even though the payload is genuinely novel content nobody
-    reviewed. `name` distinguishes multiple independent repos built under
-    the same tmp_path; `payload_content` distinguishes their forged trees
-    (and therefore their resolved bases) from one another."""
+    """The forged-anchor + clean-merge attack: a plain update-ref points
+    origin/main at a commit M holding an unreviewed payload file, so merging it
+    auto-stages the payload with no conflict and the base-relative diff is
+    empty. `name` distinguishes multiple repos under one tmp_path;
+    `payload_content` distinguishes their forged trees, and so their resolved
+    bases."""
     repo = tmp_path / name
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
