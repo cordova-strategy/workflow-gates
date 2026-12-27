@@ -2,7 +2,7 @@
 band spacings for the handoff nudge's one-shot fire against the recorded
 corpus. .claude/plans/handoff-nudge-rearm-backtest.md holds the design.
 
-Imports handoff_nudge, render, and scope by module (attribute access, not by
+Imports handoff_nudge, render, scope, and session_scan by module (attribute access, not by
 name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import handoff_nudge, render, scope
+from transcript_analysis import handoff_nudge, render, scope, session_scan
 
 _REARM_BACKTEST_DEFAULT_SPACINGS: tuple[int, ...] = (40_000, 80_000, 120_000)
 _REARM_BACKTEST_DEFAULT_SPACINGS_ARG: str = ",".join(str(spacing) for spacing in _REARM_BACKTEST_DEFAULT_SPACINGS)
@@ -427,7 +427,7 @@ def _rearm_backtest_report(args: argparse.Namespace, today: date, roots: Sequenc
             per_root_sizes.append((root, None))
             continue
         per_root_sizes.append((root, log_size))
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
     for line in _rearm_backtest_log_size_lines(
         per_root_sizes, multi_root=multi_root, redact=redact, redact_ordinals=redact_ordinals
     ):

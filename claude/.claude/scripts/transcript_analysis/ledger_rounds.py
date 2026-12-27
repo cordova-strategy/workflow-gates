@@ -1,7 +1,7 @@
 """Reads the pr-cost ledger's review_rounds cells for one repository.
 
-Imports pr_cost_ledger, pricing, review_rounds, and scope by module (attribute access, not by name) -- see scope.py's
-own top-of-file comment for why.
+Imports pr_cost_ledger, pricing, review_rounds, and session_scan by module (attribute access, not by name) -- see
+scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import pr_cost_ledger, pricing, review_rounds, scope
+from transcript_analysis import pr_cost_ledger, pricing, review_rounds, session_scan
 
 # Printed labels, one per exclusion, in the order a PR is checked against them: the first match counts.
 EXCLUDED_NO_CELL = "no review_rounds cell recorded"
@@ -177,7 +177,7 @@ def read_ledger_prs(account_roots: Sequence[Path], host: str, repo: str, *, subc
             file=sys.stderr,
         )
         sys.exit(2)
-    ordinals = scope._redaction_ordinals(account_roots)
+    ordinals = session_scan._redaction_ordinals(account_roots)
     root_by_resolved = {root.resolve(): root for root in account_roots}
     rows_by_account = [
         _read_account_ledger_rows(root_by_resolved[resolved_root], ordinals[resolved_root], subcommand)

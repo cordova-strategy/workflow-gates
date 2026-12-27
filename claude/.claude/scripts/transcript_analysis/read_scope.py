@@ -2,7 +2,7 @@
 it -- the per-session Read-call census, repeat-whole-file-read detection, and
 per-file-and-sessionId prompt-token growth.
 
-Imports corpus, pricing, render, and scope by module (attribute access, not
+Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not
 by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, render, scope
+from transcript_analysis import corpus, pricing, render, scope, session_scan
 
 # ~4 chars/token, the same rough English/code estimate _EDIT_FORMAT_CHARS_PER_TOKEN
 # uses. A deliberate second pin rather than a shared constant: recalibrating one
@@ -426,7 +426,7 @@ def _read_scope_report(args: argparse.Namespace, roots: Sequence[Path] | None = 
 
     resolved_scan_roots = [root.resolve() for root in scan_roots] if multi_root else []
     # per_account is indexed by sorted-resolved-path ordinal, which _print_read_scope_report labels account-<ordinal>.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots) if multi_root else {}
 
     stats = _new_read_scope_stats()
     per_account: list[dict] = [_new_read_scope_stats() for _ in scan_roots] if multi_root else []
@@ -441,7 +441,7 @@ def _read_scope_report(args: argparse.Namespace, roots: Sequence[Path] | None = 
         session_stats = _scan_read_scope_session(records, groups, since_ts)
         _merge_read_scope_stats(stats, session_stats)
         if multi_root:
-            idx = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            idx = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             _merge_read_scope_stats(per_account[redact_ordinals[resolved_scan_roots[idx]] - 1], session_stats)
 
     _print_read_scope_report(stats, per_account if multi_root else None, since_label)

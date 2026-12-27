@@ -1,127 +1,22 @@
-"""scope.py's --this-repo worktree-prefix admission and the resolved-scope header's live/unlisted project-dir counts."""
+"""What `scope._resolve_project_scope` caches, passes on or refuses under --this-repo."""
 import argparse
 import os
 from collections import Counter
 
 import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
-from transcript_analysis import scope
+from transcript_analysis import scope, session_scan
 
-from .conftest import _asst, _write_jsonl, _write_subagent_jsonl
-
-_MODEL = "claude-sonnet-4-6"
-_WORKTREES_INFIX = "--claude-worktrees-"
-
-
-def _write_session_dirs(root, *names):
-    """One session per named project directory under `root`, with the directory name as its branch."""
-    for name in names:
-        project_dir = root / name
-        project_dir.mkdir(parents=True)
-        _write_jsonl(project_dir / "s.jsonl", [_asst(_MODEL, branch=name)])
-
-
-def _branches_read(sessions):
-    return sorted({rec["gitBranch"] for _jsonl, records in sessions for rec in records})
-
-
-def _this_repo_args(slugs, **extra):
-    return argparse.Namespace(this_repo=True, projects="*", _this_repo_slugs=slugs, **extra)
-
-
-class TestRepoProjectDirMatcherPredicates:
-    @pytest.mark.parametrize(
-        ("slugs", "name", "admitted", "live"),
-        [
-            pytest.param(["-repo-main"], "-repo-main", True, True, id="main-slug-is-live"),
-            pytest.param(
-                ["-repo-main", "-repo-main--claude-worktrees-live"], "-repo-main--claude-worktrees-live", True, True,
-                id="live-linked-slug-is-live",
-            ),
-            pytest.param(["-elsewhere-wt"], "-elsewhere-wt", True, True, id="live-slug-outside-worktrees-dir"),
-            pytest.param(["-repo-main"], "-repo-main--claude-worktrees-gone", True, False, id="prefix-extended-is-unlisted"),
-            pytest.param(
-                ["-repo-main"], "-repo-main--claude-worktrees-live--claude-worktrees-nested", True, False,
-                id="nested-worktree-is-unlisted",
-            ),
-            pytest.param(["-repo-main"], "-repo-main--claude-worktrees-", False, False, id="bare-prefix-is-rejected"),
-            pytest.param(["-repo-main"], "-repo-main-fork", False, False, id="sibling-fork-is-rejected"),
-            pytest.param(["-repo-main"], "-repo-main-sub", False, False, id="main-subdirectory-is-rejected"),
-            pytest.param(
-                ["-repo-main"], "-repo-main-fork--claude-worktrees-x", False, False,
-                id="sibling-fork-worktree-dir-is-rejected",
-            ),
-            pytest.param(
-                ["-repo-main"], "-repo-main-sub--claude-worktrees-x", False, False,
-                id="main-subdirectory-worktree-dir-is-rejected",
-            ),
-            pytest.param(["-repo-main"], "-Repo-Main", False, False, id="case-variant-of-live-slug-is-rejected"),
-            pytest.param(
-                ["-repo-main"], "-repo-main--Claude-Worktrees-x", False, False,
-                id="case-variant-of-infix-is-rejected",
-            ),
-            pytest.param(
-                ["-repo-main", "-elsewhere-wt"], "-elsewhere-wt--claude-worktrees-x", False, False,
-                id="prefix-of-a-non-first-slug-is-rejected",
-            ),
-            pytest.param(
-                ["-work-app"], "-data-work-app--claude-worktrees-x", False, False,
-                id="prefix-sitting-mid-name-is-rejected",
-            ),
-            pytest.param(["-repo-main"], "-home-user-unrelated", False, False, id="unrelated-is-rejected"),
-            pytest.param(["-r*-main"], "-rX-main--claude-worktrees-y", False, False, id="glob-metacharacter-is-literal"),
-            pytest.param([], "-repo-main--claude-worktrees-gone", False, False, id="empty-slugs-admit-nothing"),
-            pytest.param([], "--claude-worktrees-x", False, False, id="empty-slugs-with-infix-only-name"),
-        ],
-    )
-    def test_admits_and_is_live_follow_the_rule(self, slugs, name, admitted, live):
-        matcher = scope._repo_project_dir_matcher(slugs)
-
-        assert matcher.admits(name) is admitted
-        assert matcher.is_live(name) is live
+from ._worktree_admission_helpers import (
+    _WORKTREES_INFIX,
+    _branches_read,
+    _this_repo_args,
+    _write_session_dirs,
+)
+from .conftest import _asst, _write_subagent_jsonl
 
 
 class TestThisRepoAdmitsUnlistedWorktreeDirs:
-    def test_prefix_admits_unlisted_worktree_dirs_and_rejects_near_misses(self, tmp_path):
-        slugs = ["-repo-main", "-repo-main--claude-worktrees-live", "-elsewhere-wt"]
-        root = tmp_path / "projects"
-        _write_session_dirs(
-            root, *slugs,
-            "-repo-main--claude-worktrees-gone",
-            "-repo-main--claude-worktrees-live--claude-worktrees-nested",
-            "-repo-main--claude-worktrees-",
-            "-repo-main-fork",
-            "-repo-main-fork--claude-worktrees-x",
-            "-elsewhere-wt--claude-worktrees-x",
-            "-data-repo-main--claude-worktrees-x",
-            "-home-user-unrelated",
-        )
-
-        sessions = list(scope._iter_scoped_sessions(slugs, False, roots=[root]))
-
-        assert _branches_read(sessions) == sorted([
-            *slugs,
-            "-repo-main--claude-worktrees-gone",
-            "-repo-main--claude-worktrees-live--claude-worktrees-nested",
-        ])
-
-    def test_a_glob_metacharacter_in_the_main_slug_is_matched_literally(self, tmp_path):
-        root = tmp_path / "projects"
-        _write_session_dirs(root, "-r*-main--claude-worktrees-y", "-rX-main--claude-worktrees-y")
-
-        sessions = list(scope._iter_scoped_sessions(["-r*-main"], False, roots=[root]))
-
-        assert _branches_read(sessions) == ["-r*-main--claude-worktrees-y"]
-
-    def test_empty_slugs_admit_nothing(self, tmp_path):
-        root = tmp_path / "projects"
-        _write_session_dirs(root, "-repo-main--claude-worktrees-gone", _WORKTREES_INFIX + "x")
-
-        assert list(scope._iter_scoped_sessions([], False, roots=[root])) == []
-        assert scope._scan_root_transcripts(root, "*", slugs=[]) == (0, 0)
-        _sessions, label = scope._resolve_project_scope(_this_repo_args([]), "buckets", roots=[root])
-        assert label == "this repo (0 project dirs: 0 live, 0 unlisted)"
-
     def test_one_args_reused_across_per_root_calls_reads_each_roots_unlisted_dir(self, tmp_path):
         root_a = tmp_path / "acct-a"
         root_b = tmp_path / "acct-b"
@@ -207,20 +102,6 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
         assert _branches_read(sessions) == expected_read
         assert label == expected_label
 
-    def test_lookalike_sibling_and_foreign_clone_dirs_are_admitted_as_an_accepted_residual(self, tmp_path):
-        """Pins a known, accepted residual risk: admission is by directory name alone.
-        A sibling directory whose slug starts with the main checkout's slug plus the worktrees infix, and a foreign
-        repo cloned under the worktrees directory, are therefore both read as this repo's. A change that alters
-        that posture, in either direction, must fail this test."""
-        lookalike_sibling = "-repo-main--claude-worktrees-x"
-        foreign_clone = "-repo-main--claude-worktrees-clone"
-        root = tmp_path / "projects"
-        _write_session_dirs(root, lookalike_sibling, foreign_clone)
-
-        sessions = list(scope._iter_scoped_sessions(["-repo-main"], False, roots=[root]))
-
-        assert _branches_read(sessions) == sorted([lookalike_sibling, foreign_clone])
-
 
 class TestThisRepoRootsAndSubagents:
     @pytest.mark.parametrize("include_subagents", [True, False])
@@ -285,71 +166,10 @@ class TestThisRepoRootsAndSubagents:
         )
         list(sessions)
 
-        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_ROOT: 1})
 
 
 class TestThisRepoProjectDirCounts:
-    def test_live_count_follows_the_dirs_present_not_the_number_of_live_slugs(self, tmp_path):
-        slugs = ["-repo-main", "-repo-main--claude-worktrees-live", "-repo-main--claude-worktrees-nodir"]
-        root = tmp_path / "projects"
-        _write_session_dirs(root, slugs[0], slugs[1], "-repo-main--claude-worktrees-gone")
-
-        _sessions, label = scope._resolve_project_scope(_this_repo_args(slugs), "buckets", roots=[root])
-
-        assert label == "this repo (3 project dirs: 2 live, 1 unlisted)"
-
-    def test_counts_follow_resolved_paths_across_roots(self, tmp_path):
-        root_a = tmp_path / "acct-a"
-        root_b = tmp_path / "acct-b"
-        root_a_alias = tmp_path / "acct-a-alias"
-        _write_session_dirs(root_a, "-repo-main", "-repo-main--claude-worktrees-gone")
-        _write_session_dirs(root_b, "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-other")
-        root_a_alias.symlink_to(root_a)
-
-        sessions, label = scope._resolve_project_scope(
-            _this_repo_args(["-repo-main"]), "buckets", roots=[root_a, root_b, root_a_alias],
-        )
-
-        assert len(list(sessions)) == 4
-        assert label == "this repo (4 project dirs: 1 live, 3 unlisted)"
-
-    def test_scan_and_session_counts_are_per_file_while_the_header_counts_directories(self, tmp_path):
-        root = tmp_path / "projects"
-        _write_session_dirs(
-            root, "-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-", "-repo-main-fork",
-        )
-        _write_jsonl(
-            root / "-repo-main--claude-worktrees-gone" / "second.jsonl",
-            [_asst(_MODEL, branch="-repo-main--claude-worktrees-gone")],
-        )
-        (root / "-repo-main--claude-worktrees-file").write_text("not a directory")
-        (root / "-repo-main--claude-worktrees-alias").symlink_to(root / "-repo-main--claude-worktrees-gone")
-        args = _this_repo_args(["-repo-main"])
-
-        scanned, _skipped = scope._scan_root_transcripts(root, "*", slugs=["-repo-main"])
-        sessions, label = scope._resolve_project_scope(args, "buckets", roots=[root])
-
-        assert scanned == 3
-        assert len(list(sessions)) == 3
-        assert label == "this repo (2 project dirs: 1 live, 1 unlisted)"
-
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
-    def test_an_unreadable_admitted_dir_counts_and_the_read_records_its_gap(self, tmp_path):
-        root = tmp_path / "projects"
-        _write_session_dirs(root, "-repo-main--claude-worktrees-gone")
-        scan_gaps: Counter[str] = Counter()
-        os.chmod(root, 0o444)  # listable, but its entries cannot be stat-ed
-        try:
-            sessions, label = scope._resolve_project_scope(
-                _this_repo_args(["-repo-main"]), "buckets", roots=[root], scan_gaps=scan_gaps,
-            )
-            assert list(sessions) == []
-        finally:
-            os.chmod(root, 0o755)
-
-        assert label == "this repo (1 project dirs: 0 live, 1 unlisted)"
-        assert scan_gaps == Counter({scope._SCAN_GAP_PROJECT_DIR: 1})
-
     def test_config_dir_with_only_near_miss_dirs_exits_1_naming_counts_only(self, tmp_path, capsys):
         slugs = ["-repo-main", "-elsewhere-wt"]
         root = tmp_path / "projects"
@@ -399,7 +219,7 @@ class TestThisRepoProjectDirCounts:
         finally:
             os.chmod(root, 0o755)
 
-        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_ROOT: 1})
 
     def test_config_dir_with_only_an_unlisted_dir_reads_it(self, tmp_path):
         root = tmp_path / "projects"

@@ -3,7 +3,7 @@ _print_workstream_session_stats -- per-branch session count and
 continuation startup-burn dollars, with an optional --check-pr-status gh
 classification pass.
 
-Imports cost, gh_cli, render, and scope by module (attribute access, not by
+Imports cost, gh_cli, render, scope, and session_scan by module (attribute access, not by
 name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import statistics
 import sys
 from datetime import UTC, datetime
 
-from transcript_analysis import cost, gh_cli, render, scope
+from transcript_analysis import cost, gh_cli, render, scope, session_scan
 
 
 def _print_workstream_session_stats(workstream: dict[str, dict]) -> None:
@@ -83,7 +83,7 @@ def cmd_workstream_cost(args: argparse.Namespace) -> None:
 
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo(subcommand="workstream-cost")
     gh_cli._require_gh_auth_preflight(corpus_host, "workstream-cost", before="--check-pr-status")
-    redact_ordinals = scope._redaction_ordinals(roots)
+    redact_ordinals = session_scan._redaction_ordinals(roots)
     pinned_repo, _repo_map = gh_cli._resolve_pinned_gh_repo(
         corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()], command_name="workstream-cost",
     )

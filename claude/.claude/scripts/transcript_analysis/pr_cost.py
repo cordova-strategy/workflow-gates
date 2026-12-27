@@ -32,6 +32,7 @@ from transcript_analysis import (
     render,
     review_rounds,
     scope,
+    session_scan,
 )
 
 # Provisional placeholder ("As-of rule"): a merged PR's branch keeps
@@ -722,9 +723,9 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         sys.exit(1)
 
     if all_accounts and record:
-        account_archives = scope.classify_transcript_archives(roots)
+        account_archives = session_scan.classify_transcript_archives(roots)
     else:
-        scope.resolve_transcript_archives(roots)
+        session_scan.resolve_transcript_archives(roots)
         account_archives = None
 
     corpus_host, corpus_repo = gh_cli._git_remote_origin_host_and_owner_repo()
@@ -732,7 +733,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
 
     # redact_ordinals is computed first so gh_cli._resolve_pinned_gh_repo's own
     # mismatch-refusal message has an ordinal to label with.
-    redact_ordinals = scope._redaction_ordinals(roots)
+    redact_ordinals = session_scan._redaction_ordinals(roots)
     pinned_repo, repo_map = gh_cli._resolve_pinned_gh_repo(corpus_host, corpus_repo, ordinal=redact_ordinals[roots[0].resolve()])
     branch_map: dict[tuple[int, str], str] = {}  # shared across accounts; key already includes ordinal
 

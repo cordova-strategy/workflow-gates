@@ -804,7 +804,7 @@ def test_transcript_analysis_context_and_cache_subprocess_finds_seeded_session(
     --config-dir reaches _resolve_cost_roots. All three refuse the top-level --config-dir, so _isolated_config_env
     pins the first account and the subcommand flag adds an empty second one."""
     config_dir = _seed_priced_account(tmp_path)
-    # scope._redaction_ordinals numbers roots by sorted resolved path.
+    # session_scan._redaction_ordinals numbers roots by sorted resolved path.
     # "account2" sorts after the "account" directory _seed_priced_account creates.
     # So the extra root is account-2 in all three resolved_root_token cases.
     extra_config_dir = tmp_path / "account2"

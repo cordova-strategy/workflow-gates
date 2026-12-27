@@ -659,9 +659,9 @@ def isolate_transcript_archive(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The kept archive results and the archived-generation registry are module dicts, so each test starts with fresh ones.
     """
-    from transcript_analysis import archived_sessions, corpus, scope
+    from transcript_analysis import archived_sessions, corpus, session_scan
 
-    monkeypatch.setattr(scope, "_archive_home", lambda: ARCHIVE_FREE_HOME)
+    monkeypatch.setattr(session_scan, "_archive_home", lambda: ARCHIVE_FREE_HOME)
     monkeypatch.setattr(archived_sessions, "_KEPT_ARCHIVES", {})
     monkeypatch.setattr(corpus, "_ARCHIVED_GENERATIONS", {})
 

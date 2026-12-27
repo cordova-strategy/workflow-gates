@@ -2,7 +2,7 @@
 context-at-turn bucketed at candidate percentage and absolute-token thresholds with each
 threshold's session and dollar shares, and its subparser registration.
 
-Imports corpus, pricing, render, and scope by module (attribute access, not by name) -- see
+Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not by name) -- see
 scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, render, scope
+from transcript_analysis import corpus, pricing, render, scope, session_scan
 
 
 def cmd_context_distribution(args: argparse.Namespace) -> None:
@@ -90,11 +90,11 @@ def _context_distribution_report(args: argparse.Namespace, roots: Sequence[Path]
         # unconditionally, not gated on multi_root: this loop runs at single
         # root too whenever roots is not None, and _redaction_ordinals is
         # correct and cheap on a single-element list.
-        redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+        redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
         for root in scan_roots:
             root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
             try:
-                scanned, skipped = scope._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
+                scanned, skipped = session_scan._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
             except PermissionError as exc:
                 # str(exc) on a PermissionError typically embeds the offending
                 # path — suppressed under default redaction so a permission

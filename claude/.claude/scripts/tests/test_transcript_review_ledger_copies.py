@@ -10,7 +10,7 @@ from pathlib import Path
 
 import _branch_records
 import pytest
-from transcript_analysis import review_ledger, scope
+from transcript_analysis import review_ledger, session_scan
 
 from . import _branch_records_helpers as records_helpers
 from ._branch_records_helpers import (
@@ -563,7 +563,7 @@ class TestLedgerArchive:
 
     def test_an_unset_home_reads_as_empty_and_leaves_the_root_unresolvable(self, tmp_path, monkeypatch):
         monkeypatch.delenv("HOME", raising=False)
-        monkeypatch.setattr(scope, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
+        monkeypatch.setattr(session_scan, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
 
         archive = review_ledger.LedgerArchive()
 

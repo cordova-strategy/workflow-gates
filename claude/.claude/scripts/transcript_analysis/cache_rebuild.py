@@ -4,7 +4,7 @@ idle gap, priced against a warm-cache read at the same token count
 (.claude/plans/context-cost-root-cause.md records the corpus finding this
 reproduces).
 
-Imports corpus, pricing, redaction, render, and scope by module -- see
+Imports corpus, pricing, redaction, render, scope, and session_scan by module -- see
 scope.py's own top-of-file comment for why. Imports cache_rebuild_rules'
 constants and pure functions by name, since none is reassigned at runtime; a
 test that patches one must also patch this module's binding.
@@ -19,7 +19,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, redaction, render, scope
+from transcript_analysis import corpus, pricing, redaction, render, scope, session_scan
 from transcript_analysis.cache_rebuild_rules import (
     _CACHE_MISS_REASON_MODEL_CHANGED,
     _CACHE_REBUILD_ATTRIBUTIONS,
@@ -137,7 +137,7 @@ def _cache_rebuild_report(args: argparse.Namespace, roots: Sequence[Path] | None
     scope.print_resolved_scope("cache-rebuild", scope_label, scan_roots)
 
     resolved_scan_roots = [root.resolve() for root in scan_roots] if multi_root else []
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
     single_root_ordinal: int | None = redact_ordinals[scan_roots[0].resolve()] if not multi_root else None
 
     total_calls_in_scope = 0
@@ -236,7 +236,7 @@ def _cache_rebuild_report(args: argparse.Namespace, roots: Sequence[Path] | None
 
         account_ordinal: int | None = None
         if multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             account_ordinal = redact_ordinals[resolved_scan_roots[root_position]]
         elif single_root_ordinal is not None:
             account_ordinal = single_root_ordinal

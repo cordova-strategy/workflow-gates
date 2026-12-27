@@ -3,8 +3,8 @@ failure classification, governance-hook re-bucketing, not_found cause attributio
 old_string/new_string/Write token overhead, with a per-account breakdown above one root, and its
 subparser registration.
 
-Imports corpus, pricing, render, and scope by module (attribute access, not by name) -- see scope.py's own
-top-of-file comment for why.
+Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not by name) -- see
+scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, render, scope
+from transcript_analysis import corpus, pricing, render, scope, session_scan
 
 # Edit/Write/MultiEdit are the only tools whose call/failure counts
 # edit-format tracks; MultiEdit is kept as a member even though the tool no
@@ -303,7 +303,7 @@ def _edit_format_report(args: argparse.Namespace, roots: Sequence[Path] | None =
     # position — the same physical root must read as the same account-N here
     # as in cost's and context-distribution's own per-account breakdowns,
     # regardless of which profile is currently active.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots) if multi_root else {}
 
     stats = _new_edit_format_stats()
     per_account: dict[int, dict] = (
@@ -314,7 +314,7 @@ def _edit_format_report(args: argparse.Namespace, roots: Sequence[Path] | None =
         session_stats = _scan_edit_format_session(records)
         _merge_edit_format_stats(stats, session_stats)
         if multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             ordinal = redact_ordinals[resolved_scan_roots[root_position]]
             _merge_edit_format_stats(per_account[ordinal], session_stats)
 

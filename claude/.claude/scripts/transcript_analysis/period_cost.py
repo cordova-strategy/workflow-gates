@@ -38,6 +38,7 @@ from transcript_analysis import (
     review_rounds,
     scope,
     session_pricing,
+    session_scan,
 )
 
 _SECONDS_PER_DAY = 86400
@@ -1773,11 +1774,11 @@ def _period_cost_report(
     all local work, git included, finishes before the first gh call."""
     scan_gaps: Counter[str] = Counter()
     tally = _ScanTally()
-    sessions = scope._iter_glob_scoped_sessions([projects_root], "*", True, scan_gaps=scan_gaps)
+    sessions = session_scan._iter_glob_scoped_sessions([projects_root], "*", True, scan_gaps=scan_gaps)
     totals = _period_stream_totals(
         _contained_sessions(sessions, projects_root, tally), since_ts=window.since_ts, until_epoch=window.until_epoch,
     )
-    if scan_gaps[scope._SCAN_GAP_ROOT]:
+    if scan_gaps[session_scan._SCAN_GAP_ROOT]:
         print(_ROOT_LISTING_FAILURE_MESSAGE, file=sys.stderr)
         sys.exit(1)
     resolution = _resolve_directories(_directories_to_resolve(totals), deadline=deadline)

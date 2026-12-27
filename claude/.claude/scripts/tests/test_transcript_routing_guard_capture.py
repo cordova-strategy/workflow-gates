@@ -24,7 +24,7 @@ import _config
 import _config_dir
 import pytest
 from helpers import REPO_ROOT, add_linked_worktree, heading_texts, normalize_heading
-from transcript_analysis import ledger_common, pricing, routing_guard, scope
+from transcript_analysis import ledger_common, pricing, routing_guard, scope, session_scan
 
 from ._ancestor_session_helpers import with_cwd
 from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
@@ -1496,13 +1496,13 @@ class TestGrowthAndLaterTurns:
         _write_session(world, _clean_loop())
         _write_note(world, _note_line(world.config_dir, _BRANCH))
         include_subagents_values: list[bool] = []
-        real_iter_scoped_sessions = scope._iter_scoped_sessions
+        real_iter_scoped_sessions = session_scan._iter_scoped_sessions
 
         def spy_on_include_subagents(slugs, include_subagents, *args, **kwargs):
             include_subagents_values.append(include_subagents)
             return real_iter_scoped_sessions(slugs, include_subagents, *args, **kwargs)
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", spy_on_include_subagents)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", spy_on_include_subagents)
 
         _run(capsys, world)
 
@@ -2376,7 +2376,7 @@ class TestSessionRecordsAreDroppedPerSession:
                 live_records.append([weakref.ref(rec) for rec in records])
                 yield project_dir / f"session-{k}.jsonl", records
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions)
         # Each row follows its session's lost event, so the event hides no round.
         _write_log(world.config_dir, *[_log_row(f"session-{k}", "2026-08-01T09:59:00Z") for k in range(session_count)])
         _write_note(world, _note_line(world.config_dir, _BRANCH))
@@ -2523,10 +2523,10 @@ class TestScope:
 
     def test_a_scan_gap_refuses_the_run_before_anything_is_published(self, world, capsys, monkeypatch):
         def sessions_with_a_gap(slugs, include_subagents, roots=None, *, scan_gaps=None):
-            scan_gaps[scope._SCAN_GAP_SESSION_FILE] += 1
+            scan_gaps[session_scan._SCAN_GAP_SESSION_FILE] += 1
             yield world.projects / world.main_slug / "s.jsonl", _clean_loop()
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_with_a_gap)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions_with_a_gap)
         _write_note(world, _note_line(world.config_dir, _BRANCH))
 
         outcome = _run(capsys, world)
@@ -2812,13 +2812,13 @@ class TestStore:
         _write_note(world, _note_line(world.config_dir, _BRANCH))
         link_target = world.repo / "captures-swapped-in" if swapped_in == "git-work-tree" else tmp_path / "captures-elsewhere"
         link_target.mkdir()
-        real_iter_scoped_sessions = scope._iter_scoped_sessions
+        real_iter_scoped_sessions = session_scan._iter_scoped_sessions
 
         def sessions_then_swap_the_captures_directory(*args, **kwargs):
             yield from real_iter_scoped_sessions(*args, **kwargs)
             world.captures_dir.symlink_to(link_target, target_is_directory=True)
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_then_swap_the_captures_directory)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions_then_swap_the_captures_directory)
 
         outcome = _run(capsys, world)
 
@@ -2830,13 +2830,13 @@ class TestStore:
     def test_an_opt_in_revoked_during_the_scan_is_refused_before_the_first_publish(self, world, capsys, monkeypatch):
         _write_session(world, _clean_loop(), log=_KEYS_OFF)
         _write_note(world, _note_line(world.config_dir, _BRANCH))
-        real_iter_scoped_sessions = scope._iter_scoped_sessions
+        real_iter_scoped_sessions = session_scan._iter_scoped_sessions
 
         def sessions_then_revoke_the_opt_in(*args, **kwargs):
             yield from real_iter_scoped_sessions(*args, **kwargs)
             _revoke_pr_cost_opt_in(world.config_dir)
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_then_revoke_the_opt_in)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions_then_revoke_the_opt_in)
 
         outcome = _run(capsys, world)
 
@@ -2848,13 +2848,13 @@ class TestStore:
     def test_an_opt_in_that_stays_on_through_the_scan_publishes(self, world, capsys, monkeypatch):
         _write_session(world, _clean_loop(), log=_KEYS_OFF)
         _write_note(world, _note_line(world.config_dir, _BRANCH))
-        real_iter_scoped_sessions = scope._iter_scoped_sessions
+        real_iter_scoped_sessions = session_scan._iter_scoped_sessions
 
         def sessions_then_touch_an_unrelated_file(*args, **kwargs):
             yield from real_iter_scoped_sessions(*args, **kwargs)
             (world.config_dir / "unrelated-file").write_text("")
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_then_touch_an_unrelated_file)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions_then_touch_an_unrelated_file)
 
         outcome = _run(capsys, world)
 
@@ -3844,10 +3844,10 @@ class TestOutput:
             _write_note(world, _note_line(world.config_dir, _BRANCH))
         elif scenario == "scan-gap":
             def sessions_with_a_gap(slugs, include_subagents, roots=None, *, scan_gaps=None):
-                scan_gaps[scope._SCAN_GAP_SESSION_FILE] += 1
+                scan_gaps[session_scan._SCAN_GAP_SESSION_FILE] += 1
                 yield world.projects / world.main_slug / "s.jsonl", _clean_loop()
 
-            monkeypatch.setattr(scope, "_iter_scoped_sessions", sessions_with_a_gap)
+            monkeypatch.setattr(session_scan, "_iter_scoped_sessions", sessions_with_a_gap)
             _write_note(world, _note_line(world.config_dir, _BRANCH))
         elif scenario == "publish-failure":
             _two_branch_sessions(world)
@@ -4112,7 +4112,7 @@ class TestOutput:
             _revoke_pr_cost_opt_in(world.config_dir)
         else:
             monkeypatch.setattr(
-                scope, "_iter_scoped_sessions",
+                session_scan, "_iter_scoped_sessions",
                 lambda *a, **k: (_ for _ in ()).throw(OSError(errno.EACCES, "sentinel-strerror", str(world.config_dir))),
             )
 

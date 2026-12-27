@@ -28,6 +28,7 @@ from transcript_analysis import (
     review_trace,
     reviewer_yield,
     scope,
+    session_scan,
     sessions,
     skill_invocation,
     skill_pair,
@@ -393,13 +394,13 @@ class TestRootsThreadingSpy:
         iter_sessions' single-Path shape)."""
         expected_roots = _two_declared_roots(tmp_path, monkeypatch)
         calls: list[list] = []
-        real_glob_scoped = scope._iter_glob_scoped_sessions
+        real_glob_scoped = session_scan._iter_glob_scoped_sessions
 
         def spy_glob_scoped(roots, *a, **k):
             calls.append(list(roots))
             return real_glob_scoped(roots, *a, **k)
 
-        monkeypatch.setattr(scope, "_iter_glob_scoped_sessions", spy_glob_scoped)
+        monkeypatch.setattr(session_scan, "_iter_glob_scoped_sessions", spy_glob_scoped)
 
         args = _skill_inv_args()  # projects="*" -- the explicit-glob branch
         args.all_accounts = True  # an explicit glob reads one root without it
@@ -414,13 +415,13 @@ class TestRootsThreadingSpy:
         roots=roots into _iter_scoped_sessions rather than defaulting."""
         expected_roots = _two_declared_roots(tmp_path, monkeypatch)
         calls: list[list | None] = []
-        real_scoped = scope._iter_scoped_sessions
+        real_scoped = session_scan._iter_scoped_sessions
 
         def spy_scoped(slugs, include_subagents, roots=None, **kwargs):
             calls.append(list(roots) if roots is not None else None)
             return real_scoped(slugs, include_subagents, roots=roots, **kwargs)
 
-        monkeypatch.setattr(scope, "_iter_scoped_sessions", spy_scoped)
+        monkeypatch.setattr(session_scan, "_iter_scoped_sessions", spy_scoped)
         monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
 
         def fake_git_run(cmd, *a, **k):
@@ -438,17 +439,17 @@ class TestRootsThreadingSpy:
 
     def test_single_root_skill_invocation_glob_call_passes_a_bare_path_not_a_list(self, fake_projects, monkeypatch):
         """At one root, cmd_skill_invocation's --projects branch calls
-        scope.iter_root_sessions(roots[0], ...) (a single Path, not a list), so
+        session_scan.iter_root_sessions(roots[0], ...) (a single Path, not a list), so
         iter_sessions' documented flat-sort-over-full-paths ordering governs the
         live sessions of a single-root run."""
         calls: list[Path] = []
-        real_iter_root_sessions = scope.iter_root_sessions
+        real_iter_root_sessions = session_scan.iter_root_sessions
 
         def spy_iter_root_sessions(root, *a, **k):
             calls.append(root)
             return real_iter_root_sessions(root, *a, **k)
 
-        monkeypatch.setattr(scope, "iter_root_sessions", spy_iter_root_sessions)
+        monkeypatch.setattr(session_scan, "iter_root_sessions", spy_iter_root_sessions)
 
         skill_invocation.cmd_skill_invocation(_skill_inv_args())  # projects="*", single root (fake_projects' PROJECTS_DIR)
 

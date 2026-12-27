@@ -1,14 +1,21 @@
-"""scope.py's scan-traversal, scan-gap, glob-selection and branch-prefilter-gap (`TestBranchPrefilterGaps`) classes."""
-import argparse
+"""session_scan.py's scan-traversal, scan-gap, glob-selection, branch-prefilter-gap and redaction-ordinal classes."""
 import errno
 import os
 import stat
 from collections import Counter
+from datetime import date
 
 import pytest
-from transcript_analysis import corpus, scope
+from transcript_analysis import corpus, cost, session_scan
 
-from .conftest import _asst, _write_jsonl
+from .conftest import (
+    _PROJ_LABEL_PREFIX,
+    _asst,
+    _cost_args,
+    _priced,
+    _write_cost_root,
+    _write_jsonl,
+)
 
 
 class TestScanRootTranscripts:
@@ -27,7 +34,7 @@ class TestScanRootTranscripts:
         os.chmod(root, 0o000)
         try:
             with pytest.raises(PermissionError):
-                scope._scan_root_transcripts(root, "*")
+                session_scan._scan_root_transcripts(root, "*")
         finally:
             os.chmod(root, 0o755)
 
@@ -39,14 +46,14 @@ class TestScanRootTranscripts:
         os.chmod(root, 0o311)  # searchable and writable, but not listable
         try:
             with pytest.raises(PermissionError):
-                scope._scan_root_transcripts(root, "*")
+                session_scan._scan_root_transcripts(root, "*")
         finally:
             os.chmod(root, 0o755)
 
     def test_readable_root_with_no_matches_returns_zero_zero(self, tmp_path):
         root = tmp_path / "empty"
         root.mkdir()
-        assert scope._scan_root_transcripts(root, "*") == (0, 0)
+        assert session_scan._scan_root_transcripts(root, "*") == (0, 0)
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_skipped_counts_unreadable_file_separately_from_scanned(self, tmp_path):
@@ -58,7 +65,7 @@ class TestScanRootTranscripts:
         locked.write_text("{}\n")
         os.chmod(locked, 0o000)
         try:
-            scanned, skipped = scope._scan_root_transcripts(tmp_path, "*")
+            scanned, skipped = session_scan._scan_root_transcripts(tmp_path, "*")
         finally:
             os.chmod(locked, 0o644)
         assert (scanned, skipped) == (2, 1)
@@ -72,7 +79,7 @@ class TestScanRootTranscripts:
         (real_proj / "sess.jsonl").write_text("{}\n")
         alias = tmp_path / "-home-user-repo-alias"
         alias.symlink_to(real_proj)
-        scanned, _skipped = scope._scan_root_transcripts(
+        scanned, _skipped = session_scan._scan_root_transcripts(
             tmp_path, "*", slugs=["-home-user-repo", "-home-user-repo-alias"]
         )
         assert scanned == 1
@@ -87,7 +94,7 @@ class TestScanRootTranscripts:
         (real_proj / "sess.jsonl").write_text("{}\n")
         alias = tmp_path / "-home-user-repo-alias"
         alias.symlink_to(real_proj)
-        scanned, _skipped = scope._scan_root_transcripts(tmp_path, "*")
+        scanned, _skipped = session_scan._scan_root_transcripts(tmp_path, "*")
         assert scanned == 1
 
     def test_glob_mode_rejects_a_parent_traversing_projects_value(self, tmp_path):
@@ -100,7 +107,7 @@ class TestScanRootTranscripts:
         sibling = tmp_path / "acct-b"
         sibling.mkdir()
         (sibling / "secret.jsonl").write_text("{}\n")
-        scanned, skipped = scope._scan_root_transcripts(root, "../acct-b")
+        scanned, skipped = session_scan._scan_root_transcripts(root, "../acct-b")
         assert (scanned, skipped) == (0, 0)
 
     def test_symlink_loop_project_dir_is_silently_skipped_not_raised(self, tmp_path):
@@ -113,7 +120,7 @@ class TestScanRootTranscripts:
         (proj_open / "sess.jsonl").write_text("{}\n")
         loop_link = tmp_path / "-repo-loop"
         loop_link.symlink_to(loop_link)
-        scanned, skipped = scope._scan_root_transcripts(tmp_path, "*")
+        scanned, skipped = session_scan._scan_root_transcripts(tmp_path, "*")
         assert (scanned, skipped) == (1, 0)
 
     @pytest.mark.parametrize("mode", ["glob", "slugs"])
@@ -131,7 +138,7 @@ class TestScanRootTranscripts:
         (outside / "sess.jsonl").write_text("{}\n")
         (root / "-repo-relocated").symlink_to(outside)
         slugs = ["-repo-relocated"] if mode == "slugs" else None
-        assert scope._scan_root_transcripts(root, "*", slugs=slugs) == (1, 0)
+        assert session_scan._scan_root_transcripts(root, "*", slugs=slugs) == (1, 0)
 
     def test_symlink_loop_transcript_is_counted_as_skipped_not_raised(self, tmp_path):
         """A looped .jsonl symlink fails open() with OSError, so it is
@@ -142,7 +149,7 @@ class TestScanRootTranscripts:
         (proj / "sess.jsonl").write_text("{}\n")
         loop_link = proj / "loop.jsonl"
         loop_link.symlink_to(loop_link)
-        assert scope._scan_root_transcripts(tmp_path, "*") == (2, 1)
+        assert session_scan._scan_root_transcripts(tmp_path, "*") == (2, 1)
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_project_dir_through_sealed_ancestor_is_silently_skipped_not_raised(self, tmp_path):
@@ -161,7 +168,7 @@ class TestScanRootTranscripts:
         proj_through_sealed.symlink_to(target)
         os.chmod(sealed_ancestor, 0o000)
         try:
-            scanned, skipped = scope._scan_root_transcripts(root, "*")
+            scanned, skipped = session_scan._scan_root_transcripts(root, "*")
         finally:
             os.chmod(sealed_ancestor, 0o755)
         assert (scanned, skipped) == (1, 0)
@@ -187,7 +194,7 @@ class TestIterScopedSessionsUnreadableRoot:
         root_b.mkdir()
         os.chmod(root_b, 0o000)
         try:
-            sessions = list(scope._iter_scoped_sessions(["-repo-main"], False, roots=[root_a, root_b]))
+            sessions = list(session_scan._iter_scoped_sessions(["-repo-main"], False, roots=[root_a, root_b]))
         finally:
             os.chmod(root_b, 0o755)  # restore before tmp_path teardown
 
@@ -210,7 +217,7 @@ def _assert_scan_error_chain_suppressed(excinfo) -> None:
 
 
 class TestScanGapCounter:
-    """scope.py's opt-in scan-gap counter (_list_dir_recording_gaps,
+    """session_scan.py's opt-in scan-gap counter (_list_dir_recording_gaps,
     _failed_transcript_read_is_gap, _iter_project_dir_sessions). Each level
     of the traversal (root, project dir, session file) records one tag per
     unreadable directory or transcript it skips. A missing path or a
@@ -227,7 +234,7 @@ class TestScanGapCounter:
         os.chmod(root_b, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions(
+            sessions = list(session_scan._iter_glob_scoped_sessions(
                 [root_a, root_b], "*", False, scan_gaps=scan_gaps,
             ))
         finally:
@@ -235,7 +242,7 @@ class TestScanGapCounter:
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-readable-root"}
-        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_ROOT: 1})
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_unreadable_project_dir_records_project_dir_level_gap(self, tmp_path):
@@ -248,13 +255,13 @@ class TestScanGapCounter:
         os.chmod(proj_sealed, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+            sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         finally:
             os.chmod(proj_sealed, 0o755)
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-open-project"}
-        assert scan_gaps == Counter({scope._SCAN_GAP_PROJECT_DIR: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1})
 
     def test_project_dir_symlink_loop_is_skipped_with_no_gap(self, tmp_path):
         """A self-referencing symlink makes the stat fail with ELOOP (which
@@ -269,7 +276,7 @@ class TestScanGapCounter:
         loop_link = root / "-repo-loop"
         loop_link.symlink_to(loop_link)
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+        sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-open-project"}
@@ -284,7 +291,7 @@ class TestScanGapCounter:
         root.mkdir(parents=True)
         loop_link = root / "-repo-loop"
         loop_link.symlink_to(loop_link)
-        assert list(scope._iter_glob_scoped_sessions([root], "*", False)) == []
+        assert list(session_scan._iter_glob_scoped_sessions([root], "*", False)) == []
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_project_dir_symlink_through_sealed_ancestor_records_project_dir_level_gap(self, tmp_path):
@@ -306,13 +313,13 @@ class TestScanGapCounter:
         os.chmod(sealed_ancestor, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+            sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         finally:
             os.chmod(sealed_ancestor, 0o755)
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-open-project"}
-        assert scan_gaps == Counter({scope._SCAN_GAP_PROJECT_DIR: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1})
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_project_dir_symlink_through_sealed_ancestor_without_scan_gaps_propagates_the_exception(self, tmp_path):
@@ -329,7 +336,7 @@ class TestScanGapCounter:
         os.chmod(sealed_ancestor, 0o000)
         try:
             with pytest.raises(PermissionError) as excinfo:
-                list(scope._iter_glob_scoped_sessions([root], "*", False))
+                list(session_scan._iter_glob_scoped_sessions([root], "*", False))
             assert str(proj_through_sealed) not in str(excinfo.value)
             _assert_scan_error_chain_suppressed(excinfo)
         finally:
@@ -345,7 +352,7 @@ class TestScanGapCounter:
         root.mkdir(parents=True)
         loop_link = root / "-repo-loop"
         loop_link.symlink_to(loop_link)
-        assert list(scope._iter_scoped_sessions(["-repo-loop"], False, roots=[root])) == []
+        assert list(session_scan._iter_scoped_sessions(["-repo-loop"], False, roots=[root])) == []
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_iter_scoped_sessions_symlink_through_sealed_ancestor_without_scan_gaps_propagates_the_exception(
@@ -366,7 +373,7 @@ class TestScanGapCounter:
         os.chmod(sealed_ancestor, 0o000)
         try:
             with pytest.raises(PermissionError) as excinfo:
-                list(scope._iter_scoped_sessions(["-repo-through-sealed"], False, roots=[root]))
+                list(session_scan._iter_scoped_sessions(["-repo-through-sealed"], False, roots=[root]))
             assert str(proj_through_sealed) not in str(excinfo.value)
             _assert_scan_error_chain_suppressed(excinfo)
         finally:
@@ -383,12 +390,12 @@ class TestScanGapCounter:
         (proj / "empty.jsonl").write_text("")
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+            sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         finally:
             os.chmod(sealed, 0o644)
 
         assert sessions == []  # neither the unreadable nor the readable-empty file yields
-        assert scan_gaps == Counter({scope._SCAN_GAP_SESSION_FILE: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_SESSION_FILE: 1})
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_project_dir_without_search_permission_records_session_file_gap(self, tmp_path):
@@ -403,17 +410,17 @@ class TestScanGapCounter:
         os.chmod(proj, 0o444)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+            sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         finally:
             os.chmod(proj, 0o755)
 
         assert sessions == []
-        assert scan_gaps == Counter({scope._SCAN_GAP_SESSION_FILE: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_SESSION_FILE: 1})
 
     def test_nonexistent_root_records_no_gap(self, tmp_path):
         missing_root = tmp_path / "never-created"
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions(
+        sessions = list(session_scan._iter_glob_scoped_sessions(
             [missing_root], "*", False, scan_gaps=scan_gaps,
         ))
         assert sessions == []
@@ -433,7 +440,7 @@ class TestScanGapCounter:
         os.chmod(proj_sealed, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_scoped_sessions(
+            sessions = list(session_scan._iter_scoped_sessions(
                 ["-repo-open", "-repo-sealed"], False, roots=[root], scan_gaps=scan_gaps,
             ))
         finally:
@@ -441,14 +448,7 @@ class TestScanGapCounter:
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-open-project"}
-        assert scan_gaps == Counter({scope._SCAN_GAP_PROJECT_DIR: 1})
-
-    def test_resolve_project_scope_single_root_glob_branch_raises_on_scan_gaps(self, tmp_path):
-        root = tmp_path / "acct-a" / "projects"
-        root.mkdir(parents=True)
-        args = argparse.Namespace(this_repo=False, projects="*")
-        with pytest.raises(ValueError):
-            scope._resolve_project_scope(args, "buckets", roots=[root], scan_gaps=Counter())
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1})
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_unreadable_project_dir_without_scan_gaps_skips_it_silently(self, tmp_path):
@@ -464,7 +464,7 @@ class TestScanGapCounter:
         proj_sealed.mkdir(parents=True)
         os.chmod(proj_sealed, 0o000)
         try:
-            sessions = list(scope._iter_glob_scoped_sessions([root], "*", False))
+            sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False))
         finally:
             os.chmod(proj_sealed, 0o755)
 
@@ -488,14 +488,14 @@ class TestScanGapCounter:
         os.chmod(root_b, 0o000)
         scan_gaps = Counter()
         try:
-            list(scope._iter_glob_scoped_sessions([root_a, root_b], "*", False, scan_gaps=scan_gaps))
+            list(session_scan._iter_glob_scoped_sessions([root_a, root_b], "*", False, scan_gaps=scan_gaps))
         finally:
             os.chmod(proj_c, 0o755)
             os.chmod(sealed, 0o644)
             os.chmod(root_b, 0o755)
 
         assert set(scan_gaps) == {
-            scope._SCAN_GAP_ROOT, scope._SCAN_GAP_PROJECT_DIR, scope._SCAN_GAP_SESSION_FILE,
+            session_scan._SCAN_GAP_ROOT, session_scan._SCAN_GAP_PROJECT_DIR, session_scan._SCAN_GAP_SESSION_FILE,
         }
 
     def test_root_that_is_a_regular_file_records_no_gap(self, tmp_path):
@@ -509,7 +509,7 @@ class TestScanGapCounter:
         root_b = tmp_path / "acct-b-not-a-dir"
         root_b.write_text("not a directory")
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions(
+        sessions = list(session_scan._iter_glob_scoped_sessions(
             [root_a, root_b], "*", False, scan_gaps=scan_gaps,
         ))
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
@@ -526,7 +526,7 @@ class TestScanGapCounter:
         _write_jsonl(proj / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="from-repo-a")])
         (root / ".DS_Store").write_text("")
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+        sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-repo-a"}
         assert scan_gaps == Counter()
@@ -545,7 +545,7 @@ class TestScanGapCounter:
         (proj / "dangling.jsonl").symlink_to(proj / "does-not-exist.jsonl")
         (proj / "loop.jsonl").symlink_to(proj / "loop.jsonl")
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
+        sessions = list(session_scan._iter_glob_scoped_sessions([root], "*", False, scan_gaps=scan_gaps))
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-real"}
         assert scan_gaps == Counter()
@@ -578,7 +578,7 @@ class TestScanGapCounter:
         os.chmod(sealed_b, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_glob_scoped_sessions(
+            sessions = list(session_scan._iter_glob_scoped_sessions(
                 [root_0, root_1], "*", False, scan_gaps=scan_gaps,
             ))
         finally:
@@ -591,9 +591,9 @@ class TestScanGapCounter:
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-open"}
         assert scan_gaps == Counter({
-            scope._SCAN_GAP_ROOT: 1,
-            scope._SCAN_GAP_PROJECT_DIR: 2,
-            scope._SCAN_GAP_SESSION_FILE: 2,
+            session_scan._SCAN_GAP_ROOT: 1,
+            session_scan._SCAN_GAP_PROJECT_DIR: 2,
+            session_scan._SCAN_GAP_SESSION_FILE: 2,
         })
 
     def test_project_dir_symlink_alias_across_roots_records_no_gap_and_yields_once(self, tmp_path):
@@ -608,7 +608,7 @@ class TestScanGapCounter:
         root_b.mkdir()
         (root_b / "-repo-shared-alias").symlink_to(proj, target_is_directory=True)
         scan_gaps = Counter()
-        sessions = list(scope._iter_glob_scoped_sessions(
+        sessions = list(session_scan._iter_glob_scoped_sessions(
             [root_a, root_b], "*", False, scan_gaps=scan_gaps,
         ))
         branches_seen = [rec["gitBranch"] for _jsonl, records in sessions for rec in records]
@@ -632,7 +632,7 @@ class TestScanGapCounter:
         os.chmod(root_c, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_scoped_sessions(
+            sessions = list(session_scan._iter_scoped_sessions(
                 ["-repo-main"], False, roots=[root_a, root_b, root_c], scan_gaps=scan_gaps,
             ))
         finally:
@@ -641,7 +641,7 @@ class TestScanGapCounter:
 
         branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
         assert branches_seen == {"from-readable-root"}
-        assert scan_gaps == Counter({scope._SCAN_GAP_ROOT: 2})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_ROOT: 2})
 
     @pytest.mark.parametrize("absent_errno", [errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP])
     def test_stat_mode_unless_absent_returns_none_for_absent_entry_errnos(self, absent_errno):
@@ -651,7 +651,7 @@ class TestScanGapCounter:
             def stat(self):
                 raise OSError(absent_errno, os.strerror(absent_errno))
 
-        assert scope._stat_mode_unless_absent(_StatRaises()) is None
+        assert session_scan._stat_mode_unless_absent(_StatRaises()) is None
 
     @pytest.mark.parametrize("propagated_errno", [errno.EACCES, errno.EIO])
     def test_stat_mode_unless_absent_reraises_every_other_errno(self, propagated_errno):
@@ -660,7 +660,7 @@ class TestScanGapCounter:
                 raise OSError(propagated_errno, os.strerror(propagated_errno))
 
         with pytest.raises(OSError) as excinfo:
-            scope._stat_mode_unless_absent(_StatRaises())
+            session_scan._stat_mode_unless_absent(_StatRaises())
         assert excinfo.value.errno == propagated_errno
 
     def test_stat_mode_unless_absent_returns_the_mode_of_an_existing_entry(self, tmp_path):
@@ -669,8 +669,8 @@ class TestScanGapCounter:
         directory = tmp_path / "project-dir"
         directory.mkdir()
 
-        regular_mode = scope._stat_mode_unless_absent(regular_file)
-        directory_mode = scope._stat_mode_unless_absent(directory)
+        regular_mode = session_scan._stat_mode_unless_absent(regular_file)
+        directory_mode = session_scan._stat_mode_unless_absent(directory)
 
         assert stat.S_ISREG(regular_mode) and not stat.S_ISDIR(regular_mode)
         assert stat.S_ISDIR(directory_mode) and not stat.S_ISREG(directory_mode)
@@ -683,7 +683,7 @@ class TestScanGapCounter:
                 raise OSError(absent_errno, os.strerror(absent_errno))
 
         scan_gaps = Counter()
-        yielded = list(scope._dedup_new_project_dirs([_StatRaises()], set(), scan_gaps=scan_gaps))
+        yielded = list(session_scan._dedup_new_project_dirs([_StatRaises()], set(), scan_gaps=scan_gaps))
         assert yielded == []
         assert scan_gaps == Counter()
 
@@ -693,9 +693,9 @@ class TestScanGapCounter:
                 raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
         scan_gaps = Counter()
-        yielded = list(scope._dedup_new_project_dirs([_StatRaises()], set(), scan_gaps=scan_gaps))
+        yielded = list(session_scan._dedup_new_project_dirs([_StatRaises()], set(), scan_gaps=scan_gaps))
         assert yielded == []
-        assert scan_gaps == Counter({scope._SCAN_GAP_PROJECT_DIR: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1})
 
     def test_dedup_without_scan_gaps_raises_eacces_with_the_path_stripped(self):
         sensitive_path = "/private/acct-a/projects/-repo-sealed"
@@ -705,7 +705,7 @@ class TestScanGapCounter:
                 raise OSError(errno.EACCES, os.strerror(errno.EACCES), sensitive_path)
 
         with pytest.raises(OSError) as excinfo:
-            list(scope._dedup_new_project_dirs([_StatRaises()], set()))
+            list(session_scan._dedup_new_project_dirs([_StatRaises()], set()))
         assert excinfo.value.errno == errno.EACCES
         assert sensitive_path not in str(excinfo.value)
         _assert_scan_error_chain_suppressed(excinfo)
@@ -716,14 +716,14 @@ class TestScanGapCounter:
             def stat(self):
                 raise OSError(absent_errno, os.strerror(absent_errno))
 
-        assert scope._failed_transcript_read_is_gap(_StatRaises()) is False
+        assert session_scan._failed_transcript_read_is_gap(_StatRaises()) is False
 
     def test_failed_transcript_read_is_a_gap_when_stat_fails_with_eacces(self):
         class _StatRaises:
             def stat(self):
                 raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
-        assert scope._failed_transcript_read_is_gap(_StatRaises()) is True
+        assert session_scan._failed_transcript_read_is_gap(_StatRaises()) is True
 
     def test_failed_transcript_read_is_a_gap_when_stat_reports_a_regular_file(self):
         """The regular-file arm, pinned with a stat stub so it holds under root."""
@@ -731,14 +731,14 @@ class TestScanGapCounter:
             def stat(self):
                 return os.stat_result((stat.S_IFREG | 0o644,) + (0,) * 9)
 
-        assert scope._failed_transcript_read_is_gap(_StatsAsRegularFile()) is True
+        assert session_scan._failed_transcript_read_is_gap(_StatsAsRegularFile()) is True
 
     def test_failed_transcript_read_is_not_a_gap_when_stat_reports_a_directory(self):
         class _StatsAsDirectory:
             def stat(self):
                 return os.stat_result((stat.S_IFDIR | 0o755,) + (0,) * 9)
 
-        assert scope._failed_transcript_read_is_gap(_StatsAsDirectory()) is False
+        assert session_scan._failed_transcript_read_is_gap(_StatsAsDirectory()) is False
 
 
 class TestGlobScopedSessionsSelection:
@@ -768,10 +768,10 @@ class TestGlobScopedSessionsSelection:
         _write_jsonl(non_transcript, stray_records)
 
         yielded_paths = {
-            jsonl for jsonl, _records in scope._iter_glob_scoped_sessions(roots, projects_glob, False)
+            jsonl for jsonl, _records in session_scan._iter_glob_scoped_sessions(roots, projects_glob, False)
         }
         every_project_paths = {
-            jsonl for jsonl, _records in scope._iter_glob_scoped_sessions(roots, "*", False)
+            jsonl for jsonl, _records in session_scan._iter_glob_scoped_sessions(roots, "*", False)
         }
 
         expected_paths = {
@@ -786,7 +786,7 @@ class TestGlobScopedSessionsSelection:
 
 
 class TestBranchPrefilterGaps:
-    """scope._iter_scoped_sessions with a branch prefilter: a skipped session is no scan gap."""
+    """session_scan._iter_scoped_sessions with a branch prefilter: a skipped session is no scan gap."""
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_a_skipped_session_records_no_gap_and_an_unreadable_one_still_does(self, tmp_path):
@@ -801,11 +801,49 @@ class TestBranchPrefilterGaps:
         os.chmod(unreadable, 0o000)
         scan_gaps = Counter()
         try:
-            sessions = list(scope._iter_scoped_sessions(
+            sessions = list(session_scan._iter_scoped_sessions(
                 ["-repo-main"], False, roots=[root], scan_gaps=scan_gaps, branch_prefilter={"feature-x"},
             ))
         finally:
             os.chmod(unreadable, 0o644)
 
         assert [jsonl for jsonl, _records in sessions] == [carried]
-        assert scan_gaps == Counter({scope._SCAN_GAP_SESSION_FILE: 1})
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_SESSION_FILE: 1})
+
+
+class TestRedactionOrdinalStability:
+    """_redaction_ordinals assigns the same ordinal to the same physical
+    root regardless of which profile is active (list order) -- guards
+    against the bug a local-sort-inside-_build_redact_map approach would
+    reintroduce."""
+
+    def test_same_two_roots_different_scan_order_yield_identical_ordinals(self, tmp_path):
+        root_a = tmp_path / "acct-a"
+        root_a.mkdir()
+        root_b = tmp_path / "acct-b"
+        root_b.mkdir()
+
+        ordinals_a_first = session_scan._redaction_ordinals([root_a, root_b])
+        ordinals_b_first = session_scan._redaction_ordinals([root_b, root_a])
+
+        assert ordinals_a_first == ordinals_b_first
+        assert ordinals_a_first[root_a.resolve()] == ordinals_b_first[root_a.resolve()]
+        assert ordinals_a_first[root_b.resolve()] == ordinals_b_first[root_b.resolve()]
+
+    def test_cost_report_assigns_same_account_label_regardless_of_which_profile_is_active(
+        self, tmp_path, capsys
+    ):
+        """End-to-end version of the ordinal-stability fix: the same physical
+        root reads as the same account-N whether it's scanned as the active
+        profile (scanned first) or as a declared extra (scanned second)."""
+        root_alpha = _write_cost_root(tmp_path, "acct-alpha", "-home-user-repo-alpha", "sess-alpha",
+                                       [_priced("claude-sonnet-5", input=1_000_000)])
+        root_zulu = _write_cost_root(tmp_path, "acct-zulu", "-home-user-repo-zulu", "sess-zulu",
+                                      [_priced("claude-sonnet-5", input=1_000_000)])
+
+        for scan_order in ([root_alpha, root_zulu], [root_zulu, root_alpha]):
+            cost._cost_report(_cost_args(), date(2026, 8, 2), roots=scan_order)
+            out = capsys.readouterr().out
+            # root_alpha resolves alphabetically first, so it holds account-1 whichever root is scanned first.
+            assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
+            assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out

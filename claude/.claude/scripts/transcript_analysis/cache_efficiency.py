@@ -2,7 +2,7 @@
 census of cache read and write tokens, with a per-account breakdown above one root, and its
 subparser registration.
 
-Imports corpus, pricing, render, and scope by module (attribute access, not by name) -- see
+Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not by name) -- see
 scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, render, scope
+from transcript_analysis import corpus, pricing, render, scope, session_scan
 
 # T=0.50 is the case study's highest-scoring threshold for this read-collapse
 # rule (max Youden's J) against the alternative cache_creation >
@@ -213,7 +213,7 @@ def _cache_efficiency_report(args: argparse.Namespace, roots: Sequence[Path] | N
     scope.print_resolved_scope("cache-efficiency", scope_label, scan_roots)
 
     resolved_scan_roots = [root.resolve() for root in scan_roots] if multi_root else []
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots) if multi_root else {}
 
     stats = _new_cache_efficiency_stats()
     per_account: dict[int, dict] = (
@@ -238,7 +238,7 @@ def _cache_efficiency_report(args: argparse.Namespace, roots: Sequence[Path] | N
             total_sidechain_turns += _scan_cache_efficiency_group(pricing.dedup_turns_by_request_id(group), session_stats)
         _merge_cache_efficiency_stats(stats, session_stats)
         if multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             ordinal = redact_ordinals[resolved_scan_roots[root_position]]
             _merge_cache_efficiency_stats(per_account[ordinal], session_stats)
 
