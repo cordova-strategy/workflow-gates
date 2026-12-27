@@ -37,6 +37,7 @@ PRODUCTION_MODULES = (
     "judgment_pair.py",
     "correction_candidates.py",
     "correction_labels.py",
+    "correction_labels_compare.py",
     "correction_labels_returns.py",
     "input_checks.py",
     "skill_invocation.py",
