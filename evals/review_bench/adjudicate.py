@@ -704,6 +704,8 @@ def run_judge_with_retry(
 
 def run_judge_and_clean_up(ctx: JudgeRunContext, *, launch, run_store: runner.RunStore | None) -> runner.RunRecord:
     """`ctx.fixture_dir` must be a directory the caller made for this judge run, because it is deleted."""
+    if not runner.is_fixture_directory(ctx.fixture_dir):
+        raise runner.HarnessInvalidatedError(f"refusing to delete {str(ctx.fixture_dir)!r}: not a fixture directory")
     attempt = run_judge_with_retry(ctx, launch=launch, run_store=run_store)
     store_dir = runner.session_store_dir_for(runner.config_dir() / "projects", attempt.session_id)
     if store_dir is not None and store_dir.exists():

@@ -6,9 +6,11 @@ Settle the design of the study in GitHub issue #1712 and the order of its remain
 
 Ask: "PR 2 of issue #1712. Start from the section "Where PR 2's plan starts" in .claude/plans/routed-vs-generic-reviewer-bench.md." Issue #1712 is "Compare routed specialist reviewers with generic reviewers on known defects".
 
-Series: this plan is for PR 2 of the study. PR 1 (#1769) has merged. Four PRs are still to merge, in this order:
+Series: this plan is for PR 2 of the study, which ships as three stacked PRs, 2a, 2b and 2c. PR 1 (#1769) has merged. Six PRs are still to merge, in this order:
 
-- PR 2: the study's design, one small hashed bench edit, reviewers, routing, runner, the recall judge and the `routed-smoke` command.
+- PR 2a: the study's design, one small hashed bench edit, the parsers, the reviewers and the router's agent file.
+- PR 2b: the router and recall judge sessions, the refusal checks and the runner.
+- PR 2c: the `routed-smoke` command and its README section, and then the smoke run.
 - PR 3: the pooled judge, case selection, scoring, verdicts, registration checks, and the screen, register, run, judge and report commands, merged before any case is screened. #1114's hold does not wait for this PR.
 - PR 4: the case list alone, which registers the study, merged before the first campaign run.
 - PR 5: the report and the design-decision file, after the campaign.
@@ -45,7 +47,7 @@ The same table holds two more things for each reviewer file, both as of the sour
 - a short digest of the file;
 - its read clause, for the seven files that have one. The study does not use `arms.LENS_READ_CLAUSES`, because that table follows `main`.
 
-The renderer raises when the digest differs, or when a listed passage or read clause does not occur exactly once. Moving the source commit therefore makes somebody read each changed reviewer file for a new output instruction.
+The renderer raises when the digest differs, or when a listed passage or read clause does not occur exactly once. Moving the source commit therefore makes somebody read each changed reviewer file for a new output instruction, and for a skill that it now names without a path.
 
 A later edit to a reviewer file or to `code-review/SKILL.md` on `main` therefore changes neither the study nor its tests. PR 3's last step moves the constant once, to the newest commit on `main` that the study can use. It stays there from then on, because screening already routes with it.
 
@@ -69,9 +71,10 @@ Consequence: <what goes wrong because of it>
 **One rule for what parses, in every arm:**
 
 - An output is accepted when it holds at least one finding and every finding in it is complete. It is also accepted when it holds no finding and a line that says only `NO FINDINGS`, with or without markdown or punctuation.
-- A finding starts at a heading of any level whose first word is `Finding`. A number may follow. Any other text on the heading is kept at the start of `Problem`.
+- A finding starts at a heading of any level whose first word is `Finding`. A number may follow. Any other text on the heading is kept at the start of `Problem`. A second finding under any other line, such as `**Finding 2**`, stays in the text of the one before it.
 - A finding is complete when it has all three fields and none is empty. A label may carry list or emphasis markdown, such as `**Location:**`.
-- A field runs to the finding's next field, the next finding or the end of the output. Blank lines, code blocks and closing prose stay in it, so an accepted finding never loses text. A label that the finding already has counts as text too.
+- A field runs to the finding's next field, the next finding or the end of the output. Blank lines, code fences and closing prose stay in it. A label that the finding already has counts as text too.
+- A line inside a code block is read like any other, because a wrongly paired fence could otherwise hide a later finding. A finding heading, a `NO FINDINGS` line or the label of a field that the finding does not have yet therefore has the same effect there as outside a block. It can end a field early, supply a missing one, split one finding into two, or get the output rejected, as a quoted `# finding` comment usually does. An accepted output still loses no text after its first finding heading.
 - `Location` is kept as written, so it may hold a line range or several places.
 - Text before the first finding is ignored, and so is everything around `NO FINDINGS`. A preamble therefore has the same effect with findings and without.
 - Any other output is **rejected**: an incomplete finding, even beside complete ones; a finding together with `NO FINDINGS`; or neither.
@@ -93,7 +96,7 @@ Consequence: <what goes wrong because of it>
 - Its agent body carries four sections of `code-review/SKILL.md`, extracted by heading from the source commit: "Step 0", "Step 0.6", "Ripple effect triage" and "Item ownership". It also carries the project's own `code-review` layer. The whole skill file is too large for one Read call (row 17).
 - Its data file holds the diff, the changed paths and the commit subject, each fenced as data.
 - It is told to route the change as a first review of the whole branch, so the comment row is not deferred.
-- It answers with the header line `## Run route` and a JSON list below it. "This PR's instrument" says why the header is there. Each entry of the list names a reviewer, the changed paths in its lane or null for the whole change, and one question or null.
+- It answers with the header line `## Run route` and a JSON list below it. "PR 2's instrument" says why the header is there. Each entry of the list names a reviewer, the changed paths in its lane or null for the whole change, and one question or null.
 - The parser looks for a JSON list that holds only objects, or for an empty list on a line of its own. It ignores everything else, such as a code fence, a sentence or a word in brackets.
 
 The parser refuses the whole answer when:
@@ -102,7 +105,7 @@ The parser refuses the whole answer when:
 - the list holds more than 12 entries;
 - a reviewer is not one of the nine;
 - a path is not a changed path, or a list of paths is empty;
-- a question is longer than 500 characters or holds a control character.
+- a question is longer than 500 characters, or holds a character that `defects.is_terminal_unsafe_character` flags. Those are the control characters, newline and tab included, and others such as format characters, lone surrogates and variation selectors.
 
 The code gives `comment-discipline-reviewer` the whole change and no question, whatever its entry says, because the skill hands it the whole diff and no question.
 
@@ -121,15 +124,19 @@ Every session is checked against its own saved stream and transcript after it en
 
 - its saved stream or transcript is missing;
 - its stream lists no offered tools, or lists one outside the set declared for the session, an MCP tool included. The list is on the stream's `init` event, which comes after any hook event (row 63). `Agent` and `Task` both name the dispatch tool;
-- it read outside its own directory and its own session. The one exception is a reviewer run's read of a skill that a reviewer file names, as described below;
+- it read outside its own directory and its own session. The one exception is a reviewer run's read of an excused skill, as described below;
 - its Read results do not hold every line of its data file, or of its assignment file for a reviewer. A large file comes back one page at a time, and an answer from the first page parses like any other.
 
 The third rule names what is allowed and not what is barred, because answers to a case lie in more places than a list would name. Examples are the miner's local candidate file, the bench's local data directory and another campaign's saved answers.
 
-**The skills that are the exception.** Four of the nine reviewer files tell the reviewer to read a skill, and refusing those reads would lose specialist runs more often than generic ones (row 42). The exception therefore covers the skills that the nine files name by path, and nothing else:
+**The skills that are the exception.** Five of the nine reviewer files send the reviewer to a skill, and refusing those reads would lose specialist runs more often than generic ones (rows 42 and 79). The exception therefore covers six **excused skills**, and nothing else. They are the five skills that the nine files name by path, and `test-evaluation`, which `staff-sdet.md` names without a path as the skill that defines how test suites are critiqued:
 
-- The study reads those names from the reviewer files at the source commit.
-- It resolves each recorded path, links and `..` included. It excuses the read only when the result lies in a named skill's own directory. Every other path refuses the run, the rest of the skills directory included.
+- The study reads the five names from the reviewer files at the source commit. A path counts in both forms that the files use: under `~/.claude/skills/`, or starting at the skill's own directory name. The code lists `test-evaluation` beside them.
+- `code-review` is not excused, although `staff-sdet.md` cites two of its checklist items. Excusing it would leave six more of the 126 introducing commits out of the study, and excusing `test-evaluation` leaves out none (row 85).
+- No other skill that a reviewer file names without a path needs an exception (row 86).
+- The study resolves each recorded path, links and `..` included. It excuses the read only when the result lies in an excused skill's own directory. Every other path refuses the run, the rest of the skills directory included.
+- The excused directories are the ones under `~/.claude/skills/`. The directory that the session loads its skills from must therefore resolve to the same place.
+- A search that starts above an excused skill's directory is refused, even one that only looks for the skill's file, because its results can hold any file below that point.
 - "Cases" leaves out a case that changes one of these skills.
 - The study also passes the bench the changed files of every commit of the case, all its fix commits included. The bench fails a read of a live checkout's copy of a changed file only for the files it is given (row 72).
 
@@ -198,7 +205,7 @@ Rules for them:
 - Candidates come only from `mine-szz` over `main`'s first-parent history, so every reviewed commit was merged by the owner. A candidate from anywhere else is refused and counted.
 - Candidates sharing one introducing commit form one case with several known defects.
 - A change over 2,000 changed lines is left out, because a run would time out or truncate.
-- A case is left out when one of its commits changes a skill that a reviewer file names by path or preloads. For a named skill, the bench would fail that read on every attempt (row 70), and the case would leave every arm. A preloaded skill, `durable-text`, comes from the installed configuration and could already hold the fix. It is not a Read call, so no check would see it.
+- A case is left out when one of its commits changes an excused skill or a preloaded one. For an excused skill, the bench would fail that read on every attempt (row 70), and the case would leave every arm. A preloaded skill, `durable-text`, comes from the installed configuration and could already hold the fix. It is not a Read call, so no check would see it.
 - The smoke change is never a case.
 
 **Screen.** One Opus session per candidate, with Read only, in a directory of data files: the introducing diff, the fix diff and the file around them. It gives three things:
@@ -361,7 +368,7 @@ The chance that Remove or Swap fires, by the true share of cases with a solo pro
 
 **Tests that PR 3 owes for this section, "Cases" and "Registration":**
 
-- a case is left out when only its second fix commit changes a skill that a reviewer file names, and when one of its commits changes `durable-text`;
+- a case is left out when only its second fix commit changes an excused skill, and when one of its commits changes `durable-text`;
 - a screen session, and then a router session, lost at one position gives the same cases on every later call;
 - the rerun pass reruns a refused run and a rejected one;
 - a reading that changes after a case's reviewer block has finished makes the whole case run again;
@@ -433,9 +440,9 @@ Rules:
 - Reviewers and judges are models that can share blind spots, and they may remember this public repository.
 - No run holds Bash or Write, and no run gets production's `declared:` block.
 - Production's routing is done by the reviewing session's own model, and the study's by Sonnet.
-- Changes over 2,000 lines are left out, and so are cases that change a skill that a reviewer file names or preloads.
+- Changes over 2,000 lines are left out, and so are cases that change an excused skill or a preloaded one.
 
-### This PR's instrument
+### PR 2's instrument
 
 **One edit to the hashed files.** It is small, and the smoke covers it. `run_judge_and_clean_up` refuses, before it launches, a fixture directory that is not a real `review-bench-` directory directly under the system's temporary directory. `RunStore` already holds that rule for its sweep. The rule moves into one function in `runner.py` that both call, and the sweep's messages stay as they are.
 
@@ -445,7 +452,7 @@ Rules:
 - An answer without the header line fails as `invalid-answer` and gets the bench's retry.
 - The study parses the text itself after the session, together with its refusal checks, and records its own reason when it refuses an answer.
 - PR 3's screen and pooled judge answer in the same form, so they need no hashed edit either.
-- The repeat of a lost session belongs to PR 3. This PR's smoke stops instead.
+- The repeat of a lost session belongs to PR 3. PR 2's smoke stops instead.
 
 **No other hashed file changes.** The study passes its own `launch` function into `run_campaign` and `run_judge_and_clean_up`, and that function does the rest:
 
@@ -463,7 +470,7 @@ Whether `--tools Agent` leaves the dispatched reviewer its Read, Grep and Glob, 
 | Module | Contract |
 |---|---|
 | `routed_protocol.py` | The nine names, the shared output section, the path of the assignment file, and the two parsers (findings, router answer). Each parser returns either its result or a refusal, which is a constant reason and a separate detail. |
-| `routed_reviewers.py` | Holds the source commit and reads text at it. Holds the table of passages, digests and read clauses. Lists the skills that the nine files name by path. Renders the nine specialists, the generic reviewer and the router. |
+| `routed_reviewers.py` | Holds the source commit and reads text at it. Holds the table of passages, digests and read clauses. Lists the excused skills. Renders the nine specialists, the generic reviewer and the router. |
 | `routed_judging.py` | Runs the router and the recall judge, each through `run_judge_and_clean_up`. Holds the checks that refuse a session. |
 | `routed_run.py` | Turns a case into runs, builds each run's fixture, runs them through `run_campaign` with K = 1, and writes the settled records. Holds the `launch` function and the count of output tokens taken from a stream. |
 | `routed_smoke.py` | The smoke change, the tool check's short agent body, the order of the smoke's sessions, and its checks. |
@@ -521,9 +528,9 @@ If a tool is still missing with the wider flag, the flag was not the cause. The 
 
 The command reports every point but the recount.
 
-**A rejected output does not fail this PR's smoke.** The command prints how many of the 11 outputs were rejected, and why.
+**A rejected output does not fail PR 2's smoke.** The command prints how many of the 11 outputs were rejected, and why.
 
-- The session fixes the parser or the shared output section in this PR, whichever was at fault. Both are in `routed_protocol.py`, which is neither a hashed file nor a smoked one, so #1114's hold does not depend on them.
+- The session fixes the parser or the shared output section in 2c, whichever was at fault. Both are in `routed_protocol.py`, which is neither a hashed file nor a smoked one, so #1114's hold does not depend on them.
 - Each rejected shape becomes a synthetic unit case.
 - A parser fix is checked against the saved outputs, with no new session.
 - A changed output section counts as a fix only once live outputs show it. PR 3's smoke does that.
@@ -554,9 +561,9 @@ The command reports every point but the recount.
 
 - Until the release is posted, a change to a smoked file voids the pass, whoever made it. After that, only a hashed-file edit concerns #1114, and PR 3's own smoke covers the study's files.
 - A new `defects.json` record, an arm snapshot or the precision judge's file does not void it, because the smoke never read them.
-- After this PR merges, the session compares those digests with the files on `main`. If they are the same, the release names the commit on `main`. If not, the smoke is repeated from `main` first.
+- After 2c merges, the session compares those digests with the files on `main`. If they are the same, the release names the commit on `main`. If not, the smoke is repeated from `main` first.
 
-**The release and the hold** follow the comment already on #1114. The engineer decided that this PR's smoke releases the hold, although the pooled judge comes later (row 67).
+**The release and the hold** follow the comment already on #1114. The engineer decided that PR 2's smoke releases the hold, although the pooled judge comes later (row 67). That smoke runs in 2c.
 
 - The engineer approves each text before it is posted.
 - The text carries no measured value, command output, record text, path or run ID.
@@ -572,10 +579,27 @@ The command reports every point but the recount.
 
 | PR | Contents | Must come before |
 |---|---|---|
-| 2 (this one) | This plan, the hashed edit, reviewers, routing, runner, recall judge, `routed-smoke` | The release of #1114's hold |
+| 2a | This plan, the hashed edit, the parsers, the reviewers and the router's agent file | 2b |
+| 2b | The sessions of the router and the recall judge, the refusal checks and the runner | 2c |
+| 2c | `routed-smoke` and the README section, and then the smoke itself | The release of #1114's hold |
 | 3 | The pooled judge with its two passes, seeded controls and reconciliation; selection, screen and draw; the router's check against real routing; scoring and verdicts; registration refusals; saved answers, saved environment, the failure stop, the repeat of a lost session and the rerun pass; the commands that screen, register, run, judge and report; last, the source commit and the repeated smoke | Any case being screened |
 | 4 | `routed_cases.json` alone | The first campaign run |
 | 5 | The report and the design-decision file | Closing #1712 |
+
+**PR 2 ships as three stacked PRs** (row 76). "Critical files" says which of the three each file belongs to. Tests ship with the code they cover.
+
+- **Branches.** 2a is the branch that holds this plan. 2b is `GH-1712/routed-reviewer-study-runs`, stacked on 2a. 2c is `GH-1712/routed-reviewer-study-smoke`, stacked on 2b. 2b's PR targets 2a's branch until 2a has merged. 2c's PR opens after the smoke, so it targets `main` from the start.
+- **Holding the uncommitted code.** Before any file moves, all uncommitted work goes into one stash entry, with the untracked files and this plan. A local branch that is never pushed, `GH-1712/routed-reviewer-study-split`, then names the entry's commit. Any later session finds the work by that name, and it stays when another session drops the entry from the stash list that all worktrees share (row 88).
+- **Filling a branch.** Each of the three PRs takes its files from the split branch. A file that the PR adds is taken whole. A file that the branch already has is never copied, because `main` or a review fix may have changed it since. The session applies only this PR's part of the difference between the split commit and its first parent.
+- **Starting a branch.** The `branch-management` skill makes the branch and its worktree at the tip of `main`. Before it adds any file, the session moves the new branch to the pushed tip of the branch below, with `git reset --keep` (row 87). The new branch then holds no commit that the branch below lacks.
+- **A new commit on a lower branch** is merged into the branch above it, and from there into the next. Until the branch below has merged, `main` reaches a stacked branch only this way.
+- **When a lower PR has merged,** the branch above it is brought up to date in this order:
+  1. The engineer unsets the branch's stack-base key (row 81), and the PR's base becomes `main`. GitHub changes the base itself only when the merged branch is deleted. Otherwise the session changes it.
+  2. The session merges `origin/main` into the branch. In a conflict it keeps what `main` holds and what this PR adds.
+  3. `git diff --name-only origin/main...HEAD` must then name only this PR's files.
+- **No branch is rebased,** because that would rewrite a pushed branch (row 82).
+- **The smoke waits until 2a and 2b have merged and 2c is up to date with `main`.** Both hold smoked files, and a later change to one would void the pass. A fix that the smoke calls for lands in 2c, whichever PR brought the file.
+- **`main` holds the hashed edit unsmoked until then.** That does no harm, because the hold keeps #1114 from freezing.
 
 **PR 3's last step** sets the source commit, and then repeats `routed-smoke` with one pooled judge session added. That judge uses the path that the router tries here, with the precision judge's tools, so it is unlikely to need a hashed edit.
 
@@ -583,7 +607,7 @@ The command reports every point but the recount.
 
 **While #1114's baseline campaign runs,** PR 3 can be built under three rules:
 
-- Build it in the worktree that this PR's session makes before it posts the release. If that worktree does not exist when the campaign starts, PR 3 waits until the campaign has ended.
+- Build it in the worktree that 2c's session makes before it posts the release. If that worktree does not exist when the campaign starts, PR 3 waits until the campaign has ended.
 - Do not pull or check out anything in the checkout that the installed configuration resolves into.
 - Do not screen a case before the campaign has ended.
 
@@ -615,9 +639,15 @@ The bench does not force the second rule, because a bench campaign may run from 
 - **Routing by file type in code.** The skill says to route by what a change does and never by file type, so the code would measure a different router.
 - **Using `defects.json` as the case set, or as one source of cases.** None of the changes that its 24 records name is on `main`'s first-parent history (row 66), which is the only place cases may come from. All 24 were also found by a later review round, after an earlier round had missed them. Those two facts push in opposite directions, so this plan claims no direction for the bias.
 - **A t interval on the mean swap loss.** At 0.005 one-sided, a loss that is 0 or 1 per case and truly averages 0.20 would pass as below 0.20 in 3.3% of campaigns at 24 cases and 1.2% at 60 (row 49). It also has no width when every case has the same loss.
-- **Resuming a smoke.** It would need a rule for which blocks survive a code change, and nothing else in this PR needs one.
+- **Resuming a smoke.** It would need a rule for which blocks survive a code change, and nothing else in PR 2 needs one.
 - **Descriptions in the registered case list.** They would need a redaction check of their own. A digest fixes them just as well, because running, judging and analysis each compare it.
 - **Putting the paths and question in the system prompt.** They come from a model that read untrusted text. A data file keeps them apart from instructions.
+- **Moving only the recall judge out of PR 2.** It is about 150 lines, and the code is about 2,300 over the stop.
+- **Making all three branches in 2a's worktree,** so that the uncommitted files never move. `/ready-for-review` refuses a tree with an uncommitted file (row 89), so 2a's PR could not open while 2b's and 2c's files were there. 2a's checks would also read those files.
+- **Copying the uncommitted files to a directory outside the checkout.** The copy would need a comparison of its own and a recorded place. A commit gives both, and also the difference that "Filling a branch" applies.
+- **Merging the branch below into a branch that starts at `main`'s tip.** Newer commits on `main` would then count as the stacked PR's own changes.
+- **Rebasing a stacked branch after the PR below it merges,** with `git rebase --onto`. It gives the PR the same diff as a merge does, and it needs a force-push.
+- **Smoking 2c before 2a and 2b merge.** A review fix to a smoked file in either one would void the pass, and the engineer would have to approve the spend again.
 - **One PR for the case list and the report,** with the list's digest posted on #1712 before the campaign. It saves one merge. A digest shows that the list did not change, but nobody could read or question the list until the results were in.
 
 ### Items PR 1 left to this plan
@@ -630,11 +660,11 @@ The bench does not force the second rule, because a bench campaign may run from 
 | Closure resolver for packages | Not needed with flat modules. |
 | Rerun of a block that lost one reviewer | Done in PR 3 by the rerun pass. It needs no bench edit, because the study catches the error that a fully lost block raises. |
 | Printed count of `ok` runs without usage | `routed-smoke` prints each such run and its cause. #1114's own output stays as it is. |
-| Directory check in `run_judge_and_clean_up` | Added, because this PR brings its first new caller. |
+| Directory check in `run_judge_and_clean_up` | Added, because PR 2 brings its first new caller. |
 
 ### Answers to the earlier findings
 
-No finding is declined, and all five of round 3's blocking findings are met. A PR number says where the answer lands. "Settled" means PR 1 (#1769) settled it, and this plan does not reopen it. Section names refer to this Approach.
+No finding is declined, and all five of round 3's blocking findings are met. A PR number says where the answer lands, and 2 covers 2a, 2b and 2c. "Settled" means PR 1 (#1769) settled it, and this plan does not reopen it. Section names refer to this Approach.
 
 **Round 3, `ciso-reviewer`:**
 
@@ -747,7 +777,7 @@ No finding is declined, and all five of round 3's blocking findings are met. A P
 - G3. No change merged after the reviewers existed is untouched by routed review. Reason: history cannot be rerun.
 - G4. #1114's baseline must be published before the campaign. Reason: issue #1712 lists it as a blocker, and #1114 owns it.
 
-**Rows:**
+**Rows.** In rows 1 to 75, "this PR" means PR 2 as a whole.
 
 1. The earlier single PR is cut with the run half first. `[engineer-verified: "Run half first (Recommended)"]` anchors: root
 2. The campaign's size is this design's to set. `[engineer-verified: "Let the architect decide"]` anchors: root
@@ -790,7 +820,7 @@ No finding is declined, and all five of round 3's blocking findings are met. A P
 39. `run_campaign` skips a block ID that its run store marks complete, and it marks one after any block with an `ok` run. The sweep drops the entries of a completed ID. A block with every run lost raises `SystemicFailureError` after its records are written and its directories removed. `[verified: evals/review_bench/runner.py:1503-1519, 1953-1975]` anchors: row8
 40. `execute_run` calls `launch` before it waits for the transcripts, and `launch` is the study's only hook before the clean-up. An exception in a worker sets a process-wide abort flag that is never cleared. `[verified: evals/review_bench/runner.py:424-428, 1674-1690, 1828-1837; evals/measure_subagent_model_resolution.py:677-691]` anchors: row8
 41. The live-checkout check covers the paths that the caller passes in `changed_relpaths` and `fix_commit_relpaths`, and any directory that holds one. Any other read outside the fixture is only recorded. `[verified: evals/review_bench/runner.py:897-909, 1219-1262; evals/README.md § "Out-of-session reads"]` anchors: row8 — superseded by row62: that any other read outside the fixture is only recorded
-42. Four of the nine reviewer files tell the reviewer to read a skill under `~/.claude/skills/`: backend, frontend, sdet and product. `[verified: grep over claude/.claude/agents]` anchors: row41
+42. Four of the nine reviewer files tell the reviewer to read a skill under `~/.claude/skills/`: backend, frontend, sdet and product. `[verified: grep over claude/.claude/agents]` anchors: row41 — superseded by row79: that only four of the nine files send the reviewer to a skill
 43. `.claude/rules/local-bench-data.md` loads when a session reads a file under `evals/`, and it sends the reader to `~/.local/share/review-bench-data/`. `[verified: that file; it loaded in this design's own session on such a read]` anchors: row41
 44. A headless stream's first event lists the offered tools and the MCP servers. `[verified: evals/fixtures/no-trigger-typo.jsonl]` That the list is complete is `[unverified]`. anchors: row8 — superseded by row63: that the first event holds the lists
 45. A subagent's transcript holds the text of the skills its file preloads. `[verified: grep over this planning session's own subagent transcripts]` That session was interactive, so a headless one is `[unverified]`, and the smoke settles it. anchors: row8
@@ -817,37 +847,51 @@ No finding is declined, and all five of round 3's blocking findings are met. A P
 66. The 24 records in `defects.json` name seven changes, and none of the seven is on `main`'s first-parent history. `[verified: the records' head_commit values against git log origin/main --first-parent]` anchors: row19
 67. This PR's smoke releases #1114's hold, although it does not run the pooled judge. `[engineer-verified: "Release after PR 2 (Recommended)"]` anchors: root
 68. The question behind row 67 quoted the comment on #1114, by which the hold ends when "the study's instrument, meaning the code that will run the study, passes its own smoke run". The option's description added two things. The release text says that the pooled judge is not covered, and a hashed edit that PR 3 turns out to need would wait until #1114's campaign ends. The engineer wrote none of this. That such an edit also waits for #1114's report, and the rule for #1115's arm, are this design's own. `[unverified]` anchors: row67
-69. A projected size of about 1,800 changed lines, which the fixes from the second review round may raise, is accepted for this PR. The stop at 2,000 changed lines stays. `[engineer-verified: "Accept, keep 2,000 stop (Recommended)"]` anchors: row36, row57
+69. A projected size of about 1,800 changed lines, which the fixes from the second review round may raise, is accepted for this PR. The stop at 2,000 changed lines stays. `[engineer-verified: "Accept, keep 2,000 stop (Recommended)"]` anchors: row36, row57 — superseded by row76: the size of about 1,800, and that it ships as one PR
 70. On a stowed install, a skill under `~/.claude/skills/` resolves into a checkout of this repository. The bench fails a run that reads a live checkout's copy of a file that the case's commits changed. `[verified: evals/review_bench/runner.py:884-908, 1239-1243, 1311-1324]` anchors: row42 — superseded by row72: that the bench covers every commit of the case without being given their files
 71. With no rejected output among n, the one-sided 95% upper limit on the rate is 1 − 0.05^(1/n), which is 24% for 11 and 13% for 22. `[verified: computed for this plan]` That PR 3's smoke allows no rejected output, and that the campaign stops after 10 cases when more than one is dropped, are this design's own choices. `[unverified]` anchors: row23
 72. The bench checks reads against the files that its caller passes in `changed_relpaths` and `fix_commit_relpaths`. Its own builder fills the second from one fix commit. The field is a tuple of paths, so the study can pass the files of several fix commits with no hashed edit. `[verified: evals/review_bench/runner.py:1230-1243, 1776-1778, 2077]` anchors: row70
 73. Every failure reason that the bench records is a named constant, and text that varies goes into `missing_detail`. A reason that comes from the bench can therefore be published as it stands. `[verified: evals/review_bench/runner.py:213-241, 278-279, 960-1270, 1685-1689; evals/review_bench/adjudicate.py:572-586, 614-619, 673-675]` anchors: row64
 74. The estimate of about 2,020 changed lines, about 20 over the stop, does not change this PR by itself. The real diff is measured before any smoke spend, and what to do about its size is decided then. `[engineer-verified: "Measure and decide then (Recommended)"]` anchors: row69
-75. The option's description for row 74 added three things. This PR's contents and the stop of 2,000 stay as they are. A measured diff over the stop goes back to the engineer. The recall judge, about 150 lines, is then the first part to move. The engineer wrote none of this. `[unverified]` anchors: row74
+75. The option's description for row 74 added three things. This PR's contents and the stop of 2,000 stay as they are. A measured diff over the stop goes back to the engineer. The recall judge, about 150 lines, is then the first part to move. The engineer wrote none of this. `[unverified]` anchors: row74 — superseded by row76: that PR 2 stays one PR, and that the recall judge is the first part to move
+76. PR 2 measured 4,317 changed lines against the stop of 2,000, and ships as three stacked PRs. `[engineer-verified: "Three stacked PRs (Recommended)"]` anchors: root
+77. The option's description for row 76 gave the contents of the three, sizes of about 1,500, 1,700 and 1,150, and the smoke and #1114's release to the third. The engineer wrote none of this. The release still follows PR 2, as row 67 says, because 2c completes it. That each of the three has its own stop at 2,000, and that the smoke waits for 2a and 2b to merge, are this design's own. `[unverified]` anchors: row67, row69, row76
+78. The uncommitted code holds 4,317 changed lines: 1,503 in 2a, 1,666 in 2b and 1,148 in 2c, by the split under "Critical files". `[verified: git diff --numstat and wc -l over the worktree]` anchors: row76
+79. A fifth reviewer file, `comment-discipline-reviewer.md`, sends the reviewer to `ai-instruction-and-memory-files/SKILL.md`, a path that starts at the skill's own directory name. The nine files name five skills by path in all. `[verified: git grep for SKILL.md over the nine files at 2c5b4d384c458e54; claude/.claude/agents/comment-discipline-reviewer.md:55]` anchors: row42
+80. A reviewer's read of that fifth skill is excused too. `[engineer-verified: "Add it (Recommended)"]` anchors: root
+81. The key `branch.<branch>.gh-merge-base` names a branch's stack base. The size gate and the review scripts measure against that base as `origin` holds it, so the branch below is pushed first. `/ready-for-review` takes the value only from the engineer's words, and the scripts leave a stale key to the engineer. `[verified: claude/.claude/hooks/require-diff-size-prompt.sh:55-58; claude-skills/skills/ready-for-review/SKILL.md:52-55; claude/.claude/hooks/_lib.sh:1479]` anchors: row76
+82. `git-feature-branch-sync/SKILL.md` § "Merge-required conditions" rules out a rebase while another branch is stacked on this one. `[verified: that section]` After a squash merge, `main` and the branch above hold the same text from the merged PR, so few conflicts are expected. `[unverified]` anchors: row34, row76
+83. The option's description for row 80 added that a case which changes the fifth skill is left out. The engineer did not write that. It follows from the rule under "Cases". `[unverified]` anchors: row80
+84. Which of the two skills that `staff-sdet.md` points to without a path are excused, `test-evaluation` and `code-review`, is this design's to set. `[engineer-verified: "Ask the architect"]` anchors: root
+85. This design excuses `test-evaluation` alone. The rule under "Cases", with the five skills of row 79, leaves out 14 of the 126 introducing commits in row 20. Adding `test-evaluation` leaves out no more, and adding `code-review` would leave out six more. `[verified: the files that each candidate's commits changed, counted over the miner's saved list]` anchors: row20, row79, row84
+86. The nine files name two more of the repository's skills without a path. All nine preload one, `durable-text`, so its text is already in the session. The other, `pr-description`, is named only as the owner of prose that is out of scope. `[verified: search of the nine files at 2c5b4d384c458e54 for each skill's name]` anchors: row79
+87. `worktree-ensure.sh` makes a branch only at the fetched tip of `main`, and refuses a name that is already a local branch without a worktree. The lower tip can therefore be set only after the script has run. `git reset --keep` stops rather than lose a local change. `[verified: claude/.claude/scripts/worktree-ensure.sh:182-186, 203-214; git-reset(1)]` anchors: row76, row81
+88. A stash entry is a commit whose first parent is the `HEAD` it was made on, and `--include-untracked` adds the untracked files. All worktrees share one stash list. The branch clean-up script leaves a branch alone when no merged PR has its name and `main` does not hold its commit. The worktree gate allows a git write inside a linked worktree. `[verified: git-stash(1); claude-skills/skills/branch-management/SKILL.md:156-158; claude/.claude/scripts/cleanup-merged-branches.sh:16; claude/.claude/hooks/require-worktree-for-git-writes.sh:28-38]` anchors: row78
+89. `/ready-for-review` requires a tree with no uncommitted and no untracked file. `[verified: claude-skills/skills/ready-for-review/SKILL.md:43]` anchors: row76
 
 ## Critical files
 
-None of these files is stowed onto a contributor's machine.
+None of these files is stowed onto a contributor's machine. Each heading or entry names its PR.
 
-**Hashed files:**
+**Hashed files (2a):**
 
 - `evals/review_bench/adjudicate.py`: the directory check in `run_judge_and_clean_up`. The file must stay at or under 1,000 lines. If it does not, stop and report. Do not trim comments or join lines to make it fit.
 - `evals/review_bench/runner.py`: move the sweep's directory rule into one function that `RunStore` and `run_judge_and_clean_up` both call.
 
 **New modules:**
 
-- `evals/review_bench/routed_protocol.py`
-- `evals/review_bench/routed_reviewers.py`
-- `evals/review_bench/routed_judging.py`
-- `evals/review_bench/routed_run.py`
-- `evals/review_bench/routed_smoke.py`
+- `evals/review_bench/routed_protocol.py` (2a)
+- `evals/review_bench/routed_reviewers.py` (2a). `named_skill_names` still has to match a skill path that starts at the skill's own directory name, and to return `test-evaluation` too.
+- `evals/review_bench/routed_judging.py` (2b)
+- `evals/review_bench/routed_run.py` (2b)
+- `evals/review_bench/routed_smoke.py` (2c)
 
-**New agent files,** each declaring only the tools its session holds:
+**New agent files (2a),** each declaring only the tools its session holds:
 
 - `evals/review_bench/routed_agents/generic-reviewer.md`: the generic body, without the shared output section, which the renderer appends to all ten.
 - `evals/review_bench/routed_agents/bench-router.md`: the router's instructions and answer form. It tells the router to read its data file to the last line. The renderer appends the extracted skill sections.
 
-**Command and docs:**
+**Command and docs (2c, and the size table in 2a too):**
 
 - `evals/run_review_bench.py`: the `routed-smoke` subcommand, with `--launch` as its only option. It restricts the data directory to its owner with `_restrict_local_dir_to_owner`, then calls `routed_smoke.py`, which holds the body. Imports stay lazy as in the other subcommands.
 - `evals/README.md`: a short section. It says:
@@ -855,15 +899,15 @@ None of these files is stowed onto a contributor's machine.
   - where its data goes and when it is deleted;
   - what the dispatcher is offered, and that the check reads the offered tools from the session's own stream and can show no more than that stream lists;
   - in the section on frozen conditions, that `routed_*.py` files are outside the freeze and must not be imported by the bench's own modules.
-- `code-file-size-exceptions.toml`: new ceilings for `runner.py`, `run_review_bench.py` and the test files that grow.
+- `code-file-size-exceptions.toml`: new ceilings for the files that grow past theirs. In 2a they are `runner.py`, `test_review_bench_adjudicate.py` and `test_review_bench_analysis.py`. In 2c they are `run_review_bench.py` and `test_review_bench_cli.py`.
 
 **Tests:**
 
-- `evals/test_routed_protocol.py`, `evals/test_routed_reviewers.py`, `evals/test_routed_judging.py`, `evals/test_routed_run.py` and `evals/test_routed_smoke.py` (new).
-- `evals/test_review_bench_adjudicate.py`: cases for the directory check. An existing case whose fixture directory breaks the new rule moves to one that meets it.
-- `evals/test_review_bench_analysis.py`: the closure boundary.
-- `evals/test_review_bench_cli.py`: the new subcommand.
-- `evals/review_bench_test_helpers.py`: any builder that two of the new test files share.
+- `evals/test_routed_protocol.py` and `evals/test_routed_reviewers.py` (new, 2a), `evals/test_routed_judging.py` and `evals/test_routed_run.py` (new, 2b), and `evals/test_routed_smoke.py` (new, 2c).
+- `evals/test_review_bench_adjudicate.py` (2a): cases for the directory check. An existing case whose fixture directory breaks the new rule moves to one that meets it.
+- `evals/test_review_bench_analysis.py` (2a): the closure boundary.
+- `evals/test_review_bench_cli.py` (2c): the new subcommand.
+- `evals/review_bench_test_helpers.py`: any builder that two of the new test files share. 2a adds `ROUTED_REVIEWER_NAMES` alone. 2b adds the rest, the fake sessions' tool-check parts included, which only 2c's tests use.
 
 **Reuse, not reimplement:**
 
@@ -880,12 +924,19 @@ None of these files is stowed onto a contributor's machine.
 - `msmr.subagent_dir_for_session`.
 - `evals/fixtures/no-trigger-typo.jsonl`, whose stream holds real hook, `init` and `message_delta` events, for the tests of the stream reader.
 
-**Dispatch split.** Two `code-writer` dispatches, one after the other, because the second imports what the first writes:
+**Dispatch split.** The code of all three PRs is written and uncommitted in 2a's worktree. One small `code-writer` dispatch is left for each PR, on that PR's branch once its files are in:
 
-1. The hashed edit, `routed_protocol.py`, `routed_reviewers.py`, the two agent files and their tests. Its check is `scripts/venv-run.sh pytest evals/test_routed_protocol.py evals/test_routed_reviewers.py evals/test_review_bench_adjudicate.py evals/test_review_bench_runner.py evals/test_review_bench_analysis.py -n 2`.
-2. `routed_judging.py`, `routed_run.py`, `routed_smoke.py`, the subcommand, the README, the size table and their tests. Its check is `scripts/venv-run.sh pytest evals/test_routed_judging.py evals/test_routed_run.py evals/test_routed_smoke.py evals/test_review_bench_cli.py claude/.claude/tests/test_code_file_size.py -n 2`.
+- 2a: the fifth skill and `test-evaluation`, in `routed_reviewers.py` and `test_routed_reviewers.py`.
+- 2b: the case of an accepted skill read, in `test_routed_run.py`, and the skill that it reads, in `review_bench_test_helpers.py`.
+- 2c: the case of two accepted skill reads in a whole smoke, in `test_routed_smoke.py`.
 
-Projected diff: about 2,020 changed lines, of which tests are about 990 and agent files about 60. This is an estimate from the contracts above, not a measurement. The second review round's fixes add about 150 to the figure that row 69 names. The settled records, the tool check and their tests are most of that. The fixes from the `/code-review` round after it add about 70, for the narrower skill exception, the split of reason and detail, the escaping and their tests. The estimate is now about 20 above the stop of 2,000. It is closer to the stop than it is exact. The engineer chose to measure the real diff and decide then (row 74), and session step 4 makes that measurement. If it is above 2,000, the session asks the engineer again. The first part to offer for PR 3 is then the recall judge, at about 150 lines, because the router alone also tries the hashed files live (row 75).
+The check for each PR is below. 2c's runs the tests of all three, because a fix that the smoke calls for lands in 2c, whichever PR brought the file:
+
+- 2a: `scripts/venv-run.sh pytest evals/test_routed_protocol.py evals/test_routed_reviewers.py evals/test_review_bench_adjudicate.py evals/test_review_bench_runner.py evals/test_review_bench_analysis.py claude/.claude/tests/test_code_file_size.py -n 2`.
+- 2b: `scripts/venv-run.sh pytest evals/test_routed_judging.py evals/test_routed_run.py claude/.claude/tests/test_code_file_size.py -n 2`.
+- 2c: `scripts/venv-run.sh pytest evals/test_routed_protocol.py evals/test_routed_reviewers.py evals/test_routed_judging.py evals/test_routed_run.py evals/test_routed_smoke.py evals/test_review_bench_adjudicate.py evals/test_review_bench_runner.py evals/test_review_bench_analysis.py evals/test_review_bench_cli.py claude/.claude/tests/test_code_file_size.py -n 2`.
+
+Projected diff: about 4,350 changed lines in all: about 1,510 in 2a, 1,670 in 2b and 1,170 in 2c. These are measured on the written code (row 78), with a few lines added for the three dispatches above. Fixes from review can raise them. The stop at 2,000 changed lines holds for each PR, and session step 6 measures against it.
 
 ## Verification
 
@@ -896,9 +947,9 @@ scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/
 ```
 
-No test launches `claude`. Each fake `launch` records the commands it was given.
+No test launches `claude`. Each fake `launch` records the commands it was given. Each group names the PR that its cases ship with.
 
-Hashed edit:
+Hashed edit (2a):
 
 - The existing recall, precision and sweep cases pass, changed only where a case's fixture directory breaks the new rule.
 - `run_judge_and_clean_up` refuses each of these before any launch, and the directory is still there afterwards:
@@ -908,7 +959,7 @@ Hashed edit:
   - a directory with the prefix one level too deep.
 - The harness closure holds no `routed_` module. In a synthetic tree, the same check fails when the runner holds `from review_bench import routed_x`, and again when it holds `import review_bench.routed_x`.
 
-Protocol:
+Protocol (2a):
 
 - The finding parser accepts one finding and several, with each of these:
   - a preamble, closing prose or a code fence around them;
@@ -916,21 +967,23 @@ Protocol:
   - a decorated label such as `**Location:**`;
   - a `Location` with a range or two places.
 - It keeps the whole text of a field that holds a blank line, two paragraphs, or a code block with a blank line and a `#` line.
+- It returns both findings when the first has an unpaired code fence before its `Consequence` and the second has a code block before its own.
+- In a code block inside `Problem`, a finding heading or a `NO FINDINGS` line gets the output rejected, and a `Consequence:` line ends `Problem` there.
 - A section heading `Findings` starts no finding.
 - It returns zero findings for `NO FINDINGS` with and without surrounding markdown, and after the same preamble.
 - It rejects each of these: empty text, prose with neither a finding nor `NO FINDINGS`, a finding that lacks one of the three fields or leaves one empty, one complete finding beside an incomplete one, and `NO FINDINGS` beside a finding.
-- Rendering parsed findings and parsing them again gives the same findings, one with a blank line inside a field included.
+- Two findings, one with a blank line inside a field, come back the same when they are rendered and parsed again.
 - The router parser accepts a reviewer listed twice, an empty list, null paths, 12 entries, a question of 500 characters, and a list inside a code fence.
 - It accepts a list with a bracketed word in a sentence before it and another after it.
-- It refuses 13 entries, an unknown name, a path outside the change, an empty path list, a question of 501 characters, and a control character in a question. It also refuses two lists, and a list cut off after an entry with empty paths.
+- It refuses 13 entries, an unknown name, a path outside the change, an empty path list, a question of 501 characters, and a question that holds a flagged character, whether a control character or another kind such as a variation selector. It also refuses two lists, and a list cut off after an entry with empty paths.
 - The example answer cut from the shared section parses.
 - The example answer cut from the router's file passes the bench's `parse_precision_answer` with no findings, and then the router parser. Without its header line, the bench refuses it.
 
-Reviewers, over the nine real files at the source commit:
+Reviewers (2a), over the nine real files at the source commit:
 
 - No rendered body holds an output instruction outside the shared section. The test spells the forbidden phrases itself and does not read them from the renderer's table.
 - Every rendered body ends with the same shared section, whose heading holds "Inline output".
-- The path that each of the ten bodies names for its assignment is the path that the fixture builder writes.
+- The path that each of the ten bodies names for its assignment is the path that the fixture builder writes. The builder's half of this ships with 2b.
 - The ten frontmatters declare the same model and exactly Read, Grep and Glob. The effort is `xhigh` in all but `comment-discipline-reviewer`.
 - The renderer raises in each of these cases:
   - a listed passage or a read clause is absent;
@@ -941,11 +994,11 @@ Reviewers, over the nine real files at the source commit:
   - holds the four named skill sections;
   - holds each one whole, up to its own last line and no further;
   - holds the project's own `code-review` layer.
-- The skills that the nine files name by path are exactly `error-handling`, `feature-flags`, `sql-query-conventions` and `test-conventions`, which the test spells out.
+- The excused skills are exactly `ai-instruction-and-memory-files`, `error-handling`, `feature-flags`, `sql-query-conventions`, `test-conventions` and `test-evaluation`, which the test spells out.
 - The router's renderer raises when one of the four headings, or the project layer, is absent.
 - Text is read from the source commit, not from an edited working file.
 
-Runs and judges:
+Runs and judges (2b):
 
 - A router answer with one reviewer twice gives two runs with two different data files.
 - `comment-discipline-reviewer` gets the whole change and no question, whatever its entry says.
@@ -970,9 +1023,9 @@ Runs and judges:
   - a reviewer's Glob covered a directory above its own.
 - A dispatcher whose `init` event names the dispatch tool `Task` is accepted, and so is one that names it `Agent`.
 - With a skills directory that is a symlink into a live checkout:
-  - a reviewer that read an unchanged skill that a reviewer file names is accepted;
-  - a reviewer that read a named skill which only the case's second fix commit changed is lost as a live-checkout leak;
-  - a reviewer is refused when it read a skill that no reviewer file names, a file in the skills directory's `tests/`, or a path that starts in a named skill and leads through `..` into the study's data directory.
+  - a reviewer that read an unchanged excused skill is accepted. The case uses a name that is on the real list, and `durable-text` is not;
+  - a reviewer that read an excused skill which only the case's second fix commit changed is lost as a live-checkout leak;
+  - a reviewer is refused when it read a skill that is not excused, a file in the skills directory's `tests/`, or a path that starts in an excused skill and leads through `..` into the study's data directory.
 - Settled records, each read back from disk:
   - a refused run and a rejected run that the raw file holds as `ok` are settled as missing, each with its reason and no findings;
   - for a run that was offered an MCP tool, and for a rejected answer, the reason is one of the constants. The tool's name and any quoted answer text are in the detail alone;
@@ -981,9 +1034,9 @@ Runs and judges:
   - when a run was settled as lost and then settled again after a rerun, the recall judge gets the later one only;
   - each saved session directory of a run holds its settled record, the first attempt's included.
 - The router and the recall judge are each launched with Read alone.
-- The in-memory record is built from the real smoke constant. An unknown prefix is refused before any launch.
+- The stream count is taken from `message_delta` events when they exist, from the result total otherwise, and is absent when the remainder is zero. A stream `assistant` event is never counted.
 
-Smoke command:
+Smoke command (2c):
 
 - Without `--launch` it prints 14 and 28, and launches nothing.
 - With `--launch` and a fake `launch`, a passing smoke starts exactly the router, then the tool check, then the 11 reviewers by name, then the recall judge. It reports every point but the recount as met.
@@ -1000,39 +1053,48 @@ Smoke command:
 - A reviewer refused only for a read outside its directory, and a reviewer whose output is rejected, each leave point 1 met. A reviewer refused for any other reason does not.
 - A recorded path and a refusal detail that each hold a newline and an escape byte are printed on one line, with both characters shown as backslash escapes.
 - An existing data directory with wider permissions is tightened to its owner.
-- The stream count is taken from `message_delta` events when they exist, from the result total otherwise, and is absent when the remainder is zero. A stream `assistant` event is never counted.
+- The in-memory record is built from the real smoke constant. An unknown prefix is refused before any launch.
+- In a whole smoke, a `comment-discipline-reviewer` run that reads `ai-instruction-and-memory-files` and a `staff-sdet` run that reads `test-evaluation` are each accepted and settled as `ok`. The command itself builds the list of excused skills from the real reviewer files.
 - Each pass point is reported as not met by a set of records that breaks only that point, and by a set with one planned session absent.
 
-**Session steps, in order:**
+**Session steps, in order.** Each names its PR.
 
-1. Merge `origin/main` into the branch before any code is written, because a reviewer file and `code-review/SKILL.md` have changed there since. The source commit is the tip of `origin/main` at that merge.
-2. Confirm that `git ls-tree origin/main evals/review_bench/conditions.json` prints nothing, and read the comments on #1114. If #1114 has frozen or the hold has changed, stop and report.
-3. Choose the smoke change. Run `mine-szz` and take the first candidate, in its own order, that meets all of these:
+1. **2a, done.** Merge `origin/main` into the branch before any code is written, because a reviewer file and `code-review/SKILL.md` have changed there since. The source commit is the tip of `origin/main` at that merge, `2c5b4d384c458e54`.
+2. **2a, and 2c again before its smoke.** Confirm that `git ls-tree origin/main evals/review_bench/conditions.json` prints nothing, and read the comments on #1114. If #1114 has frozen or the hold has changed, stop and report.
+3. **2c, done.** Choose the smoke change. Run `mine-szz` and take the first candidate, in its own order, that meets all of these:
    - the introducing commit is on `main`'s first-parent history;
    - it changes 100 to 500 lines, in at least one source file and one test file;
    - it is not mainly moved code;
-   - none of its commits changes a skill that a reviewer file names by path or preloads;
+   - none of its commits changes an excused skill or a preloaded one;
    - the later fix shows a real defect that a reader of the change could see.
 
    Write its commits as 16-character prefixes, and write a description from the two public diffs.
-4. Run `/code-review` and fix what it finds. After the last fix, make both size checks, and then commit:
-   - set each ceiling to its file's length and run `claude/.claude/tests/test_code_file_size.py`;
-   - measure the diff against the merge base, leaving out `.claude/plans/`. Above 2,000 changed lines, stop and ask the engineer.
 
-   Make both checks again after any later change on this branch.
-5. Run `routed-smoke` without `--launch`, show the engineer the counts and the budget-cap sum, and ask for the spend. Launch only after they agree. Every later launch comes back to this step.
-6. Do the recount over every saved reviewer transcript, with `jq`:
-   - turns equal the number of distinct `requestId` values;
-   - each of the five token totals equals the sum over the last record of each `requestId`.
-7. Judge the result against the ten points of "The smoke run", and fix any rejected output as that section says. For a point that is not met, fix the cause, go back to step 4, and then ask again at step 5.
-8. If a later change on this branch touches a smoked file, repeat steps 4 to 7 before the PR is marked ready.
-9. State in the PR description:
-   - which points passed and what stays unchecked, with no measured value;
-   - that merging does not release #1114's hold by itself;
-   - a link to #1712 without a closing keyword.
-10. After the merge, compare the smoked files with `origin/main` as "The smoke run" says. A repeat from `main` goes through step 5.
-11. Make PR 3's branch and worktree from `origin/main`, with the `branch-management` skill. Do this before the release, because the release lets #1114 freeze, and no worktree may be added while its campaign runs.
-12. Write the release for #1114, which says that the smoke did not run the pooled judge. Show the engineer its exact text, and post it once they approve.
+   The choice is base `289ccb8386bfac83`, head `939fdc079b0fa3ee` and fix `0cea9b39b62b3adc`, with the defect in `claude/.claude/hooks/require-memory-skill.sh`. None of its commits changes one of the six excused skills or `durable-text`.
+4. **2a.** Put the uncommitted work on the split branch, as "Order of the PRs" says. First list the paths that `git status --porcelain --untracked-files=all` prints. Check that the stash entry holds each of them before anything else changes. Then fill 2a's branch, this plan included. Keep the split branch until 2c has merged.
+5. **Each PR,** once its files are in. Make its change under "Dispatch split".
+6. **Each PR.** Run its check and `/code-review`, and fix what they find. After the last fix, run its check again, make both size checks, and then commit:
+   - set each ceiling to its file's length and run `claude/.claude/tests/test_code_file_size.py`;
+   - measure the diff against the merge base with the branch below, or with `main` when there is none or it has merged. Leave out `.claude/plans/`. Above 2,000 changed lines, stop and ask the engineer.
+
+   After any later change on that branch, a merge into it included, run its check and make both size checks again.
+7. **2a, then 2b.** Open the PR with `/ready-for-review`.
+8. **2b, then 2c.** Once the PR below is open, start the branch as "Order of the PRs" says. Ask the engineer to confirm the name of the branch below, and set the stack-base key to it (row 81). Fill the branch from the split branch. Then do steps 5 and 6.
+9. **2b, then 2c.** When the PR below has merged into `main`, bring the branch up to date as "Order of the PRs" says. A merge into any other branch does not count, here or in step 10.
+10. **2c.** Once 2a and 2b have merged and step 9 is done, repeat step 2. Run 2c's check on the exact commit that will be launched, and go no further while a test fails. Run `routed-smoke` without `--launch`, show the engineer the counts and the budget-cap sum, and ask for the spend. Launch only after they agree. Every later launch comes back to this step.
+11. **2c.** Do the recount over every saved reviewer transcript, with `jq`:
+    - turns equal the number of distinct `requestId` values;
+    - each of the five token totals equals the sum over the last record of each `requestId`.
+12. **2c.** Judge the result against the ten points of "The smoke run", and fix any rejected output as that section says. For a point that is not met, fix the cause, go back to step 6, and then ask again at step 10.
+13. **2c.** If a later change on this branch touches a smoked file, repeat step 6 and steps 10 to 12 before the PR is marked ready. Once the smoke has passed, open the PR with `/ready-for-review`.
+14. **Each PR.** State in its description:
+    - in 2a and 2b, that the smoke has not run. In 2c, which points passed and what stays unchecked, with no measured value;
+    - in 2b, that it must not merge until its base is `main`, because it would land on 2a's branch;
+    - that merging does not release #1114's hold by itself;
+    - a link to #1712 without a closing keyword.
+15. **After 2c merges,** compare the smoked files with `origin/main` as "The smoke run" says. A repeat from `main` goes through step 10.
+16. **After 2c merges,** make PR 3's branch and worktree from `origin/main`, with the `branch-management` skill. Do this before the release, because the release lets #1114 freeze, and no worktree may be added while its campaign runs.
+17. **After 2c merges,** write the release for #1114, which says that the smoke did not run the pooled judge. Show the engineer its exact text, and post it once they approve.
 
 Smoke output, the recount and the token comparison stay in the terminal and in the local data directory.
 
