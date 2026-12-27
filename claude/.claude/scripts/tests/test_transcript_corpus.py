@@ -1,10 +1,10 @@
 import json
 import os
-import time
 import tracemalloc
 from pathlib import Path
 
 import pytest
+from cpu_time_bounds import run_within
 from transcript_analysis import corpus
 
 from .conftest import (
@@ -647,12 +647,9 @@ class TestBranchPrefilter:
         _write_raw_session(jsonl, [shape])
         prefilter = corpus._branch_prefilter({"feature-x"})
 
-        started = time.monotonic()
-        carried = prefilter.may_carry(jsonl, False)
-        elapsed_seconds = time.monotonic() - started
+        carried = run_within(lambda: prefilter.may_carry(jsonl, False), ceiling_seconds)
 
         assert carried is expected_carried
-        assert elapsed_seconds < ceiling_seconds, f"scan took {elapsed_seconds:.1f}s"
 
     # A file mixing plain-key and escaped-key `gitBranch` records is a documented unpinned residual,
     # because no known writer varies key escaping within one file.

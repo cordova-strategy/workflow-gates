@@ -9,7 +9,7 @@ import random
 import pytest
 from transcript_analysis import cli, pricing, review_rounds, routing_guard, routing_study
 
-from ._pr_cost_helpers import _priceable_round, _review_rounds_cell
+from ._pr_cost_helpers import _UNCOLLECTED_COLUMNS, _priceable_round, _review_rounds_cell
 from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE
 from ._routing_guard_helpers import _log_row, _write_log
 from ._routing_study_helpers import (
@@ -828,6 +828,20 @@ class TestPoolReader:
         rows, err = self._read(capsys, path)
 
         assert rows == [("on", empty_cells_row), ("none", _kept_row(43)), ("off", _kept_row(44))]
+        assert err == ""
+
+    def test_a_run_file_row_with_uncollected_values_reads_back_with_them_still_uncollected(self, tmp_path, capsys):
+        row = _kept_row(47, **dict.fromkeys(_UNCOLLECTED_COLUMNS))
+        path = tmp_path / "pool.tsv"
+        path.write_text(routing_study._run_file_text(
+            routing_study._provenance_line(_ORIGIN_HOST, _ORIGIN_REPO), [[("on", row)]], [], {},
+            routing_study._read_look([], (1, 2, 3)), None,
+        ))
+
+        rows, err = self._read(capsys, path)
+
+        assert path.read_text().split("\n")[0] == _provenance_line()
+        assert rows == [("on", row)]
         assert err == ""
 
     def test_a_row_with_capture_scope_repo_round_trips_with_the_blanked_cells_empty(self, tmp_path, capsys):

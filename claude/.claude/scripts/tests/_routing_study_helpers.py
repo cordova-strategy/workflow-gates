@@ -55,7 +55,7 @@ _WORSE_AND_NO_DIFFERENCE = "worse and no meaningful difference"
 _CANT_TELL = "can't tell"
 
 
-def _provenance_line(*, revision: int = 2, host: str = _ORIGIN_HOST, repo: str = _ORIGIN_REPO) -> str:
+def _provenance_line(*, revision: int = 3, host: str = _ORIGIN_HOST, repo: str = _ORIGIN_REPO) -> str:
     return f"{_PROVENANCE_PREFIX} revision={revision} origin={host}/{repo}"
 
 

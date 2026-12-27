@@ -37,9 +37,9 @@ from transcript_analysis import (
 
 _COMMAND = "routing-study"
 
-# Bump when the logged-label rules, which round rules the study keeps, or the run file's layout change, so a --pool file
-# written under other rules is refused.
-_STUDY_REVISION = 2
+# Bump when the logged-label rules, which round rules the study keeps, the run file's layout or the cell values a row may
+# hold change, so a --pool file written under other rules is refused.
+_STUDY_REVISION = 3
 
 # Every constant from here to _BOOTSTRAP_SEED is read when it is used, so a test can lower it.
 

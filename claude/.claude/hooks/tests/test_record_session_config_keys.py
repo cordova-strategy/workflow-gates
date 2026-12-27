@@ -896,11 +896,12 @@ class TestRowContent:
         )
 
     def test_non_ascii_source_and_value_record_unreadable_where_a_range_class_would_accept_them(self, tmp_path):
-        """The hook spells out the token class so no locale's collation widens it. An absent widening locale fails under CI."""
+        """The hook spells out the token class so no locale's collation widens it."""
         widening_locale = installed_locale_where(
             '[[ "$1" =~ ^[a-z]+$ ]]',
             NON_ASCII_VALUE,
             absent_message="no installed UTF-8 locale makes bash's [a-z] match a non-ASCII letter",
+            absent_on_macos=True,
         )
         sandbox = make_sandbox(tmp_path)
         hook = isolated_hook(tmp_path, synthetic_one_row_schema_text(SYNTHETIC_KEY, NON_ASCII_VALUE))

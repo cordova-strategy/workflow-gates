@@ -2,8 +2,8 @@
 routed, and /slash invocation tally, the _normalize_skill_name display-label
 helper, and its subparser registration.
 
-Imports render, review_rounds, and scope by module (attribute access,
-not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import argparse
 import sys
 from collections import defaultdict
 
-from transcript_analysis import render, review_rounds, scope
+from transcript_analysis import branch_attribution, render, review_rounds, scope
 
 
 def _normalize_skill_name(raw: str) -> str:
@@ -67,7 +67,7 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
       two distinguishable rather than silently merged.
 
     --branches scopes to named branches, matching each record's attributed branch
-    (scope._attributed_branch): a subagent record counts under the branch its
+    (branch_attribution._attributed_branch): a subagent record counts under the branch its
     dispatching main thread was on, never its own gitBranch. --projects scopes to
     project dirs. Left unset, it defaults to the `--this-repo` scope, and an
     explicit glob is the escape hatch for a cross-repo read.
@@ -125,14 +125,17 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
 
     for _jsonl, records in session_iter:
         # Unfiltered runs never read a branch, so the context is built only for a filter.
-        branch_context = scope._session_branch_context(records) if branch_filter else None
+        branch_context = branch_attribution._session_branch_context(records) if branch_filter else None
         for rec in records:
             sidechain = bool(rec.get("isSidechain"))
             if sidechain and not include_subagents:
                 continue
             # Unfiltered runs must still count records that carry no gitBranch,
             # so the branch test applies only when a filter was requested.
-            if branch_context is not None and (scope._attributed_branch(rec, branch_context) or "") not in branch_filter:
+            if (
+                branch_context is not None
+                and (branch_attribution._attributed_branch(rec, branch_context) or "") not in branch_filter
+            ):
                 continue
             thread = "sidechain" if sidechain else "main"
             rtype = rec.get("type")

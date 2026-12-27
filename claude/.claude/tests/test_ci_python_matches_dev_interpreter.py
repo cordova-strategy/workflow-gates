@@ -5,7 +5,7 @@ the `python<X.Y>` that `tests.yml` pins and rebuilds when it runs on another min
 A venv built by hand, or one not yet rebuilt, can still run another minor than CI's pin.
 That divergence lets a test pass in one place and fail in the other.
 In CI the check holds by construction, because `setup-python` installs the pinned version.
-Only `tests.yml` is read, because it is the workflow that runs the suite.
+Every workflow with a `setup-python` step is read, so two workflows cannot pin different minors.
 A future CI job that runs a floor interpreter would need the single-pin rule here changed.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import pytest
 import yaml
 from helpers import REPO_ROOT, SETUP_PYTHON_ACTION, setup_python_steps
 
-_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tests.yml"
+_WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 _MINOR_VERSION_FORM = re.compile(r"\d+\.\d+")
 
 
@@ -36,23 +36,23 @@ def _pinned_minor(step_label: str, step: dict) -> str:
 
 
 def _assert_every_pin_is_the_running_minor(
-    workflow: dict, running_minor: str, *, running_executable: str = sys.executable,
+    workflow: dict, running_minor: str, *, running_executable: str = sys.executable, workflow_name: str = "tests.yml",
 ) -> None:
     labelled_steps = setup_python_steps(workflow)
-    assert labelled_steps, f"no {SETUP_PYTHON_ACTION} step in {_WORKFLOW}"
+    assert labelled_steps, f"no {SETUP_PYTHON_ACTION} step in {workflow_name}"
     pins = {_pinned_minor(step_label, step) for step_label, step in labelled_steps}
     if pins == {running_minor}:
         return
     if len(pins) > 1:
         raise AssertionError(
-            f"tests.yml pins several Python minors {sorted(pins)} but this suite runs under one interpreter; "
+            f"{workflow_name} pins several Python minors {sorted(pins)} but this suite runs under one interpreter; "
             "pin one X.Y in every setup-python step."
         )
     (pin,) = pins
     raise AssertionError(
-        f"tests.yml pins Python {pin} but this suite runs under {running_minor} ({running_executable}). "
+        f"{workflow_name} pins Python {pin} but this suite runs under {running_minor} ({running_executable}). "
         "Rerun `./install-dev.sh` in the main checkout, which rebuilds a venv on another minor from "
-        f"`python{pin}`. To change the pin instead, change tests.yml."
+        f"`python{pin}`. To change the pin instead, change it in every workflow."
     )
 
 
@@ -66,8 +66,20 @@ def _setup_python_step() -> dict:
 
 def test_every_ci_python_pin_is_the_interpreter_running_this_suite() -> None:
     running_minor = f"{sys.version_info.major}.{sys.version_info.minor}"
+    workflows = {path.name: yaml.safe_load(path.read_text()) for path in sorted(_WORKFLOWS_DIR.glob("*.yml"))}
+    pinning_workflows = {name: workflow for name, workflow in workflows.items() if setup_python_steps(workflow)}
+    assert {"tests.yml", "macos-gate-tests.yml"} <= set(pinning_workflows), sorted(pinning_workflows)
 
-    _assert_every_pin_is_the_running_minor(yaml.safe_load(_WORKFLOW.read_text()), running_minor)
+    pins_by_workflow = {
+        workflow_name: sorted({_pinned_minor(step_label, step) for step_label, step in setup_python_steps(workflow)})
+        for workflow_name, workflow in pinning_workflows.items()
+    }
+    assert len({pin for pins in pins_by_workflow.values() for pin in pins}) == 1, (
+        f"workflows pin several Python minors {pins_by_workflow}; pin one X.Y in every setup-python step."
+    )
+
+    for workflow_name, workflow in pinning_workflows.items():
+        _assert_every_pin_is_the_running_minor(workflow, running_minor, workflow_name=workflow_name)
 
 
 def test_a_matching_pin_passes() -> None:

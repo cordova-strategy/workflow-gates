@@ -4,11 +4,11 @@ import json
 import os
 import shutil
 import subprocess
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from cpu_time_bounds import run_within
 from helpers import HOOKS_DIR
 from transcript_analysis import (
     gh_cli,
@@ -1309,11 +1309,7 @@ class TestIsPlainOwnerRepo:
     ])
     @pytest.mark.timing
     def test_rejects_a_very_long_failing_input_within_a_generous_bound(self, owner_repo):
-        started = time.perf_counter()
-
-        assert gh_cli._is_plain_owner_repo(owner_repo) is False
-
-        assert time.perf_counter() - started < _LINEAR_TIME_BOUND_S
+        assert run_within(lambda: gh_cli._is_plain_owner_repo(owner_repo), _LINEAR_TIME_BOUND_S) is False
 
 
 # Reads hex-encoded owner/repo arguments so control characters survive argv; prints one 1 or 0 verdict per line.
@@ -1470,11 +1466,7 @@ class TestVettedOriginIdentityFromUrl:
     ])
     @pytest.mark.timing
     def test_rejects_a_very_long_failing_input_within_a_generous_bound(self, url):
-        started = time.perf_counter()
-
-        assert gh_cli._vetted_origin_identity_from_url(url) is None
-
-        assert time.perf_counter() - started < _LINEAR_TIME_BOUND_S
+        assert run_within(lambda: gh_cli._vetted_origin_identity_from_url(url), _LINEAR_TIME_BOUND_S) is None
 
 
 _GIT_REPOSITORY_LOCAL_NAMES_UNDER_TEST = (

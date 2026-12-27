@@ -17,9 +17,10 @@ from pathlib import Path
 import measure_subagent_model_resolution as msmr
 import pytest
 import run_review_bench
+from cpu_time_bounds import run_within
 from review_bench import adjudicate, analysis, arms, defects, fixture_repo, runner
 from review_bench.defects import ConfirmedDefect
-from review_bench_test_helpers import expected_usage_fields, run_within, usage_fields
+from review_bench_test_helpers import expected_usage_fields, usage_fields
 from test_review_bench_mining import (
     ENGINEER_GIT_SETUPS,
     SOURCE_REPO_DIFF_SETTINGS,
