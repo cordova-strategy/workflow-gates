@@ -689,7 +689,7 @@ class TestRunFileFaults:
         [
             pytest.param(b"{", id="invalid-json"),
             pytest.param(b"\xff", id="not-utf-8"),
-            pytest.param(b"[" * 100_000, id="too-deeply-nested"),
+            pytest.param(b"[" * 1_000_000, id="too-deeply-nested"),
             pytest.param(b"[]", id="not-an-object"),
             *(
                 pytest.param(
@@ -723,6 +723,9 @@ class TestRunFileFaults:
     def test_a_run_file_outside_its_closed_shape_is_unreadable_and_start_replaces_it(
         self, invoke, succeed, reach, config: Path, content: bytes
     ) -> None:
+        if content.startswith(b"[["):
+            with pytest.raises(RecursionError):
+                json.loads(content)
         reach("verify")
         run_file = _run_file(config)
         run_file.write_bytes(content)
