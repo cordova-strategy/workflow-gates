@@ -127,6 +127,16 @@ def _dead_pid() -> int:
     return proc.pid
 
 
+def _run_sourced_library_function(library: Path, function_name: str, argument: str) -> subprocess.CompletedProcess:
+    """Sources the library without _lib.sh, so one that depends on _lib.sh fails here."""
+    return subprocess.run(
+        ["bash", "-c", 'set -euo pipefail; . "$1"; "$2" "$3"', "bash", str(library), function_name, argument],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def _build_path_without_cap_binaries(farm_dir: Path) -> str:
     """Return a PATH mirroring the real one inside `farm_dir`, resolving neither cap binary.
 

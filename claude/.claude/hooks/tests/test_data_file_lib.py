@@ -6,6 +6,8 @@ import subprocess
 import pytest
 from helpers import HOOKS_DIR
 
+from .conftest import _run_sourced_library_function
+
 DATA_FILE_LIB = HOOKS_DIR / "_data-file-lib.sh"
 
 DATA_EXTENSIONS = [
@@ -18,12 +20,7 @@ ARCHIVED_JSONL_COPY_PHRASE = "name (it matches '*.jsonl.<suffix>', the shape of 
 
 
 def _data_file_shape(file_name: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; . "$1"; data_file_shape "$2"', "bash", str(DATA_FILE_LIB), file_name],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return _run_sourced_library_function(DATA_FILE_LIB, "data_file_shape", file_name)
 
 
 class TestDataFileShape:

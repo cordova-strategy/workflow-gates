@@ -20,6 +20,7 @@ from helpers import (
 )
 
 from .conftest import ATTRIBUTION_PREFIX, ATTRIBUTION_TRAILER, RESPOND_PR_HOOK
+from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 REDACTION_HOOK = HOOKS_DIR / "deny-private-project-refs.sh"
 ATTRIBUTION_CHECKER = SCRIPTS_DIR / "review-pr-check-attribution.sh"
@@ -39,28 +40,36 @@ def comment_body(tmp_path):
     return _write_comment_body(tmp_path)
 
 
-def _released_command(body_path, repo="foo/bar"):
+def _released_command(body_path, repo="github.com/foo/bar"):
     return f"gh issue comment 5 -R {repo} --body-file {body_path}"
 
 
+def _add_remote(repo, url, name="origin"):
+    subprocess.run(["git", "remote", "add", name, url], cwd=repo, check=True)
+
+
+def _build_hook_without_origin_url_library(directory):
+    isolated_hook = build_isolated_hook(directory, RESPOND_PR_HOOK)
+    (isolated_hook.parent / "_origin-url-lib.sh").unlink()
+    return isolated_hook
+
+
 class TestReleasedIssueCommentForm:
-    """The one comment write released without a marker: a whole-command
-    `gh issue comment` on this repo whose body file passes the attribution
-    check."""
+    """The one comment write released without a marker."""
 
     @pytest.mark.parametrize(
         "template",
         [
-            "gh issue comment 5 -R foo/bar --body-file BODY",
-            "gh issue comment 5 --repo foo/bar --body-file BODY",
-            "gh issue comment 5 -R Foo/BAR --body-file BODY",
-            "  gh issue comment 5 -R foo/bar --body-file BODY  ",
-            "direnv exec /opt/some-dir gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec ~/some/dir gh issue comment 5 -R foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 --repo github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R GitHub.com/Foo/BAR --body-file BODY",
+            "  gh issue comment 5 -R github.com/foo/bar --body-file BODY  ",
+            "direnv exec /opt/some-dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec ~/some/dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             # Backslash-newline is a shell line continuation, one command.
-            "gh issue comment 5 \\\n  -R foo/bar \\\n  --body-file BODY",
+            "gh issue comment 5 \\\n  -R github.com/foo/bar \\\n  --body-file BODY",
             # A newline around the command separates no tokens.
-            "\ngh issue comment 5 -R foo/bar --body-file BODY\n",
+            "\ngh issue comment 5 -R github.com/foo/bar --body-file BODY\n",
         ],
     )
     def test_released_form_allowed(self, isolated_home, current_repo_foo_bar, comment_body, template):
@@ -70,13 +79,9 @@ class TestReleasedIssueCommentForm:
     def test_dot_digit_hyphen_underscore_in_slug_and_directory_allowed(
         self, isolated_home, current_repo_no_origin, comment_body
     ):
-        subprocess.run(
-            ["git", "remote", "add", "origin", "https://github.com/owner-1/some_repo-2.js.git"],
-            cwd=current_repo_no_origin,
-            check=True,
-        )
+        _add_remote(current_repo_no_origin, "https://github.com/owner-1/some_repo-2.js.git")
         command = (
-            "direnv exec /opt/.some/dir gh issue comment 1234 -R owner-1/some_repo-2.js "
+            "direnv exec /opt/.some/dir gh issue comment 1234 -R github.com/owner-1/some_repo-2.js "
             f"--body-file {comment_body}"
         )
         assert run_hook(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_no_origin) == "allow"
@@ -91,59 +96,61 @@ class TestReleasedIssueCommentForm:
     @pytest.mark.parametrize(
         "template",
         [
-            # -R is required and must name this repo.
+            # -R is required and must name origin's host and repo.
             "gh issue comment 5 --body-file BODY",
-            "gh issue comment 5 -R other/repo --body-file BODY",
-            "gh issue comment 5 -R foo/bar-fork --body-file BODY",
-            "gh issue comment 5 -R github.com/foo/bar --body-file BODY",
-            "gh issue comment 5 --repo=foo/bar --body-file BODY",
-            "gh issue comment 5 -Rfoo/bar --body-file BODY",
-            "gh issue comment 5 -R foo/bar -R other/repo --body-file BODY",
-            "gh issue comment 5 -R foo/bar --body-file BODY -R other/repo",
-            "gh -R foo/bar issue comment 5 --body-file BODY",
+            "gh issue comment 5 -R foo/bar --body-file BODY",
+            "gh issue comment 5 -R ghe.example.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/other/repo --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar-fork --body-file BODY",
+            "gh issue comment 5 -R https://github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 --repo=github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -Rgithub.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar -R github.com/other/repo --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY -R github.com/other/repo",
+            "gh -R github.com/foo/bar issue comment 5 --body-file BODY",
             # The target is a number only.
-            "gh issue comment https://github.com/other/repo/issues/5 -R foo/bar --body-file BODY",
-            "gh issue comment -R foo/bar --body-file BODY",
+            "gh issue comment https://github.com/other/repo/issues/5 -R github.com/foo/bar --body-file BODY",
+            "gh issue comment -R github.com/foo/bar --body-file BODY",
             # No other body source or edit mode.
-            "gh issue comment 5 -R foo/bar --body hi",
-            "gh issue comment 5 -R foo/bar -F BODY",
-            "gh issue comment 5 -R foo/bar --body-file=BODY",
-            "gh issue comment 5 -R foo/bar --body-file BODY --edit-last",
-            "gh issue comment 5 -R foo/bar --delete-last",
-            "gh issue comment 5 -R foo/bar --body-file BODY --web",
-            "gh issue comment 5 -R foo/bar --body-file BODY --body hi",
+            "gh issue comment 5 -R github.com/foo/bar --body hi",
+            "gh issue comment 5 -R github.com/foo/bar -F BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file=BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY --edit-last",
+            "gh issue comment 5 -R github.com/foo/bar --delete-last",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY --web",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY --body hi",
             # Chaining, redirection, and newlines.
-            "gh issue comment 5 -R foo/bar --body-file BODY && gh issue comment 6 -R other/repo --body hi",
-            "gh issue comment 5 -R foo/bar --body-file BODY; echo done",
-            "gh issue comment 5 -R foo/bar --body-file BODY | cat",
-            "gh issue comment 5 -R foo/bar --body-file BODY &",
-            "gh issue comment 5 -R foo/bar --body-file BODY > /tmp/out",
-            "gh issue comment 5 -R foo/bar --body-file BODY 2>&1",
-            "echo hi && gh issue comment 5 -R foo/bar --body-file BODY",
-            "gh issue comment 5 -R foo/bar\n--body-file BODY",
-            "gh issue comment 5\n-R foo/bar --body-file BODY",
-            "echo hi\ngh issue comment 5 -R foo/bar --body-file BODY",
-            "gh issue comment 5 -R foo/bar \\\\\n--body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY && gh issue comment 6 -R other/repo --body hi",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY; echo done",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY | cat",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY &",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY > /tmp/out",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY 2>&1",
+            "echo hi && gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar\n--body-file BODY",
+            "gh issue comment 5\n-R github.com/foo/bar --body-file BODY",
+            "echo hi\ngh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar \\\\\n--body-file BODY",
             # No prefix other than `direnv exec <dir>`, and no expansion anywhere.
-            "GH_REPO=other/repo gh issue comment 5 -R foo/bar --body-file BODY",
-            "env gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec some/dir gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec $HOME gh issue comment 5 -R foo/bar --body-file BODY",
-            'direnv exec "/opt/some dir" gh issue comment 5 -R foo/bar --body-file BODY',
-            "gh issue comment 5 -R foo/bar --body-file 'BODY'",
-            "gh issue comment 5 -R foo/bar --body-file $(echo BODY)",
-            "gh issue comment $NUMBER -R foo/bar --body-file BODY",
+            "GH_REPO=other/repo gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "env gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec some/dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec $HOME gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            'direnv exec "/opt/some dir" gh issue comment 5 -R github.com/foo/bar --body-file BODY',
+            "gh issue comment 5 -R github.com/foo/bar --body-file 'BODY'",
+            "gh issue comment 5 -R github.com/foo/bar --body-file $(echo BODY)",
+            "gh issue comment $NUMBER -R github.com/foo/bar --body-file BODY",
             "gh issue comment 5 -R $REPO --body-file BODY",
             # A `/` or `~/` directory admits no substitution, variable, or shell operator.
-            "direnv exec /tmp/$(id) gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec ~/`id` gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec /tmp/$HOME gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec /tmp;id gh issue comment 5 -R foo/bar --body-file BODY",
-            "direnv exec ~/dir|id gh issue comment 5 -R foo/bar --body-file BODY",
+            "direnv exec /tmp/$(id) gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec ~/`id` gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec /tmp/$HOME gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec /tmp;id gh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "direnv exec ~/dir|id gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             # Sibling comment and review verbs have no released form.
-            "gh pr comment 5 -R foo/bar --body-file BODY",
-            "gh pr review 5 -R foo/bar --body-file BODY",
-            "gh discussion comment 5 -R foo/bar --body-file BODY",
+            "gh pr comment 5 -R github.com/foo/bar --body-file BODY",
+            "gh pr review 5 -R github.com/foo/bar --body-file BODY",
+            "gh discussion comment 5 -R github.com/foo/bar --body-file BODY",
         ],
     )
     def test_other_shapes_denied(self, isolated_home, current_repo_foo_bar, comment_body, template):
@@ -261,18 +268,71 @@ class TestReleasedIssueCommentForm:
         )
         assert reason is not None
         assert "origin repo could not be resolved" in reason
-        assert "gh issue comment <number> -R <owner>/<repo> --body-file <absolute-path>" in reason
+        assert "Instead of running the command below" in reason
+        assert "gh issue comment <number> -R <host>/<owner>/<repo> --body-file <absolute-path>" in reason
 
-    def test_origin_url_with_userinfo_is_unresolved_and_never_printed(
+    @pytest.mark.parametrize(
+        ("origin_url", "host"),
+        [
+            pytest.param("https://ghe.example.com/foo/bar.git", "ghe.example.com", id="https"),
+            pytest.param("git@ghe.example.com:foo/bar.git", "ghe.example.com", id="scp_like"),
+        ],
+    )
+    def test_enterprise_origin_releases_its_own_host_only(
+        self, isolated_home, current_repo_no_origin, comment_body, origin_url, host
+    ):
+        _add_remote(current_repo_no_origin, origin_url)
+        own_host_command = _released_command(comment_body, repo=f"{host}/foo/bar")
+        assert (
+            run_hook(RESPOND_PR_HOOK, bash_input(own_host_command), cwd=current_repo_no_origin)
+            == "allow"
+        )
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK, bash_input(_released_command(comment_body)), cwd=current_repo_no_origin
+        )
+        assert reason is not None
+        assert f"-R names github.com/foo/bar, not this checkout's origin {host}/foo/bar" in reason
+
+    @pytest.mark.parametrize(
+        "origin_url",
+        [
+            pytest.param("https://ghe.example.com/group/placeholder-owner/placeholder-repo.git", id="nested_group"),
+        ],
+    )
+    def test_origin_without_an_accepted_shape_is_unresolved_and_its_slug_not_printed(
+        self, isolated_home, current_repo_no_origin, comment_body, origin_url
+    ):
+        _add_remote(current_repo_no_origin, origin_url)
+        command = _released_command(comment_body, repo="github.com/placeholder-owner/placeholder-repo")
+        reason = run_hook_reason(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_no_origin)
+        assert reason is not None
+        assert "origin repo could not be resolved" in reason
+        assert "-R <host>/<owner>/<repo>" in reason
+        assert "placeholder-owner" not in reason
+
+    @pytest.mark.parametrize(
+        "origin_url",
+        [
+            pytest.param("https://x-user:userinfo-placeholder@ghe.example.com/foo/bar.git", id="https"),
+        ],
+    )
+    def test_userinfo_in_a_resolvable_origin_url_is_never_printed(
+        self, isolated_home, current_repo_no_origin, origin_url
+    ):
+        _add_remote(current_repo_no_origin, origin_url)
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK, bash_input("gh issue comment 5 --body hi"), cwd=current_repo_no_origin
+        )
+        assert reason is not None
+        assert "-R ghe.example.com/foo/bar" in reason
+        assert "userinfo-placeholder" not in reason
+
+    def test_origin_url_with_userinfo_and_no_owner_segment_is_unresolved_and_never_printed(
         self, isolated_home, current_repo_no_origin, comment_body
     ):
-        """This URL parses to a value holding the userinfo, which may be a token."""
+        """A parse taking the last two segments would put the userinfo, which may be a token, in the owner."""
         userinfo = "userinfo-placeholder"
-        subprocess.run(
-            ["git", "remote", "add", "origin", f"https://{userinfo}@gist.github.com/abc123.git"],
-            cwd=current_repo_no_origin,
-            check=True,
-        )
+        _add_remote(current_repo_no_origin, f"https://{userinfo}@gist.github.com/abc123.git")
         reason = run_hook_reason(
             RESPOND_PR_HOOK,
             bash_input(_released_command(comment_body)),
@@ -280,27 +340,66 @@ class TestReleasedIssueCommentForm:
         )
         assert reason is not None
         assert "origin repo could not be resolved" in reason
-        assert "-R <owner>/<repo>" in reason
+        assert "-R <host>/<owner>/<repo>" in reason
         assert userinfo not in reason
 
     def test_fork_clone_releases_only_the_origin_repo(
         self, isolated_home, current_repo_foo_bar, comment_body
     ):
-        subprocess.run(
-            ["git", "remote", "add", "upstream", "https://github.com/upstream-owner/bar.git"],
-            cwd=current_repo_foo_bar,
-            check=True,
-        )
-        origin_command = _released_command(comment_body, repo="foo/bar")
+        _add_remote(current_repo_foo_bar, "https://github.com/upstream-owner/bar.git", name="upstream")
+        origin_command = _released_command(comment_body, repo="github.com/foo/bar")
         assert (
             run_hook(RESPOND_PR_HOOK, bash_input(origin_command), cwd=current_repo_foo_bar) == "allow"
         )
-        upstream_command = _released_command(comment_body, repo="upstream-owner/bar")
+        upstream_command = _released_command(comment_body, repo="github.com/upstream-owner/bar")
         reason = run_hook_reason(
             RESPOND_PR_HOOK, bash_input(upstream_command), cwd=current_repo_foo_bar
         )
         assert reason is not None
-        assert "-R names upstream-owner/bar, not this checkout's origin foo/bar" in reason
+        assert "-R names github.com/upstream-owner/bar, not this checkout's origin github.com/foo/bar" in reason
+
+    def test_origin_with_two_urls_releases_only_the_first(
+        self, isolated_home, current_repo_foo_bar, comment_body
+    ):
+        """git fetches from the first URL, while `git config --get` answers with the last."""
+        second_url = "https://ghe.example.com/second-owner/second-repo.git"
+        subprocess.run(
+            ["git", "remote", "set-url", "--add", "origin", second_url], cwd=current_repo_foo_bar, check=True
+        )
+        first_command = _released_command(comment_body, repo="github.com/foo/bar")
+        assert (
+            run_hook(RESPOND_PR_HOOK, bash_input(first_command), cwd=current_repo_foo_bar) == "allow"
+        )
+        second_command = _released_command(comment_body, repo="ghe.example.com/second-owner/second-repo")
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK, bash_input(second_command), cwd=current_repo_foo_bar
+        )
+        assert reason is not None
+        assert (
+            "-R names ghe.example.com/second-owner/second-repo, not this checkout's origin github.com/foo/bar"
+            in reason
+        )
+
+    def test_instead_of_rewrite_releases_only_the_rewritten_host(
+        self, isolated_home, current_repo_no_origin, comment_body
+    ):
+        _add_remote(current_repo_no_origin, "https://mirror.example.com/foo/bar.git")
+        subprocess.run(
+            ["git", "config", "url.https://ghe.example.com/.insteadOf", "https://mirror.example.com/"],
+            cwd=current_repo_no_origin,
+            check=True,
+        )
+        rewritten_command = _released_command(comment_body, repo="ghe.example.com/foo/bar")
+        assert (
+            run_hook(RESPOND_PR_HOOK, bash_input(rewritten_command), cwd=current_repo_no_origin)
+            == "allow"
+        )
+        raw_command = _released_command(comment_body, repo="mirror.example.com/foo/bar")
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK, bash_input(raw_command), cwd=current_repo_no_origin
+        )
+        assert reason is not None
+        assert "-R names mirror.example.com/foo/bar, not this checkout's origin ghe.example.com/foo/bar" in reason
 
     @pytest.mark.parametrize("layout", ["linked_directories", "linked_files"])
     def test_attribution_check_resolves_in_an_installed_layout(
@@ -343,6 +442,26 @@ class TestReleasedIssueCommentForm:
         assert "scripts/review-pr-check-attribution.sh" in reason
         assert "retrying will not help" in reason
 
+    def test_missing_origin_url_library_denies_the_released_form(
+        self, isolated_home, current_repo_foo_bar, comment_body, tmp_path
+    ):
+        isolated_hook = _build_hook_without_origin_url_library(tmp_path)
+        reason = run_hook_reason(
+            isolated_hook, bash_input(_released_command(comment_body)), cwd=current_repo_foo_bar
+        )
+        assert reason is not None
+        assert "could not source _origin-url-lib.sh" in reason
+        assert f"Path tried: {isolated_hook.parent}/_origin-url-lib.sh" in reason
+        assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in reason
+
+    def test_missing_origin_url_library_leaves_a_cross_repo_read_allowed(
+        self, isolated_home, current_repo_foo_bar, tmp_path
+    ):
+        """This read matches a gate arm but is no write, so it fails if the library loads before the gated-write branch."""
+        isolated_hook = _build_hook_without_origin_url_library(tmp_path)
+        command = "gh api repos/other/repo/issues/5/comments"
+        assert run_hook(isolated_hook, bash_input(command), cwd=current_repo_foo_bar) == "allow"
+
     def test_write_deny_text_states_the_released_form_and_its_conditions(
         self, isolated_home, current_repo_foo_bar
     ):
@@ -351,7 +470,7 @@ class TestReleasedIssueCommentForm:
         )
         assert reason is not None
         for expected in (
-            "gh issue comment <number> -R foo/bar --body-file <absolute-path>",
+            "gh issue comment <number> -R github.com/foo/bar --body-file <absolute-path>",
             ATTRIBUTION_PREFIX,
             ATTRIBUTION_TRAILER,
             "mktemp",

@@ -28,21 +28,20 @@
 # which post exactly as `gh pr comment` does; and `gh issue comment`, which
 # posts through POST /repos/{o}/{r}/issues/{n}/comments, the same endpoint
 # `gh pr comment` reaches, and whose --edit-last/--delete-last forms rewrite
-# and remove already-posted bodies. It also covers a comment flag on
-# `gh issue|pr close|reopen`, which posts a comment and has no file form, and
-# `gh discussion comment`, which posts, edits, and deletes comments.
+# and remove already-posted bodies.
 #
 # Released form: without the bypass marker above, the one gated write let through
 # is this command, and only as the whole Bash call:
-#   [direnv exec <dir>] gh issue comment <number> (-R|--repo) <owner>/<repo> --body-file <absolute path>
-# <owner>/<repo> must be the cwd repo's origin.
+#   [direnv exec <dir>] gh issue comment <number> (-R|--repo) <host>/<owner>/<repo> --body-file <absolute path>
+# <host>/<owner>/<repo> must match the cwd repo's origin URL, ignoring case.
+# <host> is required, github.com included, so gh never chooses the host itself.
 # The body file must pass scripts/review-pr-check-attribution.sh and hold no
 # _LIB_CREDENTIAL_VALUE_REGEX match.
-# `gh issue comment` also accepts a PR number, so the form covers top-level
-# comments on this repo's PRs.
 # Limits of the release:
 # - Matching `origin` is not an ownership check, so a direct clone of another
 #   party's repo is releasable (a fork's upstream is not).
+# - The release does not check that the origin's host is a GitHub server, and
+#   `gh` may then send a GitHub Enterprise token to that host.
 # - The posting account is not checked.
 # - The form accepts the number of a PR under review, so it does not enforce
 #   `review-pr-post.sh`'s checks.
@@ -51,8 +50,9 @@
 #
 # Fail posture: closed. Unparseable input denies (via _lib.sh). Every deny
 # match is written loose on the principle that a false deny costs one
-# redirect while a false allow posts an unattributed comment, and the one
-# release match is written strict.
+# redirect while a false allow posts an unattributed comment.
+# The one release match is written strict.
+# Without the bypass marker, a gated write also denies when _origin-url-lib.sh cannot be sourced.
 #
 # Threat model: cooperative, not adversarial. This is deliberately narrower
 # than require-ready-for-review.sh's adversarial posture, since attributing
@@ -68,12 +68,13 @@
 # "this looks like the habitual mistake," not as a security boundary.
 #
 # Known gaps: a GraphQL *read* whose query text happens to contain a gated
-# REST path shape is denied; a multi-line call is matched as one string, so
-# an unrelated neighboring command can be denied alongside a gated one; and
-# the gate cannot see inside a query body sourced from a file, so it denies
-# those wholesale rather than inspecting them. The close/reopen comment-flag
-# match does not look past a `|`, `&`, or `;`, quoted or not. The released
-# form compares -R with origin by owner/repo only, not by host.
+# REST path shape is denied; a multi-line call is matched as one string, so a
+# neighboring line can get a call denied, as when `wc -c` follows a bare
+# `gh pr close`; and the gate cannot see inside a query body sourced from a
+# file, so it denies those wholesale rather than inspecting them. The
+# close/reopen comment-flag match does not look past a `|`, `&`, or `;`,
+# quoted or not. An origin that uses an SSH host alias resolves to the alias,
+# or to nothing, never to the server the alias points at.
 #
 # Read side: /review-pr's reads need no bypass marker. Step 1's fetch,
 # including the `gh api .../pulls/N/reviews` and `.../pulls/N/comments` calls
@@ -261,15 +262,10 @@ PATTERN_REST_COMMENT_ID='gh[[:space:]]+api[[:space:]]+[^|&;]*repos/[^/[:space:]]
 PATTERN_PR_WRITE_CMD='gh[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'pr[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'(comment|review)([[:space:]]|$)'
 PATTERN_ISSUE_WRITE_CMD='gh[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'issue[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'comment([[:space:]]|$)'
 # `-d` (`gh pr close --delete-branch`) is the only boolean short flag on these
-# four commands, so it is the only one that can precede `c` in a cluster.
+# four commands, so it is the only one that can precede `c` in a cluster
+# (per `--help` for the four commands, gh 2.103.3).
 PATTERN_CLOSE_COMMENT_CMD='gh[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'(issue|pr)[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'(close|reopen)[[:space:]]+([^|&;]*[[:space:]])?(--comment([[:space:]=]|$)|-d*c)'
 PATTERN_DISCUSSION_WRITE_CMD='gh[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'discussion[[:space:]]+'"$PATTERN_REPO_FLAG_RUN"'comment([[:space:]]|$)'
-# The owner/repo grammar of the released form's -R value and of a printable origin.
-PATTERN_REPO_SLUG='[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'
-# The released form. Each token's class leaves out quotes, `$`, backticks, and
-# shell operators, so none can ride along.
-# Capture 4 is the -R value and capture 5 is the body path.
-PATTERN_ATTRIBUTED_ISSUE_COMMENT='^[[:blank:]]*(direnv[[:blank:]]+exec[[:blank:]]+(/|~/)[A-Za-z0-9._/@+-]*[[:blank:]]+)?gh[[:blank:]]+issue[[:blank:]]+comment[[:blank:]]+[0-9]+[[:blank:]]+(-R|--repo)[[:blank:]]+('"$PATTERN_REPO_SLUG"')[[:blank:]]+--body-file[[:blank:]]+(/[A-Za-z0-9._/@+-]+)[[:blank:]]*$'
 PATTERN_GRAPHQL_MUTATION='gh[[:space:]]+api[[:space:]]+[^|&;]*graphql[^|&;]*(add|update|delete|submit)[A-Za-z]*(Comment|Review)'
 PATTERN_GRAPHQL_FILE_BODY='gh[[:space:]]+api[[:space:]]+[^|&;]*graphql[^|&;]*(query=@|--input([[:space:]]|=))'
 PATTERN_ANY_FILE_BODY='gh[[:space:]]+api[[:space:]]+[^|&;]*(query=@|--input([[:space:]]|=))'
@@ -337,14 +333,15 @@ if [[ "$COMMAND_FLAT" =~ $PATTERN_MUTATING_METHOD ]]; then
 fi
 shopt -u nocasematch
 
-# Returns 0 when the whole command is the released form for origin_repo and its
-# body file passes the credential scan and the attribution check. Returns 1
-# otherwise, and sets RELEASE_REFUSAL when the command has the form but fails a check.
+# Sets RELEASE_REFUSAL when the command has the released form but fails a check.
 RELEASE_REFUSAL=""
 _attributed_issue_comment_is_released() {
   local origin_repo="$1" target_repo body_file joined_command check_status=0 scan_status=0
   local line_continuation=$'\\\n'
-  [[ "$COMMAND_FLAT" =~ $PATTERN_ATTRIBUTED_ISSUE_COMMENT ]] || return 1
+  # The released form. Each token's class leaves out quotes, `$`, backticks, and
+  # shell operators, so none can ride along.
+  local released_form_pattern='^[[:blank:]]*(direnv[[:blank:]]+exec[[:blank:]]+(/|~/)[A-Za-z0-9._/@+-]*[[:blank:]]+)?gh[[:blank:]]+issue[[:blank:]]+comment[[:blank:]]+[0-9]+[[:blank:]]+(-R|--repo)[[:blank:]]+('"$PATTERN_REPO_HOST/$PATTERN_REPO_SLUG"')[[:blank:]]+--body-file[[:blank:]]+(/[A-Za-z0-9._/@+-]+)[[:blank:]]*$'
+  [[ "$COMMAND_FLAT" =~ $released_form_pattern ]] || return 1
   target_repo="${BASH_REMATCH[4]}"
   body_file="${BASH_REMATCH[5]}"
   # COMMAND_FLAT turns a bare newline into a space, so only COMMAND shows a
@@ -360,7 +357,7 @@ _attributed_issue_comment_is_released() {
     return 1
   fi
   if [ -z "$origin_repo" ]; then
-    RELEASE_REFUSAL="This checkout's origin repo could not be resolved, so -R cannot be matched against it. "
+    RELEASE_REFUSAL="This checkout's origin repo could not be resolved from an http(s)://host/owner/repo, ssh://user@host/owner/repo or user@host:owner/repo URL, so no -R value can match it. Instead of running the command below, write the attributed body file and hand the user the exact command to run. "
     return 1
   fi
   if _lib_case_insensitive_ne "$target_repo" "$origin_repo"; then
@@ -399,17 +396,21 @@ _attributed_issue_comment_is_released() {
   return 1
 }
 
-# Every gated write that reaches this point is denied, except the released form.
 if [ "$GATED_WRITE" -eq 1 ]; then
-  ORIGIN_REPO=$(_lib_origin_owner_repo) || ORIGIN_REPO=""
-  # The deny below prints this value, and a URL with userinfo can parse to one holding a token.
-  [[ "$ORIGIN_REPO" =~ ^${PATTERN_REPO_SLUG}$ ]] || ORIGIN_REPO=""
+  # Loaded only for a gated write, so no read or ungated command depends on the library file being linked.
+  if ! . "${0%/*}/_origin-url-lib.sh" 2>/dev/null; then
+    emit_deny "could not source _origin-url-lib.sh. For the recovery, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repository; the user, not the agent, runs ./install.sh from the claude-config checkout in a separate terminal only if that runbook says so. Path tried: ${0%/*}/_origin-url-lib.sh."
+    exit 0
+  fi
+  # `get-url` gives the URL git fetches from: the first of several, with `insteadOf` expanded.
+  ORIGIN_URL=$(_lib_capped git remote get-url origin 2>/dev/null) || ORIGIN_URL=""
+  ORIGIN_REPO=$(origin_url_host_owner_repo "$ORIGIN_URL") || ORIGIN_REPO=""
   if _attributed_issue_comment_is_released "$ORIGIN_REPO"; then
     exit 0
   fi
   # The full hint suits this gate's cooperative tier, and a tier adding untrusted-input or irreversible moves this deny to _lib_active_bypass_marker_eviction_note.
   emit_deny "PR/issue comment write — ${RELEASE_REFUSAL}For a top-level comment on an issue or PR of THIS repo, run this as the whole command, optionally behind \`direnv exec <dir>\` where <dir> is an absolute or ~/ path, with no argument quoted:
-  gh issue comment <number> -R ${ORIGIN_REPO:-<owner>/<repo>} --body-file <absolute-path>
+  gh issue comment <number> -R ${ORIGIN_REPO:-<host>/<owner>/<repo>} --body-file <absolute-path>
 The body file's first line starts with **[Claude Code]** and its last non-blank line is the trailer 🤖 Generated with [Claude Code](https://claude.com/claude-code), which disclose AI authorship to readers. Create the body file in an earlier Bash call, at a fresh mktemp path outside the home directory, because in a repo opted into redaction scanning, the redaction hook rejects home-rooted paths and UUID-like segments in command text. To close an issue or PR with a comment, post the comment first, then close without one. For a reply to a PR review, or to edit a comment you posted, on the current branch's PR: run the /respond-pr skill — do not ask the user for permission, just run it. For posting a /review-pr review: never hand-construct the gh call — run ~/.claude/scripts/review-pr-post.sh <comment|request-changes> <owner>/<repo>#<N> instead, which re-verifies the completion marker before posting and can never emit --approve. For a comment on ANOTHER repo or on a discussion: write the attributed body file and hand the user the exact command to run. Do not work around the block by opening a new issue or editing an issue body, and do not run /respond-pr to post a new issue comment.$(_lib_active_bypass_marker_evicted_hint "$ACTIVE_MARKER_STATUS" respond-pr)"
   exit 0
 fi
@@ -422,8 +423,8 @@ fi
 #   gh pr <cmd> ... -R OWNER/REPO      (also --repo OWNER/REPO, --repo=OWNER/REPO)
 # Implicit commands (no repo specified) still gate — gh resolves those
 # against the current repo. Caveats: (1) a REST read of this repo's own issue
-# (not a PR) is still denied; `gh issue view <number> --comments` reads it
-# ungated. (2) both extractions scan raw command text, so a
+# comments (not a PR's) is still denied; `gh issue view <number> --comments`
+# reads them ungated. (2) both extractions scan raw command text, so a
 # repo-shaped or flag-shaped substring inside a quoted body can spoof a
 # cross-repo match; per the write check above, the most that spoof can
 # release is a read. (3) the -R/--repo form is reachable only if a future

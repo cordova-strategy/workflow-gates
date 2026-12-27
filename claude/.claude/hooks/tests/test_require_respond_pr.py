@@ -139,7 +139,7 @@ class TestRequireRespondPr:
     # -- `gh issue comment` gating -------------------------------------------
     # `gh issue comment` posts through the same POST /repos/{o}/{r}/issues/{n}/
     # comments endpoint `gh pr comment` reaches, and --edit-last/--delete-last
-    # rewrite or remove an already-posted body -- all writes; these forms deny.
+    # rewrite or remove an already-posted body -- all writes.
 
     @pytest.mark.parametrize(
         "command",
@@ -1149,14 +1149,13 @@ class TestRespondPrStructuralInvariants:
         one of three accounted-for buckets --
           - the if/elif arm chain that decides whether to keep evaluating
             a command at all (a literal `[[ "$COMMAND_FLAT" =~ $PATTERN_X
-            ]]` conditional), which also covers the standalone checks of
-            PATTERN_MUTATING_METHOD and the released-form pattern;
+            ]]` conditional), which also covers the standalone check of
+            PATTERN_MUTATING_METHOD;
           - the gated_write_patterns array literal;
           - an explicit allowlist of sub-pattern-only helpers that are
             never matched directly against COMMAND_FLAT themselves
             (PATTERN_REPO_FLAG_RUN, a repo-flag fragment of the `gh` write
-            patterns, and PATTERN_REPO_SLUG, the owner/repo grammar of the
-            released form and of a printable origin).
+            patterns).
         A pattern in none of the three is real, unaccounted-for dead code
         or a forgotten gate wiring -- either way this test should catch
         it."""
@@ -1172,7 +1171,7 @@ class TestRespondPrStructuralInvariants:
         assert array_match, "gated_write_patterns array literal not found in require-respond-pr.sh"
         array_names = set(re.findall(r'"\$(PATTERN_[A-Z_]+)"', array_match.group(1)))
 
-        sub_pattern_only_allowlist = {"PATTERN_REPO_FLAG_RUN", "PATTERN_REPO_SLUG"}
+        sub_pattern_only_allowlist = {"PATTERN_REPO_FLAG_RUN"}
 
         accounted_for = conditional_matches | array_names | sub_pattern_only_allowlist
         missing = [name for name in pattern_names if name not in accounted_for]
