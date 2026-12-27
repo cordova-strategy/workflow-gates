@@ -212,7 +212,7 @@ class TestCoreNeverSourcesTheLibrary:
 
 
 # --------------------------------------------------------------------------- #
-# Blast radius: each consumer with the library linked, removed and empty        #
+# Blast radius                                                                #
 # --------------------------------------------------------------------------- #
 
 

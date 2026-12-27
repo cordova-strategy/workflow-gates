@@ -2,7 +2,6 @@
 # _resume-continuity-lib.sh — the resume-context and continuity-file helpers.
 #
 # Its consumers source it after _lib.sh, and _lib.sh never sources it.
-# Not executable on its own; source it, do not invoke it directly.
 
 declare -F _lib_capped _lib_jq _lib_passes_path_char_allowlist >/dev/null || {
   printf '_resume-continuity-lib.sh: source _lib.sh first; it defines _lib_capped, _lib_jq and _lib_passes_path_char_allowlist\n' >&2
