@@ -557,7 +557,7 @@ through this one binding. `cost_ledger.py` reads the other six names by attribut
 ### `gh_cli.py`
 
 gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size:
-origin host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight,
+origin host/owner/repo parsing, gh stderr classification, the gh call, auth preflight,
 effective-repo pinning, and PR lookup by branch name or number. Imports `pr_cost_ledger` and `redaction` by
 module — `pr_cost_ledger` for the two degraded-status constants `_gh_call` returns
 (`_PR_COST_STATUS_DEGRADED_RATE_LIMIT`/`_PR_COST_STATUS_DEGRADED_NETWORK`), keeping the ledger's own
@@ -608,7 +608,7 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 ### `pr_cost.py`
 
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
-join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
+join, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
 never raw. Imports its package dependencies by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
@@ -1107,12 +1107,15 @@ timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`.
 The integer and boolean columns whose cell may be empty have their own test files:
 `tests/test_transcript_pr_cost_ledger_uncollected_columns.py` for the ledger and
 `tests/test_transcript_pr_cost_export_uncollected_columns.py` for the export.
-`tests/test_transcript_pr_cost_enrichment_order.py` covers which PRs a `--record` run calls `gh pr view` for. Every
+`tests/test_transcript_pr_cost_pr_selection.py` covers which PR a `--record` run gives the row, which it skips and the
+shared-head-name rules.
+`tests/test_transcript_pr_cost_uncollected_columns.py` covers what a `--record` run copies or leaves empty.
+Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file
 itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers import it as
 `from ._pr_cost_helpers import ...`), share the family-only fixtures the legacy pr-cost tests used:
 `_enable_pr_cost`, `_pr_cost_args`, `_pr_cost_export_args`, `_fake_pr_cost_subprocess_run`,
-`_argv_carries_repo_pin`, `_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
+`_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
 holds more `--record` helpers that several of those files share.
 `tests/_pr_cost_round_rule_helpers.py`, also a plain module, holds the older-`rule` literals and seeds a ledger row
 under an older rule, for the pr-cost tests and the reports that read its ledger. A test file that reads

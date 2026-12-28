@@ -833,9 +833,9 @@ def _fetch_pr_lists(repositories: Sequence[_Identity], *, deadline: float) -> di
             if _monotonic() >= deadline:
                 results[identity] = _PrListResult(unavailable_kind=_GH_KIND_TIME_BUDGET)
                 continue
-        # A failed list call is reported, not retried. GitHub asks for a wait of at least one minute before retrying
-        # a secondary rate limit that has no Retry-After header (GitHub docs, "Rate limits for the REST API"), which
-        # an account with more than a few repositories cannot afford inside _RUN_DEADLINE_S.
+        # GitHub asks for a wait of at least one minute before retrying a secondary rate limit that has no Retry-After
+        # header (GitHub docs, "Rate limits for the REST API"), which an account with more than a few repositories
+        # cannot afford inside _RUN_DEADLINE_S.
         payload, status = gh_cli._gh_pr_list(
             host, owner_repo, state="all", json_fields=_PR_LIST_JSON_FIELDS, label="pr list (all)",
             command_name="period-cost",
