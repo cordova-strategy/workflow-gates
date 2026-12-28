@@ -96,6 +96,7 @@ Rows:
 15. `[engineer-verified: "Keep them (Recommended)"]` The five files already changed on this branch stays in this plan's scope. `anchors: root`
 16. `[engineer-verified: "Proceed anyway"]` This plan goes ahead at its `Projected diff:` without a split. `anchors: root`
 17. `[engineer-verified: "Yes, share it (Recommended)"]` `claude/.claude/hooks/tests/test_data_file_lib.py` joins this plan's Critical files. `anchors: root`
+18. `[engineer-verified: "Yes, edit both"]` `README.md` and `docs/cursor-adapter.md` join this plan's Critical files. `anchors: root`
 
 ## Critical files
 
@@ -116,6 +117,8 @@ Already changed on this branch, with no new work:
 - `docs/design-decisions/attribution-in-skill-prose-and-hook.md`
 - `plugins/issue-triage/.claude-plugin/plugin.json`
 - `plugins/issue-triage/skills/issue-triage/SKILL.md`
+- `README.md`
+- `docs/cursor-adapter.md`
 
 The branch holds 879 changed lines before this work, from `git diff --shortstat --merge-base origin/main` without `.claude/plans/`. This plan adds about 100.
 
