@@ -18,9 +18,8 @@ from pathlib import Path
 
 import pytest
 from review_bench.defects import KNOWN_LENSES
+from review_marks_test_helpers import LABELLED_FINDINGS_DIR, LABELLED_FINDINGS_FILE_NAME, MARK_EXPECTED_BY_LABEL
 
-FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "labelled-findings"
-RECORDS_FILE_NAME = "records.json"
 # Finder metadata that .gitignore ignores in every directory.
 IGNORED_LOCAL_FILE_NAME = ".DS_Store"
 
@@ -28,11 +27,6 @@ IGNORED_LOCAL_FILE_NAME = ".DS_Store"
 # The grouping keeps it under the commit-time scan's long-hex-run detector.
 PINNED_DIGEST = "1f14de1203d1e0e4 f8947dd535068365 e4c1b8a53634a4fe 51c9313071136bbb"
 
-# The first label expects a fix.
-# The other two labels expect no fix in the PR and imply no follow-up.
-# "non-blocking FYI" is a point that is harmless to leave.
-# "should not be raised" is not a finding at all.
-LABELS: frozenset[str] = frozenset({"fix in this PR", "non-blocking FYI", "should not be raised"})
 CARRIED_FIELDS: frozenset[str] = frozenset({"id", "label", "defect_class", "description", "excerpt"})
 MAX_ID_LENGTH_EXCLUSIVE = 32  # a record id is opaque
 
@@ -45,9 +39,9 @@ def digest_of(records_bytes: bytes) -> str:
 def problems_with(directory: Path) -> list[str]:
     problems: list[str] = []
     names = sorted(path.name for path in directory.iterdir() if path.name != IGNORED_LOCAL_FILE_NAME)
-    if names != [RECORDS_FILE_NAME]:
+    if names != [LABELLED_FINDINGS_FILE_NAME]:
         problems.append(f"files outside the expected set: {names}")
-    records_bytes = (directory / RECORDS_FILE_NAME).read_bytes()
+    records_bytes = (directory / LABELLED_FINDINGS_FILE_NAME).read_bytes()
     if digest_of(records_bytes) != PINNED_DIGEST:
         problems.append("digest differs from the pinned one")
     records = json.loads(records_bytes)
@@ -58,7 +52,7 @@ def problems_with(directory: Path) -> list[str]:
         missing_fields = CARRIED_FIELDS - set(record)
         if missing_fields:
             problems.append(f"missing field: {sorted(missing_fields)}")
-        if record.get("label") not in LABELS:
+        if record.get("label") not in MARK_EXPECTED_BY_LABEL:
             problems.append(f"label outside the label set: {record.get('label')!r}")
         if record.get("defect_class") not in KNOWN_LENSES:
             problems.append(f"class outside KNOWN_LENSES: {record.get('defect_class')!r}")
@@ -74,13 +68,13 @@ def problems_with(directory: Path) -> list[str]:
 @pytest.fixture
 def fixture_copy(tmp_path: Path) -> Path:
     copy = tmp_path / "labelled-findings"
-    shutil.copytree(FIXTURE_DIR, copy)
+    shutil.copytree(LABELLED_FINDINGS_DIR, copy)
     return copy
 
 
 def edit_last_record(directory: Path, edit: Callable[[dict], object]) -> None:
     """Edit only the final record, so a check that stops after the first record is caught."""
-    path = directory / RECORDS_FILE_NAME
+    path = directory / LABELLED_FINDINGS_FILE_NAME
     records = json.loads(path.read_text())
     edit(records[-1])
     path.write_text(json.dumps(records, indent=2, ensure_ascii=False) + "\n")
@@ -91,7 +85,7 @@ def change_last_record(directory: Path, **changes: object) -> None:
 
 
 def test_the_committed_fixture_matches_the_pinned_set():
-    assert problems_with(FIXTURE_DIR) == []
+    assert problems_with(LABELLED_FINDINGS_DIR) == []
 
 
 def test_a_field_outside_the_carry_list_is_rejected(fixture_copy):
@@ -121,7 +115,7 @@ def test_an_id_that_is_not_a_short_string_is_rejected(fixture_copy, bad_id):
 
 
 def test_two_records_sharing_an_id_are_rejected(fixture_copy):
-    first_record_id = json.loads((fixture_copy / RECORDS_FILE_NAME).read_text())[0]["id"]
+    first_record_id = json.loads((fixture_copy / LABELLED_FINDINGS_FILE_NAME).read_text())[0]["id"]
     change_last_record(fixture_copy, id=first_record_id)
     assert any("duplicate id" in problem for problem in problems_with(fixture_copy))
 
