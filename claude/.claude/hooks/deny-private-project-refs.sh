@@ -97,7 +97,7 @@
 #   (`_lib.sh`) hold.
 #
 # Known gaps (documented, not closed by this hook):
-# - A match in content reachable from origin's default branch (`refs/remotes/origin/<default>`) is not reported when a merge brings it in, even if origin is private or that local ref was moved by hand; accepted narrowing.
+# - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
 # - A hash-prefixed Slack channel name has no structural detector. See
 #   docs/private-project-redaction.md for when the blocklist covers one.
 # - `gh pr create --fill|-f|--fill-first|--fill-verbose` sources the PR
@@ -628,9 +628,9 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
   # Repo or user diff config (color, external diff, textconv, diff.relative) can change the output at exit 0 so the `^\+` filter below drops added lines.
   # `-c diff.relative=false` outranks that config and keeps the diff repo-wide from a subdirectory cwd.
   # `-U0` drops context lines, which the `^\+` filter below discards anyway.
-  # An inherited pathspec variable such as GIT_LITERAL_PATHSPECS reads `:(top)` as a literal name and empties the diff at exit 0.
+  # An inherited GIT_LITERAL_PATHSPECS reads the `:(top,exclude)` pathspec as a literal name and empties the diff at exit 0.
   # The unset runs inside the command substitution's subshell, so the parent environment is unchanged.
-  # _lib_diff_size_measure in _lib.sh unsets the same four names before its count, so edit both together.
+  # _lib_diff_size_measure in _lib.sh and deny-pii-in-commits.sh unset the same four names before their diff reads, so edit all three together.
   STAGED_DIFF=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
     git -c diff.relative=false diff --cached -U0 --no-color --no-ext-diff --no-textconv ${MERGE_DIFF_BASE:+"$MERGE_DIFF_BASE"} -- ':(top,exclude)claude/.claude/hooks/tests/**' 2>/dev/null)
   STAGED_DIFF_STATUS=$?

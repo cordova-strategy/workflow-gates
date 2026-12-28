@@ -2,7 +2,7 @@
 
 *2026-09-30.*
 
-**Superseded in part by [content-scanners-skip-published-merge-content](content-scanners-skip-published-merge-content.md) (2026-12-27):** The content scanners are now narrowed for a merge that meets the conditions above `_lib_published_merge_diff_base` (`claude/.claude/hooks/_lib.sh`), though not for a rebase, cherry-pick, revert or any other merge, and conflict resolutions are still scanned. The two scanners also now consume the novel-content base and stay silent when it is undetermined, falling back to the diff against `HEAD`.
+**Superseded in part by [content-scanners-skip-published-merge-content](content-scanners-skip-published-merge-content.md) (2026-12-27):** The content scanners are now narrowed for a merge that meets the conditions above `_lib_published_merge_diff_base` (`claude/.claude/hooks/_lib.sh`), though not for a rebase, cherry-pick or revert. Conflict resolutions are still scanned. When the base is undetermined, the scanners silently diff against `HEAD`.
 
 **Superseded in part by [`README.md` § "Requirements"](../../README.md#requirements) (2026-12-19):** `install.sh` now exits before changing anything when neither `timeout` nor `gtimeout` is on PATH, so the "warns ... and continues" clause and the declined alternative in the "`_lib_capped`'s cap is not a universal backstop" section no longer hold. That section's first consequence still holds for a host installed earlier, or one whose Claude Code PATH lacks both binaries, because `install.sh` checks only its own shell's PATH. Its second consequence is unaffected.
 

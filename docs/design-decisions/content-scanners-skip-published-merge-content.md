@@ -16,7 +16,7 @@ The review-marker gates use `_lib_gate_diff_base`, which trusts a `MERGE_HEAD` r
 
 ## What this gives up
 
-- A match already on the default branch is no longer reported when a merge brings it in. The scanners were not a repository-wide audit before this either.
+- A match already on the default branch is not reported when such a merge brings it in. The scanners are not a repository-wide audit.
 - Merging a pushed parent branch that is not yet on the default branch is still scanned in full.
 - Cherry-picks, reverts and rebases are still scanned against `HEAD`.
 - A resolution that restores a line HEAD holds but git's merge result lacks, as `git checkout --ours` can, is scanned as added and may be denied.

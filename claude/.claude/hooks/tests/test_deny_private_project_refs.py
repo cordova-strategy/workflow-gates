@@ -40,7 +40,10 @@ from helpers import (
     write_arming_marker,
 )
 
-from ._commit_scanner_constants import DENY_PRIVATE_PROJECT_REFS_HOOK
+from ._commit_scanner_constants import (
+    DENY_PRIVATE_PROJECT_REFS_HOOK,
+    STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE,
+)
 from .conftest import _write_conditional_sleep_shim
 
 # The repository's own opt-in marker, which arms this hook in claude-config.
@@ -145,14 +148,6 @@ def _stage_tracker_line_under_diff_config(
     (repo / "file.txt").write_text("first\nsecond\n// WIDGET-123 fixed\n")
     subprocess.run(["git", "add", "file.txt"], cwd=repo, check=True)
     return subdirectory
-
-
-# `GIT_LITERAL_PATHSPECS` reads the staged-diff pathspec's `:(top)` magic as a
-# literal path name, so an inherited value empties the diff at exit 0. The hook
-# also unsets `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and
-# `GIT_ICASE_PATHSPECS` as defense, but only the literal variable is exercised
-# here because the other three cannot empty the diff with or without the unset.
-_STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE = "GIT_LITERAL_PATHSPECS"
 
 
 def _stage_tracker_line(repo: Path) -> None:
@@ -1133,7 +1128,7 @@ class TestDenyPrivateProjectRefs:
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input("git commit -m 'Refactor the parser'"),
             cwd=claude_config_repo,
-            extra_env={_STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
+            extra_env={STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
         )
         assert reason is not None
         assert "WIDGET-123" in reason

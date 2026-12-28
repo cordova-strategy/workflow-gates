@@ -38,6 +38,7 @@ from ._commit_scanner_constants import (
     CREDENTIAL_DENY_FRAGMENT,
     DENY_PII_IN_COMMITS_HOOK,
     GHP_TOKEN,
+    STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE,
 )
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
@@ -301,6 +302,25 @@ class TestDenyPiiInCommits:
             _stage(git_repo, "f.txt", "x\nclean\n")
             commit_command = "git commit -m wip"
         assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(commit_command), cwd=hook_cwd) == "allow"
+
+    @pytest.mark.parametrize("scan_worktree_content", [False, True], ids=["staged-diff", "head-diff"])
+    def test_credential_denied_under_inherited_literal_pathspecs(self, isolated_home, git_repo, scan_worktree_content):
+        """An inherited `GIT_LITERAL_PATHSPECS` must not empty the scanned diff
+        at either diff site. The worktree case keeps the credential unstaged, so
+        only the `git diff HEAD` scan can catch it."""
+        if scan_worktree_content:
+            _modify_unstaged(git_repo, "file.txt", f"first\nsecond\ntoken {GHP_TOKEN}\n")
+            commit_command = "git commit -a -m wip"
+        else:
+            _stage(git_repo, "f.txt", f"x\ntoken {GHP_TOKEN}\n")
+            commit_command = "git commit -m wip"
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input(commit_command),
+            cwd=git_repo,
+            extra_env={STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
+        )
+        assert reason is not None and CREDENTIAL_DENY_FRAGMENT in reason, reason
 
     def test_credential_in_binary_classified_file_allowed(self, isolated_home, git_repo):
         """Pins an accepted, documented residual (see the hook header's

@@ -97,7 +97,7 @@
 #   party even if the developer named the file after an identifier.
 #
 # Known gaps (documented, not closed):
-#  - A match in content reachable from origin's default branch (`refs/remotes/origin/<default>`) is not reported when a merge brings it in, even if origin is private or that local ref was moved by hand; accepted narrowing.
+#  - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
 #  - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #    path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
 #  - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s
@@ -458,6 +458,8 @@ added_lines_of() {
 # test_deny_pii_in_commits.py match `git -c diff.relative=false diff --cached`
 # and `git -c diff.relative=false diff HEAD` by argument position.
 DIFF_PLAIN_FLAGS=(--no-color --no-ext-diff --no-textconv)
+# An inherited GIT_LITERAL_PATHSPECS reads `:(top,exclude)` pathspecs as literal names and empties both diffs at exit 0.
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 MERGE_DIFF_BASE=$(_lib_published_merge_diff_base .) || MERGE_DIFF_BASE=""
 
 # Both diff calls run unconditionally (the credential-value scan needs their

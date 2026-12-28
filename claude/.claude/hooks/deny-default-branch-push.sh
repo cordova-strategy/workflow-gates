@@ -85,7 +85,7 @@
 #   - An attached `&` on a destination, remote or subcommand word, such as `git push origin main&`, which stays in the word, so the push is judged as an unprotected name.
 #   - A git option negation or abbreviation the parser does not read, such as `--no-dry-run`, `--no-tags` or an abbreviated `--mirr`, where git accepts the spelling.
 #   - Subcommand autocorrect through `-c help.autocorrect=immediate`, such as `git -c help.autocorrect=immediate pusj origin main`, because git rewrites the word after the gate read it as a non-push.
-#   - A spelling that relocates the config a refspec-less push reads, such as `GIT_CONFIG_GLOBAL=<file>`, `HOME=<dir>` or `-c include.path=<file>`.
+#   - A spelling that relocates the config a refspec-less push reads, such as `GIT_CONFIG_GLOBAL=<file>`, `HOME=<dir>` or `-c include.path=<file>`, and an inherited `GIT_CONFIG`, which redirects the gate's `git config` reads, alias lookup included, but not the push.
 #   - `env -u git git push origin main`, because the parser binds to the first `git`-named word, here the word after `-u`.
 #   - A push that git itself runs inside `git submodule foreach` or `git bisect run`, such as `git submodule foreach git push origin HEAD:main`, because the first git word is not a push.
 #   - A redirect between `git` and its subcommand, such as `git 2>&1 push origin main` or `git >/dev/null push origin main`, which the parser reads as the subcommand.
