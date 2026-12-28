@@ -2,6 +2,8 @@
 
 *2026-09-30.*
 
+**Superseded in part by [content-scanners-skip-published-merge-content](content-scanners-skip-published-merge-content.md) (2026-12-27):** The content scanners are now narrowed for a merge that meets the conditions above `_lib_published_merge_diff_base` (`claude/.claude/hooks/_lib.sh`), though not for a rebase, cherry-pick, revert or any other merge, and conflict resolutions are still scanned. The two scanners also now consume the novel-content base and stay silent when it is undetermined, falling back to the diff against `HEAD`.
+
 **Superseded in part by [`README.md` § "Requirements"](../../README.md#requirements) (2026-12-19):** `install.sh` now exits before changing anything when neither `timeout` nor `gtimeout` is on PATH, so the "warns ... and continues" clause and the declined alternative in the "`_lib_capped`'s cap is not a universal backstop" section no longer hold. That section's first consequence still holds for a host installed earlier, or one whose Claude Code PATH lacks both binaries, because `install.sh` checks only its own shell's PATH. Its second consequence is unaffected.
 
 `require-code-review.sh` and `require-skill-review.sh` gate `git commit`, `git merge --continue`, `git cherry-pick --continue`, and `git revert --continue`. They do not gate `git rebase --continue`. The other five commit gates that read `git diff --cached` (`deny-pii-in-commits.sh`, `deny-private-project-refs.sh`, `check-skill-length.sh`, `check-claude-md-length.sh`, `guard-settings-session-keys.sh`) gate all four `--continue` forms, rebase included. This file records why the marker gates differ, the anchor test the novel-content base rests on, and the residuals accepted along the way.
