@@ -1768,6 +1768,8 @@ HOST_WALK_ROWS = {
     "nearer-agent-below-an-agent": WalkRow(("agent", "agent"), 0, 0),
     "cursor-agent-below-an-agent": WalkRow(("agent", "cursor-agent"), 0, 0),
     "cursor-above-an-agent-with-no-claude-between": WalkRow(("Cursor", "agent"), 0, 1),
+    "grok-agents-daemon-alone": WalkRow(("grok-agents",), 0, 0),
+    "agent-below-the-grok-agents-daemon": WalkRow(("grok-agents", "agent"), 0, 1),
     "cursor-then-claude-then-agent-nearest-stops-at-claude-and-prints-the-agent": WalkRow(
         ("Cursor", "claude", "agent"), 0, 0
     ),
