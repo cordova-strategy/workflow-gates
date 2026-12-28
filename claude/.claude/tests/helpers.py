@@ -659,9 +659,9 @@ def isolate_transcript_archive(monkeypatch: pytest.MonkeyPatch) -> None:
 
     The kept archive results and the archived-generation registry are module dicts, so each test starts with fresh ones.
     """
-    from transcript_analysis import archived_sessions, corpus, scope
+    from transcript_analysis import archived_sessions, corpus, session_scan
 
-    monkeypatch.setattr(scope, "_archive_home", lambda: ARCHIVE_FREE_HOME)
+    monkeypatch.setattr(session_scan, "_archive_home", lambda: ARCHIVE_FREE_HOME)
     monkeypatch.setattr(archived_sessions, "_KEPT_ARCHIVES", {})
     monkeypatch.setattr(corpus, "_ARCHIVED_GENERATIONS", {})
 
@@ -1465,6 +1465,79 @@ def run_hook_until_marker_exists(
         f"marker never landed at {marker} after {attempts} attempts -- "
         "not just a single cap-timeout miss"
     )
+
+
+def marker_sh_array(name: str) -> list[str]:
+    """The members of the array `name` that marker.sh declares."""
+    result = subprocess.run(
+        ["bash", "-c", f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"'],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line for line in result.stdout.splitlines() if line]
+
+
+# -- Gated skill parts -------------------------------------------------------
+#
+# The credit layout the hooks and skill_parts.py write, for their suites in both test trees.
+# The gated skill's name and the layout are spelled out here, not read from the code under test.
+
+GATED_SKILL_NAME = "code-review"
+SKILL_PART_CREDIT_DIR_NAME = ".skill-part-reads.d"
+
+
+def skill_part_credit_root(config_dir: Path) -> Path:
+    return config_dir / SKILL_PART_CREDIT_DIR_NAME
+
+
+def skill_part_credit_dir(
+    config_dir: Path, session_id: str, context: str = "main", skill: str = GATED_SKILL_NAME
+) -> Path:
+    return skill_part_credit_root(config_dir) / session_id / context / skill
+
+
+def write_skill_part_credit(config_dir: Path, session_id: str, context: str = "main", part_name: str = "ALPHA.md") -> Path:
+    """Put `part_name`'s credit file where the recorder would, and return it."""
+    credit = skill_part_credit_dir(config_dir, session_id, context) / part_name
+    credit.parent.mkdir(parents=True, exist_ok=True)
+    credit.write_text("")
+    return credit
+
+
+# Where on a credit path the refused symlink sits, and what it points at.
+# A link to a real directory is the case a write would follow and succeed through.
+SKILL_PART_REFUSED_LINK_POSITIONS = ("credit-root", "session", "context", "skill", "part")
+SKILL_PART_REFUSED_LINK_TARGETS = ("dangling", "file", "directory")
+
+
+def plant_refused_skill_part_link(
+    config_dir: Path,
+    position: str,
+    target_kind: str,
+    *,
+    session_id: str,
+    part_name: str,
+    context: str = "main",
+) -> Path:
+    """Put a symlink at `position` on `part_name`'s credit path and return the link's target."""
+    credit_root = skill_part_credit_root(config_dir)
+    credit_dir = skill_part_credit_dir(config_dir, session_id, context)
+    link = {
+        "credit-root": credit_root,
+        "session": credit_root / session_id,
+        "context": credit_root / session_id / context,
+        "skill": credit_dir,
+        "part": credit_dir / part_name,
+    }[position]
+    link.parent.mkdir(parents=True, exist_ok=True)
+    target = config_dir.parent / f"link-target-{position}"
+    if target_kind == "file":
+        target.write_text("placeholder\n")
+    elif target_kind == "directory":
+        target.mkdir()
+    link.symlink_to(target)
+    return target
 
 
 # -- Hostile session_id ------------------------------------------------------

@@ -405,6 +405,7 @@ A blocked `claude -p` prompt exits `0` and makes no model turn, so an instrument
 - Review bench records a blocked run as missing, with the hook's reason. It stops on the same all-missing condition as any other missing run.
 - The main session rule adherence gate pauses on a blocked prompt, and `--resume` reruns it.
 - The review marks eval stops with exit 2 and names the case. Results already written stay, and a rerun makes the remaining calls.
+- The labelled findings replay check stops with exit 2 and names the finding and rep. It stores no result, so a rerun starts over.
 - `run_skill_evals.py`'s plain-text calls recognize only stdout carrying `main-session-rules: prompt blocked`. Another hook's block goes unrecognized there. Description fidelity can read its echoed prompt as a skill hit, and the disposition sample can judge it as a review.
 
 ## Linting
@@ -2385,3 +2386,24 @@ A key with any other value is counted as unreadable, and the value is not printe
 - The `logged` baseline is the key's `logged_disposition` with `ADDRESS` read as `fix`.
 - A project prints as a number, such as `project=#1`. `--show-project-names` prints the real name of each project held by a key under the active config dir.
 - The paired interval is a 95% bootstrap that resamples whole `cluster` groups.
+
+## Labelled findings replay check
+
+Use this to see whether a change to the review rule moves its fix-or-not decisions on the nine hand-labelled findings in `evals/fixtures/labelled-findings/records.json`. `run_labelled_findings.py` asks a model, for each finding, whether it should be fixed in its pull request. A `fix in this PR` label expects `fix`, and the other two labels expect `not`. The fixture has no field for a cited location or diff hunks, so the prompt marks both as not recorded, apart from what an excerpt shows.
+
+```bash
+# Print the planned call count. Makes no model call:
+scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-skills/skills/code-review/SKILL.md --model <full-model-id> --reps 3
+
+# Make the calls:
+scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-skills/skills/code-review/SKILL.md --model <full-model-id> --reps 3 --execute
+```
+
+- A run sends the whole rule file on each call and launches from the calling shell, so it uses that shell's account, with git's local variables, `CLAUDECODE` and `CLAUDE_CODE_EFFORT_LEVEL` removed and attachments turned off.
+- Replies print in full, so only public rule text belongs in `--rule-file`.
+- The report has one row per finding, with no total and no pass bar. Only a comparison of two runs means anything:
+  - Write the earlier rule text to a scratch file with `git show <base>:<path>`.
+  - Run both versions back to back from the same checkout and shell, with the same `--model` and `--reps`. Save each run's output outside the repository.
+  - One finding's row can change from sampling alone. The check does not tell that apart from the rule's effect.
+- `--help` defines the exit statuses, when a finding is undecided and what the resolved-model count means.
+- Before a score is quoted publicly, take the check in `docs/private-project-redaction.md` § "New figures against the grandfathered set".

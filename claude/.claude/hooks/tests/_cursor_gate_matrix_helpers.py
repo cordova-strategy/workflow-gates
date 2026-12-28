@@ -486,6 +486,8 @@ NO_TRIGGER_YET = {
     "its parent's active set. This matrix plants no plan-writer entry. TestAgentKeyedTwinRuns runs the per-type denies, and "
     "the name outcomes run through the real gate with an injected agent_type in TestPlanWriterGateNameOutcomes",
     "require-routing-read.sh": "denies only during an active plan-review session, which needs session marker state",
+    "require-skill-part-read.sh": "denies only while the config dir's code-review skill has a part file, which this "
+    "matrix plants none of. test_skill_part_round_trip.py runs its deny through the shim",
     "require-architect-consult.sh": "denies a reviewer-persona dispatch only on a branch with plan state",
     "deny-data-file-reads.sh": "denies only a data-shaped file read, which needs a data file on disk",
 }

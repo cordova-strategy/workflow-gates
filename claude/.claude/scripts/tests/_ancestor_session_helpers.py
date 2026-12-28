@@ -40,6 +40,14 @@ def assistant_turn_with_cwd(
     return with_cwd(_asst("claude-sonnet-5", branch=branch, sidechain=sidechain, ts=ts, content=content), cwd)
 
 
+def _turn(cwd: str | None, *, text: str = "t", branch: str = "feat", minute: int | None = None) -> dict:
+    return assistant_turn_with_cwd(cwd, branch=branch, minute=minute, content=[{"type": "text", "text": text}])
+
+
+def _texts(records: list[dict]) -> list[str]:
+    return [rec["message"]["content"][0]["text"] for rec in records]
+
+
 def ancestor_scope_for(worktree_paths: list[str]) -> cwd_scope.AncestorCwdScope:
     """The ancestor-directory scope `--this-repo` builds for `worktree_paths`."""
     return cwd_scope.ancestor_cwd_scope(worktree_paths, scope._path_to_project_slug)

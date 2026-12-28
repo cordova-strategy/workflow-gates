@@ -184,6 +184,7 @@ flowchart LR
 |---|---|---|
 | `require-plan-review.sh` | `Write`/`Edit`/`ExitPlanMode` while an uncommitted or modified plan file exists in `.claude/plans/`, except a `Write`/`Edit`/`MultiEdit` targeting one of those plan files itself | `/plan-review` marker covering the current plan set |
 | `require-code-review.sh` | `git commit` — see [`docs/hooks.md`](docs/hooks.md)'s `require-code-review.sh` bullet for the exact trigger | `/code-review` run against current staged state |
+| `require-skill-part-read.sh` | `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, while the `code-review` skill has part files | A whole-file Read of each part the deny names; see [`docs/hooks.md`](docs/hooks.md) |
 | `require-skill-review.sh` | `git commit` — see [`docs/hooks.md`](docs/hooks.md)'s `require-skill-review.sh` bullet for the exact (base-relative) trigger | structural validation + `/skill-review` behavioral-equivalence audit |
 | `require-plugin-version-bump.sh` | `git commit` under a plugin dir without a version bump on the branch (see [Plugins](#plugins-marketplace)) | bump the plugin's `version` field |
 | `deny-private-project-refs.sh` | `git commit`, `gh pr create`, `gh pr edit`, `gh issue create`, `gh issue comment`, `gh issue edit`, mutating `gh api` — see [`docs/hooks.md`](docs/hooks.md)'s `deny-private-project-refs.sh` bullet for the exact `git commit` trigger | Clean the flagged tracker ID or private-project name from the diff/PR/issue body |

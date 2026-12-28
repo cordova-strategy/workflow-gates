@@ -266,6 +266,7 @@ _DENIAL_HOOK_LABELS: frozenset[str] = frozenset({
     "plan-writer-scope",  # deny-plan-writer-off-plan-writes.sh
     "diff-size",  # require-diff-size-prompt.sh
     "default-branch-push",  # deny-default-branch-push.sh
+    "skill-part-read",  # require-skill-part-read.sh
     # Legacy-only: no active hook emits this wording. Each member is kept
     # permanently so an older recorded transcript still classifies.
     "marker.sh",  # enforce-marker-script-shape.sh's "<name> invocation denied" wording, kept for legacy transcripts

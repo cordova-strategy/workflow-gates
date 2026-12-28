@@ -1,5 +1,5 @@
 """Tests for transcript_analysis/pr_cost.py (cmd_pr_cost) -- local-mechanics coverage only
-(attribution, ledger I/O, correction contract, mechanical proxies, join logic that doesn't
+(attribution, ledger I/O, correction contract, join logic that doesn't
 require faking gh). gh-integration scenarios live in test_transcript_pr_cost_gh.py."""
 import fcntl
 import json
@@ -84,7 +84,12 @@ from ._pr_cost_helpers import (
     _write_four_round_corpus,
     _write_ledger_row_on_lock_acquire,
 )
-from ._pr_cost_record_helpers import _too_recently_merged_line, _write_account_session
+from ._pr_cost_record_helpers import (
+    _fail_check_on_calls,
+    _refuse_every_ledger_write,
+    _too_recently_merged_line,
+    _write_account_session,
+)
 from ._pr_cost_round_rule_helpers import (
     _HIGHER_COMPARABLE_RULE,
     _OLDER_COMPARABLE_RULE,
@@ -456,117 +461,6 @@ class TestPrCostDedupBeforePricing:
         assert pr_cost_total == pytest.approx(cost_total, abs=0.005)
 
 
-class TestResolveBranchPrTieBreak:
-    """_resolve_branch_pr's >1-direct-match tie-break arms -- unit-level,
-    plain data in, no gh faking needed for the two arms whose SHA-overlap
-    computation short-circuits on an empty commits list; the SHA-overlap
-    arms fake only the local `git cat-file --batch-check` call."""
-
-    def test_highest_sha_overlap_wins_outright(self, monkeypatch):
-        matches = [
-            {"number": 1, "headRefName": "shared-branch", "mergedAt": "2026-01-01T00:00:00Z"},
-            {"number": 2, "headRefName": "shared-branch", "mergedAt": "2026-01-02T00:00:00Z"},
-        ]
-        enrichment_by_pr_number = {
-            1: {"commits": [{"oid": "a" * 40}], "files": []},
-            2: {"commits": [{"oid": "b" * 40}, {"oid": "c" * 40}], "files": []},
-        }
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(local_git_shas={"b" * 40, "c" * 40}))
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "shared-branch", matches, enrichment_by_pr_number, pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB,
-        )
-        assert resolved["number"] == 2
-        assert confidence == "low"
-
-    def test_overlap_tie_broken_by_most_recent_merged_at(self, monkeypatch):
-        matches = [
-            {"number": 1, "headRefName": "shared-branch", "mergedAt": "2026-01-01T00:00:00Z"},
-            {"number": 2, "headRefName": "shared-branch", "mergedAt": "2026-02-01T00:00:00Z"},
-        ]
-        enrichment_by_pr_number = {
-            1: {"commits": [{"oid": "a" * 40}], "files": []},
-            2: {"commits": [{"oid": "b" * 40}], "files": []},
-        }
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(local_git_shas={"a" * 40, "b" * 40}))
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "shared-branch", matches, enrichment_by_pr_number, pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB,
-        )
-        assert resolved["number"] == 2
-        assert confidence == "low"
-
-    def test_still_ambiguous_after_both_tie_breaks_returns_none(self):
-        matches = [
-            {"number": 1, "headRefName": "shared-branch", "mergedAt": "2026-01-01T00:00:00Z"},
-            {"number": 2, "headRefName": "shared-branch", "mergedAt": "2026-01-01T00:00:00Z"},
-        ]
-        enrichment_by_pr_number = {
-            1: {"commits": [], "files": []},
-            2: {"commits": [], "files": []},
-        }
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "shared-branch", matches, enrichment_by_pr_number, pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB,
-        )
-        assert resolved is None
-        assert confidence == "low"
-
-
-class TestPrCostJoinCorroborated:
-    """_pr_cost_join_corroborated: plan-slug match and SHA overlap each
-    independently corroborate a direct headRefName match (an `or`, not an
-    `and`)."""
-
-    def test_true_via_plan_slug_alone(self):
-        enrichment = {"files": [{"path": ".claude/plans/feat-x.md"}], "commits": []}
-        assert pr_cost._pr_cost_join_corroborated("feat-x", enrichment, ".claude/plans/*.md") is True
-
-    def test_true_via_sha_overlap_alone(self, monkeypatch):
-        sha = "e" * 40
-        enrichment = {"files": [], "commits": [{"oid": sha}]}
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(local_git_shas={sha}))
-        assert pr_cost._pr_cost_join_corroborated("feat-x", enrichment, ".claude/plans/*.md") is True
-
-    def test_false_when_neither_present(self):
-        enrichment = {"files": [], "commits": []}
-        assert pr_cost._pr_cost_join_corroborated("feat-x", enrichment, ".claude/plans/*.md") is False
-
-    def test_false_when_enrichment_is_none(self):
-        assert pr_cost._pr_cost_join_corroborated("feat-x", None, ".claude/plans/*.md") is False
-
-
-class TestResolveBranchPrJoinConfidence:
-    """_resolve_branch_pr's single-direct-match confidence grading: "high"
-    when either cross-check corroborates, else "medium"."""
-
-    def test_plan_slug_corroboration_yields_high_confidence(self):
-        matches = [{"number": 1, "headRefName": "feat-x", "mergedAt": "2026-01-01T00:00:00Z"}]
-        enrichment_by_pr_number = {1: {"files": [{"path": ".claude/plans/feat-x.md"}], "commits": []}}
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "feat-x", matches, enrichment_by_pr_number, ".claude/plans/*.md",
-        )
-        assert resolved["number"] == 1
-        assert confidence == "high"
-
-    def test_sha_overlap_corroboration_without_plan_slug_yields_high_confidence(self, monkeypatch):
-        matches = [{"number": 1, "headRefName": "feat-x", "mergedAt": "2026-01-01T00:00:00Z"}]
-        sha = "d" * 40
-        enrichment_by_pr_number = {1: {"files": [], "commits": [{"oid": sha}]}}
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(local_git_shas={sha}))
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "feat-x", matches, enrichment_by_pr_number, ".claude/plans/*.md",
-        )
-        assert resolved["number"] == 1
-        assert confidence == "high"
-
-    def test_no_corroboration_yields_medium_confidence(self):
-        matches = [{"number": 1, "headRefName": "feat-x", "mergedAt": "2026-01-01T00:00:00Z"}]
-        enrichment_by_pr_number = {1: {"files": [], "commits": []}}
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            "feat-x", matches, enrichment_by_pr_number, ".claude/plans/*.md",
-        )
-        assert resolved["number"] == 1
-        assert confidence == "medium"
-
-
 class TestPrCostBranchRedactionJoinIntegrity:
     """A branch name shaped like a long hex identifier (the kind
     deny-private-project-refs.sh's structural detectors would flag in a raw
@@ -584,12 +478,13 @@ class TestPrCostBranchRedactionJoinIntegrity:
         """Join logic (_direct_headref_matches/_resolve_branch_pr) operates
         on the raw branch value -- it is never pre-scrubbed before the join
         runs."""
-        merged_prs = [{"number": 9, "headRefName": self._HEXISH_BRANCH, "mergedAt": "2026-01-01T00:00:00Z"}]
+        merged_prs = [{
+            "number": 9, "headRefName": self._HEXISH_BRANCH, "mergedAt": "2026-01-01T00:00:00Z",
+            "isCrossRepository": False,
+        }]
         matches = pr_cost._direct_headref_matches(self._HEXISH_BRANCH, merged_prs)
         assert len(matches) == 1
-        resolved, confidence = pr_cost._resolve_branch_pr(
-            self._HEXISH_BRANCH, matches, {}, pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB,
-        )
+        resolved, confidence = pr_cost._resolve_branch_pr(matches)
         assert resolved["number"] == 9
         assert confidence == "medium"
 
@@ -601,9 +496,7 @@ class TestPrCostBranchRedactionJoinIntegrity:
         row = pr_cost._new_pr_cost_row(
             host="github.com", pinned_repo="owner/repo", pr=pr, branch=self._HEXISH_BRANCH,
             agg=cost._new_pr_cost_agg(),
-            enrichment=None, join_confidence="medium", status=pr_cost_ledger._PR_COST_STATUS_OK, machine="ci1",
-            captured_at="2026-01-01T00:00:00Z", supersedes="",
-            plan_glob=pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB, risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
+            superseded_row=None, join_confidence="medium", machine="ci1", captured_at="2026-01-01T00:00:00Z",
             ordinal=1, branch_map={}, review_rounds_cell=None, review_rounds_absence=None,
             capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB,
         )
@@ -1053,63 +946,6 @@ class TestPrCostRecordRelativeLedgerPathExitsWithNoRawValue:
         assert "relative/pr-cost-ledger.tsv" not in err
 
 
-class TestPrCostMechanicalProxies:
-    def test_representative_file_path_list(self):
-        paths = [
-            "claude/.claude/hooks/foo.py",
-            "claude/.claude/hooks/tests/test_foo.py",
-            "docs/pr-cost.md",
-            ".claude/plans/token-cost-per-pr-study.md",
-            "README.md",
-        ]
-        proxies = pr_cost._pr_cost_mechanical_proxies(
-            paths, plan_glob=".claude/plans/*.md", risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-        )
-        assert proxies["distinct_top_level_dirs"] == 4  # claude, docs, .claude, README.md (no "/")
-        assert proxies["distinct_file_extensions"] == 2  # .py, .md
-        assert proxies["tests_changed"] is True
-        assert proxies["plan_file_added"] is True
-        assert proxies["risk_surface_flag"] is True
-
-    def test_no_tests_no_plan_no_risk_surface(self):
-        paths = ["src/app.py", "src/util.py"]
-        proxies = pr_cost._pr_cost_mechanical_proxies(
-            paths, plan_glob=".claude/plans/*.md", risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-        )
-        assert proxies["tests_changed"] is False
-        assert proxies["plan_file_added"] is False
-        assert proxies["risk_surface_flag"] is False
-        assert proxies["distinct_top_level_dirs"] == 1
-        assert proxies["distinct_file_extensions"] == 1
-
-    def test_plan_file_glob_requires_exact_configured_pattern(self):
-        """A near-miss plan-shaped path (wrong extension) must not set
-        plan_file_added -- only an exact configured-glob match does."""
-        proxies = pr_cost._pr_cost_mechanical_proxies(
-            [".claude/plans/foo.txt"], plan_glob=".claude/plans/*.md", risk_globs=(),
-        )
-        assert proxies["plan_file_added"] is False
-
-    def test_empty_file_path_list_returns_zero_valued_proxies(self):
-        """A PR with zero changed files (the enrichment call never returned
-        `files`, or the list is genuinely empty) must not crash any of the
-        set/any() computations."""
-        proxies = pr_cost._pr_cost_mechanical_proxies(
-            [], plan_glob=".claude/plans/*.md", risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-        )
-        assert proxies["distinct_top_level_dirs"] == 0
-        assert proxies["distinct_file_extensions"] == 0
-        assert proxies["tests_changed"] is False
-        assert proxies["plan_file_added"] is False
-        assert proxies["risk_surface_flag"] is False
-
-    def test_risk_surface_flag_true_for_any_configured_glob_match(self):
-        proxies = pr_cost._pr_cost_mechanical_proxies(
-            ["install.sh"], plan_glob=".claude/plans/*.md", risk_globs=("install*.sh",),
-        )
-        assert proxies["risk_surface_flag"] is True
-
-
 class TestPrCostAsofWindowOk:
     def test_inside_window_returns_false(self):
         now = datetime(2026, 8, 10, tzinfo=UTC)
@@ -1168,10 +1004,8 @@ def _row_from_agg(agg: dict) -> dict:
     return pr_cost._new_pr_cost_row(
         host="github.com", pinned_repo="owner/repo",
         pr={"number": 9, "mergedAt": "2026-01-01T00:00:00Z", "additions": 1, "deletions": 1, "changedFiles": 1},
-        branch="feature-a", agg=agg, enrichment=None, join_confidence="medium",
-        status=pr_cost_ledger._PR_COST_STATUS_OK, machine="ci1", captured_at="2026-01-01T00:00:00Z", supersedes="",
-        plan_glob=pr_cost._DEFAULT_PR_COST_PLAN_FILE_GLOB, risk_globs=pr_cost._DEFAULT_PR_COST_RISK_SURFACE_GLOBS,
-        ordinal=1, branch_map={}, review_rounds_cell=None, review_rounds_absence=None,
+        branch="feature-a", agg=agg, superseded_row=None, join_confidence="medium", machine="ci1",
+        captured_at="2026-01-01T00:00:00Z", ordinal=1, branch_map={}, review_rounds_cell=None, review_rounds_absence=None,
         capture_scope=pr_cost_ledger._PR_COST_CAPTURE_SCOPE_GLOB,
     )
 
@@ -1723,22 +1557,6 @@ class TestSeededBreakdownSweep:
         assert written_row["model_breakdown"] == row["model_breakdown"]
 
 
-def _fail_check_on_calls(monkeypatch, failing_call_numbers: set[int], rule: str = "dollars") -> None:
-    """Make _check_model_breakdown_cell raise _ModelBreakdownCheckError(rule) on the listed 1-based calls and
-    run the real check on every other call."""
-    real_check = pr_cost._check_model_breakdown_cell
-    call_count = 0
-
-    def check(cell, row):
-        nonlocal call_count
-        call_count += 1
-        if call_count in failing_call_numbers:
-            raise pr_cost._ModelBreakdownCheckError(rule)
-        real_check(cell, row)
-
-    monkeypatch.setattr(pr_cost, "_check_model_breakdown_cell", check)
-
-
 def _per_pr_degrade_line(pr_number: int, rule: str = "dollars") -> str:
     return (
         f"pr-cost:   PR #{pr_number}: {_PER_PR_DEGRADE_STEM} its {rule} check ({_CAUSE_BY_RULE[rule]})"
@@ -1972,13 +1790,7 @@ class TestPrCostRecordDegradesOnBreakdownCheckFailure:
             ledger_path, [_sample_pr_cost_row(pr_number=50, head_branch=_PRIOR_ROW_MARKER)],
         )
         _fail_check_on_calls(monkeypatch, {1})
-
-        def refuse_every_write(path, rows):
-            raise pr_cost_ledger._PrCostLedgerParseError(
-                "refusing to write the ledger (ledger unchanged): test double"
-            )
-
-        monkeypatch.setattr(pr_cost_ledger, "_write_pr_cost_ledger_file", refuse_every_write)
+        _refuse_every_ledger_write(monkeypatch, "refusing to write the ledger (ledger unchanged): test double")
 
         with pytest.raises(SystemExit) as exc_info:
             pr_cost._pr_cost_report(_pr_cost_args(record=True), _NOW, [fake_projects.parent])
@@ -3428,7 +3240,7 @@ class TestReproducesOlderRuleRow:
     def test_a_row_below_the_rule_whose_figures_the_fresh_scan_reproduces_holds(self):
         prior_row = _prior_row_below_the_rule()
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row)) is True
 
     @pytest.mark.parametrize("shift_figure", _FIGURE_SHIFTS)
     @pytest.mark.parametrize("delta", [-1, 1], ids=["one-lower", "one-higher"])
@@ -3437,7 +3249,7 @@ class TestReproducesOlderRuleRow:
         agg = _agg_reproducing(prior_row)
         shift_figure(agg, delta)
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg) is False
 
     @pytest.mark.parametrize("without_input", [
         pytest.param(lambda prior_row, agg: (None, agg), id="prior-row"),
@@ -3448,7 +3260,7 @@ class TestReproducesOlderRuleRow:
         prior_row = _prior_row_below_the_rule()
         row_argument, agg_argument = without_input(prior_row, _agg_reproducing(prior_row))
 
-        assert pr_cost._reproduces_older_rule_row(row_argument, agg_argument, "ok") is False
+        assert pr_cost._reproduces_older_rule_row(row_argument, agg_argument) is False
 
     @pytest.mark.parametrize("cell_rule", [
         pytest.param(_OLDER_COMPARABLE_RULE, id="older-comparable-rule"),
@@ -3458,7 +3270,7 @@ class TestReproducesOlderRuleRow:
     def test_a_cell_at_a_comparable_or_higher_rule_fails(self, cell_rule):
         prior_row = _prior_row_below_the_rule(review_rounds=_cell_of(cell_rule, code_review=[1]))
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is False
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row)) is False
 
     def test_a_cell_at_the_old_rule_holds_once_the_rule_and_its_comparable_set_move_up_by_one(self, monkeypatch):
         prior_row = _prior_row_below_the_rule(
@@ -3467,14 +3279,14 @@ class TestReproducesOlderRuleRow:
         monkeypatch.setattr(review_rounds, "REVIEW_ROUND_RULE", review_rounds.REVIEW_ROUND_RULE + 1)
         monkeypatch.setattr(review_rounds, "COMPARABLE_ROUND_RULES", frozenset({review_rounds.REVIEW_ROUND_RULE}))
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row)) is True
 
     def test_activity_one_second_after_the_capture_fails(self):
         prior_row = _prior_row_below_the_rule()
         agg = _agg_reproducing(prior_row)
         agg["last_activity_ts"] += 1
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg) is False
 
     def test_activity_half_a_second_after_the_whole_second_capture_stamp_fails(self):
         """captured_at is truncated to whole seconds, so activity inside the capture second reads as later than
@@ -3483,22 +3295,13 @@ class TestReproducesOlderRuleRow:
         agg = _agg_reproducing(prior_row)
         agg["last_activity_ts"] += 0.5
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, agg, "ok") is False
+        assert pr_cost._reproduces_older_rule_row(prior_row, agg) is False
 
-    @pytest.mark.parametrize("prior_status,fresh_status,expected", [
-        pytest.param("ok", "ok", True, id="ok-over-ok"),
-        pytest.param("ok", "degraded_rate_limit", False, id="ok-prior-degraded-rate-limit-fresh"),
-        pytest.param("ok", "degraded_network", False, id="ok-prior-degraded-network-fresh"),
-        pytest.param("degraded_network", "ok", True, id="degraded-prior-ok-fresh"),
-        pytest.param("degraded_network", "degraded_rate_limit", True, id="degraded-prior-degraded-rate-limit-fresh"),
-        pytest.param("degraded_rate_limit", "degraded_network", True, id="degraded-prior-degraded-network-fresh"),
-    ])
-    def test_a_fresh_degraded_status_over_an_ok_prior_fails_and_any_other_pairing_holds(
-        self, prior_status, fresh_status, expected,
-    ):
+    @pytest.mark.parametrize("prior_status", ["ok", "degraded_network", "degraded_rate_limit"])
+    def test_a_prior_row_holds_whatever_its_status(self, prior_status):
         prior_row = _prior_row_below_the_rule(status=prior_status)
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), fresh_status) is expected
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row)) is True
 
     def test_the_dollar_context_unpriced_invalid_usage_model_breakdown_and_rate_stamp_columns_are_not_compared(self):
         prior_row = _prior_row_below_the_rule(
@@ -3508,7 +3311,7 @@ class TestReproducesOlderRuleRow:
             unpriced_tokens=9, invalid_usage_records=9,
         )
 
-        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row), "ok") is True
+        assert pr_cost._reproduces_older_rule_row(prior_row, _agg_reproducing(prior_row)) is True
 
 
 class TestReviewRoundsForceGuardIntegration:

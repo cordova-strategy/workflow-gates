@@ -1,5 +1,5 @@
-"""Tests for transcript_analysis/gh_cli.py (gh stderr classification, the single-try gh call, auth
-preflight, effective-repo pinning, the PR lookup by branch or number, and the PR list)."""
+"""Tests for transcript_analysis/gh_cli.py (gh stderr classification, the gh call, auth preflight,
+effective-repo pinning, the PR lookup by branch or number, and the PR list)."""
 import json
 import os
 import shutil
@@ -812,8 +812,6 @@ class TestGhLookupFailedCall:
 
 
 class TestGhCallStderrMessages:
-    """Exact stderr text on success and on the two failures whose line says why there is no retry."""
-
     def test_success_prints_nothing(self, monkeypatch, capsys):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="ok"))
 
@@ -823,7 +821,7 @@ class TestGhCallStderrMessages:
         assert proc.stdout == "ok"
         assert capsys.readouterr().err == ""
 
-    def test_auth_failure_prints_not_retrying_message(self, monkeypatch, capsys):
+    def test_auth_failure_line_gives_the_failure_kind_and_nothing_more(self, monkeypatch, capsys):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_AUTH_FAILURE_STDERR))
 
         gh_cli._gh_call(["gh", "repo", "view"], label="repo view")
@@ -1070,7 +1068,6 @@ _SINGLE_TRY_CALLS = [pytest.param(_shared_gh_call, id="shared-call"), pytest.par
 
 
 def _stub_failing_gh(monkeypatch, outcome: str | Exception) -> list[list[str]]:
-    """`outcome` is gh's stderr at exit 1, or the exception subprocess.run raises."""
     call_log: list[list[str]] = []
 
     def fake_run(cmd, *a, **kw):

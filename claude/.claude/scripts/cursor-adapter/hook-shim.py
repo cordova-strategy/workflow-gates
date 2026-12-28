@@ -204,8 +204,8 @@ ENTRY_MAX_BYTES = 2 * ENTRY_FIELD_MAX_CHARS * 12 + 128
 _CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # Unicode categories Cf (format, such as bidi overrides and zero-width marks), Zl (line separator) and Zp (paragraph separator).
 ENTRY_REFUSED_CATEGORIES = frozenset({"Cf", "Zl", "Zp"})
-# The hooks whose verdict keys on `agent_type` or `agent_id`, run once per distinct type in a marked call's active set. A
-# test ties this set to the hooks under claude/.claude/hooks/ that read those fields.
+# The delivered hooks whose verdict turns on the caller's agent type, run once per distinct type in a marked call's active
+# set. A test ties this set to the hooks under claude/.claude/hooks/ that read `agent_type` or `agent_id`.
 AGENT_KEYED_HOOK_SCRIPTS = (
     "deny-reviewer-tree-mutation.sh",
     "deny-plan-writer-off-plan-writes.sh",

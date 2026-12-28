@@ -1,11 +1,20 @@
-"""Synthetic review-marks stores that the runner and scorer test files share.
+"""Synthetic review-marks stores, stream events and launchable programs that the review-marks test files share, and
+the labelled-findings fixture's path and label meanings.
 
-Directory and file names are spelled out here rather than imported, so a renamed store path fails a test.
+Directory, file and mark names are spelled out here rather than imported, so a renamed store path or mark fails a test.
 """
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+
+LABELLED_FINDINGS_DIR = Path(__file__).resolve().parent / "fixtures" / "labelled-findings"
+LABELLED_FINDINGS_FILE_NAME = "records.json"
+# Neither label that expects "not" implies a follow-up.
+# "non-blocking FYI" is a point that is harmless to leave.
+# "should not be raised" is not a finding at all.
+MARK_EXPECTED_BY_LABEL = {"fix in this PR": "fix", "non-blocking FYI": "not", "should not be raised": "not"}
 
 PATCH_NEAR_AND_FAR = """\
 diff --git a/src/widget.py b/src/widget.py
@@ -21,6 +30,27 @@ index 111..222 100644
 +added_far
  context_far_after
 """
+
+
+def reply_events(text: str, *, tools: tuple[str, ...] = (), used_tool: str | None = None) -> list[dict]:
+    """The stream-json shapes the Agent SDK reference documents for `system`/`init`, assistant and `result`."""
+    content: list[dict[str, object]] = [{"type": "text", "text": text}]
+    if used_tool is not None:
+        content.append({"type": "tool_use", "name": used_tool, "input": {}})
+    return [
+        {"type": "system", "subtype": "init", "tools": list(tools), "mcp_servers": [], "model": "model-resolved"},
+        {"type": "assistant", "message": {"content": content}},
+        {"type": "result", "subtype": "success", "is_error": False, "result": text},
+    ]
+
+
+def hook_blocked_event(reason: str) -> dict:
+    return {"type": "system", "prompt_submit_outcome": {"kind": "blocked_by_hook", "reason": reason}}
+
+
+def write_program(path: Path, script: str) -> None:
+    path.write_text(f"#!{sys.executable} -I\n{script}")
+    path.chmod(0o755)
 
 
 def use_two_roots(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:

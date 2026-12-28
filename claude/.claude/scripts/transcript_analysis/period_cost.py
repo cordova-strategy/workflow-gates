@@ -38,6 +38,7 @@ from transcript_analysis import (
     review_rounds,
     scope,
     session_pricing,
+    session_scan,
 )
 
 _SECONDS_PER_DAY = 86400
@@ -833,9 +834,9 @@ def _fetch_pr_lists(repositories: Sequence[_Identity], *, deadline: float) -> di
             if _monotonic() >= deadline:
                 results[identity] = _PrListResult(unavailable_kind=_GH_KIND_TIME_BUDGET)
                 continue
-        # A failed list call is reported, not retried. GitHub asks for a wait of at least one minute before retrying
-        # a secondary rate limit that has no Retry-After header (GitHub docs, "Rate limits for the REST API"), which
-        # an account with more than a few repositories cannot afford inside _RUN_DEADLINE_S.
+        # GitHub asks for a wait of at least one minute before retrying a secondary rate limit that has no Retry-After
+        # header (GitHub docs, "Rate limits for the REST API"), which an account with more than a few repositories
+        # cannot afford inside _RUN_DEADLINE_S.
         payload, status = gh_cli._gh_pr_list(
             host, owner_repo, state="all", json_fields=_PR_LIST_JSON_FIELDS, label="pr list (all)",
             command_name="period-cost",
@@ -1773,11 +1774,11 @@ def _period_cost_report(
     all local work, git included, finishes before the first gh call."""
     scan_gaps: Counter[str] = Counter()
     tally = _ScanTally()
-    sessions = scope._iter_glob_scoped_sessions([projects_root], "*", True, scan_gaps=scan_gaps)
+    sessions = session_scan._iter_glob_scoped_sessions([projects_root], "*", True, scan_gaps=scan_gaps)
     totals = _period_stream_totals(
         _contained_sessions(sessions, projects_root, tally), since_ts=window.since_ts, until_epoch=window.until_epoch,
     )
-    if scan_gaps[scope._SCAN_GAP_ROOT]:
+    if scan_gaps[session_scan._SCAN_GAP_ROOT]:
         print(_ROOT_LISTING_FAILURE_MESSAGE, file=sys.stderr)
         sys.exit(1)
     resolution = _resolve_directories(_directories_to_resolve(totals), deadline=deadline)

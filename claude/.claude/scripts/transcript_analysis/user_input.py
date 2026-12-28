@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from transcript_analysis import branch_attribution, corpus, redaction, render, scope, struggle
+from transcript_analysis import branch_attribution, corpus, redaction, render, scope, session_scan, struggle
 
 
 def _is_fresh_user_prompt_for_narrative(rec: dict) -> bool:
@@ -159,7 +159,7 @@ def cmd_user_input(args: argparse.Namespace) -> None:
     earliest_ts: float | None = None
     latest_ts: float | None = None
 
-    for jsonl, records in scope.iter_root_sessions(scope.PROJECTS_DIR, projects_glob, False):
+    for jsonl, records in session_scan.iter_root_sessions(scope.PROJECTS_DIR, projects_glob, False):
         proj_label = redaction._derive_proj_label(jsonl)
         total_projects_seen.add(redaction._project_family(jsonl.parent.name))
 

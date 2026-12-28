@@ -384,7 +384,7 @@ above says.
 The test does not pin the files-scanned count for the worktree slugs, because
 the probe behind that count opens files without parsing them.
 Near-miss slugs, such as the main slug plus a suffix, are pinned by the
-matcher's own test table in `test_transcript_scope_worktree_admission.py`.
+matcher's own test table in `test_transcript_session_scan_admission.py`.
 
 Within that scope nothing further is withheld, with one exception. The
 permission in this section does not cover a per-day series, a `--since`

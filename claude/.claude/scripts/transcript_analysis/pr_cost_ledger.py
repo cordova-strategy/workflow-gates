@@ -36,9 +36,9 @@ _PR_COST_LEDGER_PRE_MODEL_COLUMNS: tuple[str, ...] = (
     "turn_count", "session_count",
     "opus_dollars", "opus_dollar_share_pct",
     "sum_context_at_turn", "mean_context_at_turn",
-    # gh-sourced PR size/rework.
+    # PR size, then commit and review counts. A new row leaves the counts empty or copies them.
     "additions", "deletions", "changed_files", "commit_count", "review_comment_count",
-    # Mechanical review-surface proxies -- configurable, with claude-config defaults.
+    # Review-surface proxies over the changed files, empty or copied as the counts above are.
     "distinct_top_level_dirs", "distinct_file_extensions",
     "tests_changed", "plan_file_added", "risk_surface_flag",
 )
@@ -124,18 +124,16 @@ _PR_COST_NULLABLE_COLUMNS = (
     "tests_changed", "plan_file_added", "risk_surface_flag",
 )
 
-# status is a fixed enum carrying no embedded gh diagnostic text. A ledger can
-# hold a degraded value, marking a row whose enrichment is incomplete.
-# --record writes only "ok".
+# status is a fixed enum carrying no embedded gh diagnostic text. --record writes
+# only "ok". An older row can hold a degraded value, marking that its
+# _PR_COST_NULLABLE_COLUMNS values were never fetched.
 _PR_COST_STATUS_OK = "ok"
 _PR_COST_STATUS_DEGRADED_RATE_LIMIT = "degraded_rate_limit"
 _PR_COST_STATUS_DEGRADED_NETWORK = "degraded_network"
 _PR_COST_STATUS_VALUES = (_PR_COST_STATUS_OK, _PR_COST_STATUS_DEGRADED_RATE_LIMIT, _PR_COST_STATUS_DEGRADED_NETWORK)
 
-# "high": direct headRefName match corroborated by plan-slug or SHA overlap. "medium": direct match, uncorroborated.
-# "low": the head name matched more than one merged PR, a cross-repository one included. The branch-reuse tie-break
-# (highest commit-SHA overlap, most recent mergedAt) resolves among the same-repository matches. An unresolved match
-# writes no row.
+# A new row is "medium" when one merged PR used its head name, and "low" when more than one did, a cross-repository
+# one included. "high" is only on older rows, whose headRefName match a plan-file slug or a commit SHA corroborated.
 _PR_COST_JOIN_CONFIDENCE_HIGH = "high"
 _PR_COST_JOIN_CONFIDENCE_MEDIUM = "medium"
 _PR_COST_JOIN_CONFIDENCE_LOW = "low"
