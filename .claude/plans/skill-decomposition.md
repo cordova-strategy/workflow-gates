@@ -1121,6 +1121,7 @@ Only text a file boundary breaks changes, plus two added sentences:
 188. The architect decides what dispatch 1b does about local test selection for a part change. [engineer-verified: "Ask the architect"] anchors: root
 189. `select-tests.py` takes its path-to-test rows from `_named_tests.py`, where a `.md` path selects a test only through an override or added-tests entry, and no entry matches a part. The selection record accepts that a skill body edit without an override entry selects no test, because CI runs the suite. [verified: `claude/.claude/scripts/select-tests.py:87`; `claude/.claude/scripts/_named_tests.py:20`, `:76-226`; `docs/design-decisions/local-test-selection-is-name-and-import-only.md:24`, `:29`] anchors: row188
 190. `claude/.claude/scripts/select-tests.py` and `claude/.claude/scripts/tests/test_select_tests.py` leave phase 2's Critical files, and phase 2 leaves local test selection unchanged. [engineer-verified: "Drop it (Recommended)"] anchors: row189
+191. `CONTRIBUTING.md` joins this plan's Critical files, in dispatch 1b. [engineer-verified: "Edit it and add to plan (Recommended)"] anchors: root
 
 ## Critical files
 
@@ -1186,6 +1187,7 @@ Only text a file boundary breaks changes, plus two added sentences:
   - The dispatch is handed the fixes as a numbered list, `agent-reviews/dispatch-1b-deferred-fixes.md`, which is untracked. PR #1808's review-findings tables hold each decision.
 - Added after approval (row 186): `code-file-size-exceptions.toml`, `CHANGELOG.md`, `docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md`, `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`, `.claude/rules/citation-grammar.md`, `.claude/rules/review-pipeline-dispatch.md`
   - In `test_cursor_adapter_gate_matrix_arms.py`, `LISTED_WRITES` allows the credit directory that `require-skill-part-read.sh` creates before it denies. The deny trigger's setup does not create that directory first, which would hide the write.
+- Added after approval (row 191): `CONTRIBUTING.md`, whose sentence on when to run `/skill-review` names a skill part beside `SKILL.md`
 
 **Phase 2**, one `code-writer` dispatch, because the move, the re-points and the tests share one section-to-part map.
 - `claude-skills/skills/code-review/SKILL.md`
