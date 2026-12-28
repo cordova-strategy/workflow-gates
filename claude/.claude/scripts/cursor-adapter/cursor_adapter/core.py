@@ -70,10 +70,10 @@ SETTINGS_PERMISSIONS_GATE_FILE_NAME = "gate-settings-permissions.sh"
 SANDBOX_GRANT_PREREQUISITE = ("adapter-gate", SETTINGS_PERMISSIONS_GATE_FILE_NAME)
 SANDBOX_KEPT_SENTENCE = "Its saved pre-install file and the record stay, so a later `uninstall` can finish."
 SANDBOX_GRANT_PENDING_LINE = (
-    "sandbox grant: pending. `install` writes no sandbox.json until the permissions gate (gate-settings-permissions.sh) is "
-    "delivered, so an agent Shell call under a sandboxed mode cannot write a marker."
+    "sandbox grant: pending. `install` writes no sandbox.json until the permissions gate "
+    f"({SETTINGS_PERMISSIONS_GATE_FILE_NAME}) is delivered, so an agent Shell call under a sandboxed mode cannot write a marker."
 )
-SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = "while its prerequisite (gate-settings-permissions.sh) is pending"
+SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = f"while its prerequisite ({SETTINGS_PERMISSIONS_GATE_FILE_NAME}) is pending"
 SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker"
 # The routed config dir's directories that agent-run scripts write. The routed config dir itself is never listed.
 # The writers that are identity consumers: marker.sh, pr-diff-against-base.sh, the review-pr scripts and review-ledger.sh.

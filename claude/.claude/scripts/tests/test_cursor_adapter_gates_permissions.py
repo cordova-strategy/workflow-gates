@@ -130,7 +130,6 @@ GAP_LIST_POINTER = 'docs/cursor-adapter.md § "Settings permissions"'
 def run_with_settings(
     tmp_path: Path, settings: object, command: object = "ls", env: dict | None = None
 ) -> subprocess.CompletedProcess:
-    """The gate's run on a Shell call under a home whose settings file holds `settings`, or none for `NO_FILE`."""
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     if settings is not NO_FILE:

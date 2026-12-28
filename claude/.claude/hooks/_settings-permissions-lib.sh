@@ -8,8 +8,8 @@
 #     settings `permissions`, each a tag (`D` for a deny entry, `A` for an ask entry) followed by the entry's interior. Prints
 #     `deny` when any fragment of the command matches a deny record, else `ask` when any fragment matches an ask record, else
 #     nothing. Returns non-zero when the quote strip or the fragment split fails.
-#     A fragment matches when the whole fragment, trimmed, matches the record's pattern with `*` as any run of characters and
-#     every other character as itself, letter case kept.
+#     A fragment matches when the whole fragment, trimmed or trimmed plus one space, matches the record's pattern with `*` as
+#     any run of characters and every other character as itself, letter case kept.
 
 settings_permissions_verdict() (
   # A subshell body, so the options and the IFS below end with the call. `pipefail` is what makes a failed first stage of
@@ -65,8 +65,10 @@ settings_permissions_verdict() (
       for pattern in "${matching_patterns[@]}"; do
         # The unquoted right-hand side is a glob pattern, the intended match on the escaped pattern. A `[[ =~ ]]` ERE is
         # set aside because it uses the host's regex library, which can differ between Linux and macOS.
+        # The fragment plus one space is also tried: the splitter's cut at `$(` or a backtick leaves `brew install` with no space
+        # for a `brew install *` entry, and a bare command is denied under a `<command> *` entry.
         # shellcheck disable=SC2053
-        if [[ "$fragment" == $pattern ]]; then
+        if [[ "$fragment" == $pattern || "$fragment " == $pattern ]]; then
           printf '%s\n' "$verdict"
           return 0
         fi

@@ -16,7 +16,8 @@
 #   - otherwise a fragment that matches an ask entry gets an `ask` envelope, which the shim turns into the ask-in-chat deny,
 #     so the engineer runs that command in a terminal.
 # Fails closed: a missing _lib.sh or a lib that serves no verdict denies with a recovery text, and every other fault denies
-# with one fixed text. The faults include an unparsable payload, a command that is absent or not a string, a failed verdict call,
+# with one fixed text, except a payload field that carries a U+001F byte, which `_lib_parse_tool_input_or_deny` denies with its
+# own text. The faults include an unparsable payload, a command that is absent or not a string, a failed verdict call,
 # and each settings-read cause that `docs/cursor-adapter.md` § "A permissions-deny fault on every Shell call" lists.
 # A `permissions`, `deny` or `ask` of JSON `null` or `false` reads as absent and allows.
 # Every text it prints is a constant that quotes no part of the payload.
@@ -39,11 +40,10 @@
 #     or is empty, passes.
 #   - A trailing redirect such as `2>&1` on the command of a deny or ask entry with no trailing `*` passes, because the
 #     splitter does not cut at `>`.
-#   - A bare `<command>` passes a `Bash(<command> *)` entry, which needs a space and an argument.
 #   - An entry whose pattern holds a quote or a backslash passes.
 #   - An entry whose pattern holds a splitting operator (`;`, `&&`, `||`, `|`, `$(` or a backtick) passes.
 #   - An entry whose pattern starts with `(` or ends in `)` passes.
-#   - An entry whose pattern starts or ends with whitespace passes.
+#   - An entry whose pattern starts with whitespace, or ends with whitespace other than one space, passes.
 #   - An entry whose pattern is empty or holds a newline passes.
 #   - A bare `Bash` entry never matches.
 #   - A legacy `Bash(<command>:*)` entry never matches.

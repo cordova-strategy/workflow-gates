@@ -62,6 +62,11 @@ GLOB_AND_BARE = records(deny(f"{WORD1} *"), deny(WORD2))
 
 DENIED_COMMANDS = {
     "glob-with-argument": f"{WORD1} x",
+    "glob-before-substitution": f"{WORD1} $(x)",
+    "glob-before-backtick": f"{WORD1} `x`",
+    # The matcher also tries the fragment plus one space, so a bare command word is denied under a `<command> *` entry.
+    "glob-bare-alone": WORD1,
+    "glob-bare-before-semicolon": f"{WORD1} ; ls",
     "bare-alone": WORD2,
     "bare-before-semicolon": f"{WORD2} ; ls",
     "bare-before-and": f"{WORD2} && ls",
@@ -104,7 +109,7 @@ ACCEPTED_GAPS = {
     "edge-parentheses-in-pattern": (records(deny(f"({WORD1} x)")), f"({WORD1} x)"),
     "nested-parentheses": (records(deny(f"{WORD1} *")), f"(({WORD1} x))"),
     "legacy-colon-star-entry": (records(deny(f"{WORD1}:*")), f"{WORD1} x"),
-    "pattern-ending-in-a-space": (records(deny(f"{WORD1} ")), f"{WORD1} "),
+    "pattern-ending-in-two-spaces": (records(deny(f"{WORD1}  ")), f"{WORD1}  "),
 }
 
 # Each class of pattern syntax in `[[ == ]]`, as (entry pattern, command the unescaped pattern would match). No entry holds a
@@ -128,14 +133,6 @@ class TestDenyMatching:
 
     @pytest.mark.parametrize(
         "command",
-        [WORD1, f"{WORD1} ; ls"],
-        ids=["bare-command-word", "bare-command-word-before-semicolon"],
-    )
-    def test_a_bare_command_word_allows_against_a_glob_entry_that_needs_an_argument(self, command: str) -> None:
-        assert verdict(command, records(deny(f"{WORD1} *"))) == ""
-
-    @pytest.mark.parametrize(
-        "command",
         [f"{WORD2} x", f"{WORD2}ry", f"{WORD1}s x", f"{WORD1.capitalize()} x", f"echo {WORD1} x", "", "   "],
         ids=[
             "bare-entry-with-argument",
@@ -154,6 +151,9 @@ class TestDenyMatching:
     def test_each_accepted_gap_passes(self, gap: str) -> None:
         record_list, command = ACCEPTED_GAPS[gap]
         assert verdict(command, record_list) == ""
+
+    def test_an_entry_ending_in_one_space_denies_its_bare_command(self) -> None:
+        assert verdict(WORD1, records(deny(f"{WORD1} "))) == "deny"
 
 
 class TestAskMatching:

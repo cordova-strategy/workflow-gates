@@ -13,8 +13,9 @@ from pathlib import Path
 from helpers import HOOKS_DIR
 
 from ._cursor_gates_helpers import ADAPTER_DIR, HOOKS_LIBRARY_FILES, run_gate_script
+from ._cursor_install_helpers import PERMISSIONS_GATE_PARITY_KEY
 
-PERMISSIONS_GATE = ADAPTER_DIR / "gate-settings-permissions.sh"
+PERMISSIONS_GATE = ADAPTER_DIR / PERMISSIONS_GATE_PARITY_KEY[1]
 PERMISSIONS_LABEL = "permissions-deny"
 PERMISSIONS_LIB_NAME = "_settings-permissions-lib.sh"
 
@@ -79,14 +80,12 @@ def copy_gate_beside_hooks(gate: Path, tmp_path: Path, extra_library_files: tupl
 
 
 def write_settings(home: Path, content: object) -> None:
-    """Writes `<home>/.claude/settings.json` from raw bytes, or as JSON from any other value."""
     settings = home / ".claude" / "settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
 
 
 def home_env(home: Path, base: dict | None = None) -> dict:
-    """An environment, from `base` or the process's own, whose `HOME` is `home`."""
     return {**(os.environ if base is None else base), "HOME": str(home)}
 
 
