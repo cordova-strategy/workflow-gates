@@ -47,6 +47,19 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
+  - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
+  - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.
+  - An answer that chooses nothing, or two that conflict, change nothing, and each finding on that mechanism is asked again. So is a finding whose chosen design would do one of these without saying so: contradict a confirmed row, cancel an `Ask:` quote, or add a Critical file to a plan marked `approved`.
+  - Do not rely on an instruction the engineer gives with no question asked. The agent text does not clearly say whether it affects the revision.
+  - A replacement or removal of a mechanism that a finding is grouped under also goes to the engineer. So do a reshape on a plan marked `approved`, and a change to a mechanism that another `open` rule covers, such as one that contradicts a confirmed row.
+  - Each finding on a mechanism that goes to the engineer gets its own question, stating its `blocking` mark and its own grounds.
+  - A finding on a Verification step's run of a file the plan deletes is not grouped. The accept, decline and open rules decide it on its own, before the round's other findings are grouped, so its fix can remove the step without a question.
+  - `/plan-it` Step 5 relays the `Mechanism` lines that change a mechanism.
+  - `/code-review` and `subagent-delegation` let `/plan-it` Step 5 finish asking and re-dispatching before the enforcement-invariant rule stops to ask about keeping the break.
+  - Limits remain: a plan can still change with no question and no relayed line, an approved replacement can drop contents its question never named, and a redesign can land against a "keep" answer the session did not send. `docs/design-decisions/plan-architect-revises-by-mechanism.md` § "Accepted residuals" lists them.
+  - The change is live on `git pull`. A running session loads each changed skill's new text on its next invocation of that skill, and may need a restart to read the new agent text.
+  - Rolling the change back means reverting all of it.
 - **A plan no longer orders comment or docstring content.** It may still order it to correct, reword or remove existing text, to carry the engineer's quoted words, or to satisfy an existing tool or test that parses or pins the string.
 - **The `pr-cost` ledger accepts an empty cell in seven columns, meaning the value was not collected.** The columns are `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag`. This change makes no command write an empty cell.
   - **Migration:** update every machine before a pooled `routing-study` run, because run files written with and without this change refuse each other.
