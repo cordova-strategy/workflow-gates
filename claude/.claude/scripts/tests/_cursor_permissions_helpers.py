@@ -67,8 +67,6 @@ FIXTURE_NEAR_MISS = f"{WORD_GLOB_DENIED}s x"
 
 
 def copy_gate_beside_hooks(gate: Path, tmp_path: Path, extra_library_files: tuple[str, ...] = ()) -> tuple[Path, Path]:
-    """Copies `gate` to `<tmp_path>/scripts/cursor-adapter/` beside `<tmp_path>/hooks/`, which holds a copy of each hooks
-    library file the gates need and of each of `extra_library_files`. Returns the gate copy and the hooks copy."""
     gate_copy = tmp_path / "scripts" / "cursor-adapter" / gate.name
     hooks_copy = tmp_path / "hooks"
     gate_copy.parent.mkdir(parents=True)
@@ -90,7 +88,6 @@ def home_env(home: Path, base: dict | None = None) -> dict:
 
 
 def run_under_fixture_home(script: Path, payload: object, env: dict | None = None) -> subprocess.CompletedProcess:
-    """Runs `script` under a home whose settings file holds the fixture `permissions`, with `env` as the base environment."""
     with tempfile.TemporaryDirectory() as home:
         write_settings(Path(home), {"permissions": FIXTURE_PERMISSIONS})
         return run_gate_script(script, payload, home_env(Path(home), env))

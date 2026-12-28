@@ -18,8 +18,7 @@ WORD1 = "frobnicate"
 WORD2 = "widget"
 ASK_COMMAND = "tune dial"
 
-# Sets `-u` as the gate does and no `pipefail`, so a function that relies on its caller's `pipefail` goes red. The function's
-# status and stderr come back on the result, and a case that reads them asserts both.
+# Sets `-u` as the gate does and no `pipefail`, so a function that relies on its caller's `pipefail` goes red.
 CALL_SCRIPT = 'set -u; . "$1"; . "$2"; settings_permissions_verdict "$3" "$4"'
 # After the call, the raw entry used unescaped as a `[[ == ]]` pattern with `extglob` on, matched against the near miss.
 RAW_PATTERN_MARKER = "raw-pattern-matches-near-miss"
@@ -52,7 +51,6 @@ def call(
 
 
 def verdict(command: str, record_list: str, **keywords) -> str:
-    """The function's verdict, after asserting that it returned 0 and wrote nothing to stderr."""
     result = call(CALL_SCRIPT, command, record_list, **keywords)
     assert (result.returncode, result.stderr) == (0, ""), repr(result)
     return result.stdout.strip()
@@ -91,6 +89,10 @@ ACCEPTED_GAPS = {
     "tab-between-words": (records(deny(f"{WORD1} now *")), f"{WORD1}\tnow x"),
     "two-spaces-between-words": (records(deny(f"{WORD1} now *")), f"{WORD1}  now x"),
     "lone-ampersand": (records(deny(f"{WORD1} *")), f"ls & {WORD1} x"),
+    "pipe-ampersand": (records(deny(f"{WORD1} *")), f"ls |& {WORD1} x"),
+    "process-substitution": (records(deny(f"{WORD1} *")), f"cat <({WORD1} x) y"),
+    "ask-command-with-trailing-ampersand": (records(ask(ASK_COMMAND)), f"{ASK_COMMAND} &"),
+    "ask-command-with-text-after-substitution": (records(ask(ASK_COMMAND)), f": $({ASK_COMMAND}) x"),
     "if-keyword": (records(deny(f"{WORD1} *")), f"if {WORD1} x"),
     "while-keyword": (records(deny(f"{WORD1} *")), f"while {WORD1} x"),
     "negation": (records(deny(f"{WORD1} *")), f"! {WORD1} x"),
@@ -218,8 +220,8 @@ class TestGlobbing:
     def test_the_call_never_expands_a_record_or_a_fragment_as_a_glob(
         self, tmp_path: Path, directory: str, command: str, expected: str
     ) -> None:
-        # With globbing on, the record `D<word1> *` would become the file `D<word1> q`, and the fragment `<word2>*` the file
-        # `<word2>`. The empty directory is each case's control.
+        # With globbing on, the record `D{WORD1} *` would become the file `D{WORD1} q`, and the fragment `{WORD2}*` the file
+        # `{WORD2}`. The empty directory is each case's control.
         working_directory = tmp_path / directory
         working_directory.mkdir()
         if directory == "holding-files":

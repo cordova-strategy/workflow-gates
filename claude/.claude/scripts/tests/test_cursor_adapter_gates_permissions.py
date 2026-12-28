@@ -143,7 +143,6 @@ def envelope(result: subprocess.CompletedProcess) -> dict:
 
 
 def verdict_of(result: subprocess.CompletedProcess) -> str:
-    """`allow` for exit 0 with no output, else the envelope's decision, `deny` or `ask`."""
     if (result.returncode, result.stdout) == PRE_CALL_ALLOW:
         return "allow"
     return envelope(result)["permissionDecision"]
@@ -172,7 +171,6 @@ def link_shipped_settings(home: Path) -> None:
 
 
 def copy_gate_beside(tmp_path: Path, lib_text: str | None) -> Path:
-    """A copy of the gate whose `../../hooks` holds `_lib.sh` and `_config.sh`, and the lib `lib_text` when it is not None."""
     gate_copy, hooks_copy = copy_gate_beside_hooks(PERMISSIONS_GATE, tmp_path)
     if lib_text is not None:
         (hooks_copy / PERMISSIONS_LIB_NAME).write_text(lib_text)
@@ -268,14 +266,14 @@ class TestLibrary:
 class TestRecordFraming:
     @pytest.mark.parametrize("command", [WORD_GLOB_DENIED, WORD_BARE_DENIED])
     def test_a_deny_entry_holding_a_newline_adds_no_record_for_either_half(self, tmp_path: Path, command: str) -> None:
-        # An unskipped record would split into a deny `<word1>` and an ask `<word2>`.
+        # An unskipped record would split into a deny `WORD_GLOB_DENIED` and an ask `WORD_BARE_DENIED`.
         entry = f"Bash({WORD_GLOB_DENIED}\nA{WORD_BARE_DENIED})"
 
         assert verdict_of(run_with_settings(tmp_path, {"permissions": {"deny": [entry]}}, command)) == "allow"
 
     @pytest.mark.parametrize("command", [WORD_GLOB_DENIED, WORD_BARE_DENIED])
     def test_an_ask_entry_holding_a_newline_adds_no_record_for_either_half(self, tmp_path: Path, command: str) -> None:
-        # An unskipped record would split into an ask `<word2>` and a deny `<word1>`.
+        # An unskipped record would split into an ask `WORD_BARE_DENIED` and a deny `WORD_GLOB_DENIED`.
         entry = f"Bash({WORD_BARE_DENIED}\nD{WORD_GLOB_DENIED})"
 
         assert verdict_of(run_with_settings(tmp_path, {"permissions": {"ask": [entry]}}, command)) == "allow"
@@ -304,8 +302,8 @@ class TestSkippedEntries:
     def test_entries_outside_the_bash_form_and_an_allow_list_add_no_record_and_the_fixture_entries_still_apply(
         self, tmp_path: Path
     ) -> None:
-        # `Bash(<word3> **` has no closing parenthesis, so an extractor that trims a trailing `)` only where present, or none,
-        # would keep it as a pattern that `<word3> x` matches.
+        # `Bash(WORD_UNLISTED **` has no closing parenthesis, so an extractor that trims a trailing `)` only where present, or
+        # none, would keep it as a pattern that `WORD_UNLISTED x` matches.
         settings = {
             "permissions": {
                 "deny": [*FIXTURE_PERMISSIONS["deny"], f"Read({WORD_UNLISTED} *)", f"Bash({WORD_UNLISTED} **"],
@@ -618,7 +616,6 @@ class TestCarriers:
 
 class TestThroughTheShim:
     def _call(self, tmp_path: Path, command: str) -> tuple[dict, dict]:
-        """The shim's output for a preToolUse Shell call, and its log line."""
         env = gates_env(tmp_path)
         write_settings(env.home, FIXTURE_SETTINGS)
         args = hook_args("PreToolUse", mode="gate", script=PERMISSIONS_GATE, label=PERMISSIONS_LABEL, fail_closed=True)

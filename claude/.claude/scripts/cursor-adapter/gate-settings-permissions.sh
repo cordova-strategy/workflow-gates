@@ -24,8 +24,15 @@
 # Untrusted input: the command is a payload value that fetched or repository content can steer.
 #
 # Known gaps (what this model does NOT close), each accepted:
+#   - A command passes whenever its fragment holds text that the entry's pattern does not cover, before the entry's first word
+#     or after its last, because the splitter cuts only at `;`, `&&`, `||`, `|`, `$(`, a backtick and a newline,
+#     and a fragment matches only as a whole; the items below include examples of that class and other accepted gaps, not a
+#     full list.
 #   - A command after a lone `&`, `{`, `then`, `do` or `else` passes, because the splitter leaves it joined and a fragment
 #     matches only as a whole.
+#   - A command after `|&` passes, because the splitter cuts at the `|` and the next fragment starts with `&`.
+#   - The first command inside a process substitution, such as `sudo x` in `cat <(sudo x)` or `tee >(sudo x)`, passes,
+#     because the splitter does not cut at `<(` or `>(`.
 #   - A keyword-led fragment such as `if sudo x`, `while sudo x` or `! sudo x` passes, because a fragment matches only as a whole.
 #   - A command inside nested parentheses passes, because the splitter trims one leading `(` and one trailing `)` per fragment.
 #   - A tab or a run of spaces between words passes where the entry has one space.
@@ -40,6 +47,8 @@
 #     or is empty, passes.
 #   - A trailing redirect such as `2>&1` on the command of a deny or ask entry with no trailing `*` passes, because the
 #     splitter does not cut at `>`.
+#   - A trailing lone `&` on the command of a deny or ask entry with no trailing `*` passes, because the fragment keeps the `&`.
+#   - Text after the `)` of a command substitution, as in `: $(<command>) x`, passes, because the fragment keeps that text.
 #   - An entry whose pattern holds a quote or a backslash passes.
 #   - An entry whose pattern holds a splitting operator (`;`, `&&`, `||`, `|`, `$(` or a backtick) passes.
 #   - An entry whose pattern starts with `(` or ends in `)` passes.
