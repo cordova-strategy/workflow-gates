@@ -552,8 +552,8 @@ def _print_pr_cost_uncaptured(
 ) -> None:
     """Read mode's gap listing: merged PRs with local corpus activity not
     yet captured in the ledger. Restricted to exactly one joinable direct
-    headRefName match: a branch with none is a separate manual audit's
-    territory, and --record gives a name that several share to its newest PR.
+    headRefName match. A branch with none is a separate manual audit's
+    territory. --record gives a shared name's row to its newest PR.
     Deliberately makes no gh call of its own beyond the lookup that produced
     `merged_prs`, so read mode stays cheap enough to run often, closing the
     capture-trigger gap without needing a hook.
@@ -1007,8 +1007,8 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 continue
 
             resolved_pr, join_confidence = _resolve_branch_pr(matches)
-            # Only joinable PRs make a name shared here: a fork's author picks its head name, so a fork PR must not
-            # change this run's exit code.
+            # A fork PR must not change this run's exit code,
+            # because its author picks its head name.
             head_name_is_shared = len(joinable_matches) > 1
             if head_name_is_shared and not _pr_cost_asof_window_ok(resolved_pr["mergedAt"], window_days, now):
                 print(

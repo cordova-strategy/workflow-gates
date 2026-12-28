@@ -43,6 +43,7 @@ from helpers import (
     write_skill_review_marker,
 )
 
+from ._lib_sh_helpers import _build_conflicted_merge_via_origin, _merge_tree_base
 from .conftest import _seed_session
 
 _PLUGINS_DIR = HOOKS_DIR.parent.parent.parent / "plugins"
@@ -1890,41 +1891,6 @@ class TestCommitShapeMatcherClosureDefinitionEquality:
             "_LIB_GIT_GLOBAL_VALUE_FLAGS differs between the plugin's and the stowed _lib.sh: "
             f"plugin={plugin_result.stdout!r} stowed={stowed_result.stdout!r}"
         )
-
-
-def _build_conflicted_merge_via_origin(tmp_path):
-    """Local copy of test_marker_script.py's fixture of the same name (DAMP
-    test code): a conflicted merge whose MERGE_HEAD is trusted via the
-    origin/<default> anchor, resolved and staged."""
-    bare, clone = bare_remote_with_default_branch(tmp_path)
-    (clone / "f").write_text("ours-edit\n")
-    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
-    subprocess.run(["git", "commit", "-qm", "ours edits f"], cwd=clone, check=True)
-    push_conflicting_edit_to_origin(tmp_path, bare, "f", "origin-edit\n")
-    subprocess.run(["git", "fetch", "-q", "origin"], cwd=clone, check=True)
-    result = subprocess.run(
-        ["git", "merge", "-q", "origin/main"], cwd=clone, capture_output=True, text=True
-    )
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert (absolute_git_dir(clone) / "MERGE_HEAD").exists()
-    (clone / "f").write_text("resolved\n")
-    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
-    return clone
-
-
-def _merge_tree_base(repo):
-    """Local copy of test_marker_script.py's helper of the same name:
-    independently computes the reference tree _lib_gate_diff_base's merge
-    row computes. The literal MERGE_HEAD OID (not the ref name) is passed --
-    git embeds a merge-tree argument's own textual form into the conflict
-    marker label, so the ref name would compute a byte-different tree than
-    production's `merge-tree --write-tree HEAD "$state_oid"`."""
-    merge_head_oid = (absolute_git_dir(repo) / "MERGE_HEAD").read_text().strip()
-    out = subprocess.run(
-        ["git", "merge-tree", "--write-tree", "HEAD", merge_head_oid],
-        cwd=repo, capture_output=True, text=True, check=False,
-    ).stdout
-    return out.strip().splitlines()[0]
 
 
 def _run_lib_fn(lib_path, function_name, *args, env=None):

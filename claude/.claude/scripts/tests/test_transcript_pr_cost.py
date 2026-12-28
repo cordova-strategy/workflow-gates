@@ -475,8 +475,8 @@ class TestPrCostBranchRedactionJoinIntegrity:
     _HEXISH_BRANCH = "a1b2c3d4e5f6" + "78900987654321fedcba"
 
     def test_hex_shaped_branch_name_still_joins_on_raw_value(self):
-        """Join logic (_direct_headref_matches/_resolve_branch_pr) operates
-        on the raw branch value -- it is never pre-scrubbed before the join
+        """The branch-match step (_direct_headref_matches) compares the raw
+        branch value -- it is never pre-scrubbed before that comparison
         runs."""
         merged_prs = [{
             "number": 9, "headRefName": self._HEXISH_BRANCH, "mergedAt": "2026-01-01T00:00:00Z",

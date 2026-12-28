@@ -26,6 +26,7 @@ from helpers import (
 from ._lib_sh_helpers import (
     _LIB_SH,
     _assert_valid_tree_oid,
+    _build_conflicted_merge_via_origin,
     _forge_state_marker,
     _gate_diff_base,
     _staged_diff_hash,
@@ -265,17 +266,7 @@ class TestGateDiffBaseTrustedAnchor:
     present, _lib_gate_diff_base exits 0 and prints a tree OID."""
 
     def test_merge_trusted_via_origin_default_branch(self, tmp_path: Path) -> None:
-        bare, clone = bare_remote_with_default_branch(tmp_path)
-        (clone / "f").write_text("ours-edit\n")
-        _run_git(clone, "add", "f")
-        _run_git(clone, "commit", "-qm", "ours edits f")
-        push_conflicting_edit_to_origin(tmp_path, bare, "f", "origin-edit\n")
-        _run_git(clone, "fetch", "-q", "origin")
-        result = subprocess.run(
-            ["git", "merge", "-q", "origin/main"], cwd=clone, capture_output=True, text=True
-        )
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert (clone / ".git" / "MERGE_HEAD").exists()
+        clone = _build_conflicted_merge_via_origin(tmp_path)
 
         base_result = _gate_diff_base(clone)
         assert base_result.returncode == 0
