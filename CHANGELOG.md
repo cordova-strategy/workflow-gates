@@ -47,6 +47,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **A plan no longer orders comment or docstring content.** It may still order it to correct, reword or remove existing text, to carry the engineer's quoted words, or to satisfy an existing tool or test that parses or pins the string.
 - **The `pr-cost` ledger accepts an empty cell in seven columns, meaning the value was not collected.** The columns are `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag`. This change makes no command write an empty cell.
   - **Migration:** update every machine before a pooled `routing-study` run, because run files written with and without this change refuse each other.
 - **`pr-cost --record` no longer calls `gh pr view`, so a new row leaves `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag` empty.** A re-record copies them from the PR's latest row when that row is `ok`, and otherwise leaves them empty.
