@@ -26,8 +26,8 @@ Columns, in ledger order (`_PR_COST_LEDGER_COLUMNS` in `claude/.claude/scripts/t
 | `sum_context_at_turn`, `mean_context_at_turn` | The additive sum and its derived mean — kept alongside each other so a cross-PR rollup can be computed as a true average, not an average of per-row averages. |
 | `additions`, `deletions`, `changed_files` | From the PR lookup's size fields (see "`--record`'s capture"). |
 | `commit_count`, `review_comment_count` | Pre-squash commit count and, despite the column's name, the number of reviews on the PR. Not collected (see below the table). |
-| `distinct_top_level_dirs`, `distinct_file_extensions` | Mechanical review-surface proxies over the PR's changed-file list. Not collected. |
-| `tests_changed` | Whether any changed file matched the built-in test-file heuristic (ecosystem-generic: a `tests/` path segment, a `test_`/`_test.py` Python name, or a `.test.`/`.spec.` JS/TS suffix). Not collected. |
+| `distinct_top_level_dirs`, `distinct_file_extensions` | Mechanical review-surface proxies over the PR's changed-file list. A repo-root file counted as its own top-level directory. All extensionless files counted as one extension. Not collected. |
+| `tests_changed` | Whether any changed file matched the built-in test-file heuristic (ecosystem-generic: a `tests/` or `test/` path segment (`(^\|/)tests?/`), a `test_`/`_test.py` Python name, or a `.test.`/`.spec.` JS/TS suffix). Not collected. |
 | `plan_file_added` | Whether any changed file matched the collecting run's plan-file glob (default `.claude/plans/*.md`, claude-config-specific). Not collected. |
 | `risk_surface_flag` | Whether any changed file matched one of the collecting run's risk-surface globs (defaults `claude/.claude/hooks/**`, `claude/.claude/settings*.json`, `.github/workflows/**`, `install*.sh`, `claude/.claude/rules/**`, claude-config-specific). Not collected. |
 | `model_breakdown` | The per-model split behind the per-class columns, as one canonical-JSON cell: `{model: {variant: {class: {"tokens": int, "usd_micros": int}}}}`. An empty cell means not recorded, and `{}` means recorded with no priced turns. The rules are in "The `model_breakdown` cell" below. |
@@ -348,13 +348,11 @@ A run that reaches a row write for a branch with local transcript activity, a re
 When the newest PR merged too recently (see "The as-of window"), no row is written for the name, whether or not an older PR on it has one, and stderr prints a `WARNING`.
 
 - A single-account `--record --pr N` run exits 1 there.
-- Any other run finishes its other branches and accounts and exits 1. It first prints a closing line, after the `--all-accounts` summary and before the count line.
-
-Only same-repository PRs make a name shared for this warning.
+- Any other run finishes its other branches and accounts and exits 1.
 
 Limits of the newest-PR pick:
 - The newest PR on a reused name can be the wrong owner of the spend.
-- A shared name whose newest PR is always too recent gets no row until merges on it pause, and every `--record` run without `--pr` that reaches it exits 1.
+- A shared name whose newest PR is always too recent gets no row until merges on it pause.
 
 **Which branch names reach GitHub.** Read mode and `--record` without `--pr` send the branch names recorded in the transcripts in the run's scope to the `origin` host, those of branches never pushed or since deleted included. Under `--record`, names are sent only for opted-in accounts.
 - The repo scope matches directory names, not repository identity, so it can send another project's names. The "Read as this repository's" list under "Capture scope, rounds absence and earliest activity" names directories that match this way.
@@ -395,9 +393,10 @@ A row the exception skips, or refuses because a cell of the new row failed, need
 - An unforced `--record --pr N` run repeating the row's original scope, `--projects '*'` for a legacy row recorded by a bare run, when that scope still reproduces the row's scalars. The exception then appends a `glob` row. Without `--pr N`, the same run appends a `glob` row for every uncaptured joinable PR the glob reads, and for every other row that meets the exception. That run also sends GitHub the branch names of every project the glob matches (see "`--record`'s capture").
 - `--force --pr N`, within the `cleanupPeriodDays` caveat above. With the same flags, as the already-captured line advises, it appends a `glob` row. A bare `--force --pr N` appends a `repo` row, and the guard passes it even when the row holds fewer rounds.
 
-A skip also persists for a row below every comparable rule when the branch gained turns under "Detached-`HEAD` attribution" (in [`docs/transcript-analysis.md`](transcript-analysis.md)), because this run no longer reproduces the row's totals. `--record --force --pr N` re-records such a row, on two conditions:
+A skip also persists for a row below every comparable rule when the branch gained turns under "Detached-`HEAD` attribution" (in [`docs/transcript-analysis.md`](transcript-analysis.md)), because this run no longer reproduces the row's totals. `--record --force --pr N` re-records such a row, on three conditions:
 - Its flags reproduce the row's original scope, as the first paragraph of this section gives them.
 - It runs within the `cleanupPeriodDays` caveat above.
+- N is the newest merged same-repository PR on its head name.
 
 The guard runs no count check on it, because its rule is not comparable with the current one, so a run with a narrower scope can replace the row without a notice.
 
@@ -494,7 +493,7 @@ An `unpriced_tokens` of 0 means every one of the earlier row's turns was priced 
 
 The comparison that never depends on the rate table is the token total: the sum of the per-class token columns plus `unpriced_tokens`. A row whose `unpriced_tokens` includes Fable-attributable tokens still fits this sum correctly, since those tokens land only in the scalar `unpriced_tokens` field, never split into the per-class columns.
 
-A pooled total may sum dollars as recorded across differing `rate_stamp` values, carrying a label that states whether every contributing row meets the comparability rule above. The rule extends from a pair to a pool of any size by comparing every row against a single fixed reference, the most recent pricing state among them, rather than against each other pairwise. A dollar comparison across eras, groups, or any other split is made only when every row on every side of that split meets that rule. Which rows a total includes also depends on `join_confidence` (see "Totals over `low` rows" under "Join confidence"). Across the attribution cutover, the rule is necessary but not sufficient; see "Comparing dollars across the cutover" below.
+A pooled total may sum dollars as recorded across differing `rate_stamp` values, carrying a label that states whether every contributing row meets the comparability rule above. The rule extends from a pair to a pool of any size by comparing every row against a single fixed reference, the most recent pricing state among them, rather than against each other pairwise. A dollar comparison across eras, groups, or any other split is made only when every row on every side of that split meets that rule. Across the attribution cutover, the rule is necessary but not sufficient; see "Comparing dollars across the cutover" below. Which rows a total includes also depends on `join_confidence` (see "Totals over `low` rows" under "Join confidence").
 
 ### Comparing rows recorded with `--this-repo`
 
@@ -658,7 +657,13 @@ A PR merged on the same day a cost-affecting change deployed needs manual resolu
 
 **`corpus_override=1` flags a root set built without this workstation's real declared-roots file.** It's set by `_config_dir.py`'s `declared_roots_file_is_overridden()` — see that function's own docstring for exactly which env vars and conditions trigger it. This includes both a synthetic test fixture and a genuine real single-account run with no cross-account declaration (`CLAUDE_CONFIG_DIR` set, `~/.claude/transcript-config-dirs` absent) — treat both as unverified provenance, not necessarily fabricated data. See `docs/transcript-analysis.md`'s "Testing against a synthetic corpus" section for the recipe and why it's the safe way to smoke-test this or any other subcommand. Unlike the real-export sign-off exception (see the aggregate exception above), an export carrying `corpus_override=1` must never be published in any form, even in that same aggregate shape — its provenance is unverified, so no aggregate derived from it can honestly represent confirmed real spend.
 
-**Filter the commit, review and file columns by value as well as by `status`.** An `ok` row can lack `commit_count`, `review_comment_count` and the five proxy columns (see "Schema"), and a `status != "ok"` row carries zeros in them. So a statistic over these columns leaves out empty cells and degraded rows, and says how many PRs it left out and that the values it keeps can be wrong (see "Row status"). The rows that hold values are not a random sample of PRs, because holding them depends on when the PR was first recorded. `additions`, `deletions` and `changed_files` come from the PR lookup and need no such filter. Under this export's grain, however, a key whose *latest* capture is degraded contributes no row at all to such a statistic, not merely an excluded one. An earlier complete capture, if one exists, is recoverable only from the source account's own ledger. The export's collapse step always takes the latest capture by `captured_at` and never prefers an older `ok` row, since inverting an operator's own explicit correction would be worse.
+**Filter the commit, review and file columns by value as well as by `status`.** A statistic over these columns:
+
+- leaves out empty cells and degraded rows;
+- says how many PRs it left out;
+- says that the values it keeps can be wrong (see "Row status").
+
+The filter is needed because an `ok` row can lack `commit_count`, `review_comment_count` and the five proxy columns (see "Schema"), and a `status != "ok"` row carries zeros in them. The rows that hold values are not a random sample of PRs, because holding them depends on when the PR was first recorded. `additions`, `deletions` and `changed_files` come from the PR lookup and need no such filter. Under this export's grain, however, a key whose *latest* capture is degraded contributes no row at all to such a statistic, not merely an excluded one. An earlier complete capture, if one exists, is recoverable only from the source account's own ledger. The export's collapse step always takes the latest capture by `captured_at` and never prefers an older `ok` row, since inverting an operator's own explicit correction would be worse.
 
 **The legacy-header `host` backfill carries through unchanged.** A ledger row parsed under the pre-host-column header (see "Schema" above) has its `host` backfilled to `github.com` before this export ever sees it — a validated historical fact (every such row predates GHE support), not a guess, so it tokenizes identically to a row that recorded `github.com` explicitly rather than reading as lower-confidence. The provenance line's `legacy_header_accounts` counts pre-host-header ledgers only; a ledger under the pre-`model_breakdown` header does not count.
 
