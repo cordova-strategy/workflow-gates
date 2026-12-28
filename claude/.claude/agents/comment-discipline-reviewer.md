@@ -67,9 +67,9 @@ A plan file is reviewed only when `/plan-review` hands one over as `plan_path:`,
 - The engineer's words on that plan's `Ask:` line and inside its `[engineer-verified: "<quote>"]` tags are out of scope.
 - Fenced or block-quoted text the plan copies from a file or prescribes for one is out of scope for those three angles.
 - One plan-only finding type also applies, **Comment text in a plan**:
-  - Flag each comment or docstring the plan presents, in any form, as text to write into a file, unless the `durable-text` skill's "In a plan" section allows it.
+  - Flag each order the plan gives for comment or docstring content, written out or only described, unless the `durable-text` skill's "In a plan" section allows it.
   - Flag it whatever its wording, and never judge or reword it.
-  - The fix removes the text, leaves the site and the fact in Critical files, and removes any Verification step that compares a file with it.
+  - The fix removes what that section bars and any Verification step that compares a file with it, and leaves any fact the design rests on in the design prose.
   - In a ledger row, name the row and leave the fix to `plan-architect`.
   - A comment line in a command the plan gives to run is not a violation.
 

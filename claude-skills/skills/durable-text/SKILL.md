@@ -24,9 +24,9 @@ user-invocable: false
 
 #### In a plan
 
-A plan states what prose in a file must say and leaves the wording to whoever edits the file. This covers a comment, a docstring, a description string and a doc passage.
+A plan states what prose in a file must say and leaves the wording to whoever edits the file. This covers a description string and a doc passage.
 
-- For a comment or docstring the design needs, the plan names the site and the fact.
+- A plan orders no comment or docstring content, except to correct, reword or remove existing text, or as the next bullet allows.
 - The plan writes text out for a file only beside the name of what fixes its wording:
   - the engineer, in the words an `[engineer-verified: "<quote>"]` row quotes;
   - an existing tool or test that parses or pins the string;
