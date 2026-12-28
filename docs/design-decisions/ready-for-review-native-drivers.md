@@ -6,7 +6,7 @@
 
 ## What each native option offers
 
-Cursor's documentation now calls the product Grok Build and serves it from docs.grok.com, where `https://cursor.com/docs/hooks` redirects. This record keeps the name Cursor for the desktop app and the `cursor-agent` CLI, which the adapter targets.
+Cursor's documentation now calls the product Grok Build. The documentation is served from docs.grok.com, where `https://cursor.com/docs/hooks` redirects. This record keeps the name Cursor for the desktop app and the `cursor-agent` CLI, which the adapter targets.
 
 | | Claude Code mod | Cursor Agent SDK | Cursor hooks |
 |---|---|---|---|
@@ -54,9 +54,9 @@ Nothing from the Cursor Agent SDK was run. It needs a package install and an API
 
 ## What follows
 
-- The PR series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md) goes on unchanged. The write check, under which `marker.sh write ready-for-review` refuses unless the run is at `record`, requires an in-Cursor run of the script first.
+- The PR series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md) goes on unchanged. The planned write check, under which `marker.sh write ready-for-review` refuses unless the run is at `record`, requires an in-Cursor run of the script first.
 - A driver that starts the next step unprompted stays possible later: a mod for Claude Code and a `stop` hook for the Cursor desktop app, both calling the script. Each is a second thing to maintain, so it needs a problem that advising plus the write check leaves open.
-- The new Grok Build CLI, which Cursor's documentation offers as an update from `cursor-agent` ([what's new](https://docs.grok.com/build/whats-new)), lets only `PreToolUse` and `UserPromptSubmit` block and ignores the output of other events ([hooks](https://docs.grok.com/build/features/hooks)). A `stop` follow-up would therefore not drive a run there. The adapter's behavior under that new CLI has not been checked.
+- Cursor's documentation offers the new Grok Build CLI as an update from `cursor-agent` ([what's new](https://docs.grok.com/build/whats-new)). The new CLI lets only `PreToolUse` and `UserPromptSubmit` block and ignores the output of other events ([hooks](https://docs.grok.com/build/features/hooks)). A `stop` follow-up would therefore not drive a run there. The adapter's behavior under that new CLI has not been checked.
 
 ## Reopen when
 
