@@ -111,7 +111,7 @@ verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestDenyInvisibleCommitContent`: chained mutation (`test_semicolon_chained_add_then_commit_denied`), multi-commit (`test_mutation_between_two_commits_denied`), continue forms (`test_mixed_commit_and_continue_fragments_denied`) and missing tools (`test_grep_absent_from_path_denied`)"
 
 ["claude/.claude/hooks/tests/test_deny_pii_in_commits.py"]
-ceiling = 1863
+ceiling = 1861
 verdict = "split pending"
 seam = "One test class, so the seam is test-method families inside `TestDenyPiiInCommits`: card detection (`test_luhn_valid_13_digit_card_denied`), git failure handling (`test_staged_diff_git_timeout_denied`), commit-message forms (`test_F_pseudo_file_rejected`) and user patterns (`test_user_pattern_no_match_allowed`)"
 

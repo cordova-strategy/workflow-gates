@@ -305,9 +305,7 @@ class TestDenyPiiInCommits:
 
     @pytest.mark.parametrize("scan_worktree_content", [False, True], ids=["staged-diff", "head-diff"])
     def test_credential_denied_under_inherited_literal_pathspecs(self, isolated_home, git_repo, scan_worktree_content):
-        """An inherited `GIT_LITERAL_PATHSPECS` must not empty the scanned diff
-        at either diff site. The worktree case keeps the credential unstaged, so
-        only the `git diff HEAD` scan can catch it."""
+        """The worktree case keeps the credential unstaged, so only the `git diff HEAD` scan can catch it."""
         if scan_worktree_content:
             _modify_unstaged(git_repo, "file.txt", f"first\nsecond\ntoken {GHP_TOKEN}\n")
             commit_command = "git commit -a -m wip"

@@ -69,6 +69,10 @@ def _published_merge(tmp_path: Path, brought_in_line: str) -> Path:
     repo = build_conflicted_merge_with_clean_addition(
         tmp_path, conflict_file="f", clean_file="brought-in.txt", clean_content=brought_in_line
     )
+    later_origin_tip = _run_git(
+        repo, "commit-tree", "MERGE_HEAD^{tree}", "-p", "MERGE_HEAD", "-m", "published after the merge began"
+    ).strip()
+    _run_git(repo, "update-ref", "refs/remotes/origin/main", later_origin_tip)
     write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
     return repo
 

@@ -98,7 +98,7 @@
 #
 # Known gaps (documented, not closed):
 #  - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
-#  - Text staged mid-merge over a file that is binary in git's merge result is not scanned.
+#  - Text staged mid-merge over a file that is binary in git's merge result is not scanned when the scan reads against that result.
 #  - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #    path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
 #  - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s
