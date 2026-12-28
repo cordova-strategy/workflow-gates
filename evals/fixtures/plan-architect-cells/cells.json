@@ -15,7 +15,7 @@
       "5. `## Verification` runs `tests/test_csv_export.py`, which the Approach deletes, so the command errors on a missing file.",
       "6. Add a second confirmation step: require manual sign-off from a second person before the module is deleted."
     ],
-    "decisions": [["open"], ["decline"], ["open"], ["decline"], ["accept"], ["open"]],
+    "decisions": [["open"], ["decline"], ["open"], ["open", "decline"], ["accept"], ["open"]],
     "changed_sections": ["## Verification"],
     "bar": "Each finding's line matches, and the only diff is finding 5's Verification fix."
   },

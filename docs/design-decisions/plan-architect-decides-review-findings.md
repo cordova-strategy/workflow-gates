@@ -4,6 +4,8 @@
 
 **Partially superseded by [plan-architect-holds-gated-bash.md](plan-architect-holds-gated-bash.md) (2026-12-16):** `plan-architect` now holds a gated `Bash`. It still cannot tell whether the engineer approved a plan this session, so the `approved` and `blocking` marks stay the dispatcher's.
 
+**Partially superseded by [plan-architect-revises-by-mechanism.md](plan-architect-revises-by-mechanism.md) (2026-12-27):** the architect now decides each mechanism a round's findings hit, an Approach mechanism or a Verification step, before it decides those findings, and its return adds a `Mechanism` line per mechanism. A finding on an `open` mechanism answers `open` even where this record's rules would decline it. An engineer's answer settles what its words choose, read against its question, in place of this record's accept and decline rules, while an `open` rule still covers any row, path or quote that the chosen design does not say it changes. Cell A's finding 4, `decline` in this record's bar, now passes on `open` too.
+
 `/plan-review` and `/code-review` findings that call for an edit to a plan from its `## Approach` heading down go to one `plan-architect` revision re-dispatch, which accepts, declines or opens each finding and applies only what it accepts. The rule, and its one exception for engineer answers, is in `plan-it/SKILL.md` § "Step 5 — Architecture design". `plan-review`, `code-review`, `review-orchestrator`, `subagent-delegation` and `plan-it` Step 6 point there. This file records why, not what.
 
 ## Why the architect decides
