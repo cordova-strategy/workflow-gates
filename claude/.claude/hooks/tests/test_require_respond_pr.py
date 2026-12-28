@@ -147,8 +147,8 @@ class TestRequireRespondPr:
             "gh issue comment 5 --body hi",
             "gh issue comment 5 --edit-last --body hi",
             "gh issue comment 5 --delete-last",
-            # Naming another repo does not release a write: the cross-repo
-            # bypass is for reads only, and the released comment form requires
+            # Naming another repo does not release a write. The cross-repo
+            # bypass is for reads only. The released comment form requires
             # -R to name origin.
             "gh issue comment -R other/repo 5 --body hi",
         ],

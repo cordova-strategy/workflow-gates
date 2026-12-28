@@ -747,7 +747,7 @@ def non_repo_dir(tmp_path):
 
 
 RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
-# The first-line prefix and last-line trailer that review-pr-check-attribution.sh requires of a posted body.
+# The prefix and trailer that review-pr-check-attribution.sh requires of a posted body.
 ATTRIBUTION_PREFIX = "**[Claude Code]**"
 ATTRIBUTION_TRAILER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 

@@ -6,7 +6,7 @@
 #
 # Provides:
 #   PATTERN_REPO_HOST, PATTERN_REPO_SLUG  — the host and owner/repo grammars of an accepted origin URL and of the released form's -R value
-#   origin_url_host_owner_repo  — prints HOST/OWNER/REPO for the URL $1, or prints nothing and returns 1 for a URL of neither accepted shape
+#   origin_url_host_owner_repo
 #     Only the host and slug captures are printed, so URL userinfo cannot reach output.
 
 PATTERN_REPO_HOST='[A-Za-z0-9.-]+'

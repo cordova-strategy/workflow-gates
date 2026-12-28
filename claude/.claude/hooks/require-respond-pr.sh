@@ -41,18 +41,24 @@
 # - Matching `origin` is not an ownership check, so a direct clone of another
 #   party's repo is releasable (a fork's upstream is not).
 # - The release does not check that the origin's host is a GitHub server, and
-#   `gh` may then send a GitHub Enterprise token to that host.
+#   `gh` may then send a GitHub Enterprise token to that host (inferred from
+#   `gh help environment`, not tested).
 # - The posting account is not checked.
 # - The form accepts the number of a PR under review, so it does not enforce
 #   `review-pr-post.sh`'s checks.
 # - The origin match is not leak protection: deny-private-project-refs.sh
 #   decides whether to scan by the cwd repo's marker, whatever repo -R names.
+# - A released comment line can trigger comment-driven automation in the target
+#   repo, under the posting account.
+# - `gh` opens the body file again after this check, so a rewrite in between is
+#   posted unchecked.
+# - `origin` is read from the hook process's directory, as
+#   deny-private-project-refs.sh reads its marker, not from the payload's cwd.
 #
 # Fail posture: closed. Unparseable input denies (via _lib.sh). Every deny
 # match is written loose on the principle that a false deny costs one
 # redirect while a false allow posts an unattributed comment.
 # The one release match is written strict.
-# Without the bypass marker, a gated write also denies when _origin-url-lib.sh cannot be sourced.
 #
 # Threat model: cooperative, not adversarial. This is deliberately narrower
 # than require-ready-for-review.sh's adversarial posture, since attributing
@@ -67,14 +73,18 @@
 # that could as easily drive the REST API from a script. Read a deny here as
 # "this looks like the habitual mistake," not as a security boundary.
 #
-# Known gaps: a GraphQL *read* whose query text happens to contain a gated
-# REST path shape is denied; a multi-line call is matched as one string, so a
-# neighboring line can get a call denied, as when `wc -c` follows a bare
-# `gh pr close`; and the gate cannot see inside a query body sourced from a
-# file, so it denies those wholesale rather than inspecting them. The
-# close/reopen comment-flag match does not look past a `|`, `&`, or `;`,
-# quoted or not. An origin that uses an SSH host alias resolves to the alias,
-# or to nothing, never to the server the alias points at.
+# Known gaps:
+# - A GraphQL *read* whose query text happens to contain a gated REST path
+#   shape is denied.
+# - A multi-line call is matched as one string, so a neighboring line can get a
+#   call denied, as when `wc -c` follows a bare `gh pr close`.
+# - The gate cannot see inside a query body sourced from a file, so it denies
+#   those wholesale rather than inspecting them.
+# - The close/reopen comment-flag match does not look past a `|`, `&`, or `;`,
+#   quoted or not.
+# - An origin that uses an SSH host alias resolves to the alias, or to nothing,
+#   never to the server the alias points at.
+# - `gh issue artifact` writes and commit-comment REST calls are not gated.
 #
 # Read side: /review-pr's reads need no bypass marker. Step 1's fetch,
 # including the `gh api .../pulls/N/reviews` and `.../pulls/N/comments` calls
@@ -338,9 +348,10 @@ RELEASE_REFUSAL=""
 _attributed_issue_comment_is_released() {
   local origin_repo="$1" target_repo body_file joined_command check_status=0 scan_status=0
   local line_continuation=$'\\\n'
-  # The released form. Each token's class leaves out quotes, `$`, backticks, and
-  # shell operators, so none can ride along.
-  local released_form_pattern='^[[:blank:]]*(direnv[[:blank:]]+exec[[:blank:]]+(/|~/)[A-Za-z0-9._/@+-]*[[:blank:]]+)?gh[[:blank:]]+issue[[:blank:]]+comment[[:blank:]]+[0-9]+[[:blank:]]+(-R|--repo)[[:blank:]]+('"$PATTERN_REPO_HOST/$PATTERN_REPO_SLUG"')[[:blank:]]+--body-file[[:blank:]]+(/[A-Za-z0-9._/@+-]+)[[:blank:]]*$'
+  # Each token's class leaves out quotes, `$`, backticks, and shell operators, so
+  # none can ride along.
+  # A POSIX class such as [[:blank:]] can hold more than space and tab in some locales.
+  local released_form_pattern=$'^[ \t]*(direnv[ \t]+exec[ \t]+(/|~/)[A-Za-z0-9._/@+-]*[ \t]+)?gh[ \t]+issue[ \t]+comment[ \t]+[0-9]+[ \t]+(-R|--repo)[ \t]+('"$PATTERN_REPO_HOST/$PATTERN_REPO_SLUG"$')[ \t]+--body-file[ \t]+(/[A-Za-z0-9._/@+-]+)[ \t]*$'
   [[ "$COMMAND_FLAT" =~ $released_form_pattern ]] || return 1
   target_repo="${BASH_REMATCH[4]}"
   body_file="${BASH_REMATCH[5]}"

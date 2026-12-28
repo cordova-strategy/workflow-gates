@@ -8,11 +8,13 @@ import subprocess
 import pytest
 from helpers import (
     HOOKS_DIR,
+    IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
     REDACTION_OPTIN_MARKER_RELATIVE_PATH,
     SCRIPTS_DIR,
     bash_input,
     build_isolated_hook,
     build_path_without,
+    installed_locale_where,
     run_hook,
     run_hook_reason,
     symlink_hooks_lib_chain,
@@ -48,6 +50,15 @@ def _add_remote(repo, url, name="origin"):
     subprocess.run(["git", "remote", "add", name, url], cwd=repo, check=True)
 
 
+def _locale_that_counts_ideographic_space_as_blank():
+    """The exposure that spelling the release pattern's separators as space and tab, not `[[:blank:]]`, removes."""
+    return installed_locale_where(
+        '[[ "$1" =~ ^[[:blank:]]$ ]]', IDEOGRAPHIC_SPACE_PROBE_CHARACTER,
+        absent_message="no installed locale makes [[:blank:]] match U+3000",
+        absent_on_macos=True,
+    )
+
+
 def _build_hook_without_origin_url_library(directory):
     isolated_hook = build_isolated_hook(directory, RESPOND_PR_HOOK)
     (isolated_hook.parent / "_origin-url-lib.sh").unlink()
@@ -64,6 +75,7 @@ class TestReleasedIssueCommentForm:
             "gh issue comment 5 --repo github.com/foo/bar --body-file BODY",
             "gh issue comment 5 -R GitHub.com/Foo/BAR --body-file BODY",
             "  gh issue comment 5 -R github.com/foo/bar --body-file BODY  ",
+            "gh\tissue\tcomment\t5\t-R\tgithub.com/foo/bar\t--body-file\tBODY",
             "direnv exec /opt/some-dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             "direnv exec ~/some/dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             # Backslash-newline is a shell line continuation, one command.
@@ -131,6 +143,8 @@ class TestReleasedIssueCommentForm:
             "gh issue comment 5\n-R github.com/foo/bar --body-file BODY",
             "echo hi\ngh issue comment 5 -R github.com/foo/bar --body-file BODY",
             "gh issue comment 5 -R github.com/foo/bar \\\\\n--body-file BODY",
+            # A carriage return is no separator, so it would stay on the path `gh` opens.
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY\r",
             # No prefix other than `direnv exec <dir>`, and no expansion anywhere.
             "GH_REPO=other/repo gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             "env gh issue comment 5 -R github.com/foo/bar --body-file BODY",
@@ -227,6 +241,19 @@ class TestReleasedIssueCommentForm:
         """The flattened command loses a 0x01 byte, so a path checked there is not the path gh reads."""
         command = _released_command(f"{comment_body}\x01")
         assert run_hook(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_foo_bar) == "deny"
+
+    def test_ideographic_space_after_the_body_path_denied_where_the_locale_counts_it_blank(
+        self, isolated_home, current_repo_foo_bar, comment_body
+    ):
+        locale_env = {"LC_ALL": _locale_that_counts_ideographic_space_as_blank()}
+        command = _released_command(comment_body)
+
+        def decision(candidate):
+            return run_hook(RESPOND_PR_HOOK, bash_input(candidate), cwd=current_repo_foo_bar, extra_env=locale_env)
+
+        assert decision(command + IDEOGRAPHIC_SPACE_PROBE_CHARACTER) == "deny"
+        # Control: the deny above is not the locale refusing the released form itself.
+        assert decision(command) == "allow"
 
     @pytest.mark.parametrize("name", ["does-not-exist.md", "a-directory"])
     def test_body_that_is_not_a_regular_file_denied(
@@ -357,6 +384,22 @@ class TestReleasedIssueCommentForm:
         )
         assert reason is not None
         assert "-R names github.com/upstream-owner/bar, not this checkout's origin github.com/foo/bar" in reason
+
+    def test_origin_is_read_from_the_process_directory_not_the_payload_cwd(
+        self, isolated_home, current_repo_foo_bar, current_repo_no_origin, comment_body
+    ):
+        _add_remote(current_repo_no_origin, "https://github.com/payload-owner/payload-repo.git")
+        command = _released_command(comment_body, repo="github.com/payload-owner/payload-repo")
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input(command, cwd=str(current_repo_no_origin)),
+            cwd=current_repo_foo_bar,
+        )
+        assert reason is not None
+        assert (
+            "-R names github.com/payload-owner/payload-repo, not this checkout's origin github.com/foo/bar"
+            in reason
+        )
 
     def test_origin_with_two_urls_releases_only_the_first(
         self, isolated_home, current_repo_foo_bar, comment_body

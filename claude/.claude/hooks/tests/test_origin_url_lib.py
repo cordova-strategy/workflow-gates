@@ -69,6 +69,8 @@ class TestOriginUrlHostOwnerRepo:
             pytest.param("https://ghe.example.com?@other.example.com/foo/bar", id="query_before_at_sign"),
             pytest.param("helper::https://ghe.example.com/foo/bar", id="text_before_url_form"),
             pytest.param("helper::git@ghe.example.com:foo/bar", id="text_before_scp_like_form"),
+            pytest.param("https://a.example.com/x@b.example.com/o/r", id="at_sign_after_slash_in_url"),
+            pytest.param("/srv/x@b.example.com:o/r", id="at_sign_after_slash_in_scp_like"),
         ],
     )
     def test_refused_url_prints_nothing_and_returns_1(self, url):

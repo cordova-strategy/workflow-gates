@@ -592,7 +592,7 @@ A `could not source _lib.sh` deny from an unlinked `_lib.sh`, or from the `_conf
 An armed `deny-data-file-reads.sh` also gives `could not source _data-file-lib.sh` and `_lib.sh defines no _lib_file_size`, and no other gate gives either.
 On the legacy layout an unlinked `_data-file-lib.sh` is fixed by `./install.sh`, or by re-running whichever installer stows the packages that `claude/.claude/scripts/stow-packages.sh` lists. `./install.sh` stows into `$HOME` only. On any layout a missing, empty or damaged `_data-file-lib.sh`, or a `_lib.sh` without `_lib_file_size`, in the checkout is restored from git by the user in a separate terminal.
 `require-respond-pr.sh` gives `could not source _origin-url-lib.sh` on a gated write only, when the copy is missing or syntax-broken.
-An empty copy gives no such deny: the hook aborts with an unbound-variable message, which also blocks the call on Claude Code 2.1.295 or later.
+An empty copy gives no such deny: the hook aborts with an unbound-variable message.
 `_origin-url-lib.sh` has the same recovery as `_data-file-lib.sh`, whether its copy is unlinked, missing, empty or damaged.
 A failing command in the middle of a gate does not end it, because gates run without `set -e`, and `onFailure` does not cover it. What that gate then does is its own logic, and `require-ready-for-review.sh` documents a fail-open branch.
 
