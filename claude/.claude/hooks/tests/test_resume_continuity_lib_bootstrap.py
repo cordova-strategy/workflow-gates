@@ -316,7 +316,7 @@ def _announced_route_of(run: _Run) -> str | None:
 
 
 def _library_source_error_names_the_library(layout: _Layout, run: _Run) -> bool:
-    return f"{layout.scripts_dir}/../hooks/{LIBRARY_NAME}" in run.stderr
+    return layout.library_link.name in run.stderr
 
 
 _UNUSABLE_LIBRARY_STATES = pytest.mark.parametrize("library_state", ["removed", "empty"])
