@@ -101,7 +101,6 @@ class TestDenyDataFileReads:
 
     @staticmethod
     def _isolated_hook_without_data_file_library(tmp_path: Path, library_state: str) -> Path:
-        """An isolated copy of the hook whose `_data-file-lib.sh` link is replaced."""
         assert library_state in ("removed", "empty"), f"unknown library state: {library_state}"
         isolated_hook = build_isolated_hook(tmp_path, DENY_DATA_FILE_READS_HOOK)
         replace_linked_library(isolated_hook.parent / "_data-file-lib.sh", "" if library_state == "empty" else None)

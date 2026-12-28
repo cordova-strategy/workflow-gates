@@ -1,8 +1,8 @@
 """Bootstrap tests for _resume-continuity-lib.sh.
 
-They pin the library's source-time check of the core functions it calls, that _lib.sh never sources
-it, and how each consumer behaves when the library is missing or empty. The helpers' own behavior is
-in test_resume_continuity_lib.py.
+They pin the library's source-time check of the core functions it calls from _lib.sh, that _lib.sh
+never sources it, and how each consumer behaves when the library is missing or empty. The helpers'
+own behavior is in test_resume_continuity_lib.py.
 
 Each consumer's baseline arm below fails when that consumer stops sourcing the library, and nothing
 covers a fifth consumer. The "core never sources the library" cases cannot see a source inside a
