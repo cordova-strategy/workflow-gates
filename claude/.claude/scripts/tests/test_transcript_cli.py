@@ -1,6 +1,5 @@
 import argparse
 import importlib
-import os
 import pkgutil
 import subprocess
 import sys
@@ -8,7 +7,7 @@ import sys
 import pytest
 from transcript_analysis import cli, scope
 
-from .conftest import _asst, _two_declared_roots, _write_jsonl
+from .conftest import _asst, _stub_one_worktree_repo, _two_declared_roots, _write_jsonl
 
 
 class TestConfigDirFlag:
@@ -74,15 +73,7 @@ class TestConfigDirFlag:
         config_dir = tmp_path / "other-account"
         (config_dir / "projects").mkdir(parents=True)  # exists, but empty
 
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         monkeypatch.setattr(
             sys, "argv",

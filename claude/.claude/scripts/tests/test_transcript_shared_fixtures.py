@@ -20,6 +20,7 @@ from transcript_analysis import (
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
     _pin_transcript_corpus_lookups,
+    _stub_one_worktree_repo,
     _table_cols,
     _this_repo_args,
     archive_free_env,
@@ -135,6 +136,20 @@ class TestStubGitWorktreeListingHelper:
 
         with pytest.raises(AssertionError):
             scope.subprocess.run(unstubbed_git_argv)
+
+
+class TestStubOneWorktreeRepoHelper:
+    def test_git_and_cwd_answer_for_the_given_worktree_and_another_git_call_fails(self, monkeypatch):
+        _stub_one_worktree_repo(monkeypatch, "/repo/solo")
+
+        listing = scope.subprocess.run(["git", "worktree", "list", "--porcelain"])
+        toplevel = scope.subprocess.run(["git", "rev-parse", "--show-toplevel"])
+
+        assert [line for line in listing.stdout.splitlines() if line.startswith("worktree ")] == ["worktree /repo/solo"]
+        assert toplevel.stdout == "/repo/solo\n"
+        assert os.getcwd() == "/repo/solo"
+        with pytest.raises(AssertionError):
+            scope.subprocess.run(["git", "status"])
 
 
 class TestScrubbedGitEnvironment:
