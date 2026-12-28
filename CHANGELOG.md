@@ -47,7 +47,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **`plan-architect` now revises a plan mechanism by mechanism after a review round, and records a reshaped mechanism's dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
+- **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
   - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
   - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.
   - An answer that chooses nothing, or two that conflict, change nothing, and each finding on that mechanism is asked again. So is a finding whose chosen design would do one of these without saying so: contradict a confirmed row, cancel an `Ask:` quote, or add a Critical file to a plan marked `approved`.

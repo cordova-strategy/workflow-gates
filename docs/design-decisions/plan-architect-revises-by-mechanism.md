@@ -1,10 +1,10 @@
 # `plan-architect` revises a plan mechanism by mechanism after a review round
 
-*2026-12-26.*
+*2026-12-27.*
 
 A `plan-architect` revision after a review round decided each finding on its own and returned one line per finding, so the session could not see the design moving.
 
-The revision now decides each mechanism a round's findings hit before it decides those findings, and escalates a mechanism that keeps failing. The rule is in `claude/.claude/agents/plan-architect.md` § "MODE=plan-sections", and `plan-it/SKILL.md` § "Step 5 — Architecture design" relays its result. The engineer chose to keep the design reasoning in the agent file only. This file records why, not what.
+The revision now decides each mechanism a round's findings hit before it decides those findings, and escalates one that fails again after an earlier round recorded its dropped form. The rule is in `claude/.claude/agents/plan-architect.md` § "MODE=plan-sections", and `plan-it/SKILL.md` § "Step 5 — Architecture design" relays its result. The engineer chose to keep the design reasoning in the agent file only. This file records why, not what.
 
 ## Why the mechanism is the unit of decision
 
@@ -61,9 +61,10 @@ Cell names in this section are those under "Measurement note".
 ### In the agent and Step 5 text
 
 - A mechanism patched for local defects round after round never escalates. Without a dropped form the trigger cannot fire, and with one, findings whose fixes fit the current form leave the mechanism at `keep`.
-- The trigger arms after one reshape and fires on one finding, and neither point is calibrated. No run plays a second round after a reshape the new text made.
+- The trigger arms after one recorded reshape and fires on one finding, and neither point is calibrated. No run plays a second round after a reshape the new text made.
 - The architect can read a `Dropped form of` row labeled with the current round as one from an earlier round, and then asks a question the history does not call for. One run did ("Second follow-up, on the rule that opens a mechanism on its history"). The engineer chose to keep the rule and record the miss.
 - A real design change can be answered `keep`, as one comparison run did. No `Dropped form of` row is then written, so the later trigger does not arm. Step 5 relays no `keep` line, and whether the engineer is told is not established. On an `approved` plan too, such a change meets no question and no relayed line, although a change answered `reshape` opens there. Nothing then requires the engineer to approve the plan again. `claude/.claude/rules/approved-plans.md` does not bar that edit and counts a commit that includes the plan file as a sign of approval. Step 4 of a later `/plan-review` run asks about a change only when it adds a Critical file or changes what the plan delivers.
+- The agent text asks for no `Dropped form of` row when it applies a redesign the engineer approved, so the trigger does not count that redesign. The next two sentences are about a mechanism with no earlier dropped form. On an `approved` plan, where every reshape needs that approval, the engineer is still asked about its next reshape, but the trigger does not call for a design re-derived from the `Ask:` line. On a plan not yet `approved`, its next reshape can land without a question.
 - A `blocking` finding can be accepted with a fix other than the one it asks for, and nothing flags the difference. One run of cell G answered a request to remove a Verification step by adding its missing expected result. Step 5 relays no `accept` line, so this is a relay gap.
 - A finding that only rewords an `approved` plan can be accepted, although `claude/.claude/rules/approved-plans.md` bars that edit unless the engineer asks for it. All three R-approved runs on this text did so, and this change is the probable cause. The text was frozen for this change. Step 5 relays no `accept` line, so only the plan file shows the edit.
 - The `Dropped form of` wording rests on the agent's text alone, since no test reads plan ledgers.
@@ -285,7 +286,7 @@ The second follow-up is nine Opus runs in one batch, three groups of three, all 
 
 ### Runs before this check
 
-All of these ran on text older than the last sync with `main` and the narrowed sentence below. Cell R ran only here, and cell N ran only here and in the follow-up. With the check and both follow-ups, 122 Opus and 10 Sonnet runs were dispatched in all.
+All of these ran on text older than the last sync with `main` and the narrowed sentence below. Cell R, which plays R-approved's fixture and findings without the `approved` line, ran only here, and cell N ran only here and in the follow-up. With the check and both follow-ups, 122 Opus and 10 Sonnet runs were dispatched in all.
 
 **Probe**, on Claude Code 2.1.358. The Sonnet run's transcript recorded all eight probe calls and its `SubagentHandback` return. The Opus run made six, reported holding neither `Glob` nor `Grep`, and its transcript recorded those six and the return. The probe's rule as first written then called for the runs' own lists of their calls. The engineer selected "Keep transcripts (Recommended)", so the scorer read transcripts.
 
