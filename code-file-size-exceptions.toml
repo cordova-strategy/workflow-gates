@@ -51,7 +51,7 @@ verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
 
 ["claude/.claude/hooks/deny-private-project-refs.sh"]
-ceiling = 1005
+ceiling = 1006
 verdict = "split pending"
 seam = "gh surface and source-path extractors (`fragment_gh_gated_surface`, `extract_gh_api_input_paths`, `extract_gh_api_field_at_paths`) apart from the three scans"
 

@@ -121,6 +121,19 @@ class TestMidMergeContentScan:
 
         assert run_hook(scanner.hook, bash_input(command), cwd=repo) == "allow"
 
+    def test_published_line_kept_in_conflicted_file_allowed(self, tmp_path, scanner):
+        bare, repo = bare_remote_with_default_branch(tmp_path)
+        push_conflicting_edit_to_origin(tmp_path, bare, "f", scanner.flagged_line)
+        (repo / "f").write_text("ours-edit\n")
+        _run_git(repo, "commit", "-qam", "ours edits f")
+        _run_git(repo, "fetch", "-q", "origin")
+        subprocess.run(["git", "merge", "-q", "origin/main"], cwd=repo, capture_output=True, check=False)
+        assert (repo / ".git" / "MERGE_HEAD").exists(), "merge did not leave MERGE_HEAD"
+        _resolve(repo, scanner.flagged_line)
+        write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
+
+        assert run_hook(scanner.hook, bash_input("git merge --continue"), cwd=repo) == "allow"
+
     def test_flagged_line_in_conflict_resolution_denied(self, tmp_path, scanner):
         repo = _published_merge(tmp_path, "clean\n")
         _resolve(repo, scanner.flagged_line)

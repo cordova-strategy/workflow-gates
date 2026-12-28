@@ -98,6 +98,7 @@
 #
 # Known gaps (documented, not closed by this hook):
 # - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
+# - Text staged mid-merge over a file that is binary in git's merge result is not scanned.
 # - A hash-prefixed Slack channel name has no structural detector. See
 #   docs/private-project-redaction.md for when the blocklist covers one.
 # - `gh pr create --fill|-f|--fill-first|--fill-verbose` sources the PR

@@ -18,6 +18,5 @@ The review-marker gates use `_lib_gate_diff_base`, which trusts a `MERGE_HEAD` r
 
 - A match already on the default branch is not reported when such a merge brings it in. The scanners are not a repository-wide audit.
 - Merging a pushed parent branch that is not yet on the default branch is still scanned in full.
-- Cherry-picks, reverts and rebases are still scanned against `HEAD`.
 - A resolution that restores a line HEAD holds but git's merge result lacks, as `git checkout --ours` can, is scanned as added and may be denied.
-- `refs/remotes/origin/<default>` is a local ref that `git update-ref` can move. Both gates are `cooperative, irreversible` tier (`docs/hooks.md` § "Threat-model tiers"). Relaxing them rests on what they skip, not on false-positive cost: a skipped line is already in `HEAD` or reachable from origin's default branch.
+- `refs/remotes/origin/<default>` is a local ref that `git update-ref` can move. Both gates are `cooperative, irreversible` tier (`docs/hooks.md` § "Threat-model tiers"). Relaxing them rests on what they skip, not on false-positive cost: a skipped line is already in `HEAD` or reachable from origin's default branch, except text staged over a file that is binary in git's merge result.
