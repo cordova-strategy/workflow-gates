@@ -168,8 +168,7 @@ def _assert_context_labels_the_cwd_as_file_sourced(context: str) -> None:
 def _run_hook_with_stubbed_file_target(
     tmp_path: Path, home: Path, fixture: Path, session_cwd: Path, file_target: str
 ) -> subprocess.CompletedProcess:
-    """Runs a copy of the hook beside a `_lib.sh` that sources the real one and a
-    `_resume-continuity-lib.sh` that sources the real one, then replaces
+    """Runs a copy of the hook beside stub libraries, then replaces
     `_lib_continuity_file_resume_cwd` so it answers `file_target` regardless of
     the file. This isolates the hook's own handling of the helper's answer from
     the helper's validation."""
