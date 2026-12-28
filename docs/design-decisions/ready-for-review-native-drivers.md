@@ -40,25 +40,23 @@ Nothing from the Cursor Agent SDK was run. It needs a package install and an API
 
 **One transition table or two?** One. A mod can call the script, as the run above did. A Cursor hook script or an SDK program can start it as a subprocess.
 
-**Does a native option change enforcement?** No. A mod's deny blocks a call, and so does a `PreToolUse` hook, which the Cursor adapter already carries. A mod also brings risks:
+**Does a native option change enforcement?** No. A mod's deny blocks a call, and so does a `PreToolUse` hook, which the Cursor adapter already carries. A check inside `marker.sh write` is reached by the same command in both harnesses. A mod also brings risks:
 
 - The managed `allowManagedModsOnly` option stops a user's installed mod and leaves the user's settings hooks running ([administration](https://code.claude.com/docs/en/plugins/mods/admin)).
 - A mod's own `$.process` calls can skip permission rules and `PreToolUse` hooks ([administration](https://code.claude.com/docs/en/plugins/mods/admin)).
 - A mod that answers `tool.call` without calling `next` keeps every `PreToolUse` hook outside managed settings from running ([events](https://code.claude.com/docs/en/plugins/mods/events)).
 
-A check inside `marker.sh write` is reached by the same command in both harnesses.
-
 **What does each cost someone who installs this repository?**
 
-- **Mod:** a plugin to install, on Claude Code 2.1.287 or later, with TypeScript to maintain against its mod API. Cursor users get nothing from it.
+- **Mod:** a plugin to install, on Claude Code 2.1.287 or later in the terminal ([overview](https://code.claude.com/docs/en/plugins/mods/overview)), with TypeScript to maintain against its mod API. Cursor users get nothing from it.
 - **Cursor SDK:** Node.js or Python packages, an API key, and billing as for any other agent run. The run would move out of the developer's conversation into an agent the program starts.
 - **Script:** `python3`, which the repository already requires.
 
 ## What follows
 
-- The PR series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md) goes on unchanged. Item 1 of that series requires an in-Cursor run of the script before the write check, under which `marker.sh write ready-for-review` refuses unless the run is at `record`.
+- The PR series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md) goes on unchanged. The write check, under which `marker.sh write ready-for-review` refuses unless the run is at `record`, requires an in-Cursor run of the script first.
 - A driver that starts the next step unprompted stays possible later: a mod for Claude Code and a `stop` hook for the Cursor desktop app, both calling the script. Each is a second thing to maintain, so it needs a problem that advising plus the write check leaves open.
-- The terminal CLI that Cursor's documentation now describes lets only `PreToolUse` and `UserPromptSubmit` block and ignores the output of other events ([hooks](https://docs.grok.com/build/features/hooks)). A `stop` follow-up would therefore not drive a run there. The adapter's behavior under that CLI has not been checked.
+- The new Grok Build CLI, which Cursor's documentation offers as an update from `cursor-agent` ([what's new](https://docs.grok.com/build/whats-new)), lets only `PreToolUse` and `UserPromptSubmit` block and ignores the output of other events ([hooks](https://docs.grok.com/build/features/hooks)). A `stop` follow-up would therefore not drive a run there. The adapter's behavior under that new CLI has not been checked.
 
 ## Reopen when
 
