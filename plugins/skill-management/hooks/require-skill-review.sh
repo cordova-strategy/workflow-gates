@@ -234,13 +234,11 @@ if [ -n "$BASE" ]; then
   fi
 fi
 
-# Disarm: if no SKILL.md file, plan-review/ROUTING.md, or skill part is novel
-# relative to BASE, this hook is a no-op. Commits that don't touch any
-# gated skill file are not gated by skill-review. ROUTING.md and parts are
-# listed apart from SKILL_DIFF because the structural validator's path list
-# below covers SKILL.md only -- they have no frontmatter and must not reach
-# that validator. Both listings include deletions, and both must succeed
-# AND report empty before this disarms.
+# Disarm: this hook is a no-op when no gated skill file is novel relative to BASE.
+# ROUTING.md and parts are listed apart from SKILL_DIFF because the structural
+# validator's path list below covers SKILL.md only -- they have no frontmatter
+# and must not reach that validator. Both listings include deletions, and both
+# must succeed AND report empty before this disarms.
 SKILL_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "${SKILL_CONTENT_PATHSPECS[@]}")
 SKILL_DIFF_STATUS=$?
 ROUTING_AND_PARTS_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "$ROUTING_PATHSPEC" "$PARTS_PATHSPEC")

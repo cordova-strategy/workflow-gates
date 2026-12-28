@@ -1,8 +1,4 @@
-"""A skill's parts are gated, named for the gate to see, and reached through a round-order index in the SKILL.md.
-
-The index is the lines between `<!-- ROUND_ORDER_INDEX start -->` and `<!-- ROUND_ORDER_INDEX end -->`, one citation
-per line, inside the spine's parts section.
-"""
+"""A skill's parts are gated, named for the gate to see, and reached through a round-order index in the SKILL.md."""
 from __future__ import annotations
 
 import re
@@ -179,6 +175,16 @@ def test_a_part_the_gate_would_not_require_is_a_violation(tmp_path: Path, misnam
     assert any(violation.startswith(f"{misnamed_path}:") for violation in violations), violations
 
 
+@pytest.mark.parametrize("part_name", ["ABACUS", "BETA"], ids=["sorts-before-alpha", "sorts-after-alpha"])
+def test_an_unindexed_heading_in_a_second_part_is_a_violation(tmp_path: Path, part_name: str) -> None:
+    second_part_path = f"{_STOWED_GATED_SKILL}/parts/{part_name}.md"
+    skill_md_files = _write_tree(tmp_path, {**_conforming_files(), second_part_path: "# Unindexed title\n"})
+
+    violations = _manifest_violations(skill_md_files, repo_root=tmp_path)
+
+    assert any(f'parts/{part_name}.md § "Unindexed title"' in violation for violation in violations), violations
+
+
 @pytest.mark.parametrize(
     ("path_suffix", "old", "new", "expected"),
     [
@@ -186,6 +192,12 @@ def test_a_part_the_gate_would_not_require_is_a_violation(tmp_path: Path, misnam
         ("SKILL.md", "parts/ALPHA.md` § \"Alpha\"", "parts/GONE.md` § \"Alpha\"", "resolves to no heading"),
         ("SKILL.md", f'- `{GATED_SKILL_NAME}/SKILL.md` § "Kept step"', "- the kept step", "is not one"),
         ("SKILL.md", "## Parts", "## Unindexed step\n\n## Parts", '§ "Unindexed step"'),
+        (
+            "SKILL.md",
+            f"<!-- {_INDEX_ANCHOR} end -->\n",
+            f"<!-- {_INDEX_ANCHOR} end -->\n\n## Later step\n",
+            '§ "Later step"',
+        ),
         ("parts/ALPHA.md", "## Alpha step\n", "## Alpha step\n\n## Unindexed step\n", '§ "Unindexed step"'),
         ("parts/ALPHA.md", "# Alpha\n", "# Unindexed title\n", '§ "Unindexed title"'),
         ("parts/ALPHA.md", _PART_BODY, "Prose only.\n", 'parts/ALPHA.md § "Prose only."'),
@@ -196,6 +208,7 @@ def test_a_part_the_gate_would_not_require_is_a_violation(tmp_path: Path, misnam
         "dangling-file",
         "entry-without-citation",
         "unindexed-spine-heading",
+        "unindexed-spine-heading-after-index",
         "unindexed-part-heading",
         "unindexed-part-first-heading",
         "part-without-heading",

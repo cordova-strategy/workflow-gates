@@ -100,7 +100,6 @@ def record(config_dir: Path, session_id: str, context: str, payload_bytes: bytes
 
 
 def clear(config_dir: Path, session_id: str, context: str) -> None:
-    """Removes nothing when a symlink sits on or under its directory."""
     context_dir = config_dir
     for component in (CREDIT_ROOT_NAME, session_id, context):
         context_dir = context_dir / component

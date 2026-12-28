@@ -5334,8 +5334,9 @@ class TestSkillReviewGateSkillParts:
         [
             (_PART_REL, _PART_CONTENT, True),
             ("claude-skills/skills/code-review/SKILL.md", _WELL_FORMED_SKILL_MD, False),
+            ("claude-skills/skills/plan-review/ROUTING.md", "## test routing\n", False),
         ],
-        ids=["part-only", "skill-md-only"],
+        ids=["part-only", "skill-md-only", "routing-only"],
     )
     def test_on_an_ordinary_commit_only_a_part_deny_names_the_recovery_runbook(
         self, isolated_home, git_repo, staged_rel, content, names_runbook

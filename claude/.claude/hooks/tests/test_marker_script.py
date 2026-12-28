@@ -1301,7 +1301,6 @@ class TestMarkerScriptEmptyStagedGuard:
         assert stray == [], f"guard should not write a marker: {stray}"
 
     def test_skill_review_unstaged_skill_part_exits_2(self, isolated_home, git_repo):
-        """Guard fires when a part's change is unstaged and no gated change is staged."""
         _seed_session(isolated_home, self.SID)
         part = git_repo / "claude-skills" / "skills" / "code-review" / "parts" / "ALPHA.md"
         part.parent.mkdir(parents=True)

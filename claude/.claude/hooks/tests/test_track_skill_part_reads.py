@@ -60,7 +60,6 @@ def _credits(config_dir: Path) -> list[str]:
 
 
 def _credit_name(session_id: str = probe.MAIN_SESSION_ID, context: str = "main", part_name: str = "ALPHA.md") -> str:
-    """The credit file's path relative to the credit root, as `_credits` lists it."""
     credit = skill_part_credit_dir(Path(), session_id, context) / part_name
     return str(credit.relative_to(skill_part_credit_root(Path())))
 

@@ -24,7 +24,7 @@ The other ways of delivering the text were set aside:
 What it shows about a re-attached Read result has a limited size scope:
 
 - A re-attach by path alone was seen only on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file.
-- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens. The quoted text does not say what happens to a smaller one, and re-attach of a file of 5,000 tokens or less is unmeasured.
+- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens. Re-attach of a file of 5,000 tokens or less is unmeasured.
 - No part's token size is known, so a part may come back after a compaction as a path or with its text. The gate asks for a re-Read either way.
 - What a re-Read returns after a part came back with its text is unmeasured.
 
@@ -71,7 +71,7 @@ Revisit an allow after repeated denies if the symptom appears in real use.
 
 - Once `code-review` has parts, revert the change that added them first, alone. With no part file the gate allows everything, so the hooks can stay.
 - Never delete a registered hook script in the change that removes its registration. Keep a no-op script for one release, because a running session may still call a hook it registered at its start.
-- Reassembling `code-review/SKILL.md` after a part has changed since the split follows the map of the parts that file gains with them.
+- Reassembling `code-review/SKILL.md` after a part has changed since the split follows the parts section that the split adds to that file, which names each part's sections.
 - Make the revert or reassembly commit from a separate terminal, or as a conflict-free plain `git revert <sha>`. In-session, the skill-length gate denies a commit that grows `code-review/SKILL.md` back over its cap. When no Read clears this gate's deny, the code-review commit gate also denies, because the marker write it needs is denied.
 
 ## Credit growth

@@ -56,7 +56,7 @@ def write_gated_skill(skills_dir: Path, part_names: tuple[str, ...], skill: str 
 
 
 def prepare_skills_dir(config_dir: Path, root: Path, *, linked: bool) -> Path:
-    """With `linked`, `skills` is a symlink into a checkout under `root`, as stow lays it out."""
+    """`linked` reproduces the stow layout."""
     skills_dir = config_dir / "skills"
     if linked:
         stowed_skills_dir = root / "checkout" / "skills"
@@ -108,7 +108,7 @@ def run_skill_part_gate(
 
 
 def skill_part_deny_reason(result: subprocess.CompletedProcess) -> str | None:
-    """None for an allow. A gate that runs always exits 0."""
+    """A gate that runs always exits 0."""
     assert result.returncode == 0, result.stderr
     if not result.stdout.strip():
         return None

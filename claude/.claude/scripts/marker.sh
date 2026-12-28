@@ -36,10 +36,8 @@ REVIEW_PR_AUDIT_PATHS_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-aud
 # `status` for its one-PID `--pid-alive` probe.
 CLEAR_STALE_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/marker-clear-stale.py"
 
-# The pathspecs are load-bearing: scope the hash to SKILL.md diffs (stowed,
-# plugin, plugin-root-equals-repo-root, and this repo's own project-layer
-# locations) plus plan-review/ROUTING.md and stowed skill parts, matching what
-# require-skill-review.sh checks at commit time.
+# The pathspecs are load-bearing: they must match what require-skill-review.sh checks at commit time.
+# `skills/**/SKILL.md` is the plugin-root-equals-repo-root layout.
 SKILL_REVIEW_PATHSPECS=('claude-skills/skills/**/SKILL.md' 'plugins/*/skills/**/SKILL.md' 'skills/**/SKILL.md' '.claude/skills/**/SKILL.md' 'claude-skills/skills/plan-review/ROUTING.md' 'claude-skills/skills/*/parts/*.md')
 
 # Single registry for every `write <skill>` target: usage()'s two enum lines
@@ -599,8 +597,6 @@ case "$SUBCOMMAND" in
         SESSION_ID=$(_resolve_session_id) || exit 2
         REPO_ROOT=$(_resolve_repo_root) || exit 2
         REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT")
-        # The pathspecs are load-bearing: see SKILL_REVIEW_PATHSPECS, defined near
-        # the top of this file.
         _guard_staged_vs_unstaged "$REPO_ROOT" skill-review "${SKILL_REVIEW_PATHSPECS[@]}"
         # Resolved once and threaded into _lib_staged_diff_hash below, so the
         # marker records the same novel-content preimage require-skill-review.sh
@@ -1098,8 +1094,8 @@ case "$SUBCOMMAND" in
       _status_reconciliation_flag code-review "$REPO_ROOT"
     fi
 
-    # skill-review: same recipe as the `write skill-review` arm above,
-    # scoped to SKILL_REVIEW_PATHSPECS. No empty-base sentinel; see docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md, "Why no empty-base sentinel exists here".
+    # skill-review: same recipe as the `write skill-review` arm above.
+    # No empty-base sentinel; see docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md, "Why no empty-base sentinel exists here".
     SKILL_REVIEW_BASE=$(_lib_skill_review_diff_base "$REPO_ROOT")
     SKILL_REVIEW_VALUE=$(_lib_staged_diff_hash "$REPO_ROOT" "$SKILL_REVIEW_BASE" "${SKILL_REVIEW_PATHSPECS[@]}")
     [ "$SKILL_REVIEW_VALUE" = "$_STAGED_DIFF_EMPTY_DIGEST" ] && SKILL_REVIEW_VALUE=""
