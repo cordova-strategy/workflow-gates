@@ -523,6 +523,12 @@ class TestReleasedIssueCommentForm:
         ):
             assert expected in reason
 
+    def test_edit_last_deny_says_to_ask_the_user(self, isolated_home, current_repo_foo_bar, comment_body):
+        command = f"{_released_command(comment_body)} --edit-last"
+        reason = run_hook_reason(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_foo_bar)
+        assert reason is not None
+        assert "stop and ask the user" in reason
+
     @pytest.mark.parametrize("prefix", ["", "direnv exec ~/some-dir "])
     def test_form_printed_by_the_deny_passes_this_gate_and_the_redaction_gate(
         self, isolated_home, current_repo_foo_bar, tmp_path, prefix

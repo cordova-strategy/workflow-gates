@@ -183,6 +183,8 @@ A write that newly takes a worktree lock prints no "run `git worktree unlock <wo
 
 After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when.
 
+In a multi-root workspace under Cursor, the `gh issue comment` form that `require-respond-pr.sh` releases can post only to the first root's `origin`, because the form refuses `cd`.
+
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
 The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track-skill-part-reads.sh`, differ in these ways:

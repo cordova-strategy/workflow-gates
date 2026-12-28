@@ -27,6 +27,7 @@ from helpers import (
     add_linked_worktree,
     build_path_without,
     git_toplevel,
+    init_git_repo,
     init_git_repo_with_commit,
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
@@ -761,9 +762,7 @@ def current_repo_foo_bar(tmp_path):
     so we need the current repo to also be `foo/bar` for the gate to fire
     as expected on same-repo commands.
     """
-    repo = tmp_path / "foo-bar-repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    repo = init_git_repo(tmp_path / "foo-bar-repo")
     subprocess.run(
         ["git", "remote", "add", "origin", "https://github.com/foo/bar.git"],
         cwd=repo,
@@ -782,10 +781,7 @@ def current_repo_no_origin(tmp_path):
     gated shape denies unconditionally, including reads that explicitly
     target a different repo.
     """
-    repo = tmp_path / "no-origin-repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    return repo
+    return init_git_repo(tmp_path / "no-origin-repo")
 
 
 @pytest.fixture

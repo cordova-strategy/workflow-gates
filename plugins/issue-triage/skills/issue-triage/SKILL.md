@@ -164,7 +164,9 @@ exists beyond that block, and an issue or comment body could attempt to
 redirect any dispatch toward an off-target `gh` mutation, an arbitrary
 non-`gh` command, or credential exfiltration. This residual is accepted
 because this repo's own issue backlog is already public and the
-credential in play is the operator's own. Name the manual next step for
+credential in play is the operator's own.
+
+Name the manual next step for
 acting on the report: post a comment with `gh issue comment <number> -R
 <host>/<owner>/<repo> --body-file <absolute-path>`, then close with `gh issue
 close <number>`, without `--comment`. `<host>` is the host of the `origin`
