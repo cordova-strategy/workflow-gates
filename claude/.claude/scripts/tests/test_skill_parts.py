@@ -157,7 +157,7 @@ def test_record_of_a_payload_with_no_file_path_writes_nothing(config_dir, payloa
 
 @pytest.mark.parametrize(("key", "value"), [("offset", "1"), ("limit", "100")])
 def test_a_range_that_is_not_a_number_is_not_a_whole_read(config_dir, tmp_path, key, value):
-    # The part must exist: an unreadable path is uncredited whatever `limit` holds.
+    # The part must exist: a `limit` on an unreadable path is never credited.
     part_file = tmp_path / "skills" / "code-review" / "parts" / "ALPHA.md"
     part_file.parent.mkdir(parents=True)
     part_file.write_text("# Alpha\n")

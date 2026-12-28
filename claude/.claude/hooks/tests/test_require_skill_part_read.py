@@ -244,7 +244,7 @@ def test_the_closing_write_names_are_names_marker_sh_writes():
 
 
 def test_marker_sh_array_fails_on_an_array_marker_sh_does_not_declare():
-    with pytest.raises(AssertionError, match="UNDECLARED_ARRAY"):
+    with pytest.raises(AssertionError, match="printed nothing"):
         marker_sh_array("UNDECLARED_ARRAY")
 
 

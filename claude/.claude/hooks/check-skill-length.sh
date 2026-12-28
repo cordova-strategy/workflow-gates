@@ -160,6 +160,6 @@ limit_for() {
 #   with its line cap in limit_for() above:
 #   - plan-review/ROUTING.md
 #   - pr-description/DEFAULT_TEMPLATE.md
-_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$|^claude-skills/skills/[^/]+/parts/[^/]+\.md$' "one or more skill files grew past their limit. A SKILL.md is counted in characters over the whole file, frontmatter included, and its cap sits a margin below the length at which Claude Code cuts a skill it re-attaches after a compaction, so a skill past the cap can lose its later steps."
+_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$|^claude-skills/skills/[^/]+/parts/[^/]+\.md$' "one or more skill files grew past their limit. A SKILL.md or skill part is counted in characters over the whole file, frontmatter included. The cap sits a margin below the length at which Claude Code cuts a SKILL.md it re-attaches after a compaction, so a SKILL.md past the cap can lose its later steps."
 
 exit 0

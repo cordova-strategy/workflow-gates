@@ -128,7 +128,7 @@ If not all three hold, point at the canonical source.
 
 ## 7. Review checklist
 
-When the staged diff is (or includes) `plan-review/ROUTING.md` or a skill part (`claude-skills/skills/<skill>/parts/<NAME>.md`), items 1-4 do not apply to that file — it has no frontmatter or description — but items 5-12 do (see each item's title below).
+When the staged diff is (or includes) `plan-review/ROUTING.md` or a skill part (`claude-skills/skills/<skill>/parts/<NAME>.md`), items 1-4 do not apply to that file, but items 5-12 do (see each item's title below). Such a file has no frontmatter or description.
 
 1. **Frontmatter** — `name` matches directory; `description` present and contains both `TRIGGER when:` and `DO NOT TRIGGER when:` blocks. `allowed-tools` and `user-invocable` only if needed. Add `disable-model-invocation: true` on add-on skills loaded by a parent via Glob + the Read tool (`.claude/skills/<parent>-<project>/SKILL.md`).
 2. **Description scope** — the description's TRIGGER list matches

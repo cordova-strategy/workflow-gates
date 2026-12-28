@@ -1470,15 +1470,9 @@ def run_hook_until_marker_exists(
 
 
 def marker_sh_array(name: str) -> list[str]:
-    result = subprocess.run(
-        ["bash", "-c", f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"'],
-        capture_output=True,
-        text=True,
-        check=True,
+    return _nonempty_shell_lines(
+        f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"', f"{name} from marker.sh"
     )
-    members = [line for line in result.stdout.splitlines() if line]
-    assert members, f"marker.sh declares no array named {name!r}, or it is empty"
-    return members
 
 
 def assert_one_stderr_line(result: subprocess.CompletedProcess) -> None:

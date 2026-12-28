@@ -87,7 +87,7 @@ With `code-review` held in one `SKILL.md`:
 - A context's first `/code-review` loads the whole file.
 - A later invocation with unchanged content adds only a short already-loaded note (measured).
 - An invocation with different arguments, as the cumulative and `/review-pr` passes make it, appends the whole content again (vendor docs alone, unmeasured).
-- A compaction keeps the skill within the re-attach pool or drops it (measured). The docs also cut each skill to its first 5,000 tokens under auto-compaction. After a manual `/compact`, Claude Code 2.1.337 cut a skill at 20,000 UTF-16 units ([the cap's record](skill-character-cap-for-compaction-reinjection.md) § "Why 19,000"), while 2.1.353 kept a 39,983-character skill whole (`docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward"). That disagreement is unresolved.
+- A compaction keeps the skill within the re-attach pool or drops it (measured). The vendor docs, quoted in [the cap's record](skill-character-cap-for-compaction-reinjection.md) § "Why a cap exists", also state that auto-compaction cuts each skill to its first 5,000 tokens. After a manual `/compact`, Claude Code 2.1.337 cut a skill at 20,000 UTF-16 units ([the cap's record](skill-character-cap-for-compaction-reinjection.md) § "Why 19,000"), while 2.1.353 kept a 39,983-character skill whole (`docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward"). That disagreement is unresolved.
 - Re-invoking a dropped skill loads the whole body again (measured).
 
 With `code-review` split into a `SKILL.md` and parts:

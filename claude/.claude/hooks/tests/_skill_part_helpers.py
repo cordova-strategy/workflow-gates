@@ -1,4 +1,5 @@
-"""Builders shared by the suites of track-skill-part-reads.sh and require-skill-part-read.sh, and the part pathspec.
+"""Builders shared by the suites of track-skill-part-reads.sh and require-skill-part-read.sh,
+and the pathspecs the skill-review gate covers.
 
 The credit-directory layout, which a suite outside this tree also needs, is in `helpers`.
 """
@@ -19,6 +20,14 @@ from ._cursor_payloads import hook_args, run_shim
 SKILL_PART_NAMES = ("ALPHA.md", "BETA_2.md")
 # The git pathspec by which require-skill-review.sh and marker.sh gate a skill's parts.
 SKILL_PARTS_PATHSPEC = "claude-skills/skills/*/parts/*.md"
+SKILL_REVIEW_PATHSPECS = (
+    "claude-skills/skills/**/SKILL.md",
+    "plugins/*/skills/**/SKILL.md",
+    "skills/**/SKILL.md",
+    ".claude/skills/**/SKILL.md",
+    "claude-skills/skills/plan-review/ROUTING.md",
+    SKILL_PARTS_PATHSPEC,
+)
 MARKER_SCRIPT_COMMAND = "~/.claude/scripts/marker.sh"
 SKILL_PART_GATED_COMMAND = f"{MARKER_SCRIPT_COMMAND} write code-review"
 SKILL_PART_RECORDER_HOOK = HOOKS_DIR / "track-skill-part-reads.sh"
@@ -80,7 +89,6 @@ def link_config_dir(config_dir: Path) -> Path:
 
 
 def skill_part_paths_in(text: str) -> list[str]:
-    """The suffix the recorder credits."""
     return re.findall(rf"/\S*/skills/[-A-Za-z0-9_]+/parts/{SKILL_PART_STEM_PATTERN}\.md", text)
 
 

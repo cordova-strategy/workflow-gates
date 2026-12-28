@@ -28,7 +28,6 @@ INVALID_IDS = {
     "empty": "",
 }
 
-# File names that are not a skill part's: a part's stem is `[A-Z][A-Z0-9_]*` and its suffix `.md`.
 REFUSED_PART_NAMES = ("notes_A.md", "checklist.md", "_HIDDEN.md", "2ND.md", "WITH-DASH.md", "ACCENT_É.md")
 
 CURSOR_CONVERSATION_ID = "conv-0000-4000-8000-11"

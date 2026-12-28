@@ -75,7 +75,7 @@ from ._lib_sh_helpers import (
     write_dead_pid_active_bypass_marker,
     write_fake_gh_pr_exists,
 )
-from ._skill_part_helpers import SKILL_PARTS_PATHSPEC
+from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
 from .conftest import _dead_pid, _seed_session, _write_repo_optout
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
@@ -1594,7 +1594,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         marker = skill_review_marker_path(isolated_home, git_repo, session_id=self.SID)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(git_repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(git_repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         self._assert_status_line_live_then_historical_under_failing_diff(
             git_repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 11
@@ -1612,9 +1612,9 @@ class TestMarkerScriptStagedDiffStateClassification:
         here the way the write-arm mid-merge test needs one."""
         repo = _build_conflicted_merge_via_origin_with_resolved_skill_conflict(tmp_path)
         base = _merge_tree_base(repo)
-        base_relative_digest = staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS)
+        base_relative_digest = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         assert base_relative_digest != staged_diff_hash_at_base(
-            repo, "", *_SKILL_REVIEW_PATHSPECS
+            repo, "", *SKILL_REVIEW_PATHSPECS
         ), "fixture is not armed: HEAD-relative and base-relative preimages are identical"
         _seed_session(isolated_home, self.SID)
         marker = skill_review_marker_path(isolated_home, repo, session_id=self.SID)
@@ -2765,16 +2765,6 @@ class TestMarkerScriptMergeAwareBase:
         assert "code-review: historical" in result.stdout
 
 
-_SKILL_REVIEW_PATHSPECS = (
-    "claude-skills/skills/**/SKILL.md",
-    "plugins/*/skills/**/SKILL.md",
-    "skills/**/SKILL.md",
-    ".claude/skills/**/SKILL.md",
-    "claude-skills/skills/plan-review/ROUTING.md",
-    SKILL_PARTS_PATHSPEC,
-)
-
-
 def _build_conflicted_merge_via_origin_with_resolved_skill_conflict(tmp_path):
     """Merge fixture where the conflict IS the gated SKILL.md itself: local
     and origin each edit it differently, and the resolution supplies a
@@ -2891,8 +2881,8 @@ def _assert_revert_fixture_preimages_differ(repo):
     _lib_skill_review_diff_base produces a different marker value."""
     subtraction_base = revert_subtraction_base(repo)
     assert staged_diff_hash_at_base(
-        repo, "", *_SKILL_REVIEW_PATHSPECS
-    ) != staged_diff_hash_at_base(repo, subtraction_base, *_SKILL_REVIEW_PATHSPECS), (
+        repo, "", *SKILL_REVIEW_PATHSPECS
+    ) != staged_diff_hash_at_base(repo, subtraction_base, *SKILL_REVIEW_PATHSPECS), (
         "revert fixture is not discriminating: HEAD-relative and "
         "subtraction-relative preimages are identical"
     )
@@ -2921,7 +2911,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         files = list(marker_dir.iterdir())
         assert len(files) == 1
         base = _merge_tree_base(repo)
-        expected = staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS)
+        expected = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         assert files[0].read_text().strip() == expected
 
     @pytest.mark.parametrize("fixture_kind", ["plain_clone", "linked_worktree"])
@@ -2978,7 +2968,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -2998,7 +2988,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -3031,7 +3021,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         )
         files = list(marker_dir.iterdir())
         assert len(files) == 1
-        expected = staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS)
+        expected = staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS)
         assert files[0].read_text().strip() == expected
 
     def test_status_reports_live_mid_revert_for_head_relative_marker(
@@ -3045,7 +3035,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
