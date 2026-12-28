@@ -4,7 +4,7 @@ idle gap, priced against a warm-cache read at the same token count
 (.claude/plans/context-cost-root-cause.md records the corpus finding this
 reproduces).
 
-Imports corpus, pricing, redaction, render, scope, and session_scan by module -- see
+Imports its other package dependencies by module -- see
 scope.py's own top-of-file comment for why. Imports cache_rebuild_rules'
 constants and pure functions by name, since none is reassigned at runtime; a
 test that patches one must also patch this module's binding.

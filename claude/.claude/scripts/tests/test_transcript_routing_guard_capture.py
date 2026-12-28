@@ -2359,7 +2359,7 @@ class TestSessionRecordsAreDroppedPerSession:
         survivors: list[str] = []
         project_dir = world.projects / world.main_slug
 
-        def sessions(slugs, include_subagents, roots=None, *, scan_gaps=None):
+        def sessions(slugs, include_subagents, roots, *, scan_gaps=None):
             for k in range(session_count):
                 gc.collect()
                 if k >= 2:
@@ -2522,7 +2522,7 @@ class TestScope:
         assert [p.name for p in _published_files(world)] == [_digest_name(_BRANCH)]
 
     def test_a_scan_gap_refuses_the_run_before_anything_is_published(self, world, capsys, monkeypatch):
-        def sessions_with_a_gap(slugs, include_subagents, roots=None, *, scan_gaps=None):
+        def sessions_with_a_gap(slugs, include_subagents, roots, *, scan_gaps=None):
             scan_gaps[session_scan._SCAN_GAP_SESSION_FILE] += 1
             yield world.projects / world.main_slug / "s.jsonl", _clean_loop()
 
@@ -3843,7 +3843,7 @@ class TestOutput:
             )
             _write_note(world, _note_line(world.config_dir, _BRANCH))
         elif scenario == "scan-gap":
-            def sessions_with_a_gap(slugs, include_subagents, roots=None, *, scan_gaps=None):
+            def sessions_with_a_gap(slugs, include_subagents, roots, *, scan_gaps=None):
                 scan_gaps[session_scan._SCAN_GAP_SESSION_FILE] += 1
                 yield world.projects / world.main_slug / "s.jsonl", _clean_loop()
 

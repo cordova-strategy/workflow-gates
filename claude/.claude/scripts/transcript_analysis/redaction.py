@@ -2,8 +2,7 @@
 session/branch/subagent-type label assignment. No dependency on any cmd_*
 subcommand.
 
-Reads scope.PROJECTS_DIR and session_scan._redaction_ordinals by attribute access on
-the imported modules, never by name-import -- see scope.py's own
+Reads `scope` and `session_scan` by attribute access, never by name-import -- see scope.py's own
 top-of-file comment for why.
 """
 from __future__ import annotations

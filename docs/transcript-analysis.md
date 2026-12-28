@@ -888,7 +888,7 @@ Refusals run before the header and any read, and only the first that applies pri
 8. A git work tree.
 9. Under more than one root, a `--projects` value naming more than one directory level.
 
-**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints `session_scan`'s own `scanning root i/N...` line for each root, and `--this-repo` can print `session_scan`'s notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
+**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints a `scanning root i/N...` line for each root, and `--this-repo` can print a notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
 - the `DO NOT PUBLISH` banner (`scope._DO_NOT_PUBLISH_BANNER`), because the next line names raw project directories;
 - the families, as a `correction-candidates: ` line;
 - the scope record's `counts` and `checks` as one JSON object, as a `correction-candidates: ` line;

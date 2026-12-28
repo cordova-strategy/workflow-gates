@@ -7,6 +7,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import scope, session_scan
 
+from ._transcript_archive_helpers import this_repo_scope_label
 from ._worktree_admission_helpers import (
     _WORKTREES_INFIX,
     _branches_read,
@@ -28,9 +29,9 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
         sessions_b, label_b = scope._resolve_project_scope(args, "pr-cost", roots=[root_b])
 
         assert _branches_read(sessions_a) == ["-repo-main"]
-        assert label_a == "this repo (1 project dirs: 1 live, 0 unlisted)"
+        assert label_a == this_repo_scope_label(live=1, unlisted=0)
         assert _branches_read(sessions_b) == ["-repo-main--claude-worktrees-gone"]
-        assert label_b == "this repo (1 project dirs: 0 live, 1 unlisted)"
+        assert label_b == this_repo_scope_label(live=0, unlisted=1)
 
     def test_unseeded_args_reused_across_per_root_calls_cache_only_the_live_slugs(self, tmp_path, monkeypatch):
         root_a = tmp_path / "acct-a"
@@ -51,7 +52,7 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
 
         assert slugs_after_first_call == ["-repo-main", "-repo-main--claude-worktrees-live"]
         assert _branches_read(sessions_b) == ["-repo-main--claude-worktrees-gone"]
-        assert label_b == "this repo (1 project dirs: 0 live, 1 unlisted)"
+        assert label_b == this_repo_scope_label(live=0, unlisted=1)
 
     @pytest.mark.parametrize(
         ("porcelain", "cwd", "toplevel", "dirs_on_root", "expected_read", "expected_label"),
@@ -65,7 +66,7 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
                     "-home-user-unrelated",
                 ],
                 ["-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-live"],
-                "this repo (3 project dirs: 2 live, 1 unlisted)",
+                this_repo_scope_label(live=2, unlisted=1),
                 id="linked-cwd",
             ),
             pytest.param(
@@ -75,7 +76,7 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
                 "/srv/wt/live",
                 ["-srv-app-git--claude-worktrees-gone", "-srv-wt-live--claude-worktrees-x"],
                 ["-srv-app-git--claude-worktrees-gone"],
-                "this repo (1 project dirs: 0 live, 1 unlisted)",
+                this_repo_scope_label(live=0, unlisted=1),
                 id="bare-first",
             ),
             pytest.param(
@@ -84,7 +85,7 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
                 "/elsewhere/wt",
                 ["-elsewhere-wt--claude-worktrees-gone", "-repo-main--claude-worktrees-gone"],
                 ["-repo-main--claude-worktrees-gone"],
-                "this repo (1 project dirs: 0 live, 1 unlisted)",
+                this_repo_scope_label(live=0, unlisted=1),
                 id="main-slug-sorts-after-linked-slug",
             ),
         ],
@@ -127,7 +128,7 @@ class TestThisRepoRootsAndSubagents:
         )
 
         assert list(sessions) == []
-        assert label == "this repo (0 project dirs: 0 live, 0 unlisted)"
+        assert label == this_repo_scope_label(live=0, unlisted=0)
 
     @pytest.fixture
     def readable_and_sealed_roots(self, tmp_path):
@@ -150,7 +151,7 @@ class TestThisRepoRootsAndSubagents:
         )
 
         assert _branches_read(sessions) == ["-repo-main", "-repo-main--claude-worktrees-gone"]
-        assert label == "this repo (2 project dirs: 1 live, 1 unlisted)"
+        assert label == this_repo_scope_label(live=1, unlisted=1)
         err = capsys.readouterr().err
         assert "cannot scan" in err
         assert "skipping" in err
@@ -229,4 +230,4 @@ class TestThisRepoProjectDirCounts:
         sessions, label = scope._resolve_project_scope(args, "buckets", roots=[root])
 
         assert _branches_read(sessions) == ["-repo-main--claude-worktrees-gone"]
-        assert label == "this repo (1 project dirs: 0 live, 1 unlisted)"
+        assert label == this_repo_scope_label(live=0, unlisted=1)

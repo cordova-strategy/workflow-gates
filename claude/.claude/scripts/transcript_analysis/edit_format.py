@@ -3,7 +3,7 @@ failure classification, governance-hook re-bucketing, not_found cause attributio
 old_string/new_string/Write token overhead, with a per-account breakdown above one root, and its
 subparser registration.
 
-Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not by name) -- see
+Imports its package dependencies by module (attribute access, not by name) -- see
 scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

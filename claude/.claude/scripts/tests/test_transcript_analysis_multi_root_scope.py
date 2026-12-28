@@ -411,14 +411,12 @@ class TestRootsThreadingSpy:
         assert calls[-1] == expected_roots
 
     def test_skill_invocation_repo_scoped_call_receives_the_multi_root_list(self, tmp_path, monkeypatch):
-        """The --this-repo-equivalent default branch (--projects unset) threads
-        roots=roots into _iter_scoped_sessions rather than defaulting."""
         expected_roots = _two_declared_roots(tmp_path, monkeypatch)
-        calls: list[list | None] = []
+        calls: list[list] = []
         real_scoped = session_scan._iter_scoped_sessions
 
-        def spy_scoped(slugs, include_subagents, roots=None, **kwargs):
-            calls.append(list(roots) if roots is not None else None)
+        def spy_scoped(slugs, include_subagents, roots, **kwargs):
+            calls.append(list(roots))
             return real_scoped(slugs, include_subagents, roots=roots, **kwargs)
 
         monkeypatch.setattr(session_scan, "_iter_scoped_sessions", spy_scoped)

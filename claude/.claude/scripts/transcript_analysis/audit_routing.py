@@ -3,7 +3,7 @@ cmd_audit_routing_shape, and cmd_audit_routing_samples -- per-turn Opus
 routing-class classification, the code-read turn-shape distributions, and
 a seeded sample of code-read turns for manual curation.
 
-Imports corpus, pricing, redaction, render, scope, and session_scan by module (attribute
+Imports its package dependencies by module (attribute
 access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

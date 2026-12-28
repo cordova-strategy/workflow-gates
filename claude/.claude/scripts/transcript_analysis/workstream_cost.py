@@ -3,7 +3,7 @@ _print_workstream_session_stats -- per-branch session count and
 continuation startup-burn dollars, with an optional --check-pr-status gh
 classification pass.
 
-Imports cost, gh_cli, render, scope, and session_scan by module (attribute access, not by
+Imports its package dependencies by module (attribute access, not by
 name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

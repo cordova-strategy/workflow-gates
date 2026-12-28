@@ -2,7 +2,7 @@
 content-item category over each context sequence, gated by the static-prefix reconciliation
 residual's per-sequence instability, and its subparser registration.
 
-Imports corpus, pricing, read_scope, render, scope, session_scan, and subagents by module (attribute access, not
+Imports its package dependencies by module (attribute access, not
 by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

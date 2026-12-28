@@ -1,5 +1,4 @@
-"""Scan-root and project-scope resolution -- PROJECTS_DIR, the scan roots, and the
---projects/--this-repo scope. No dependency on any cmd_* subcommand.
+"""Scan-root and project-scope resolution. No dependency on any cmd_* subcommand.
 
 PROJECTS_DIR is the one reassignable global this package exposes; every
 reader outside this module must access it as `scope.PROJECTS_DIR` (attribute

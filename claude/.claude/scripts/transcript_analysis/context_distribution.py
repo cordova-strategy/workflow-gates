@@ -2,7 +2,7 @@
 context-at-turn bucketed at candidate percentage and absolute-token thresholds with each
 threshold's session and dollar shares, and its subparser registration.
 
-Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not by name) -- see
+Imports its package dependencies by module (attribute access, not by name) -- see
 scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

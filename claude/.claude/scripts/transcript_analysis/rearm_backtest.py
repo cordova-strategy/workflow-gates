@@ -2,7 +2,7 @@
 band spacings for the handoff nudge's one-shot fire against the recorded
 corpus. .claude/plans/handoff-nudge-rearm-backtest.md holds the design.
 
-Imports handoff_nudge, render, scope, and session_scan by module (attribute access, not by
+Imports its package dependencies by module (attribute access, not by
 name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations

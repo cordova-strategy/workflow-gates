@@ -5,6 +5,7 @@ from collections import Counter
 import pytest
 from transcript_analysis import scope, session_scan
 
+from ._transcript_archive_helpers import this_repo_scope_label
 from ._worktree_admission_helpers import (
     _MODEL,
     _WORKTREES_INFIX,
@@ -106,7 +107,7 @@ class TestThisRepoAdmitsUnlistedWorktreeDirs:
         assert list(session_scan._iter_scoped_sessions([], False, roots=[root])) == []
         assert session_scan._scan_root_transcripts(root, "*", slugs=[]) == (0, 0)
         _sessions, label = scope._resolve_project_scope(_this_repo_args([]), "buckets", roots=[root])
-        assert label == "this repo (0 project dirs: 0 live, 0 unlisted)"
+        assert label == this_repo_scope_label(live=0, unlisted=0)
 
     def test_lookalike_sibling_and_foreign_clone_dirs_are_admitted_as_an_accepted_residual(self, tmp_path):
         """Pins a known, accepted residual risk: admission is by directory name alone.
@@ -211,7 +212,7 @@ class TestThisRepoProjectDirCounts:
 
         _sessions, label = scope._resolve_project_scope(_this_repo_args(slugs), "buckets", roots=[root])
 
-        assert label == "this repo (3 project dirs: 2 live, 1 unlisted)"
+        assert label == this_repo_scope_label(live=2, unlisted=1)
 
     def test_counts_follow_resolved_paths_across_roots(self, tmp_path):
         root_a = tmp_path / "acct-a"
@@ -226,7 +227,7 @@ class TestThisRepoProjectDirCounts:
         )
 
         assert len(list(sessions)) == 4
-        assert label == "this repo (4 project dirs: 1 live, 3 unlisted)"
+        assert label == this_repo_scope_label(live=1, unlisted=3)
 
     def test_scan_and_session_counts_are_per_file_while_the_header_counts_directories(self, tmp_path):
         root = tmp_path / "projects"
@@ -246,7 +247,7 @@ class TestThisRepoProjectDirCounts:
 
         assert scanned == 3
         assert len(list(sessions)) == 3
-        assert label == "this repo (2 project dirs: 1 live, 1 unlisted)"
+        assert label == this_repo_scope_label(live=1, unlisted=1)
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_an_unreadable_admitted_dir_counts_and_the_read_records_its_gap(self, tmp_path):
@@ -262,5 +263,5 @@ class TestThisRepoProjectDirCounts:
         finally:
             os.chmod(root, 0o755)
 
-        assert label == "this repo (1 project dirs: 0 live, 1 unlisted)"
+        assert label == this_repo_scope_label(live=0, unlisted=1)
         assert scan_gaps == Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1})

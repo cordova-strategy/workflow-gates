@@ -2,7 +2,7 @@
 it -- the per-session Read-call census, repeat-whole-file-read detection, and
 per-file-and-sessionId prompt-token growth.
 
-Imports corpus, pricing, render, scope, and session_scan by module (attribute access, not
+Imports its package dependencies by module (attribute access, not
 by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
