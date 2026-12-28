@@ -416,7 +416,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   1. Run the review skill in that CLI conversation.
   2. Where the CLI cannot run the skill, end the CLI session, then run the same review in an IDE conversation on the same tree and state. If the CLI's lock still denies a write there, follow Recovery's live-holder entry.
   3. While the CLI session is open, make the gated operation from your own terminal.
-- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass.
+- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: take the route the deny names. When that is the skill, run it in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass.
 - In no case write a marker for the CLI conversation's session id from anywhere else.
 - A deny no IDE call would get, such as `pin-check` or `dir-input-refused` on every CLI call: run `uninstall` and report the finding.
 

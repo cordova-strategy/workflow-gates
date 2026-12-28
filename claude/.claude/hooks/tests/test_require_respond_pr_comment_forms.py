@@ -1,5 +1,4 @@
-"""Tests for require-respond-pr.sh's comment-writing command forms: the released
-`gh issue comment` shape, close/reopen comment flags, and `gh discussion comment`."""
+"""Tests for require-respond-pr.sh's comment command forms."""
 from __future__ import annotations
 
 import os
@@ -23,9 +22,8 @@ from helpers import (
 
 from .conftest import ATTRIBUTION_PREFIX, ATTRIBUTION_TRAILER, RESPOND_PR_HOOK
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
-
-REDACTION_HOOK = HOOKS_DIR / "deny-private-project-refs.sh"
-ATTRIBUTION_CHECKER = SCRIPTS_DIR / "review-pr-check-attribution.sh"
+from .test_deny_private_project_refs import DENY_PRIVATE_PROJECT_REFS_HOOK as REDACTION_HOOK
+from .test_origin_url_lib import ORIGIN_URL_LIB
 
 
 def _write_comment_body(directory, content=None, name="body.md"):
@@ -61,7 +59,7 @@ def _locale_that_counts_ideographic_space_as_blank():
 
 def _build_hook_without_origin_url_library(directory):
     isolated_hook = build_isolated_hook(directory, RESPOND_PR_HOOK)
-    (isolated_hook.parent / "_origin-url-lib.sh").unlink()
+    (isolated_hook.parent / ORIGIN_URL_LIB.name).unlink()
     return isolated_hook
 
 
@@ -459,7 +457,8 @@ class TestReleasedIssueCommentForm:
             symlink_hooks_lib_chain(config_dir / "hooks")
             (config_dir / "hooks" / RESPOND_PR_HOOK.name).symlink_to(RESPOND_PR_HOOK)
             (config_dir / "scripts").mkdir()
-            (config_dir / "scripts" / ATTRIBUTION_CHECKER.name).symlink_to(ATTRIBUTION_CHECKER)
+            for script in SCRIPTS_DIR.glob("*.sh"):
+                (config_dir / "scripts" / script.name).symlink_to(script)
         assert (
             run_hook(
                 config_dir / "hooks" / RESPOND_PR_HOOK.name,
@@ -493,8 +492,8 @@ class TestReleasedIssueCommentForm:
             isolated_hook, bash_input(_released_command(comment_body)), cwd=current_repo_foo_bar
         )
         assert reason is not None
-        assert "could not source _origin-url-lib.sh" in reason
-        assert f"Path tried: {isolated_hook.parent}/_origin-url-lib.sh" in reason
+        assert f"could not source {ORIGIN_URL_LIB.name}" in reason
+        assert f"Path tried: {isolated_hook.parent}/{ORIGIN_URL_LIB.name}" in reason
         assert HOOKS_DOC_GATE_DEADLOCK_RECOVERY.text in reason
 
     def test_missing_origin_url_library_leaves_a_cross_repo_read_allowed(
@@ -519,7 +518,6 @@ class TestReleasedIssueCommentForm:
             "mktemp",
             "post the comment first, then close without one",
             "run the /respond-pr skill",
-            "review-pr-post.sh",
             "hand the user the exact command",
             "Do not work around",
         ):
@@ -603,8 +601,6 @@ class TestCloseReopenComment:
             "gh pr close fix-cache",
             "gh pr reopen fix-cache",
             "gh pr close 5 -R owner/some-cli",
-            # Reading an issue's comments stays ungated.
-            "gh issue view 5 --comments",
         ],
     )
     def test_close_or_reopen_without_a_comment_allowed(self, isolated_home, current_repo_foo_bar, command):
@@ -639,4 +635,18 @@ class TestDiscussionComment:
         ],
     )
     def test_discussion_reads_allowed(self, isolated_home, current_repo_foo_bar, command):
+        assert run_hook(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_foo_bar) == "allow"
+
+
+class TestIssueCommentRead:
+    def test_read_printed_by_the_deny_is_allowed(self, isolated_home, current_repo_foo_bar):
+        reason = run_hook_reason(
+            RESPOND_PR_HOOK,
+            bash_input("gh api repos/foo/bar/issues/5/comments"),
+            cwd=current_repo_foo_bar,
+        )
+        assert reason is not None
+        printed_read = "gh issue view <number> --comments"
+        assert printed_read in reason
+        command = printed_read.replace("<number>", "5")
         assert run_hook(RESPOND_PR_HOOK, bash_input(command), cwd=current_repo_foo_bar) == "allow"

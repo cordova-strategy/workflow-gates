@@ -71,7 +71,6 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The first run can add a permanent row for a shared name whose earlier row went to another PR, holding spend that the earlier row already counted.
   - **Removed flags:** `--plan-file-glob` and `--risk-surface-glob`. Passing either exits 2.
 - **`require-respond-pr.sh` now lets one comment write through without `/respond-pr`: `gh issue comment <number> -R <host>/<owner>/<repo> --body-file <absolute path>` on the `origin` repo, with a body file that carries the `[Claude Code]` prefix and trailer and no GitHub token, AWS access key ID or PEM private-key header.**
-  - `-R` must name the host and owner/repo of the `origin` URL, `github.com` included. The hook releases a GitHub Enterprise `origin` host with no per-host setting.
   - The hook newly denies a comment flag (`--comment`, `-c`) on `gh issue|pr close|reopen`, and every `gh discussion comment`. Post the comment first, then close without one.
   - The `/respond-pr` description no longer claims new issue comments. `issue-triage` 1.0.1 (patch) names `gh issue comment` as its follow-up. The plugin must update to 1.0.1 to carry that.
   - The hook loads a new library, `_origin-url-lib.sh`. While it is unlinked on the unsupported legacy per-file layout, a gated write denies unless `/respond-pr` is live. The user runs `./install.sh` there.
