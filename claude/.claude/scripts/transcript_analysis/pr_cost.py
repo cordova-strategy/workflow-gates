@@ -1006,8 +1006,8 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 continue
 
             resolved_pr, join_confidence = _resolve_branch_pr(matches)
-            # A fork's author picks its head name, so a fork PR must not
-            # change this run's exit code.
+            # A fork PR must not change this run's exit code,
+            # because its author picks its head name.
             head_name_is_shared = len(joinable_matches) > 1
             if head_name_is_shared and not _pr_cost_asof_window_ok(resolved_pr["mergedAt"], window_days, now):
                 print(
