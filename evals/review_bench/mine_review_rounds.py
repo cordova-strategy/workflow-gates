@@ -29,7 +29,7 @@ _SCRIPTS_DIR = _REPO_ROOT / "claude" / ".claude" / "scripts"
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from transcript_analysis import corpus, denials, pricing, review_rounds, reviewer_yield, scope  # noqa: E402
+from transcript_analysis import corpus, denials, pricing, review_rounds, reviewer_yield, scope, session_scan  # noqa: E402
 
 from review_bench import mine_szz  # noqa: E402
 from review_bench.defects import (  # noqa: E402
@@ -62,7 +62,7 @@ def resolve_scoped_sessions(roots: Sequence[Path] | None = None):
         )
         sys.exit(2)
     slugs = scope._repo_scoped_project_slugs("mine-rounds")
-    return scope._iter_scoped_sessions(slugs, include_subagents=False, roots=resolved_roots)
+    return session_scan._iter_scoped_sessions(slugs, include_subagents=False, roots=resolved_roots)
 
 
 def _window_records(records: list[dict], window: tuple[int, int, str]) -> list[dict]:

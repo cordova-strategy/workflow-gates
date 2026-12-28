@@ -13,7 +13,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from transcript_analysis import branch_attribution, corpus, pricing, redaction, render, scope
+from transcript_analysis import branch_attribution, corpus, pricing, redaction, render, scope, session_scan
 
 
 def cmd_subagents(args: argparse.Namespace) -> None:
@@ -79,7 +79,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     # — the same physical root must read as the same account-N here as in
     # every other multi-root diagnostic (redaction._build_redact_map, cost's
     # per-row key), regardless of which profile is currently active.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots) if multi_root else {}
     branch_redact_map: dict[tuple[int, str], str] = {}
 
     # Keyed on (root_index_or_None, raw gitBranch) — root_index is always None
@@ -106,7 +106,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     corpus_sidechain_turns = 0
 
     for jsonl, records in session_iter:
-        root_idx = scope._root_index_for_path(jsonl, resolved_roots) if multi_root else None
+        root_idx = session_scan._root_index_for_path(jsonl, resolved_roots) if multi_root else None
         records = pricing.dedup_turns_by_request_id(records)
         corpus_spawns += pricing._count_subagent_spawns(records)
         # Built before the --since filter so a window never changes which entry is first.

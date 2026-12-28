@@ -5,7 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import ledger_rounds, pr_cost, pr_cost_ledger, pricing, review_rounds, scope
+from transcript_analysis import ledger_rounds, pr_cost, pr_cost_ledger, pricing, review_rounds, session_scan
 
 from ._pr_cost_helpers import (
     _FROZEN_HEADER_CASES,
@@ -440,7 +440,7 @@ class TestReadLedgerPrs:
         declared_roots = [root_sorted_last, root_sorted_first]
         pr_cost_ledger._write_pr_cost_ledger_file(_ledger_file(root_sorted_last), [_row(1, cell=_code_review_cell())])
         _ledger_file(root_sorted_first).write_bytes(b"\xff\xfe\x00")
-        ordinal = scope._redaction_ordinals(declared_roots)[root_sorted_first.resolve()]
+        ordinal = session_scan._redaction_ordinals(declared_roots)[root_sorted_first.resolve()]
         assert ordinal != declared_roots.index(root_sorted_first) + 1
         with pytest.raises(SystemExit):
             _read(declared_roots)

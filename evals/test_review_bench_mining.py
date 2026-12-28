@@ -28,7 +28,7 @@ from helpers import ARCHIVE_FREE_HOME, stub_git_worktree_listing, worktree_porce
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from review_bench import defects, fixture_repo, mine_pr_comments, mine_review_rounds, mine_szz
 from review_bench.defects import Candidate, ConfirmedDefect
-from transcript_analysis import corpus, review_rounds, reviewer_yield, scope
+from transcript_analysis import corpus, review_rounds, reviewer_yield, session_scan
 
 _SHA_A = "a" * 40
 _SHA_B = "b" * 40
@@ -2306,7 +2306,7 @@ class TestResolveScopedSessionsRootGuard:
 
     def test_the_evals_conftest_pins_the_transcript_archive_home_the_scope_iterator_reads(self):
         """`resolve_scoped_sessions` runs the real scope iterator, which reads the archive under this HOME."""
-        assert scope._archive_home() == ARCHIVE_FREE_HOME
+        assert session_scan._archive_home() == ARCHIVE_FREE_HOME
 
 
 class TestResolveScopedSessionsWorktreeScope:

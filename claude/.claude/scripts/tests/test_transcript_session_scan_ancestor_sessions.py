@@ -1,12 +1,11 @@
-"""scope.py's ancestor-directory arm of --this-repo: sessions filed above a worktree are read record by
+"""session_scan.py's ancestor-directory arm of --this-repo: sessions filed above a worktree are read record by
 record, filtered on each record's cwd, and counted by `_scan_root_transcripts` on the same rule."""
-import argparse
 import json
 import os
 from collections import Counter
 
 import pytest
-from transcript_analysis import branch_attribution, corpus, scope
+from transcript_analysis import branch_attribution, corpus, scope, session_scan
 
 from ._ancestor_session_helpers import (
     FOREIGN_PATH,
@@ -19,10 +18,11 @@ from ._ancestor_session_helpers import (
     WORKTREE_PATH,
     WORKTREE_SLUG,
     WORKTREE_SUBDIRECTORY_PATH,
+    _texts,
+    _turn,
     ancestor_scope_for,
-    assistant_turn_with_cwd,
 )
-from .conftest import _stub_worktree_paths, _write_session, _write_subagent_jsonl
+from .conftest import _write_session, _write_subagent_jsonl
 
 # Lines on which json.loads raises something other than the JSONDecodeError the parser skips line by line.
 _UNPARSEABLE_LINES = [
@@ -31,19 +31,11 @@ _UNPARSEABLE_LINES = [
 ]
 
 
-def _turn(cwd: str | None, *, text: str = "t", branch: str = "feat", minute: int | None = None) -> dict:
-    return assistant_turn_with_cwd(cwd, branch=branch, minute=minute, content=[{"type": "text", "text": text}])
-
-
-def _texts(records: list[dict]) -> list[str]:
-    return [rec["message"]["content"][0]["text"] for rec in records]
-
-
 def _read(projects, worktree_paths=(WORKTREE_PATH,), *, include_subagents=False, ancestor=True) -> dict:
     """Session records by transcript file name, as `_iter_scoped_sessions` yields them."""
     ancestor_scope = ancestor_scope_for(list(worktree_paths)) if ancestor else None
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
-    sessions = scope._iter_scoped_sessions(slugs, include_subagents, [projects], ancestor_scope=ancestor_scope)
+    sessions = session_scan._iter_scoped_sessions(slugs, include_subagents, [projects], ancestor_scope=ancestor_scope)
     return {jsonl.name: records for jsonl, records in sessions}
 
 
@@ -119,7 +111,7 @@ class TestAncestorDirectorySubagentFiles:
 def _filtered_head_branches(projects) -> dict[str, str | None]:
     """The branch of each in-repo HEAD turn, by its text, as a read filtered on cwd attributes it."""
     ancestor_scope = ancestor_scope_for([WORKTREE_PATH])
-    sessions = scope._iter_scoped_sessions([WORKTREE_SLUG], False, [projects], ancestor_scope=ancestor_scope)
+    sessions = session_scan._iter_scoped_sessions([WORKTREE_SLUG], False, [projects], ancestor_scope=ancestor_scope)
     branches: dict[str, str | None] = {}
     for jsonl, records in sessions:
         context = branch_attribution._session_branch_context(records, ancestor_scope, jsonl)
@@ -213,9 +205,9 @@ class TestExactSlugDirectoriesAreUnchanged:
         _write_session(tmp_path / WORKTREE_SLUG / "a.jsonl", [_turn(WORKTREE_PATH)])
         (tmp_path / PARENT_SLUG).symlink_to(tmp_path / WORKTREE_SLUG)
         ancestor_scope = ancestor_scope_for([WORKTREE_PATH])
-        sessions = scope._iter_scoped_sessions([WORKTREE_SLUG], False, [tmp_path], ancestor_scope=ancestor_scope)
+        sessions = session_scan._iter_scoped_sessions([WORKTREE_SLUG], False, [tmp_path], ancestor_scope=ancestor_scope)
         assert [jsonl.name for jsonl, _records in sessions] == ["a.jsonl"]
-        counts = scope._scan_root_transcripts(tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope)
+        counts = session_scan._scan_root_transcripts(tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope)
         assert counts == (1, 0)
 
 
@@ -234,7 +226,7 @@ class TestAncestorDirectoryUnparseableLine:
         self._write_session_ending_in(tmp_path / PARENT_SLUG / "bad.jsonl", line)
         _write_session(tmp_path / PARENT_SLUG / "good.jsonl", [_turn(WORKTREE_PATH)])
         assert list(_read(tmp_path)) == ["good.jsonl"]
-        counts = scope._scan_root_transcripts(
+        counts = session_scan._scan_root_transcripts(
             tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope_for([WORKTREE_PATH]),
         )
         assert counts == (1, 0)
@@ -257,7 +249,7 @@ class TestAncestorDirectoryPermissionErrors:
         unsearchable.chmod(0o000)
         try:
             names = list(_read(projects))
-            counts = scope._scan_root_transcripts(
+            counts = session_scan._scan_root_transcripts(
                 projects, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope_for([WORKTREE_PATH]),
             )
         finally:
@@ -273,7 +265,7 @@ class TestAncestorDirectoryPermissionErrors:
         (proj / "locked.jsonl").chmod(0o000)
         try:
             names = list(_read(tmp_path))
-            counts = scope._scan_root_transcripts(
+            counts = session_scan._scan_root_transcripts(
                 tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope_for([WORKTREE_PATH]),
             )
         finally:
@@ -306,7 +298,7 @@ class TestAncestorFilteredNames:
         ancestor_scope = ancestor_scope_for(worktree_paths)
         slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
 
-        names = scope._ancestor_filtered_names(ancestor_scope, slugs)
+        names = session_scan._ancestor_filtered_names(ancestor_scope, slugs)
 
         assert {self._UNLISTED_PARENT_SLUG, WORKTREE_SLUG, PARENT_SLUG} <= ancestor_scope.slugs
         assert self._UNLISTED_PARENT_SLUG not in names
@@ -314,50 +306,7 @@ class TestAncestorFilteredNames:
         assert PARENT_SLUG in names
 
     def test_no_ancestor_scope_leaves_no_name_to_filter(self):
-        assert scope._ancestor_filtered_names(None, [WORKTREE_SLUG]) == frozenset()
-
-
-class TestResolveProjectScopeAncestorOptIn:
-    @staticmethod
-    def _args() -> argparse.Namespace:
-        return argparse.Namespace(this_repo=True, projects="*")
-
-    def test_the_arm_is_off_by_default(self, tmp_path, monkeypatch):
-        _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(WORKTREE_PATH)])
-        _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
-        sessions, _label = scope._resolve_project_scope(self._args(), "cost", roots=[tmp_path])
-        assert list(sessions) == []
-
-    def test_opting_in_lists_the_worktrees_once_and_reads_the_ancestor_directory(self, tmp_path, monkeypatch):
-        _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(FOREIGN_PATH), _turn(WORKTREE_PATH, text="mine")])
-        listings = _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
-        args = self._args()
-        sessions, _label = scope._resolve_project_scope(args, "cost", roots=[tmp_path], include_ancestor_sessions=True)
-        assert [_texts(records) for _jsonl, records in sessions] == [["mine"]]
-        assert listings == ["cost"]
-        assert args._this_repo_slugs == [WORKTREE_SLUG]
-        assert args._this_repo_ancestor_scope.slugs >= {PARENT_SLUG, GRANDPARENT_SLUG}
-
-    def test_pre_seeded_slugs_leave_the_arm_off_and_list_no_worktrees(self, tmp_path, monkeypatch):
-        _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(WORKTREE_PATH)])
-        listings = _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
-        args = self._args()
-        args._this_repo_slugs = [WORKTREE_SLUG]
-        sessions, _label = scope._resolve_project_scope(args, "cost", roots=[tmp_path], include_ancestor_sessions=True)
-        assert list(sessions) == []
-        assert listings == []
-
-    def test_opting_in_reads_removed_worktree_directories_and_the_ancestor_directory_together(
-        self, tmp_path, monkeypatch,
-    ):
-        removed_slug = "-w-parent-repo--claude-worktrees-gone"
-        _write_session(tmp_path / removed_slug / "r.jsonl", [_turn(None, text="removed")])
-        _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(WORKTREE_PATH, text="mine")])
-        _stub_worktree_paths(monkeypatch, [WORKTREE_PATH])
-        sessions, _label = scope._resolve_project_scope(
-            self._args(), "cost", roots=[tmp_path], include_ancestor_sessions=True,
-        )
-        assert sorted(jsonl.name for jsonl, _records in sessions) == ["r.jsonl", "s.jsonl"]
+        assert session_scan._ancestor_filtered_names(None, [WORKTREE_SLUG]) == frozenset()
 
 
 class TestScanRootTranscriptsAncestorArm:
@@ -368,7 +317,7 @@ class TestScanRootTranscriptsAncestorArm:
         _write_session(tmp_path / PARENT_SLUG / "mixed.jsonl", [_turn(FOREIGN_PATH), _turn(WORKTREE_PATH)])
         _write_session(tmp_path / PARENT_SLUG / "no-cwd.jsonl", [_turn(None)])
         ancestor_scope = ancestor_scope_for([WORKTREE_PATH])
-        scanned, skipped = scope._scan_root_transcripts(
+        scanned, skipped = session_scan._scan_root_transcripts(
             tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope,
         )
         assert (scanned, skipped) == (3, 0)
@@ -377,21 +326,21 @@ class TestScanRootTranscriptsAncestorArm:
         proj = tmp_path / PARENT_SLUG
         _write_session(proj / "s.jsonl", [_turn(FOREIGN_PATH)])
         _write_subagent_jsonl(proj, "s", "agent-a", [{**_turn(WORKTREE_PATH), "isSidechain": True}])
-        scanned, _skipped = scope._scan_root_transcripts(
+        scanned, _skipped = session_scan._scan_root_transcripts(
             tmp_path, "*", slugs=[WORKTREE_SLUG], ancestor_scope=ancestor_scope_for([WORKTREE_PATH]),
         )
         assert scanned == 1
 
     def test_without_an_ancestor_scope_the_ancestor_directory_is_not_counted(self, tmp_path):
         _write_session(tmp_path / PARENT_SLUG / "mine.jsonl", [_turn(WORKTREE_PATH)])
-        assert scope._scan_root_transcripts(tmp_path, "*", slugs=[WORKTREE_SLUG]) == (0, 0)
+        assert session_scan._scan_root_transcripts(tmp_path, "*", slugs=[WORKTREE_SLUG]) == (0, 0)
 
 
 def test_iterating_with_a_scan_gap_counter_reports_no_gap_for_readable_ancestor_files(tmp_path):
     _write_session(tmp_path / PARENT_SLUG / "s.jsonl", [_turn(WORKTREE_PATH)])
     gaps: Counter[str] = Counter()
     ancestor_scope = ancestor_scope_for([WORKTREE_PATH])
-    sessions = list(scope._iter_scoped_sessions(
+    sessions = list(session_scan._iter_scoped_sessions(
         [WORKTREE_SLUG], False, [tmp_path], scan_gaps=gaps, ancestor_scope=ancestor_scope,
     ))
     assert (len(sessions), sum(gaps.values())) == (1, 0)

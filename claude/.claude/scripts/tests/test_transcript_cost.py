@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import audit_routing, cost, pricing, redaction, scope
+from transcript_analysis import audit_routing, cost, pricing, redaction, scope, session_scan
 
 from ._ancestor_session_helpers import with_cwd
 from ._cost_report_helpers import (
@@ -1162,7 +1162,7 @@ class TestCostMultiRootRedaction:
                                [_priced("claude-sonnet-5", input=1_000_000)])
         root_b = _write_cost_root(tmp_path, "acct-bob-clientwork", "-home-user-repo-b", "sess-b",
                                    [_priced("claude-sonnet-5", input=1_000_000)])
-        ordinal_a = scope._redaction_ordinals([root_a, root_b])[root_a.resolve()]
+        ordinal_a = session_scan._redaction_ordinals([root_a, root_b])[root_a.resolve()]
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Session", row_contains="session-1")
@@ -2830,9 +2830,9 @@ class TestCostSummary:
     ):
         """Present arm: a nonzero skipped-file count from the scan-root
         helper reaches the table's Of those, unreadable cell. Monkeypatches
-        scope._scan_root_transcripts directly rather than chmod'ing a real
+        session_scan._scan_root_transcripts directly rather than chmod'ing a real
         file -- that helper's own permission-probe behavior is already
-        unit-tested (test_transcript_scope_scan.py's
+        unit-tested (test_transcript_session_scan.py's
         test_skipped_counts_unreadable_file_separately_from_scanned), so
         this test only needs to prove cost.py's accumulator threads the
         scanned/skipped counts through to the table."""
@@ -2840,7 +2840,7 @@ class TestCostSummary:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(scope, "_scan_root_transcripts", lambda *a, **k: (2, 1))
+        monkeypatch.setattr(session_scan, "_scan_root_transcripts", lambda *a, **k: (2, 1))
         monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
 
         def fake_run(cmd, *a, **k):

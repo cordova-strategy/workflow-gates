@@ -215,7 +215,7 @@ This is the safe way to smoke-test any of these subcommands against synthetic da
 
 The branch-records archive holds copies of a removed worktree's session transcripts (`docs/agent-branch-records.md` § "Transcript copies"). The commands below read each scanned account's own copies beside its live `<config-dir>/projects/`, so a removed worktree's sessions stay countable after Claude Code's `cleanupPeriodDays` sweep deletes the originals.
 
-- **Which commands read the archive.** Every command that enumerates sessions through `transcript_analysis/scope.py`, plus `period-cost` and `mine-rounds` (`evals/run_review_bench.py`). `analyze-context.py`, `token-analyzer.py`, `post-crash-sessions.py` and the hooks read live transcripts only.
+- **Which commands read the archive.** Every command that enumerates sessions through `transcript_analysis/session_scan.py`, plus `period-cost` and `mine-rounds` (`evals/run_review_bench.py`). `analyze-context.py`, `token-analyzer.py`, `post-crash-sessions.py` and the hooks read live transcripts only.
 - **Scope.**
   - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
   - A `--projects` glob reads archived slugs one directory level deep only.
@@ -888,7 +888,7 @@ Refusals run before the header and any read, and only the first that applies pri
 8. A git work tree.
 9. Under more than one root, a `--projects` value naming more than one directory level.
 
-**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints `scope`'s own `scanning root i/N...` line for each root, and `--this-repo` can print `scope`'s notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
+**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints a `scanning root i/N...` line for each root, and `--this-repo` can print a notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
 - the `DO NOT PUBLISH` banner (`scope._DO_NOT_PUBLISH_BANNER`), because the next line names raw project directories;
 - the families, as a `correction-candidates: ` line;
 - the scope record's `counts` and `checks` as one JSON object, as a `correction-candidates: ` line;

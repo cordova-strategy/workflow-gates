@@ -16,7 +16,17 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import archived_sessions, branch_attribution, corpus, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import (
+    archived_sessions,
+    branch_attribution,
+    corpus,
+    pricing,
+    redaction,
+    render,
+    scope,
+    session_pricing,
+    session_scan,
+)
 
 # Printed as both render paths' first content line (see _cost_report).
 # The full report prints this sentence directly. --summary wraps it in
@@ -707,7 +717,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # single-element list. root_by_ordinal is its inverse -- used for the
     # (unreachable when multi_root, since --no-redact is refused above)
     # non-redact display path, and for the corpus-coverage warning below.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
     root_by_ordinal: dict[int, Path] = {redact_ordinals[root.resolve()]: root for root in scan_roots}
     # A single explicit root's ordinal never varies across sessions, so it's
     # resolved once here rather than per-session like resolved_scan_roots'
@@ -736,7 +746,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             # the report below, regardless of which order scan_roots iterates in.
             root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
             try:
-                scanned, skipped = scope._scan_root_transcripts(
+                scanned, skipped = session_scan._scan_root_transcripts(
                     root, glob, slugs=this_repo_slugs, ancestor_scope=ancestor_scope,
                 )
             except PermissionError as exc:
@@ -828,7 +838,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     total_sidechain_turns = 0
     # The cwd filter can drop a session's subagent turns and keep its spawns, which is the drift signature, so a
     # session read under it feeds neither counter.
-    cwd_filtered_names = scope._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
+    cwd_filtered_names = session_scan._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
     # Keyed on (root_index_or_None, project_family) — see _project_family.
     project_totals: dict[tuple[int | None, str], float] = defaultdict(float)
     # One representative raw scoped_label per project_totals key, for redact
@@ -855,7 +865,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
         # regardless of --by-project.
         account_ordinal: int | None = None
         if multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             account_ordinal = redact_ordinals[resolved_scan_roots[root_position]]
         elif single_root_ordinal is not None:
             account_ordinal = single_root_ordinal
@@ -1317,11 +1327,11 @@ def _cost_trend_report(args: argparse.Namespace, today: date) -> None:
     # contributes nothing to the weekly trend with no signal.
     glob = scope._projects_glob(args)
     this_repo_slugs = getattr(args, "_this_repo_slugs", None) if args.this_repo else None
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots)
     for root in roots:
         root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
         try:
-            scanned, skipped = scope._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
+            scanned, skipped = session_scan._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
         except PermissionError as exc:
             # str(exc) on a PermissionError typically embeds the offending
             # path — suppressed under default redaction so a permission

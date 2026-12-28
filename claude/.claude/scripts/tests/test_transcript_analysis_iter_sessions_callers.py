@@ -1,4 +1,4 @@
-"""Pins every `iter_sessions` call under transcript_analysis/ to scope.iter_root_sessions, the one enumeration of a
+"""Pins every `iter_sessions` call under transcript_analysis/ to session_scan.iter_root_sessions, the one enumeration of a
 single root that also reads the root's transcript archive.
 
 Not covered: a raw `glob`, `iterdir` or `scandir` of a projects root, which this check does not model.
@@ -35,12 +35,12 @@ def _iter_sessions_callers(source: str, file_name: str) -> set[tuple[str, str]]:
     return callers
 
 
-def test_the_only_iter_sessions_caller_in_the_package_is_scope_iter_root_sessions():
+def test_the_only_iter_sessions_caller_in_the_package_is_session_scan_iter_root_sessions():
     callers: set[tuple[str, str]] = set()
     for module_path in sorted(PACKAGE_DIR.glob("*.py")):
         callers |= _iter_sessions_callers(module_path.read_text(), module_path.name)
 
-    assert callers == {("scope.py", "iter_root_sessions")}
+    assert callers == {("session_scan.py", "iter_root_sessions")}
 
 
 def test_the_detector_reports_a_seeded_attribute_call_and_a_seeded_bare_call_outside_iter_root_sessions():
