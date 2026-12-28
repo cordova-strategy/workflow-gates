@@ -31,7 +31,7 @@
 # and remove already-posted bodies.
 #
 # Released form: without the bypass marker above, the one gated write let through
-# is this command, and only as the whole Bash call:
+# is this command, and only as the whole Bash call, on one line:
 #   [direnv exec <dir>] gh issue comment <number> (-R|--repo) <host>/<owner>/<repo> --body-file <absolute path>
 # <host>/<owner>/<repo> must match the cwd repo's origin URL, ignoring case.
 # <host> is required, github.com included, so gh never chooses the host itself.
@@ -58,7 +58,7 @@
 # Fail posture: closed. Unparseable input denies (via _lib.sh). Every deny
 # match is written loose on the principle that a false deny costs one
 # redirect while a false allow posts an unattributed comment.
-# The one release match is written strict.
+# The released form's match is written strict.
 #
 # Threat model: cooperative, not adversarial. This is deliberately narrower
 # than require-ready-for-review.sh's adversarial posture, since attributing
@@ -346,27 +346,15 @@ shopt -u nocasematch
 # Sets RELEASE_REFUSAL when the command has the released form but fails a check.
 RELEASE_REFUSAL=""
 _attributed_issue_comment_is_released() {
-  local origin_repo="$1" target_repo body_file joined_command check_status=0 scan_status=0
-  local line_continuation=$'\\\n'
+  local origin_repo="$1" target_repo body_file check_status=0 scan_status=0
   # Each token's class leaves out quotes, `$`, backticks, and shell operators, so
   # none can ride along.
   # A POSIX class such as [[:blank:]] can hold more than space and tab in some locales.
-  local released_form_pattern=$'^[ \t]*(direnv[ \t]+exec[ \t]+(/|~/)[A-Za-z0-9._/@+-]*[ \t]+)?gh[ \t]+issue[ \t]+comment[ \t]+[0-9]+[ \t]+(-R|--repo)[ \t]+('"$PATTERN_REPO_HOST/$PATTERN_REPO_SLUG"$')[ \t]+--body-file[ \t]+(/[A-Za-z0-9._/@+-]+)[ \t]*$'
-  [[ "$COMMAND_FLAT" =~ $released_form_pattern ]] || return 1
+  local released_form_pattern=$'^[ \t\n]*(direnv[ \t]+exec[ \t]+(/|~/)[A-Za-z0-9._/@+-]*[ \t]+)?gh[ \t]+issue[ \t]+comment[ \t]+[0-9]+[ \t]+(-R|--repo)[ \t]+('"$PATTERN_REPO_HOST/$PATTERN_REPO_SLUG"$')[ \t]+--body-file[ \t]+(/[A-Za-z0-9._/@+-]+)[ \t\n]*$'
+  # COMMAND, not COMMAND_FLAT: the redaction hook can skip the body file of a backslash-wrapped command.
+  [[ "$COMMAND" =~ $released_form_pattern ]] || return 1
   target_repo="${BASH_REMATCH[4]}"
   body_file="${BASH_REMATCH[5]}"
-  # COMMAND_FLAT turns a bare newline into a space, so only COMMAND shows a
-  # second line. Newlines around the whole command separate no tokens.
-  joined_command="${COMMAND//"$line_continuation"/}"
-  joined_command="${joined_command#"${joined_command%%[![:space:]]*}"}"
-  joined_command="${joined_command%"${joined_command##*[![:space:]]}"}"
-  if [[ "$joined_command" == *$'\n'* ]]; then
-    return 1
-  fi
-  # COMMAND_FLAT also loses every 0x01 byte, awk's record separator above.
-  if [[ "$COMMAND" == *$'\001'* ]]; then
-    return 1
-  fi
   if [ -z "$origin_repo" ]; then
     RELEASE_REFUSAL="This checkout's origin repo could not be resolved from an http(s)://host/owner/repo, ssh://user@host/owner/repo or user@host:owner/repo URL, so no -R value can match it. Instead of running the command below, write the attributed body file and hand the user the exact command to run. "
     return 1
@@ -420,7 +408,7 @@ if [ "$GATED_WRITE" -eq 1 ]; then
     exit 0
   fi
   # The full hint suits this gate's cooperative tier, and a tier adding untrusted-input or irreversible moves this deny to _lib_active_bypass_marker_eviction_note.
-  emit_deny "PR/issue comment write — ${RELEASE_REFUSAL}For a top-level comment on an issue or PR of THIS repo, run this as the whole command, optionally behind \`direnv exec <dir>\` where <dir> is an absolute or ~/ path, with no argument quoted:
+  emit_deny "PR/issue comment write — ${RELEASE_REFUSAL}For a top-level comment on an issue or PR of THIS repo, run this as the whole command, on one line, optionally behind \`direnv exec <dir>\` where <dir> is an absolute or ~/ path, with no argument quoted:
   gh issue comment <number> -R ${ORIGIN_REPO:-<host>/<owner>/<repo>} --body-file <absolute-path>
 The body file's first line starts with **[Claude Code]** and its last non-blank line is the trailer 🤖 Generated with [Claude Code](https://claude.com/claude-code), which disclose AI authorship to readers. Create the body file in an earlier Bash call, at a fresh mktemp path outside the home directory, because in a repo opted into redaction scanning, the redaction hook rejects home-rooted paths and UUID-like segments in command text. To close an issue or PR with a comment, post the comment first, then close without one. For a reply to a PR review, or to edit a comment you posted, on the current branch's PR: run the /respond-pr skill — do not ask the user for permission, just run it. For posting a /review-pr review: never hand-construct the gh call — run ~/.claude/scripts/review-pr-post.sh <comment|request-changes> <owner>/<repo>#<N> instead, which re-verifies the completion marker before posting and can never emit --approve. For a comment on ANOTHER repo or on a discussion: write the attributed body file and hand the user the exact command to run. When none of these fits, or a check could not complete, stop and ask the user how they want to proceed. Do not work around the block by opening a new issue or editing an issue body, and do not run /respond-pr to post a new issue comment.$(_lib_active_bypass_marker_evicted_hint "$ACTIVE_MARKER_STATUS" respond-pr)"
   exit 0

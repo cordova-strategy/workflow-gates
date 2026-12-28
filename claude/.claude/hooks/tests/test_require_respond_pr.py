@@ -833,7 +833,7 @@ class TestRequireRespondPr:
         self, isolated_home, current_repo_no_origin
     ):
         """Deliberate fail-closed behavior: with no `origin` remote,
-        CURRENT_URL is empty, so the cross-repo release block never runs --
+        CURRENT_REPO is empty, so the cross-repo release block never runs --
         even a read that explicitly targets a different repo denies here,
         rather than being recognized as legitimate cross-repo research."""
         assert (

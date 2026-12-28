@@ -166,8 +166,9 @@ non-`gh` command, or credential exfiltration. This residual is accepted
 because this repo's own issue backlog is already public and the
 credential in play is the operator's own.
 
-Name the manual next step for
-acting on the report: post a comment with `gh issue comment <number> -R
-<host>/<owner>/<repo> --body-file <absolute-path>`, then close with `gh issue
-close <number>`, without `--comment`. `<host>` is the host of the `origin`
-URL, `github.com` included.
+Name the manual next step for acting on the report:
+
+1. post a comment with `gh issue comment <number> -R <host>/<owner>/<repo> --body-file <absolute-path>`
+2. then close with `gh issue close <number>`, without `--comment`
+
+`<host>` is the host of the `origin` URL, `github.com` included.

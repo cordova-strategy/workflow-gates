@@ -76,8 +76,6 @@ class TestReleasedIssueCommentForm:
             "gh\tissue\tcomment\t5\t-R\tgithub.com/foo/bar\t--body-file\tBODY",
             "direnv exec /opt/some-dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
             "direnv exec ~/some/dir gh issue comment 5 -R github.com/foo/bar --body-file BODY",
-            # Backslash-newline is a shell line continuation, one command.
-            "gh issue comment 5 \\\n  -R github.com/foo/bar \\\n  --body-file BODY",
             # A newline around the command separates no tokens.
             "\ngh issue comment 5 -R github.com/foo/bar --body-file BODY\n",
         ],
@@ -140,7 +138,12 @@ class TestReleasedIssueCommentForm:
             "gh issue comment 5 -R github.com/foo/bar\n--body-file BODY",
             "gh issue comment 5\n-R github.com/foo/bar --body-file BODY",
             "echo hi\ngh issue comment 5 -R github.com/foo/bar --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file BODY\ngh issue close 5",
             "gh issue comment 5 -R github.com/foo/bar \\\\\n--body-file BODY",
+            # A line continuation is one command to the shell, but only a one-line command is released.
+            "gh issue comment 5 \\\n  -R github.com/foo/bar \\\n  --body-file BODY",
+            "gh issue comment 5 -R github.com/foo/bar --body-file \\\n  BODY",
+            "gh \\\n  issue \\\n  comment 5 -R github.com/foo/bar --body-file BODY",
             # A carriage return is no separator, so it would stay on the path `gh` opens.
             "gh issue comment 5 -R github.com/foo/bar --body-file BODY\r",
             # No prefix other than `direnv exec <dir>`, and no expansion anywhere.
@@ -512,6 +515,7 @@ class TestReleasedIssueCommentForm:
         )
         assert reason is not None
         for expected in (
+            "on one line",
             "gh issue comment <number> -R github.com/foo/bar --body-file <absolute-path>",
             ATTRIBUTION_PREFIX,
             ATTRIBUTION_TRAILER,

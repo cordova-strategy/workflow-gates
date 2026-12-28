@@ -161,7 +161,7 @@ flowchart LR
     F -->|"require-ready-for-review.sh\ngates git push"| G([git push / PR open])
     G --> H([Review comments arrive])
     H --> I[/respond-pr/]
-    I -->|"require-respond-pr.sh\ngates gh api comment reads/posts"| J([PR replies posted])
+    I -->|"require-respond-pr.sh\ngates comment reads/posts"| J([PR replies posted])
 
     K([Session start]) -->|"capture-session-id.sh\nwrites session-id for marker lookup"| D
     K --> F
