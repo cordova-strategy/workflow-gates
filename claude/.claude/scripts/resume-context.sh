@@ -136,11 +136,11 @@
 #   not on the continuity file itself.
 set -euo pipefail
 
-SCRIPT_DIR=$(dirname "$0")
+_SCRIPT_DIR=$(dirname "$0")
 # shellcheck source=../hooks/_lib.sh
-. "$SCRIPT_DIR/../hooks/_lib.sh"
+. "$_SCRIPT_DIR/../hooks/_lib.sh"
 # shellcheck source=../hooks/_resume-continuity-lib.sh
-. "$SCRIPT_DIR/../hooks/_resume-continuity-lib.sh"
+. "$_SCRIPT_DIR/../hooks/_resume-continuity-lib.sh"
 
 usage() {
   cat >&2 <<'EOF'
