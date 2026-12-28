@@ -120,9 +120,15 @@ class TestCheckCodeFences:
         [
             ("first\nA fence opens with ``` in Markdown.", 2),
             ("```\ncode```\n```", 2),
+            ("```\nls\n```bash\npwd\n```", 3),
             ("first\n\n~~~\ncode that never closes", 3),
         ],
-        ids=["run_outside_a_fence", "run_inside_a_fence", "unclosed_fence"],
+        ids=[
+            "run_outside_a_fence",
+            "run_inside_a_fence",
+            "next_opener_inside_an_unclosed_fence",
+            "unclosed_fence",
+        ],
     )
     def test_a_failure_names_its_line(self, text, line_number):
         problems = _mod.check_code_fences(text)
@@ -148,9 +154,6 @@ _FENCE_HAZARDS = {
 
 
 class TestFenceHazards:
-    """For each hazard shape, a placeholder outside every real fence is
-    flagged, or the fence check fails."""
-
     @pytest.mark.parametrize("hazard", _FENCE_HAZARDS.values(), ids=_FENCE_HAZARDS.keys())
     @pytest.mark.parametrize(
         "template",
@@ -568,7 +571,7 @@ class TestCli:
             [sys.executable, str(_SCRIPT), str(draft)],
             capture_output=True, text=True,
         )
-        assert "PASS: no placeholder text outside code spans and fences" in result.stdout
+        assert "PASS: no placeholder text (TBD, TODO, fill in later) outside code spans and fences" in result.stdout
         assert "PASS: §3 vs §3.5 anchor shapes outside code spans and fences" in result.stdout
 
     @pytest.mark.parametrize(

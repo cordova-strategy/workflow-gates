@@ -7,10 +7,9 @@ Usage: check-handoff.py <path-to-draft-handoff-file>
 Prints PASS/FAIL for each mechanical check, PASS/WARN for each soft check, and
 (at the end of every completed run) a pointer to
 `handoff/SKILL.md` § "Pre-write checklist",
-whose other items the model still owes a manual verification. A check prints no
-PASS line when a section it reads is missing. Exits non-zero only when a hard
-check fails; a CLI-level error (missing file, non-UTF-8 content) also exits
-non-zero, with an actionable message on stderr.
+whose other items the model still owes a manual verification. Exits non-zero
+only when a hard check fails; a CLI-level error (missing file, non-UTF-8
+content) also exits non-zero, with an actionable message on stderr.
 """
 from __future__ import annotations
 
@@ -85,8 +84,8 @@ def extract_fixture(skill_text: str, fixture_id: str) -> str | None:
     return matches[0].group("body").strip()
 
 
-# plan-shape.py's _scan_fences is not reused: it models no list items or blockquotes,
-# and it treats an opener-shaped line inside a fence as content.
+# plan-shape.py's _scan_fences is not reused, for two reasons. It models no list items or
+# blockquotes. It treats an opener-shaped line inside a fence as content.
 def scan_fences(text: str) -> tuple[str, list[str]]:
     """Return `text` without its fenced blocks, and the fence problems found.
     With any problem, `text` comes back whole."""
@@ -280,7 +279,6 @@ def main(argv: list[str]) -> int:
         )
         return 2
 
-    # Each entry: PASS label, the §N sections the check reads, its problems.
     hard_checks = [
         ("no unclosed or ambiguous code fence", (), check_code_fences(draft_text)),
         ("preamble", (), check_preamble(draft_text, canonical_preamble)),
@@ -289,7 +287,11 @@ def main(argv: list[str]) -> int:
             (),
             check_sections_present_and_nonempty(draft_text),
         ),
-        ("no placeholder text outside code spans and fences", (), check_placeholder_text(draft_text)),
+        (
+            f"no placeholder text ({', '.join(PLACEHOLDER_TOKENS)}) outside code spans and fences",
+            (),
+            check_placeholder_text(draft_text),
+        ),
         (
             f"§7 names the checked file and has no {' or '.join(UNRESOLVED_SECTION7_TOKENS)} token",
             (7,),
