@@ -23,7 +23,6 @@ from helpers import (
     _symlink_if_absent,
     announced_route,
     code_span_command,
-    post_clear_hook_inputs,
     read_input,
     run_hook,
     run_hook_reason,
@@ -42,7 +41,9 @@ from ._lib_sh_helpers import (
 )
 from .conftest import requires_jq
 from .test_announce_resume_command import ANNOUNCE_HOOK
+from .test_announce_resume_command import _run_hook_raw as _run_announce_hook_raw
 from .test_consume_durable_continuity_file_on_read import CONSUME_HOOK
+from .test_consume_durable_continuity_file_on_read import _run_hook_raw as _run_consume_hook_raw
 from .test_deny_env_reads import DENY_ENV_READS_HOOK
 
 LIBRARY_NAME = _RESUME_CONTINUITY_LIB_SH.name
@@ -104,8 +105,8 @@ class _Run:
     stderr: str
 
 
-def _run_process(argv: list[str], env: dict[str, str], *, stdin: str | None = None, cwd: Path | None = None) -> _Run:
-    result = subprocess.run(argv, input=stdin, capture_output=True, text=True, env=env, cwd=cwd, check=False)
+def _run_process(argv: list[str], env: dict[str, str], *, cwd: Path | None = None) -> _Run:
+    result = subprocess.run(argv, capture_output=True, text=True, env=env, cwd=cwd, check=False)
     return _Run(result.returncode, result.stdout, result.stderr)
 
 
@@ -182,7 +183,6 @@ class TestSourceTimeCheck:
 
 
 def _cluster_symbols_visible_after_sourcing(core_file: Path) -> set[str]:
-    """The cluster's functions and scalars a shell has set once it has sourced only `core_file`."""
     script = (
         'set -uo pipefail\n. "$1"\n'
         'for function_name in "${@:2}"; do declare -F "$function_name" >/dev/null && printf "%s\\n" "$function_name"; done\n'
@@ -293,22 +293,23 @@ def _run_script(layout: _Layout, script_name: str, *args: str) -> _Run:
 
 
 def _run_announce(layout: _Layout, written_file: Path) -> _Run:
-    payload, env = post_clear_hook_inputs(
+    result = _run_announce_hook_raw(
+        layout.hooks_dir / ANNOUNCE_HOOK.name,
         write_input(str(written_file), cwd=str(layout.session_dir)),
+        layout.home,
         layout.env(),
-        layout.home / "session-transcript.jsonl",
     )
-    return _run_process([str(layout.hooks_dir / ANNOUNCE_HOOK.name)], env, stdin=json.dumps(payload))
+    return _Run(result.returncode, result.stdout, result.stderr)
 
 
 def _run_consume_hook(layout: _Layout, read_file: Path) -> _Run:
-    return _run_process(
-        [str(layout.hooks_dir / CONSUME_HOOK.name)], layout.env(), stdin=json.dumps(read_input(str(read_file)))
+    result = _run_consume_hook_raw(
+        layout.hooks_dir / CONSUME_HOOK.name, read_input(str(read_file)), layout.home, layout.env()
     )
+    return _Run(result.returncode, result.stdout, result.stderr)
 
 
 def _announced_route_of(run: _Run) -> str | None:
-    """`load` or `shell` for the route a hook run announced, or None when it announced nothing."""
     if not run.stdout.strip():
         return None
     return announced_route(code_span_command(json.loads(run.stdout)["systemMessage"]))
