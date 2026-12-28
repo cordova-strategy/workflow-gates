@@ -236,7 +236,7 @@ The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track
 - Credit is keyed by session id alone, so a call that carries `parent_agent_id` shares its parent's credit.
 - The recorder's compact arm is `pending-phase 5b`, so credit survives a compaction.
 - A ranged Read credits as whole, because the payload carries neither `offset` nor `limit`. This gap is accepted.
-- Once `code-review` has parts, a command of several hundred lines that mentions `marker.sh` or `review-ledger.sh` can run past the gate's deadline and be denied (Limitations, "The deadline"). Claude Code only delays it. Splitting the command, or writing the file with the file tool, gets past it. This limit is accepted.
+- Once `code-review` has parts, a long command that mentions `marker.sh` or `review-ledger.sh` can run past the gate's deadline and be denied (Limitations, "The deadline"). Claude Code only delays it. Splitting the command gets past it. This limit is accepted.
 - The recorder has not been seen to receive a payload in a live host.
 - The import's copy of the gate allows every call, because it receives the tool name `Shell`. Cursor IDE 3.27.22 was observed sending that name, and the live code-review gate, which filters on `Bash` the same way, did not block there or under one Cursor CLI build. The payload an imported gate receives was not checked on 3.36.4. With no adapter installed, this gate therefore enforces nothing under Cursor.
 - The import's copy of the recorder writes credit under the payload's own `session_id`, in `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. A later Cursor build that translates the payload would make the gate's copy a second enforcing gate.

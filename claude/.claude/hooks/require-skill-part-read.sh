@@ -17,7 +17,7 @@ set -uo pipefail
 # - A bypass leaves an under-informed review that later rounds can still catch.
 # - A `review-pr` pass puts third-party PR content in the agent's context. The gate does not defend against
 #   steered input, which is an accepted risk.
-# - Findings post only on the human's explicit approval.
+# - The human's approval before findings post is a `review-pr/SKILL.md` instruction, which no hook enforces.
 #
 # Liveness:
 # - For a payload parsed with a valid session id and context id, a whole-file Read the recorder observes
@@ -68,7 +68,8 @@ set -uo pipefail
 # - Under Cursor, credit survives a compaction.
 # - Under Cursor, a ranged Read credits as whole, because the payload carries neither `offset` nor `limit`.
 # - Under Cursor, the recorder has not been seen to receive a payload in a live host.
-# - Under Cursor with no adapter installed, every call passes, because the imported copy sees tool name `Shell`.
+# - Under Cursor with no adapter installed, every call passes where the imported copy sees tool name `Shell`,
+#   observed on Cursor IDE 3.27.22.
 # - A harness that stops delivering PostToolUse Read events, or sends a `session_id` or non-empty `agent_id`
 #   that fails validation, or a recorder that cannot run, denies every gated action until fixed.
 

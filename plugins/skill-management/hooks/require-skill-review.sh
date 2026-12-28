@@ -2,8 +2,8 @@
 # hook-class: gate
 # tier-threat-model: cooperative
 # Gate: require /skill-review before a commit-concluding command (git commit,
-# or git merge/cherry-pick/revert --continue) when SKILL.md files are staged,
-# verified via marker file.
+# or git merge/cherry-pick/revert --continue) when skill files (SKILL.md,
+# plan-review/ROUTING.md, or a skill part) are staged, verified via marker file.
 #
 # WARNING: Do NOT remove the internal commit-shape check below.
 # The hook is dispatched on every Bash tool call; the in-body predicate is
@@ -27,9 +27,10 @@
 #   covered this diff. Reading the session key as an authorization predicate
 #   would deny a resumed session (new session_id) a review it already
 #   completed against the identical staged state.
-# - The marker is scoped to SKILL.md and plan-review/ROUTING.md diffs only
-#   (not the full staged diff), so re-staging other files after a clean
-#   skill-review does not invalidate the marker.
+# - The marker is scoped to SKILL.md, plan-review/ROUTING.md and skill-part
+#   (claude-skills/skills/<skill>/parts/*.md) diffs only (not the full staged
+#   diff), so re-staging other files after a clean skill-review does not
+#   invalidate the marker.
 # - The trigger, the structural validator's path list, and the marker hash
 #   below are all threaded through one novel-content base
 #   (_lib_skill_review_diff_base): mid-merge/cherry-pick/rebase, gated
@@ -86,6 +87,7 @@
 #   base-relative path set; see "Known residual: the structural validator's
 #   auto-merge give-up" in
 #   docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md.
+# - Known gap: a symlinked skill part is reviewed as its link text, not its target's content, and a symlinked `parts/` directory matches no gated pathspec.
 set -uo pipefail
 
 emit_deny() {
@@ -156,7 +158,7 @@ fi
 
 # Resolve the repo from the payload's cwd rather than this hook process's
 # ambient cwd, and thread that one root through every git call below. The
-# marker's path (repo hash) and its value (staged SKILL.md diff hash) must
+# marker's path (repo hash) and its value (staged skill-file diff hash) must
 # describe the same tree: resolving the root one way and hashing the diff
 # another lets a session whose shell drifted to a different working tree of
 # the same repo satisfy the gate with a review of a tree nobody reviewed.
@@ -195,12 +197,13 @@ gated_paths_at_base() {
   _lib_capped git "${diff_args[@]}"
 }
 
-# Scoped pathspec sets, shared by every site below that enumerates SKILL.md
-# layouts. No bare `*SKILL.md` glob, which would sweep in vendored or fixture
+# Scoped pathspec sets, shared by every site below that enumerates gated skill
+# files. No bare `*SKILL.md` glob, which would sweep in vendored or fixture
 # files.
 SKILL_CONTENT_PATHSPECS=('claude-skills/skills/**/SKILL.md' 'plugins/*/skills/**/SKILL.md' 'skills/**/SKILL.md' '.claude/skills/**/SKILL.md')
 ROUTING_PATHSPEC='claude-skills/skills/plan-review/ROUTING.md'
-MARKER_PATHSPECS=("${SKILL_CONTENT_PATHSPECS[@]}" "$ROUTING_PATHSPEC")
+PARTS_PATHSPEC='claude-skills/skills/*/parts/*.md'
+MARKER_PATHSPECS=("${SKILL_CONTENT_PATHSPECS[@]}" "$ROUTING_PATHSPEC" "$PARTS_PATHSPEC")
 
 # Conflict-marker scan. The base tree holds conflict-marker blobs, so the scan is
 # HEAD-relative: the base-relative diff of an unresolved file is empty.
@@ -231,19 +234,19 @@ if [ -n "$BASE" ]; then
   fi
 fi
 
-# Disarm: if no SKILL.md files and no plan-review/ROUTING.md are novel
+# Disarm: if no SKILL.md file, plan-review/ROUTING.md, or skill part is novel
 # relative to BASE, this hook is a no-op. Commits that don't touch any
-# gated skill file are not gated by skill-review. ROUTING_DIFF is checked
-# separately from SKILL_DIFF because the structural validator's path list
-# below covers SKILL.md only -- ROUTING.md has no frontmatter and must not
-# reach that validator. Both listings include deletions, and both must succeed
+# gated skill file are not gated by skill-review. ROUTING.md and parts are
+# listed apart from SKILL_DIFF because the structural validator's path list
+# below covers SKILL.md only -- they have no frontmatter and must not reach
+# that validator. Both listings include deletions, and both must succeed
 # AND report empty before this disarms.
 SKILL_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "${SKILL_CONTENT_PATHSPECS[@]}")
 SKILL_DIFF_STATUS=$?
-ROUTING_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "$ROUTING_PATHSPEC")
-ROUTING_DIFF_STATUS=$?
-if [ "$SKILL_DIFF_STATUS" -eq 0 ] && [ "$ROUTING_DIFF_STATUS" -eq 0 ] \
-  && [ -z "$SKILL_DIFF" ] && [ -z "$ROUTING_DIFF" ]; then
+ROUTING_AND_PARTS_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "$ROUTING_PATHSPEC" "$PARTS_PATHSPEC")
+ROUTING_AND_PARTS_DIFF_STATUS=$?
+if [ "$SKILL_DIFF_STATUS" -eq 0 ] && [ "$ROUTING_AND_PARTS_DIFF_STATUS" -eq 0 ] \
+  && [ -z "$SKILL_DIFF" ] && [ -z "$ROUTING_AND_PARTS_DIFF" ]; then
   # Stderr from a hook that exits 0 reaches only the Claude Code debug log
   # (`claude --debug` / `--debug-file`), so this line is a debugging aid, not a
   # durable record. Only when BASE is non-empty -- the ordinary "nothing
@@ -260,11 +263,11 @@ fi
 # would re-include content the base exists to exclude.
 NON_DELETED_SKILL_DIFF=""
 NON_DELETED_SKILL_DIFF_STATUS=0
-if [ "$SKILL_DIFF_STATUS" -eq 0 ] && [ "$ROUTING_DIFF_STATUS" -eq 0 ]; then
+if [ "$SKILL_DIFF_STATUS" -eq 0 ] && [ "$ROUTING_AND_PARTS_DIFF_STATUS" -eq 0 ]; then
   NON_DELETED_SKILL_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "d" "${SKILL_CONTENT_PATHSPECS[@]}")
   NON_DELETED_SKILL_DIFF_STATUS=$?
 fi
-if [ "$SKILL_DIFF_STATUS" -ne 0 ] || [ "$ROUTING_DIFF_STATUS" -ne 0 ] || [ "$NON_DELETED_SKILL_DIFF_STATUS" -ne 0 ]; then
+if [ "$SKILL_DIFF_STATUS" -ne 0 ] || [ "$ROUTING_AND_PARTS_DIFF_STATUS" -ne 0 ] || [ "$NON_DELETED_SKILL_DIFF_STATUS" -ne 0 ]; then
   emit_deny "Commit blocked by skill-review gate: could not list the staged skill files (git diff --cached --name-only failed or timed out), so the structural validator and marker check cannot run against them. Retry the commit; if it keeps failing, check that git is responsive in this repository."
   exit 0
 fi
@@ -426,11 +429,14 @@ fi
 # Build the reason as a bash variable so the conditional notes below can be
 # interpolated; jq -Rs handles JSON-encoding safely regardless of what
 # characters appear in the appended note.
-DENY_REASON="Commit blocked by skill-review gate: Staged skill changes have not been audited by /skill-review. Run /skill-review on the staged SKILL.md diff; the skill must produce an explicit behavioral-equivalence table for any removed or shortened lines before committing."
+DENY_REASON="Commit blocked by skill-review gate: Staged skill changes have not been audited by /skill-review. Run /skill-review on the staged skill files' diff; the skill must produce an explicit behavioral-equivalence table for any removed or shortened lines before committing."
 if [ -n "$BASE" ]; then
   DENY_REASON="${DENY_REASON} Note: this commit was gated against a novel-content base (mid-merge/cherry-pick/rebase), not the full staged diff, so a marker written by an out-of-date marker.sh will not match here. If a marker written moments ago still denies, ask the user to run 'git pull' in the claude-config checkout, then re-run /skill-review. See docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repo."
 elif [ "$BASE_STATUS" -eq 2 ]; then
   DENY_REASON="${DENY_REASON} Note: this commit was gated against HEAD, not a novel-content base (the base could not be computed), so a mismatch mid-merge/cherry-pick/rebase is expected here rather than a review gap."
+fi
+if [ -z "$BASE" ] && [[ "$ROUTING_AND_PARTS_DIFF" == */parts/* ]]; then
+  DENY_REASON="${DENY_REASON} Note: this commit stages a skill part, which both this plugin hook and the stowed marker.sh must list. If /skill-review reports nothing to review, or its marker still denies, see docs/hooks.md § \"Gate deadlock recovery\" in the claude-config repo."
 fi
 emit_deny "$DENY_REASON"
 

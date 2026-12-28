@@ -1,7 +1,8 @@
-"""Claude Code's and Cursor's hook payloads in the shapes `docs/skill-part-loading-behavior.md` records.
+"""Claude Code's and Cursor's hook payloads for the skill-part recorder, gate and round-trip suites.
 
-Every value is synthetic. The skill-part recorder, gate and round-trip suites import it.
-It holds plain values and functions that return them.
+Their keys follow `docs/skill-part-loading-behavior.md` § "Observed shapes", except where a builder says
+its shape was never observed.
+Ids, paths and file text are invented, while some other values, such as the two Cursor `content_length` figures, were observed.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ CURSOR_RANGED_CONTENT_LENGTH = 254
 
 
 def _claude_context(hook_event_name: str, session_id: str, agent_id: str | None) -> dict:
-    """The keys Claude Code's tool events share. A subagent's event adds `agent_id` and `agent_type`."""
+    """The keys Claude Code's tool events share."""
     context = {
         "cwd": PLACEHOLDER_CWD,
         "effort": {"level": "medium"},
@@ -57,6 +58,7 @@ def _claude_context(hook_event_name: str, session_id: str, agent_id: str | None)
     return context
 
 
+# A ranged Read's response is not modeled: this is a whole file's, whatever range `tool_input` asks for.
 def claude_read_response(file_path: str) -> dict:
     content = "# Placeholder heading\nplaceholder line\n"
     line_count = content.count("\n") + 1
@@ -80,7 +82,6 @@ def claude_read_payload(
     offset: int | None = None,
     limit: int | None = None,
 ) -> dict:
-    """A PostToolUse Read. A ranged one adds `offset` and `limit` to `tool_input`."""
     tool_input: dict = {"file_path": file_path}
     if offset is not None:
         tool_input["offset"] = offset
@@ -96,7 +97,6 @@ def claude_read_payload(
 
 
 def claude_bash_payload(command: str, *, session_id: str = MAIN_SESSION_ID, agent_id: str | None = None) -> dict:
-    """A PreToolUse Bash. Only the main context's carries `tool_input.description`."""
     tool_input = {"command": command}
     if agent_id is None:
         tool_input["description"] = "placeholder description"
@@ -104,7 +104,7 @@ def claude_bash_payload(command: str, *, session_id: str = MAIN_SESSION_ID, agen
 
 
 def claude_session_start_payload(source: str, *, session_id: str = MAIN_SESSION_ID, agent_id: str | None = None) -> dict:
-    """A SessionStart of `source`. A subagent's own compaction carries the main context's session id."""
+    """A subagent's own compaction carries the main context's session id."""
     payload: dict = {
         "cwd": PLACEHOLDER_CWD,
         "hook_event_name": "SessionStart",
@@ -133,7 +133,7 @@ def cursor_read_payload(
     content_length: int = CURSOR_WHOLE_CONTENT_LENGTH,
     workspace_root: str = PLACEHOLDER_CWD,
 ) -> dict:
-    """Cursor's `postToolUse` Read. A whole and a ranged Read differ only by `content_length`."""
+    """A whole and a ranged Read differ only by `content_length`."""
     return {
         "conversation_id": conversation_id,
         "generation_id": "generation-placeholder",

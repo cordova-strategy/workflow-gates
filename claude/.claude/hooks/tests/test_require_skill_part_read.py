@@ -12,6 +12,7 @@ from helpers import (
     SKILL_PART_CREDIT_DIR_NAME,
     SKILL_PART_REFUSED_LINK_POSITIONS,
     SKILL_PART_REFUSED_LINK_TARGETS,
+    assert_one_stderr_line,
     marker_sh_array,
     plant_refused_skill_part_link,
     skill_part_credit_dir,
@@ -88,7 +89,7 @@ def _assert_allows_silently(result) -> None:
 
 def _assert_allows_with_one_line(result) -> None:
     assert skill_part_deny_reason(result) is None
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
 
 
 # ------------------------------------------------------------------ #
@@ -242,6 +243,11 @@ def test_the_closing_write_names_are_names_marker_sh_writes():
     assert set(CLOSING_WRITE_NAMES) <= set(marker_sh_array("WRITE_SKILLS"))
 
 
+def test_marker_sh_array_fails_on_an_array_marker_sh_does_not_declare():
+    with pytest.raises(AssertionError, match="UNDECLARED_ARRAY"):
+        marker_sh_array("UNDECLARED_ARRAY")
+
+
 @pytest.mark.parametrize(
     "skill_name", [name for name in marker_sh_array("WRITE_SKILLS") if name not in CLOSING_WRITE_NAMES]
 )
@@ -353,7 +359,7 @@ def test_an_entry_of_a_parts_name_credits_whatever_its_type(config_dir, entry_ki
 
 
 # ------------------------------------------------------------------ #
-# Fail posture: each allow-on-failure beside the deny it replaces     #
+# Fail posture                                                        #
 # ------------------------------------------------------------------ #
 
 
@@ -428,7 +434,7 @@ def test_a_part_that_is_not_a_readable_file_is_skipped_by_name(config_dir, kind)
     assert skill_part_paths_in(skill_part_deny_reason(result)) == [
         skill_part_path(config_dir, name) for name in SKILL_PART_NAMES
     ]
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
     assert str(unusable_part) in result.stderr
 
 

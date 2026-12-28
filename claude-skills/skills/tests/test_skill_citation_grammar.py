@@ -13,12 +13,14 @@ from _skill_auxiliary_files import SKILL_AUXILIARY_MD_NAMES
 from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
     _all_doc_paths,
-    _all_skill_md_files,
+    _all_skill_runtime_files,
     _assert_citation_resolves_to_heading,
     _blank_frontmatter,
     _closed_fence_line_indices,
     _extract_citations,
+    _point_skill_roots_at,
     _resolve_citation_target,
+    _write_skill_files,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
@@ -43,8 +45,8 @@ def _citation_sources_for_skill_md(skill_md_path: Path) -> list[Path]:
 
 def _citation_report(skill_md_paths: Iterable[Path], *, repo_root: Path) -> list[str]:
     """Glob (expand each SKILL.md into itself plus its auxiliary siblings) →
-    extract → resolve → aggregate → report, for a given set of SKILL.md
-    paths. Factored out from test_skill_citations_resolve_to_real_headings so
+    extract → resolve → aggregate → report, for a given set of SKILL.md and
+    part paths. Factored out from test_skill_citations_resolve_to_real_headings so
     a synthetic-corpus test can drive the exact same pipeline without
     depending on the real repo tree.
     """
@@ -77,16 +79,16 @@ def test_skill_citations_resolve_to_real_headings() -> None:
     """Every `` `target` § "Heading" `` citation in the skill tree resolves to
     a real file and an exact heading in it.
 
-    Scanned corpus: every SKILL.md (`_all_skill_md_files`) plus every
-    auxiliary sibling (SKILL_AUXILIARY_MD_NAMES) in those same skill
-    directories.
+    Scanned corpus: every SKILL.md and skill part (`_all_skill_runtime_files`)
+    plus every auxiliary sibling (SKILL_AUXILIARY_MD_NAMES) in those same
+    skill directories.
 
     Reports every violation at once rather than failing on the first, so a
     contributor fixes the whole set in one pass — same convention as
     test_skill_bodies_carry_no_citation_urls in test_skill_url_placement.py.
     """
     repo_root = REPO_ROOT
-    violations = _citation_report(_all_skill_md_files(), repo_root=repo_root)
+    violations = _citation_report(_all_skill_runtime_files(), repo_root=repo_root)
 
     assert not violations, (
         "Skill-tree citations (`target` § \"Heading\") must resolve to a real "
@@ -147,7 +149,7 @@ def test_every_citation_shaped_construct_is_extracted() -> None:
     Scanned corpus:
 
     - `_citation_sources_for_skill_md`'s expansion of every
-      `_all_skill_md_files()` entry.
+      `_all_skill_runtime_files()` entry.
     - Every path `_all_citation_extraction_doc_paths()` covers:
       `_all_doc_paths()`'s corpus, plus both CLAUDE.md files, plus every
       `.claude/rules/*.md`/`claude/.claude/rules/*.md` file.
@@ -157,8 +159,8 @@ def test_every_citation_shaped_construct_is_extracted() -> None:
     """
     repo_root = REPO_ROOT
     skill_md_sources: list[Path] = []
-    for skill_md_path in _all_skill_md_files():
-        skill_md_sources.extend(_citation_sources_for_skill_md(skill_md_path))
+    for runtime_path in _all_skill_runtime_files():
+        skill_md_sources.extend(_citation_sources_for_skill_md(runtime_path))
 
     violations = _unextracted_citation_candidate_report(
         skill_md_sources + _all_citation_extraction_doc_paths(), repo_root=repo_root
@@ -273,11 +275,24 @@ def test_heading_texts_excludes_headings_inside_a_fenced_code_block() -> None:
     assert heading_texts(markdown) == {"Real heading", "Another real heading"}
 
 
-def _write_skill_files(tmp_path: Path, files: dict[str, str]) -> None:
-    for relative_path, content in files.items():
-        file_path = tmp_path / relative_path
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_text(content)
+def test_the_runtime_corpus_resolves_the_part_qualified_form_and_reads_citations_inside_a_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_skill_files(
+        tmp_path,
+        {
+            "claude-skills/skills/owner/SKILL.md": '## Home\n\nSee `owner/parts/ALPHA.md` § "Alpha".\n',
+            "claude-skills/skills/owner/parts/ALPHA.md": '# Alpha\n\nSee `owner/SKILL.md` § "Absent".\n',
+            ".claude/skills/project/SKILL.md": "## Home\n",
+            "plugins/placeholder/skills/plugin/SKILL.md": "## Home\n",
+        },
+    )
+    _point_skill_roots_at(monkeypatch, tmp_path)
+
+    violations = _citation_report(_all_skill_runtime_files(), repo_root=tmp_path)
+
+    assert len(violations) == 1, violations
+    assert violations[0].startswith("claude-skills/skills/owner/parts/ALPHA.md:3"), violations
 
 
 @pytest.mark.parametrize(

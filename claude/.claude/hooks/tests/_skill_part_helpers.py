@@ -1,4 +1,4 @@
-"""Builders shared by the suites of track-skill-part-reads.sh and require-skill-part-read.sh.
+"""Builders shared by the suites of track-skill-part-reads.sh and require-skill-part-read.sh, and the part pathspec.
 
 The credit-directory layout, which a suite outside this tree also needs, is in `helpers`.
 """
@@ -12,16 +12,17 @@ import subprocess
 from pathlib import Path
 
 import skill_part_probe_records as probe
-from helpers import GATED_SKILL_NAME, HOOKS_DIR
+from helpers import GATED_SKILL_NAME, HOOKS_DIR, SKILL_PART_STEM_PATTERN
 
 from ._cursor_payloads import hook_args, run_shim
 
 SKILL_PART_NAMES = ("ALPHA.md", "BETA_2.md")
+# The git pathspec by which require-skill-review.sh and marker.sh gate a skill's parts.
+SKILL_PARTS_PATHSPEC = "claude-skills/skills/*/parts/*.md"
 MARKER_SCRIPT_COMMAND = "~/.claude/scripts/marker.sh"
 SKILL_PART_GATED_COMMAND = f"{MARKER_SCRIPT_COMMAND} write code-review"
 SKILL_PART_RECORDER_HOOK = HOOKS_DIR / "track-skill-part-reads.sh"
 SKILL_PART_GATE_HOOK = HOOKS_DIR / "require-skill-part-read.sh"
-# How the Cursor shim is told to run the recorder: `hook_args` keyword arguments.
 SKILL_PART_RECORDER_SHIM_ARM = {
     "script": SKILL_PART_RECORDER_HOOK,
     "matcher": "Read",
@@ -41,12 +42,10 @@ def skill_part_spine_path(config_dir: Path) -> str:
 
 
 def skill_spine_text(skill: str = GATED_SKILL_NAME) -> str:
-    """What `write_gated_skill` writes to `skill`'s `SKILL.md`."""
     return f"# {skill} spine\n"
 
 
 def write_gated_skill(skills_dir: Path, part_names: tuple[str, ...], skill: str = GATED_SKILL_NAME) -> list[Path]:
-    """Write `skill`'s SKILL.md and one file per part name under `skills_dir`, and return the part paths."""
     parts_dir = skills_dir / skill / "parts"
     parts_dir.mkdir(parents=True, exist_ok=True)
     (parts_dir.parent / "SKILL.md").write_text(skill_spine_text(skill))
@@ -57,7 +56,7 @@ def write_gated_skill(skills_dir: Path, part_names: tuple[str, ...], skill: str 
 
 
 def prepare_skills_dir(config_dir: Path, root: Path, *, linked: bool) -> Path:
-    """`config_dir`'s `skills` path. With `linked`, it is a symlink into a checkout under `root`, as stow lays it out."""
+    """With `linked`, `skills` is a symlink into a checkout under `root`, as stow lays it out."""
     skills_dir = config_dir / "skills"
     if linked:
         stowed_skills_dir = root / "checkout" / "skills"
@@ -67,7 +66,6 @@ def prepare_skills_dir(config_dir: Path, root: Path, *, linked: bool) -> Path:
 
 
 def make_skill_parts_config_dir(root: Path, part_names: tuple[str, ...], *, link_skills: bool = False) -> Path:
-    """A config dir under `root` holding the gated skill with `part_names`."""
     config_dir = root / "config"
     config_dir.mkdir(parents=True)
     write_gated_skill(prepare_skills_dir(config_dir, root, linked=link_skills), part_names)
@@ -75,15 +73,15 @@ def make_skill_parts_config_dir(root: Path, part_names: tuple[str, ...], *, link
 
 
 def link_config_dir(config_dir: Path) -> Path:
-    """A symlink to `config_dir`, the one symlink on a credit path that both hooks accept."""
+    """The one symlink on a credit path that both hooks accept."""
     link = config_dir.with_name(f"{config_dir.name}-link")
     link.symlink_to(config_dir)
     return link
 
 
 def skill_part_paths_in(text: str) -> list[str]:
-    """Every absolute path in `text` ending `skills/<skill>/parts/<NAME>.md`, in order: the suffix the recorder credits."""
-    return re.findall(r"/\S*/skills/[-A-Za-z0-9_]+/parts/[A-Z][A-Z0-9_]*\.md", text)
+    """The suffix the recorder credits."""
+    return re.findall(rf"/\S*/skills/[-A-Za-z0-9_]+/parts/{SKILL_PART_STEM_PATTERN}\.md", text)
 
 
 def first_markdown_path_in(text: str) -> str:
@@ -95,7 +93,6 @@ def first_markdown_path_in(text: str) -> str:
 def run_skill_part_hook(
     hook: Path, payload: dict | str, config_dir: Path, *, extra_env: dict | None = None, cwd: Path | None = None
 ) -> subprocess.CompletedProcess:
-    """Run a skill-part hook with `payload` on stdin and `config_dir` as CLAUDE_CONFIG_DIR. A str is sent as given."""
     env = {**os.environ, "HOME": str(config_dir.parent), "CLAUDE_CONFIG_DIR": str(config_dir), **(extra_env or {})}
     stdin = payload if isinstance(payload, str) else json.dumps(payload)
     return subprocess.run(
@@ -106,13 +103,12 @@ def run_skill_part_hook(
 def run_skill_part_gate(
     command: str, config_dir: Path, *, agent_id: str | None = None, extra_env: dict | None = None
 ) -> subprocess.CompletedProcess:
-    """Run the gate on a Claude Code Bash call of `command`."""
     payload = probe.claude_bash_payload(command, agent_id=agent_id)
     return run_skill_part_hook(SKILL_PART_GATE_HOOK, payload, config_dir, extra_env=extra_env)
 
 
 def skill_part_deny_reason(result: subprocess.CompletedProcess) -> str | None:
-    """The deny reason, or None for an allow. A gate that runs always exits 0."""
+    """None for an allow. A gate that runs always exits 0."""
     assert result.returncode == 0, result.stderr
     if not result.stdout.strip():
         return None
@@ -122,6 +118,5 @@ def skill_part_deny_reason(result: subprocess.CompletedProcess) -> str | None:
 
 
 def record_through_shim(shim_env, payload: dict) -> None:
-    """Run the recorder on a Cursor `postToolUse` payload through the shim."""
     result = run_shim(shim_env, payload, hook_args("PostToolUse", **SKILL_PART_RECORDER_SHIM_ARM))
     assert result.returncode == 0, result.stderr

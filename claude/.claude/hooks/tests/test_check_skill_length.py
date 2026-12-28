@@ -34,6 +34,7 @@ SKILL_PATH = "claude-skills/skills/my-skill/SKILL.md"
 PROJECT_LAYER_SKILL_PATH = ".claude/skills/my-skill/SKILL.md"
 ROUTING_PATH = "claude-skills/skills/plan-review/ROUTING.md"
 DEFAULT_TEMPLATE_PATH = "claude-skills/skills/pr-description/DEFAULT_TEMPLATE.md"
+SKILL_PART_PATH = "claude-skills/skills/code-review/parts/ALPHA.md"
 
 ONE_OVER_CAP = SKILL_CHARACTER_CAP + 1
 # The size the shared skill_repo commits: under the cap, so a growing edit is the only way over it.
@@ -628,6 +629,15 @@ class TestCheckSkillLength:
             )
             == "allow"
         )
+
+    @pytest.mark.parametrize(
+        ("characters", "decision"), [(SKILL_CHARACTER_CAP, "allow"), (ONE_OVER_CAP, "deny")], ids=["at-cap", "over"]
+    )
+    def test_a_skill_part_is_held_to_the_skill_md_cap(self, isolated_home, tmp_path, characters, decision):
+        repo = make_repo_with_skill_at(tmp_path, SKILL_PART_PATH, SKILL_REPO_HEAD_CHARACTERS)
+        _stage_file(repo, SKILL_PART_PATH, character_lines(characters))
+
+        assert commit_decision(repo) == decision
 
     def test_vendored_skills_dir_not_anchored_at_repo_root_allows(
         self, isolated_home, tmp_path

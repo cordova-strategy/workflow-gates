@@ -75,6 +75,7 @@ from ._lib_sh_helpers import (
     write_dead_pid_active_bypass_marker,
     write_fake_gh_pr_exists,
 )
+from ._skill_part_helpers import SKILL_PARTS_PATHSPEC
 from .conftest import _dead_pid, _seed_session, _write_repo_optout
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
@@ -1299,6 +1300,25 @@ class TestMarkerScriptEmptyStagedGuard:
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"guard should not write a marker: {stray}"
 
+    def test_skill_review_unstaged_skill_part_exits_2(self, isolated_home, git_repo):
+        """Guard fires when a part's change is unstaged and no gated change is staged."""
+        _seed_session(isolated_home, self.SID)
+        part = git_repo / "claude-skills" / "skills" / "code-review" / "parts" / "ALPHA.md"
+        part.parent.mkdir(parents=True)
+        part.write_text("# Alpha\n")
+        subprocess.run(["git", "add", str(part)], cwd=git_repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "add part"], cwd=git_repo, check=True)
+        part.write_text("# Alpha\nmodified\n")
+
+        result = _run(["write", "skill-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "git add" in result.stderr
+        assert "/skill-review" in result.stderr
+        marker_dir = isolated_home / ".claude" / "skill-review-markers"
+        stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
+        assert stray == [], f"guard should not write a marker: {stray}"
+
     def test_git_external_diff_noop_misclassifies_staged_skill_content_as_empty(
         self, isolated_home, git_repo, tmp_path
     ):
@@ -1399,7 +1419,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, git_repo, tmp_path
     ):
         """Same as the code-review case above, retargeted at the
-        skill-review arm's pathspec-scoped (10-arg, 5 pathspecs) hash call.
+        skill-review arm's pathspec-scoped (11-arg, 6 pathspecs) hash call.
         Also proves a failed write does not truncate a pre-existing marker
         (see the code-review case's docstring for why)."""
         skill_dir = git_repo / "claude-skills" / "skills" / "test-skill"
@@ -1420,7 +1440,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         stub = stub_dir / "git"
         stub.write_text(
             '#!/bin/bash\n'
-            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 10 ]; then\n'
+            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 11 ]; then\n'
             '  exit 1\n'
             'fi\n'
             f'exec {real_git} "$@"\n'
@@ -1445,12 +1465,12 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, tmp_path
     ):
         """Mid-merge arm of the test above: BASE is non-empty, so the hash
-        call's argv gains the base-tree argument (11 args, not 10) -- the
+        call's argv gains the base-tree argument (12 args, not 11) -- the
         stub must intercept that base-bearing shape specifically, proving
         the failure path is reached with a base threaded through, not just
         in the no-state case. The `$5 != --quiet` guard excludes
         _guard_staged_vs_unstaged's own HEAD-relative `--quiet` probe,
-        which coincidentally also lands at 11 tokens for this pathspec
+        which coincidentally also lands at 12 tokens for this pathspec
         count -- without it this stub would fail closed for the wrong
         reason and never prove the base-bearing call itself is reached.
         Also proves a failed write does not truncate a pre-existing marker
@@ -1472,7 +1492,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         stub = stub_dir / "git"
         stub.write_text(
             '#!/bin/bash\n'
-            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 11 ] '
+            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 12 ] '
             '&& [ "$5" != "--quiet" ]; then\n'
             '  exit 1\n'
             'fi\n'
@@ -1563,7 +1583,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, git_repo, tmp_path, gh_timeout_shim
     ):
         """Same as the code-review case above, but matches the
-        skill-review line's 5-pathspec (10-arg) hash call shape
+        skill-review line's 6-pathspec (11-arg) hash call shape
         specifically, so it doesn't also fail the code-review line's own
         hash call. A gated SKILL.md is staged and its HEAD-relative marker
         seeded, so a non-live reading can only come from the failed hash."""
@@ -1578,15 +1598,15 @@ class TestMarkerScriptStagedDiffStateClassification:
             staged_diff_hash_at_base(git_repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
         )
         self._assert_status_line_live_then_historical_under_failing_diff(
-            git_repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 10
+            git_repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 11
         )
 
     def test_status_skill_review_falls_through_to_historical_when_diff_state_is_unknown_mid_merge(
         self, isolated_home, tmp_path, gh_timeout_shim
     ):
         """Mid-merge arm of the test above: SKILL_REVIEW_BASE is non-empty,
-        so the hash call's argv gains the base-tree argument (11 args, not
-        10). Uses the resolved-conflict fixture, whose base-relative gated
+        so the hash call's argv gains the base-tree argument (12 args, not
+        11). Uses the resolved-conflict fixture, whose base-relative gated
         diff is non-empty, and seeds the base-relative oracle marker, so
         a non-live reading can only come from the failed hash. status never calls
         _guard_staged_vs_unstaged, so no `--quiet` collision guard is needed
@@ -1602,7 +1622,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(base_relative_digest + "\n")
         self._assert_status_line_live_then_historical_under_failing_diff(
-            repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 11
+            repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 12
         )
 
     # ── a stray empty-digest marker must not read live ──────────────────
@@ -2752,6 +2772,7 @@ _SKILL_REVIEW_PATHSPECS = (
     "skills/**/SKILL.md",
     ".claude/skills/**/SKILL.md",
     "claude-skills/skills/plan-review/ROUTING.md",
+    SKILL_PARTS_PATHSPEC,
 )
 
 
