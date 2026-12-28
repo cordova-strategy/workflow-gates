@@ -63,8 +63,7 @@ class TestCheckCodeFences:
 
     def test_unterminated_fence_followed_by_later_placeholder_is_still_flagged(self):
         """An unterminated fence in one section must not pair with a later
-        fence and hide a placeholder between them. Either check firing proves
-        the draft is not silently accepted."""
+        fence and hide a placeholder between them."""
         draft = _doc(overrides={
             3: "See below:\n```\nsome quoted diff\n",
             5: "TODO: still need to fill this in.\n```\nend of a real quoted block\n```",
@@ -289,6 +288,11 @@ class TestCheckPlaceholderText:
         quote, not a planned placeholder -- must not fire."""
         draft = _doc(overrides={3: "The old file had a `TODO:` marker here."})
         assert _mod.check_placeholder_text(draft) == []
+
+    def test_fires_on_a_placeholder_between_two_inline_code_spans(self):
+        draft = _doc(overrides={3: "Edit `a.py`, status TBD, then run `b.py`."})
+        problems = _mod.check_placeholder_text(draft)
+        assert any("TBD" in p for p in problems)
 
     def test_does_not_fire_on_todo_inside_fenced_code_block(self):
         draft = _doc(overrides={3: "```\nTODO: legacy comment\n```"})
@@ -539,6 +543,22 @@ class TestCli:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "WARN: §3 matches a §3.5 anchor shape ('rm -rf')" in result.stdout
         assert "PASS: §3 vs §3.5 anchor shapes" not in result.stdout
+
+    def test_preamble_section_7_and_every_confidence_tag_problem_are_printed(self, tmp_path):
+        draft = tmp_path / "my-task-handoff.md"
+        text = "Some other opening text.\n\n" + self._clean_draft("other-task-handoff.md")
+        text = text.replace("in-flight [verified: ran tests]", "in-flight")
+        text = text.replace("None. [verified: checked]", "None.")
+        draft.write_text(text)
+        result = subprocess.run(
+            [sys.executable, str(_SCRIPT), str(draft)],
+            capture_output=True, text=True,
+        )
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "FAIL: preamble does not match" in result.stdout
+        assert "FAIL: §7 does not name the file being checked" in result.stdout
+        assert "WARN: §2 carries no confidence tag" in result.stdout
+        assert "WARN: §6 carries no confidence tag" in result.stdout
 
     def test_unclosed_fence_prints_fail_with_its_line_and_exits_1(self, tmp_path):
         draft = tmp_path / "my-task-handoff.md"
