@@ -17,7 +17,17 @@ from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import branch_attribution, corpus, cwd_scope, pricing, redaction, render, review_rounds, scope
+from transcript_analysis import (
+    branch_attribution,
+    corpus,
+    cwd_scope,
+    pricing,
+    redaction,
+    render,
+    review_rounds,
+    scope,
+    session_scan,
+)
 
 # subagent-mix's model-mix table bucket for a dispatch whose meta.json carries
 # no "model" key at all (no explicit model was requested).
@@ -128,7 +138,7 @@ def cmd_subagent_mix(args: argparse.Namespace) -> None:
     # — the same physical root must read as the same account-N here as in
     # every other multi-root diagnostic (redaction._build_redact_map, cost's
     # per-row key), regardless of which profile is currently active.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots) if multi_root else {}
     branch_redact_map: dict[tuple[int, str], str] = {}
     # subagent_type redact map is separate from branch_redact_map so the two
     # kinds' per-account counters (account-<K>/branch-<N> vs.
@@ -172,7 +182,7 @@ def cmd_subagent_mix(args: argparse.Namespace) -> None:
     total_meta_read_errors = 0
 
     for jsonl, records in session_iter:
-        root_idx = scope._root_index_for_path(jsonl, resolved_roots) if multi_root else None
+        root_idx = session_scan._root_index_for_path(jsonl, resolved_roots) if multi_root else None
         agents_dir = agent_dirs[root_idx if root_idx is not None else 0]
         dispatch_index, session_meta_read_errors = corpus._index_subagent_dispatches(jsonl)
         total_meta_read_errors += session_meta_read_errors

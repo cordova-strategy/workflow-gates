@@ -11,7 +11,7 @@ import argparse
 import sys
 from collections import defaultdict
 
-from transcript_analysis import branch_attribution, render, review_rounds, scope
+from transcript_analysis import branch_attribution, render, review_rounds, scope, session_scan
 
 
 def _normalize_skill_name(raw: str) -> str:
@@ -32,7 +32,7 @@ def _normalize_skill_name(raw: str) -> str:
     path fragments that can appear come from this repo's admitted project dirs,
     which can include a foreign clone under its worktrees directory.
     Cross-project minimization is enforced upstream by
-    scope._RepoProjectDirMatcher, not here.
+    session_scan._RepoProjectDirMatcher, not here.
 
     A remaining ``plugin:skill`` or ``dir:skill`` prefix is deliberately kept: it
     carries no path, and dropping it would need this script to hardcode the stow
@@ -79,7 +79,7 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
     # strings and can themselves be private-project identifiers (a plugin
     # namespace with no path separator at all), so the control is WHAT records
     # are read, not scrubbing names after the fact. The default (--projects unset)
-    # scopes the read to this repo's own project dirs (scope._RepoProjectDirMatcher,
+    # scopes the read to this repo's own project dirs (session_scan._RepoProjectDirMatcher,
     # which docs/transcript-analysis.md "Scoping to this repo" describes).
     # No run of this command is a publication instrument
     # (docs/transcript-analysis.md, Limits). An explicit --projects is an escape
@@ -108,11 +108,11 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
             except argparse.ArgumentTypeError as exc:
                 print(f"skill-invocation: --projects: {exc}", file=sys.stderr)
                 sys.exit(2)
-            session_iter = scope._iter_glob_scoped_sessions(roots, projects_arg, include_subagents)
+            session_iter = session_scan._iter_glob_scoped_sessions(roots, projects_arg, include_subagents)
         else:
-            session_iter = scope.iter_root_sessions(roots[0], projects_arg, include_subagents)
+            session_iter = session_scan.iter_root_sessions(roots[0], projects_arg, include_subagents)
     else:
-        session_iter = scope._iter_scoped_sessions(
+        session_iter = session_scan._iter_scoped_sessions(
             scope._repo_scoped_project_slugs(), include_subagents, roots=roots, branch_prefilter=branch_filter,
         )
 

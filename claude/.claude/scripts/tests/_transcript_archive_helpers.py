@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from transcript_analysis import archived_sessions, corpus, scope
+from transcript_analysis import archived_sessions, corpus, session_scan
 
 from ._branch_records_helpers import (
     SECOND_MTIME,
@@ -24,7 +24,14 @@ from ._branch_records_helpers import (
     archive_root,
     build_archive_env,
 )
-from .conftest import _write_jsonl, _write_session
+from .conftest import _asst, _write_jsonl, _write_session
+
+_MODEL = "claude-sonnet-4-6"
+_LIVE_SLUG = "-home-user-liverepo-slug"
+_ARCHIVE_ONLY_SLUG = "-home-user-archiveonly-slug"
+# The project-dir names of a main checkout at /srv/checkouts/repo and of a removed worktree `gone` under it.
+_MAIN_SLUG = "-srv-checkouts-repo"
+_REMOVED_SLUG = "-srv-checkouts-repo--claude-worktrees-gone"
 
 FIRST_MTIME_NS = TRANSCRIPT_MTIME_SECONDS * 1_000_000_000
 SECOND_MTIME_NS = SECOND_MTIME * 1_000_000_000
@@ -52,7 +59,15 @@ ARCHIVE_GAP_NOTE = f"A gap can also sit in the transcript archive; {DOC_POINTER}
 BANNER_PREFIX = "DO NOT PUBLISH"
 
 # Bound at import, so the HOME tests reach the real HOME-reading function even though a fixture replaces `_archive_home`.
-ARCHIVE_HOME_AT_IMPORT = scope._archive_home
+ARCHIVE_HOME_AT_IMPORT = session_scan._archive_home
+
+
+def _marked(marker: str) -> list[dict]:
+    return [_asst(_MODEL, branch=marker)]
+
+
+def _markers(records: list[dict]) -> set[str]:
+    return {record["gitBranch"] for record in records}
 
 
 def refusal_exit_code(outcome: str) -> int:
@@ -121,7 +136,7 @@ ROOT_STATES: dict[str, dict] = {
 
 
 def build_archive_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root_state: str = "marked") -> Path:
-    """The HOME of an archive root in `root_state`, with `scope._archive_home` pinned to it.
+    """The HOME of an archive root in `root_state`, with `session_scan._archive_home` pinned to it.
 
     The scratch config dir only gives `build_archive_env` somewhere to write; a test's own config dir never goes there.
     """
@@ -130,7 +145,7 @@ def build_archive_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root_sta
     }
     env = build_archive_env(tmp_path, config_dir=tmp_path / "archive_scratch_config", **switches)
     home = Path(env["HOME"])
-    monkeypatch.setattr(scope, "_archive_home", lambda: str(home))
+    monkeypatch.setattr(session_scan, "_archive_home", lambda: str(home))
     return home
 
 
@@ -268,7 +283,7 @@ class ErrnoInjector:
         monkeypatch.setattr(os, "listdir", listdir)
         monkeypatch.setattr(Path, "iterdir", iterdir)
         monkeypatch.setattr(corpus, "open", passing_through("open", real_open), raising=False)
-        monkeypatch.setattr(scope, "open", passing_through("open", real_open), raising=False)
+        monkeypatch.setattr(session_scan, "open", passing_through("open", real_open), raising=False)
 
     def fail(self, operation: str, path: Path, error_number: int) -> None:
         """`operation` is `lstat`, `stat`, `listdir`, `iterdir` or `open`."""

@@ -12,6 +12,7 @@ from transcript_analysis import (
     pricing,
     rearm_backtest,
     scope,
+    session_scan,
 )
 
 from ._handoff_nudge_helpers import _rearm_backtest_args
@@ -534,7 +535,7 @@ class TestRearmBacktestReport:
         log_path.write_text("schema-drift session=x event=Stop\n")
         rearm_backtest._rearm_backtest_report(_rearm_backtest_args(), date(2026, 8, 2))
         out = capsys.readouterr().out
-        ordinal = scope._redaction_ordinals([fake_projects.parent])[fake_projects.parent.resolve()]
+        ordinal = session_scan._redaction_ordinals([fake_projects.parent])[fake_projects.parent.resolve()]
         assert f"account-{ordinal} nudge log: {log_path.stat().st_size:,} bytes" in out
 
     def test_conversion_bucket_and_rate_arithmetic_matches_hand_computed_counts(

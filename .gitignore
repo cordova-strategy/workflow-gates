@@ -193,6 +193,7 @@ claude/.claude/.plan-review-routing-read.d/
 claude/.claude/.review-ledger-compliance.log
 claude/.claude/.reviewer-round-state.d/
 claude/.claude/.session-config-keys-log.*
+claude/.claude/.skill-part-reads.d/
 claude/.claude/.test-selection-log.jsonl
 claude/.claude/.worktree-anchor-nudge.d/
 claude/.claude/briefs/

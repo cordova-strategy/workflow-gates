@@ -55,6 +55,7 @@ from transcript_analysis import (
     review_rounds,
     scope,
     session_pricing,
+    session_scan,
 )
 
 _COMMAND = "routing-guard"
@@ -936,7 +937,7 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     that repo's transcripts.
 
     A removed worktree's project dir, on disk or in the account's transcript archive, is read by name through
-    `scope._RepoProjectDirMatcher`.
+    `session_scan._RepoProjectDirMatcher`.
     """
     worktree_paths = scope._repo_worktree_paths(_COMMAND)
     if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
@@ -946,11 +947,11 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
             1,
         )
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
-    archives = scope.resolve_transcript_archives([root])
+    archives = session_scan.resolve_transcript_archives([root])
     # Recording an unreadable root here is what refuses a root under an unsearchable parent.
-    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # `_scan_sessions` lists the root again through `session_scan._iter_scoped_sessions` and records it a second time.
     # The scan-gap counter is read only for truthiness, so that double count is harmless.
-    counts = scope._repo_project_dir_counts(slugs, [root], archives, scan_gaps=scan_gaps)
+    counts = session_scan._repo_project_dir_counts(slugs, [root], archives, scan_gaps=scan_gaps)
     return _CaptureScope(slugs, counts.live + counts.unlisted)
 
 
@@ -1136,7 +1137,7 @@ def _scan_sessions(root: Path, capture_scope: _CaptureScope, scan_gaps: Counter[
     announced_project_dirs: set[Path] = set()
     # include_subagents is False because subagent transcripts reach overhead_tokens through each round's dispatch
     # index, and are never scanned as sessions of their own.
-    for jsonl, raw_records in scope._iter_scoped_sessions(capture_scope.slugs, False, [root], scan_gaps=scan_gaps):
+    for jsonl, raw_records in session_scan._iter_scoped_sessions(capture_scope.slugs, False, [root], scan_gaps=scan_gaps):
         if jsonl.parent not in announced_project_dirs:
             announced_project_dirs.add(jsonl.parent)
             total = max(capture_scope.project_dir_count, len(announced_project_dirs))

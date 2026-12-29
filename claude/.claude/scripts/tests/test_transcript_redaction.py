@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from helpers import write_prewarmed_stub
-from transcript_analysis import redaction, scope
+from transcript_analysis import redaction, scope, session_scan
 
 from ._transcript_archive_helpers import build_archive_home, link_projects_to, write_archive_file
 from .conftest import (
@@ -532,7 +532,7 @@ class TestBuildRedactMapDirectUnit:
         proj_b.mkdir(parents=True)
         _write_jsonl(proj_b / "sess-b.jsonl", [_asst("claude-sonnet-4-6", branch="from-b")])
 
-        ordinals = scope._redaction_ordinals([root_a, root_b])
+        ordinals = session_scan._redaction_ordinals([root_a, root_b])
         ordinal_a, ordinal_b = ordinals[root_a.resolve()], ordinals[root_b.resolve()]
 
         redact_map = redaction._build_redact_map([root_a, root_b])

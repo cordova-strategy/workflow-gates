@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR
-from transcript_analysis import author_outcome, review_ledger, scope
+from transcript_analysis import author_outcome, review_ledger, session_scan
 
 from ._branch_records_helpers import LEDGER_DIRNAME
 from ._ledger_reader_helpers import (
@@ -46,7 +46,7 @@ class TestConfigDirRootForSession:
         (config_dir / "projects").mkdir(parents=True)
         home = build_archive_home(tmp_path, monkeypatch)
         archived = write_archive_file(home, config_dir, "-home-user-repo1/sess-a.jsonl", [])
-        scope.classify_transcript_archives([config_dir / "projects"])
+        session_scan.classify_transcript_archives([config_dir / "projects"])
 
         assert archived.parent.parent.parent == account_directory_for(home, config_dir)
         assert review_ledger._config_dir_root_for_session(archived) == config_dir

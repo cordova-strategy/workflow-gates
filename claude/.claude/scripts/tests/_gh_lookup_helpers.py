@@ -58,10 +58,6 @@ _TRANSIENT_GH_FAILURES = [
     pytest.param(f"{_DISTINCTIVE_GH_ERROR}: connection reset by peer\n", _NETWORK_KIND, id="network"),
     pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_RATE_LIMIT_FAILURE_STDERR}", _RATE_LIMIT_KIND, id="rate-limit"),
 ]
-_SIGN_IN_AND_HOST_GH_FAILURES = [
-    pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_AUTH_FAILURE_STDERR}", _AUTH_KIND, id="sign-in"),
-    pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_HOST_MISMATCH_FAILURE_STDERR}", _HOST_MISMATCH_KIND, id="gh-host-mismatch"),
-]
 
 _GRAPHQL_ARGV_PREFIX = ["gh", "api", "graphql"]
 _AUTH_STATUS_ARGV_PREFIX = ["gh", "auth", "status"]
