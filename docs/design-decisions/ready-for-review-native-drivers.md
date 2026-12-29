@@ -58,9 +58,9 @@ The driver is new code: a hook, its own state file with eviction, a session fiel
 
 - It reads the saved run without writing. It never calls `next`, which moves a finished run back to `verify` once HEAD changes.
 - It stays silent with no run, a finished run, a run at `preconditions`, another session's run, a subagent, or a live `/handoff` marker.
-- It nudges at most once per session, state and commit, and claims that in its own state file before it emits. A `stop_hook_active` guard does not work, because Cursor has no such field.
+- It nudges at most once per session, state and commit, and claims that in its own state file before it emits. A `stop_hook_active` guard does not work, because Cursor has no such field ([observations](../../.claude/plans/cursor-adapter.md)).
 - When the saved commit differs from HEAD, the nudge says only to run `next`.
-- Before `record`, it stays silent while a background task is running. A stall at `hygiene` after the CI watch starts is therefore missed. Cursor's `stop` payload names no background task, so this rule does not hold there.
+- Before `record`, it stays silent while a background task is running. A stall at `hygiene` after the CI watch starts is therefore missed. Cursor's `stop` payload names no background task ([observations](../../.claude/plans/cursor-adapter.md)), so this rule does not hold there.
 - The nudge lists its exceptions first: end the turn if a step said to stop, the engineer redirected the work, or the agent is waiting.
 - It uses `decision: block`, because the Cursor adapter drops added context on `stop`.
 - `start` writes a session field for it, null when the session cannot be resolved. No gate refuses on that field: a forked or new session may rely on a run another session finished.
