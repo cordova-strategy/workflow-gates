@@ -1,7 +1,4 @@
-"""Test helpers shared by the session-signal test files (test_transcript_buckets.py,
-test_transcript_fail_seq.py, test_transcript_user_input.py) and by test_transcript_analysis_branch_attribution.py's
-per-record attribution classes.
-"""
+"""Test helpers for the session-signal commands and other per-record --branches consumers."""
 
 _SONNET = "claude-sonnet-4-6"
 

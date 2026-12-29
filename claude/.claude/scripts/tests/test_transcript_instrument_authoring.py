@@ -17,14 +17,7 @@ from .conftest import (
     _write_subagent_jsonl,
     _write_use,
 )
-
-
-def _instrument_authoring_args(
-    *, projects: str = "*", this_repo: bool = False, extra_config_dirs: list[str] | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects, "this_repo": this_repo, "extra_config_dirs": extra_config_dirs,
-    })()
+from .conftest import _cost_trend_args as _instrument_authoring_args
 
 
 def _extract_instrument_authoring_call(out: str, shape_label: str, scope: str) -> tuple[int, int]:

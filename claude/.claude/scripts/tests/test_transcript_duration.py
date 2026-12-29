@@ -7,6 +7,7 @@ import time
 import pytest
 from transcript_analysis import duration
 
+from ._session_signal_helpers import _branch_args
 from .conftest import _asst, _table_cols, _write_jsonl
 
 
@@ -43,7 +44,7 @@ class TestDurationGapSplit:
             _asst("claude-sonnet-4-6", branch="feat", ts="2026-05-19T10:00:00.000Z"),
             _asst("claude-sonnet-4-6", branch="feat", ts="2026-05-19T10:05:00.000Z"),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         duration.cmd_duration(args)
         out = capsys.readouterr().out
         assert "Sessions" not in out
@@ -68,7 +69,7 @@ class TestDurationGapSplit:
         _write_jsonl(fake_projects / "sess-b.jsonl", [
             _asst("claude-sonnet-4-6", branch="feat", ts="2026-05-19T12:08:00.000Z"),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         duration.cmd_duration(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Bursts", row_contains="feat")
