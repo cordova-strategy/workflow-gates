@@ -33,7 +33,7 @@ Sources:
 
 ## Cursor runs no mod
 
-The plugin loaders in the desktop app (3.36.4) and the CLI (build 2026.12.23-045d656) read a plugin's `hooks/hooks.json` and take only its `hooks` key. A mod is named under `modules`, so its code gets no hook from either loader. This comes from reading both loaders' code; no mod was loaded into Cursor.
+The plugin loaders in the desktop app (3.36.4) and the CLI (build 2026.12.23-045d656) read a plugin's `hooks/hooks.json` and take only its `hooks` key. A mod is named under `modules`, so its code gets no hook from either loader. This comes from reading both loaders' code.
 
 ## What was run
 
@@ -49,7 +49,7 @@ Nothing was run inside Cursor, and nothing from its Agent SDK, which needs a pac
 
 - **Neither brings a state machine.** The mod's code would be the machine, so the table would be rewritten in TypeScript or the mod would call the script.
 - **Neither adds enforcement.** A `PreToolUse` hook already blocks a call, and a check inside `marker.sh write` is reached by the same command in both harnesses.
-- **A mod is Claude Code only**, needs version 2.1.287 or later in the terminal ([overview](https://code.claude.com/docs/en/plugins/mods/overview)), and can be stopped by the managed `allowManagedModsOnly` option while settings hooks keep running ([administration](https://code.claude.com/docs/en/plugins/mods/admin)). A mod's own `$.process` calls can skip permission rules and `PreToolUse` hooks (same page).
+- **A mod is Claude Code only.** It needs version 2.1.287 or later in the terminal ([overview](https://code.claude.com/docs/en/plugins/mods/overview)). The managed `allowManagedModsOnly` option can stop it while settings hooks keep running ([administration](https://code.claude.com/docs/en/plugins/mods/admin)). A mod's own `$.process` calls can skip permission rules and `PreToolUse` hooks (same page).
 - **The SDK moves the run** out of the developer's conversation into an agent the program starts, with an API key.
 
 ## The driver
@@ -64,11 +64,11 @@ The driver is new code: a hook, its own state file with eviction, a kill switch,
 - The nudge lists its exceptions first: end the turn if a step said to stop, the engineer redirected the work, or the agent is waiting.
 - It uses `decision: block`, because the Cursor adapter drops added context on `stop`.
 - `start` writes a session field for it, null when the session cannot be resolved. No gate refuses on that field: a forked or new session may rely on a run another session finished.
-- It takes its working directory only from the event payload, so that it stays silent under Cursor's import of `~/.claude/settings.json`. Cursor puts no continuation limit on an imported hook.
+- It takes its working directory only from an absolute `cwd` in the event payload, so that it stays silent under Cursor's import of `~/.claude/settings.json`. The Cursor adapter's probes on IDE 3.27.22 recorded no absolute `cwd` in any Cursor payload, imported hooks included ([observations](../../.claude/plans/cursor-adapter.md)). 3.36.4 was not checked. Cursor puts no continuation limit on an imported hook.
 
 ## Cursor parity
 
-The table and the gate are the same in both harnesses, though the script has not yet been run inside Cursor. The driver is weaker there:
+The table and the gate are the same in both harnesses. The driver is weaker in Cursor:
 
 | Surface | Driver |
 |---|---|
@@ -82,11 +82,13 @@ The engineer accepted this gap on 2026-12-28. The adapter's behavior under the n
 
 ## When the driver is built
 
-It follows the "Push after the record" change in the series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md), which changes the stops the driver must recognize.
+It follows the planned change in the series in [`gate-state-machine.md`](../../.claude/plans/gate-state-machine.md) that moves pushes after the run's `record` step, so that the run's active marker no longer releases them. That change alters the stops the driver must recognize.
 
 Build it if two or more runs stall with no explanation: the agent ends its turn mid-run with no halt, background wait or engineer redirection. Decide on 2027-01-11 from the transcripts since the script merged.
 
-Before `record`, the run has not yet marked the current commit, so the push gate denies `gh pr create` unless an earlier run already marked it. The gate still releases `git push` while the run's active marker is live. Until "Push after the record" removes that bypass, a stalled run can therefore push to an open PR.
+If runs still skip or reorder steps once the check inside `marker.sh write` ships, that calls for a stronger gate, not for the driver.
+
+Before `record`, the run has not yet marked the current commit, so the push gate denies `gh pr create` unless an earlier run already marked it. The gate still releases `git push` while the run's active marker is live. Until the active marker stops releasing pushes, a stalled run can therefore push to an open PR.
 
 A smaller aid for Claude Code alone is to have `restore-session-state-on-compact.sh` print the saved run state. It helps the agent find its place after compaction and does not restart a stalled one.
 
@@ -94,5 +96,3 @@ A smaller aid for Claude Code alone is to have `restore-session-state-on-compact
 
 - Cursor loads a mod's `modules` entry.
 - Either harness ships a run object that attaches to the developer's conversation and survives a restart.
-
-Skipped or out-of-order steps after the write check ships call for a stronger gate, not for the driver.
