@@ -12,11 +12,11 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from collections import namedtuple
 from pathlib import Path
 
 import pytest
+from cpu_time_bounds import run_within
 from helpers import (
     CLAUDE_DIR,
     HOOKS_DIR,
@@ -2068,7 +2068,7 @@ def test_two_agents_sharing_marker_and_subagents_directories_are_judged_and_clea
 
 
 @pytest.mark.timing
-def test_several_thousand_records_with_hundreds_of_edited_paths_finish_within_half_the_cap(workspace):
+def test_several_thousand_records_with_hundreds_of_edited_paths_use_less_cpu_time_than_half_the_cap(workspace):
     edited_count = 300
     read_count = 3000
     calls = [_reviewer_read("staff-backend-engineer")]
@@ -2079,15 +2079,12 @@ def test_several_thousand_records_with_hundreds_of_edited_paths_finish_within_ha
     report = "**Self-review:**\n- `staff-backend-engineer`: clean"
     workspace.write_transcript(calls)
 
-    started = time.monotonic()
-    result = workspace.evaluate("PreToolUse", None, report)
-    elapsed_seconds = time.monotonic() - started
+    result = run_within(lambda: workspace.evaluate("PreToolUse", None, report), 2.5)
 
     assert result.verdict == "clean"
     assert (result.fields["calls"], result.fields["edits"], result.fields["changed"]) == (
         str(len(calls)), str(edited_count), str(edited_count),
     )
-    assert elapsed_seconds < 2.5
 
 
 # ==========================================================================

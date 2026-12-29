@@ -17,6 +17,7 @@ from _skill_md_helpers import (
 
 _CODE_REVIEW_RECORD_COMPLETION_HEADING = "## Step — Record review completion"
 _CODE_REVIEW_SECURITY_HEADING = "### Security"
+_CODE_REVIEW_CLARITY_HEADING = "### Clarity"
 
 # The clean-definition sentence: a finding logged DEFER or SETTLED, by a
 # consult, the human, or a carry, counts as resolved, so none of them blocks
@@ -398,6 +399,12 @@ _PINNED_SECURITY_CONTROL_TEST_UNIT_QUESTION = (
     "test and one deny test, however many arms or sites enforce it?"
 )
 
+_PINNED_UNDOCUMENTED_LIMITATIONS_ITEM = (
+    "10. **Undocumented limitations** — Can even a rare case in the code's typical "
+    "use break an assumption or constraint invisible to future readers, such as "
+    "handling only the first element?"
+)
+
 
 class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
     """Pin the rule that keeps an additive-coverage finding from being ADDRESS
@@ -429,4 +436,17 @@ class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
             f"{skill_md_path}: checklist item 13 under {_CODE_REVIEW_SECURITY_HEADING} must still contain "
             f"{pinned_question!r}; read {_ADDITIVE_FINDINGS_DECISION_RECORD} "
             "before editing this pin"
+        )
+
+    def test_item_10_keeps_typical_use_condition_as_its_whole_line(self) -> None:
+        skill_md_path = _skill_file("code-review")
+        clarity_text = _raw_subsection_text(skill_md_path, _CODE_REVIEW_CLARITY_HEADING)
+        _assert_pinned_clause_right_bounded(
+            " ".join(_PINNED_UNDOCUMENTED_LIMITATIONS_ITEM.split()),
+            clarity_text,
+            context=(
+                f"{skill_md_path}: checklist item 10 under {_CODE_REVIEW_CLARITY_HEADING} "
+                f"must still be the pinned line; read {_ADDITIVE_FINDINGS_DECISION_RECORD} "
+                "§ \"Known gaps\" before editing this pin"
+            ),
         )

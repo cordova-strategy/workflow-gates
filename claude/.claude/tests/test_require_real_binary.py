@@ -24,6 +24,39 @@ def test_require_real_binary_fails_naming_the_install_step_under_github_actions_
         require_real_binary("exampletool", _INSTALL_STEP)
 
 
+@pytest.mark.parametrize(
+    ("platform", "expected_outcome"),
+    [
+        pytest.param("darwin", pytest.skip.Exception, id="macos-skips"),
+        pytest.param("linux", pytest.fail.Exception, id="linux-fails"),
+    ],
+)
+def test_require_real_binary_declared_absent_on_macos_skips_under_github_actions_only_there(
+    monkeypatch, platform: str, expected_outcome: type[BaseException]
+) -> None:
+    monkeypatch.setattr(helpers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(helpers.sys, "platform", platform)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    # A skip where a failure is expected would report this test as skipped, so both outcomes are caught.
+    with pytest.raises((pytest.skip.Exception, pytest.fail.Exception)) as outcome:
+        require_real_binary("exampletool", _INSTALL_STEP, absent_on_macos=True)
+
+    assert outcome.type is expected_outcome
+
+
+def test_require_real_binary_fails_under_github_actions_on_macos_when_not_declared_absent_there(monkeypatch) -> None:
+    monkeypatch.setattr(helpers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(helpers.sys, "platform", "darwin")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    # A skip where a failure is expected would report this test as skipped, so both outcomes are caught.
+    with pytest.raises((pytest.skip.Exception, pytest.fail.Exception)) as outcome:
+        require_real_binary("exampletool", _INSTALL_STEP)
+
+    assert outcome.type is pytest.fail.Exception
+
+
 def test_require_real_binary_skips_outside_github_actions_when_absent(monkeypatch) -> None:
     monkeypatch.setattr(helpers.shutil, "which", lambda name: None)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)

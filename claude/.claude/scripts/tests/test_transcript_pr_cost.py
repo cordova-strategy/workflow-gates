@@ -121,7 +121,7 @@ from .conftest import (
 class TestComputePrCostBranchTotals:
     """_compute_pr_cost_branch_totals: pr-cost's own single-pass per-branch
     aggregation, exercised through the function itself (not just its reused
-    primitives scope._attributed_branch/scope._session_branch_context in isolation)."""
+    primitives branch_attribution._attributed_branch/branch_attribution._session_branch_context in isolation)."""
 
     def test_worktree_agent_record_folds_into_branch_active_at_dispatch_time(self, fake_projects):
         """A worktree-agent-* subagent record's dollars fold into the branch
@@ -175,7 +175,7 @@ class TestComputePrCostBranchTotals:
         self, fake_projects,
     ):
         """A worktree-agent-* record whose own timestamp doesn't parse
-        degrades gracefully via scope._attributed_branch's documented contract
+        degrades gracefully via branch_attribution._attributed_branch's documented contract
         (rec_ts is None -> falls forward to the first branch_index entry, the
         session's earliest main-thread branch entry) rather than crashing or dropping
         into unbranched_totals."""

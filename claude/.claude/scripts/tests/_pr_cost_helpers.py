@@ -48,6 +48,12 @@ _FROZEN_PR_COST_HEADER_LINES: tuple[str, ...] = (
 )
 # The columns the writer's header adds after the newest frozen header, spelled out as the writer emits them.
 _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER = "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
+# The integer and boolean ledger columns whose cell may be empty, spelled out apart from the code's own tuple.
+_UNCOLLECTED_INT_COLUMNS = (
+    "commit_count", "review_comment_count", "distinct_top_level_dirs", "distinct_file_extensions",
+)
+_UNCOLLECTED_BOOL_COLUMNS = ("tests_changed", "plan_file_added", "risk_surface_flag")
+_UNCOLLECTED_COLUMNS = (*_UNCOLLECTED_INT_COLUMNS, *_UNCOLLECTED_BOOL_COLUMNS)
 
 # Hand-written data rows under each frozen header. Cells are pairwise distinct within a row and from the other row's,
 # except the three bool cells, which can take only two values.

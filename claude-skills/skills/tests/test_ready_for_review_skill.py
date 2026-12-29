@@ -1,4 +1,4 @@
-"""ready-for-review's steps 1-4, 6 and 7, its fix loop, CI watch, completion marker and session-id redaction."""
+"""ready-for-review's steps 1-4, 6 and 7, its run list and fix loop, CI watch, completion marker and session-id redaction."""
 from __future__ import annotations
 
 import re
@@ -26,8 +26,12 @@ from helpers import (
     SCRIPTS_DIR,
     SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE,
 )
+from ready_for_review_run_helpers import RUN_SCRIPT_COMMAND, load_run_script
 
 _READY_FOR_REVIEW_STEP3_HEADING = "## 3. Code review (halt on findings)"
+
+# Loaded at import, not in a fixture, because module-level pins are built from the script's own names.
+_run_script = load_run_script()
 
 
 def test_ready_for_review_step3_never_produces_a_staged_diff() -> None:
@@ -381,13 +385,21 @@ class TestReadyForReviewContextBudgetDefers:
 
 _READY_FOR_REVIEW_STEP8_HEADING = "## 8. Create PR if missing (skip if PR already exists)"
 _STEP8_CREATE_CLAUSE_KEY = "step8_runs_create_mode_then_chains_it_ahead_of_pr_creation"
+_STEP1_START_CLAUSE_KEY = "step1_opens_the_run_and_relays_a_replaced_line"
+_STEP1_TICKET_CLAUSE_KEY = "step1_runs_ticket_mode_and_reads_its_output"
 # Words from step 8's one denial-rewrite trigger, its redaction-gate sentence.
 # A second rule anywhere in the file keyed on "<some> gate denies" repeats them, but one keyed on "gate denial" does not.
 _STEP8_DENIAL_REWRITE_TRIGGER = "gate denies"
 
-# ready-for-review clauses the session follows itself; pr-create-preflight.py's tests cover what the script computes.
+# ready-for-review clauses the session follows itself; each named script's own tests cover what that script computes.
 _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
-    "step1_runs_ticket_mode_and_reads_its_output": (
+    _STEP1_START_CLAUSE_KEY: (
+        _READY_FOR_REVIEW_STEP1_HEADING,
+        f"Run `{RUN_SCRIPT_COMMAND} {_run_script.Command.START}`. On a nonzero exit, halt with its "
+        f"`{_run_script.OutputKey.REASON}` line, or the next bullet's `./install.sh` instruction when the script "
+        f"does not exist. Relay any `{_run_script.OutputKey.REPLACED}` line and continue.",
+    ),
+    _STEP1_TICKET_CLAUSE_KEY: (
         _READY_FOR_REVIEW_STEP1_HEADING,
         "Current branch is not the default branch (`main` / `master` / `develop`). Also run "
         "`python3 ~/.claude/scripts/pr-create-preflight.py ticket` here for step 5 to consume, and again "
@@ -399,7 +411,7 @@ _PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES: dict[str, tuple[str, str]] = {
     ),
     _STEP8_CREATE_CLAUSE_KEY: (
         _READY_FOR_REVIEW_STEP8_HEADING,
-        "Skip if PR found in step 1. Halt if no remote tracking — \"Branch is not pushed. Push with "
+        "Skip if PR found in step 1 or open in step 7. Halt if no remote tracking — \"Branch is not pushed. Push with "
         "`git push -u origin <branch>` then re-run.\" "
         "The body is step 5's file; this step composes none of its own. Compose a one-line summary of what "
         "the change does, leaving out the `<TICKET-ID>`, which the script prepends. "
@@ -450,7 +462,7 @@ def _step8_pin_mismatch_message(paragraph: str, pin: str, divergence: int) -> st
 
 
 class TestReadyForReviewPreflightScriptClauses:
-    """Pin the ready-for-review clauses that run pr-create-preflight.py and read its output.
+    """Pin the ready-for-review clauses that run pr-create-preflight.py and read its output, and step 1's run start.
 
     The step-8 pin keeps the preflight command chained ahead of `gh pr create`, so a failed body
     check never reaches the PR-creation command. It also keeps the instruction to re-run the whole
@@ -478,6 +490,16 @@ class TestReadyForReviewPreflightScriptClauses:
             raw_section,
             context=f"ready-for-review/SKILL.md: the {clause_key!r} clause no longer matches its pinned clause.",
         )
+
+    def test_step1_opens_the_run_between_the_anchor_check_and_the_ticket_command(self) -> None:
+        """An unanchored session that ran `start` ahead of the anchor check could replace another checkout's run."""
+        step1_text = _heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP1_HEADING)
+        anchor_check_end = step1_text.index("then restart this step.")
+        start_position, ticket_position = (
+            step1_text.index(" ".join(_PINNED_READY_FOR_REVIEW_PREFLIGHT_CLAUSES[key][1].split()))
+            for key in (_STEP1_START_CLAUSE_KEY, _STEP1_TICKET_CLAUSE_KEY)
+        )
+        assert anchor_check_end < start_position < ticket_position
 
     def test_step8_pin_starts_the_step8_paragraph(self) -> None:
         """The right-bounded check finds the pin anywhere in the section, so text spliced ahead of it on its line would pass."""
@@ -541,50 +563,53 @@ class TestReadyForReviewHaltRoutesToContextBudgetDeferral:
             raw_section,
             context="ready-for-review/SKILL.md: Overview's halt-deferral sentence no longer matches.",
         )
-        # The halt clause says "the fix loop above", so the fix-loop paragraph
-        # must precede it.
+        # The halt clause says "the fix loop above", so the list holding the
+        # fix-loop bullet must precede it.
         # _assert_pinned_clause_right_bounded returns no match position, so the
         # start offsets are rebuilt here with the same whitespace-tolerant pattern.
-        fix_loop_pattern = r"\s+".join(re.escape(word) for word in _PINNED_FIX_LOOP_CLAUSE.split())
+        run_list_pattern = r"\s+".join(re.escape(word) for word in _PINNED_OVERVIEW_RUN_LIST_CLAUSE.split())
         halt_pattern = r"\s+".join(re.escape(word) for word in pinned_text.split())
-        fix_loop_match = re.search(fix_loop_pattern, raw_section)
+        run_list_match = re.search(run_list_pattern, raw_section)
         halt_match = re.search(halt_pattern, raw_section)
-        assert fix_loop_match is not None and halt_match is not None, (
-            "ready-for-review/SKILL.md: Overview's fix-loop or halt-deferral clause not found "
-            "for the ordering check; if the fix-loop clause drifted, see "
-            "TestReadyForReviewFixLoopRule."
+        assert run_list_match is not None and halt_match is not None, (
+            "ready-for-review/SKILL.md: Overview's run-script list or halt-deferral clause not found "
+            "for the ordering check; if the list drifted, see "
+            "TestReadyForReviewOverviewRunList."
         )
-        assert fix_loop_match.start() < halt_match.start(), (
-            "ready-for-review/SKILL.md: Overview's fix-loop paragraph must precede the "
-            "halt-deferral paragraph that refers to it as 'the fix loop above'."
+        assert run_list_match.start() < halt_match.start(), (
+            "ready-for-review/SKILL.md: Overview's run-script list must precede the "
+            "halt-deferral paragraph that refers to its fix loop as 'the fix loop above'."
         )
 
 
-# The Overview's fix-loop rule: every fix produced by step 2, 3, or 4
-# re-enters at step 2, and step 4 never re-runs on its own output.
-_PINNED_FIX_LOOP_CLAUSE = (
-    "After a fix produced by step 2, 3, or 4, return to step 2 and continue "
-    "in order. Step 3 then re-reviews the fixed cumulative diff in full, "
-    "because its cache marker misses on the changed bytes. Step 4 does not "
-    "re-run on its own output."
+_PINNED_OVERVIEW_RUN_LIST_CLAUSE = (
+    f"`{RUN_SCRIPT_COMMAND}` tracks the run: "
+    f"- After each step, run `{_run_script.Command.REPORT} <state> <event>` with the printed "
+    f"`{_run_script.OutputKey.STATE}` and the one true `{_run_script.OutputKey.EVENT}`. If none is true, report "
+    "nothing. "
+    f"- Follow the section `{_run_script.OutputKey.STEP}` names, and re-read it from this file after compaction. "
+    f"- If the step is unclear, run `{_run_script.Command.NEXT}`. `{_run_script.Command.START}` discards the run. "
+    f"- On exit {_run_script.EXIT_REFUSED}, act on the `{_run_script.OutputKey.REASON}` line. On any other failure, "
+    "stop and report. "
+    f"- Fix loop: commit the fix, then run `{_run_script.Command.NEXT}`. Step 4 re-runs on its own fix unless "
+    f"`{_run_script.Event.FINDINGS}` was reported first."
 )
 
 
-class TestReadyForReviewFixLoopRule:
-    """Pin the Overview's fix-loop rule, so a future edit that lets the fix
-    commit's own staged-diff review stand in for a cumulative re-run fails
-    this test instead of drifting silently.
+class TestReadyForReviewOverviewRunList:
+    """Pin the Overview's run-script list as one whole clause, so a dropped,
+    changed or appended rule fails this test instead of drifting silently.
     """
 
-    def test_overview_fix_loop_clause_matches_live_text(self) -> None:
+    def test_overview_run_list_matches_live_text(self) -> None:
         raw_section = _raw_heading_section_text(
             _skill_file("ready-for-review"), _READY_FOR_REVIEW_OVERVIEW_HEADING
         )
-        pinned_text = " ".join(_PINNED_FIX_LOOP_CLAUSE.split())
         _assert_pinned_clause_right_bounded(
-            pinned_text,
+            " ".join(_PINNED_OVERVIEW_RUN_LIST_CLAUSE.split()),
             raw_section,
-            context="ready-for-review/SKILL.md: Overview's fix-loop clause no longer matches.",
+            context="ready-for-review/SKILL.md: Overview's run-script list no longer matches.",
+            closes_bullet_run=True,
         )
 
 
@@ -607,13 +632,6 @@ _PINNED_STEP3_CLEAN_DIRTY_CLAUSE = (
     "authorization; later reviews read it only as context."
 )
 
-# Step 3's loop-back sentence.
-_PINNED_STEP3_LOOP_BACK_CLAUSE = (
-    "Its fix commit goes through the standard staged-diff `/code-review` + "
-    "marker gate, and the Overview's fix-loop rule then brings the loop back "
-    "through step 2 to a full pass of this step over the fixed bytes."
-)
-
 # Step 3 must re-review a fix's own output in full. This phrase is the tail of
 # the sentence that forbids that re-review, so its presence in step 3 is the
 # regression.
@@ -621,9 +639,9 @@ _STEP3_SKIP_REREVIEW_PHRASE = "on its own output (loop risk)"
 
 
 class TestReadyForReviewRunExitAndStep3Pins:
-    """Pin the Overview's run-exit sentences and step 3's clean/dirty and
-    loop-back sentences verbatim, so dropping one fails a test instead of
-    drifting silently.
+    """Pin the Overview's run-exit sentences and step 3's clean/dirty
+    sentences verbatim, so dropping one fails a test instead of drifting
+    silently.
     """
 
     def test_overview_denied_step4_rerun_and_re_plan_address_clause_match_live_text(
@@ -641,30 +659,14 @@ class TestReadyForReviewRunExitAndStep3Pins:
             ),
         )
 
-    @pytest.mark.parametrize(
-        ("pinned_clause", "site"),
-        [
-            pytest.param(
-                _PINNED_STEP3_CLEAN_DIRTY_CLAUSE,
-                "step 3's clean/dirty definition",
-                id="clean-dirty-definition",
-            ),
-            pytest.param(
-                _PINNED_STEP3_LOOP_BACK_CLAUSE,
-                "step 3's fix loop-back sentence",
-                id="loop-back",
-            ),
-        ],
-    )
-    def test_step3_clause_matches_live_text(self, pinned_clause: str, site: str) -> None:
+    def test_step3_clean_dirty_definition_matches_live_text(self) -> None:
         raw_section = _raw_heading_section_text(
             _skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP3_HEADING
         )
-        pinned_text = " ".join(pinned_clause.split())
         _assert_pinned_clause_right_bounded(
-            pinned_text,
+            " ".join(_PINNED_STEP3_CLEAN_DIRTY_CLAUSE.split()),
             raw_section,
-            context=f"ready-for-review/SKILL.md: {site} no longer matches.",
+            context="ready-for-review/SKILL.md: step 3's clean/dirty definition no longer matches.",
         )
 
     def test_step3_does_not_forbid_rereview_of_a_fixs_own_output(self) -> None:
@@ -842,16 +844,10 @@ _PINNED_STEP6_BEHIND_BASE_CLAUSE = (
 )
 
 # Step 1's in-sync precondition: the bullet step 6 hands a conflict back to.
-# The pin also holds the sentence requiring step 7's completion marker to record
-# the post-resync HEAD SHA that the push-gate hook checks. No other test pins
-# that sentence, so trimming it needs a deliberate update here.
 _PINNED_STEP1_IN_SYNC_BULLET = (
     "**Branch is in sync with `origin/<base>`.** Run the canonical detection "
     "recipe (see `git-feature-branch-sync/SKILL.md` § \"Detecting "
-    "divergence\"). If behind > 0, invoke `/git-feature-branch-sync`, then "
-    "re-run step 2 against the synced tree; step 7's completion marker must "
-    "record the post-resync HEAD SHA so it matches what the push-gate hook "
-    "checks."
+    "divergence\"). If behind > 0, invoke `/git-feature-branch-sync`."
 )
 
 
@@ -902,65 +898,53 @@ class TestReadyForReviewStep6BehindBaseRule:
         _assert_pinned_clause_right_bounded(
             pinned_text,
             _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_STEP1_HEADING),
-            context=(
-                "ready-for-review/SKILL.md: step 1's in-sync precondition has drifted from its pinned clause "
-                "(the pin also holds the rule that step 7's completion marker records the post-resync HEAD SHA)"
-            ),
+            context="ready-for-review/SKILL.md: step 1's in-sync precondition has drifted from its pinned clause",
         )
 
 
 _READY_FOR_REVIEW_STEP7_HEADING = "## 7. Record gate completion"
 
-# Step 7's "Do NOT write the completion marker if" bullets, from
-# ready-for-review/SKILL.md: the halt-on-fail step list, the closed list of
-# outcomes that count as complete without full execution (whose last sentence
-# is the missing-body-file case), and the dispatched-subagent rule.
 _PINNED_COMPLETION_MARKER_HALT_STEP_LIST_CLAUSE = (
     "Any halt-on-fail step (1, 2, 3, 4, 6) left a finding unresolved this "
     "session (a DEFERred or SETTLED finding counts as resolved)."
 )
 _PINNED_COMPLETION_MARKER_CLOSED_COMPLETE_OUTCOMES_CLAUSE = (
     "Any of steps 1–6 did not run, or ended in an outcome its own text does "
-    "not define as complete. Only these outcomes count as complete without "
-    "full execution: step 2's scope-exception skip, step 2's skip of "
-    "undefined commands, step 2's reported cache hit, step 3's reported "
-    "cache hit, step 4's empty-list no-op, and step 5's already-in-sync "
-    "report (see Completion)."
+    "not define as complete. - Short of full execution, only these are complete: "
+    f"`{_run_script.Event.NO_EXECUTABLE_CODE}`, `{_run_script.Event.NO_COMMANDS}`, "
+    f"`{_run_script.Event.CACHE_HIT}`, `{_run_script.Event.NO_SKILLS}`, `{_run_script.Event.IN_SYNC}`, and "
+    f"`{_run_script.Event.DRAFTED}` if `gh pr view --json state`, run now, shows no open PR. - On any `gh` error "
+    "but `no pull requests found`, retry once, then withhold. - With no PR open, step 5 also needs a reported "
+    "`BODY_FILE:` path to an existing, non-empty file."
 )
-_PINNED_COMPLETION_MARKER_NO_BODY_FILE_CLAUSE = (
-    "With no PR open, step 5 is also incomplete unless it reported a "
-    "`BODY_FILE:` path whose file exists and is non-empty; that file check "
-    "applies only to a reported path when no PR is open."
+_PINNED_COMPLETION_MARKER_NOT_AT_RECORD_CLAUSE = (
+    f"- `{_run_script.Command.NEXT}`, run after any `gh` check, just before writing, does not print "
+    f"`{_run_script.OutputKey.STATE}: {_run_script.State.RECORD}`."
 )
 _PINNED_COMPLETION_MARKER_SUBAGENT_CLAUSE = (
     "A dispatched subagent never writes this marker; it reports to its caller."
 )
+_PINNED_COMPLETION_MARKER_NOTHING_TO_GATE_CLAUSE = "The branch has no PR and no remote tracking (nothing to gate)."
 
 
 class TestReadyForReviewCompletionMarkerHaltStepList:
-    """Pin step 7's "Do NOT write the completion marker if" bullets against
-    the live SKILL.md text: the halt-on-fail step numbers, the closed list of
-    outcomes that count as complete, the no-body-file case, and the
-    dispatched-subagent rule.
-    """
+    """Pin step 7's "Do NOT write the completion marker if" bullets, all but the one on a user who asks only for findings."""
 
     @pytest.mark.parametrize(
         "pinned_clause",
         [
             _PINNED_COMPLETION_MARKER_HALT_STEP_LIST_CLAUSE,
-            # The closed-list bullet ends with the no-body-file sentence, so the
-            # whole bullet is pinned as one string.
-            _PINNED_COMPLETION_MARKER_CLOSED_COMPLETE_OUTCOMES_CLAUSE
-            + " "
-            + _PINNED_COMPLETION_MARKER_NO_BODY_FILE_CLAUSE,
-            _PINNED_COMPLETION_MARKER_NO_BODY_FILE_CLAUSE,
+            _PINNED_COMPLETION_MARKER_CLOSED_COMPLETE_OUTCOMES_CLAUSE,
+            _PINNED_COMPLETION_MARKER_NOT_AT_RECORD_CLAUSE,
             _PINNED_COMPLETION_MARKER_SUBAGENT_CLAUSE,
+            _PINNED_COMPLETION_MARKER_NOTHING_TO_GATE_CLAUSE,
         ],
         ids=[
             "halt_step_list",
             "closed_complete_outcomes",
-            "no_body_file",
+            "run_not_at_record",
             "subagent_never_writes",
+            "nothing_to_gate",
         ],
     )
     def test_completion_marker_do_not_write_bullet_matches_live_text(
@@ -978,6 +962,18 @@ class TestReadyForReviewCompletionMarkerHaltStepList:
 
 
 _READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
+
+
+def test_completion_signals_ready_only_after_a_written_record() -> None:
+    pinned_text = (
+        "Signal the branch ready for human review only if "
+        f"`{_run_script.State.RECORD}` is `{_run_script.Event.WRITTEN}`. First, summarize for the user:"
+    )
+    _assert_pinned_clause_right_bounded(
+        pinned_text,
+        _raw_heading_section_text(_skill_file("ready-for-review"), _READY_FOR_REVIEW_COMPLETION_HEADING),
+        context="ready-for-review/SKILL.md: Completion no longer signals ready only on a written record",
+    )
 
 
 def test_session_id_redaction_present_at_every_check_output_site() -> None:

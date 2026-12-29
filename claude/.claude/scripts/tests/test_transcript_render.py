@@ -1,7 +1,7 @@
 import itertools
-import time
 
 import pytest
+from cpu_time_bounds import run_within
 from transcript_analysis import render
 
 from .conftest import _TASK_NOTIFICATION_TEXT, _asst, _task_notification_msg, _tool_result, _user_msg
@@ -384,13 +384,11 @@ class TestFirstCommandArgs:
     def test_text_between_the_first_opener_and_the_first_closer_after_it(self, text, expected):
         assert render._first_command_args(text) == expected
 
+    @pytest.mark.timing
     def test_a_long_run_of_unclosed_openers_finishes_instead_of_rescanning_per_opener(self):
         # Elapsed time is checked after the call returns: a join timeout cannot preempt a GIL-holding regex search.
         text = "<command-args>" * 5_000
 
-        started = time.perf_counter()
-        result = render._first_command_args(text)
-        elapsed_seconds = time.perf_counter() - started
+        result = run_within(lambda: render._first_command_args(text), _UNCLOSED_OPENERS_BOUND_SECONDS)
 
         assert result == ""
-        assert elapsed_seconds < _UNCLOSED_OPENERS_BOUND_SECONDS

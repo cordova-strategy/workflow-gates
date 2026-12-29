@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_INSTALL_STOW_STEP_NAME,
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     assert_cap_engaged,
@@ -138,7 +138,7 @@ def _run_stow_and_render(pkg_root: Path, home: Path) -> subprocess.CompletedProc
 class TestDanglingSymlinkedSettingsUpgrade:
     @pytest.fixture(autouse=True)
     def _real_stow(self) -> None:
-        require_real_binary("stow", CI_SHELL_TOOLS_INSTALL_STEP)
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
 
     def test_dangling_symlink_is_replaced_by_a_fresh_render(
         self, tmp_path: Path

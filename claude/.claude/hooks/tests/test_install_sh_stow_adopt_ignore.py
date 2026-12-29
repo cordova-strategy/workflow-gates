@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_INSTALL_STOW_STEP_NAME,
     SCRIPTS_DIR,
     require_real_binary,
 )
@@ -93,7 +93,7 @@ def _run_stow_adopt_block(pkg_root: Path, home: Path) -> subprocess.CompletedPro
 class TestStowAdoptIgnorePattern:
     @pytest.fixture(autouse=True)
     def _real_stow(self) -> None:
-        require_real_binary("stow", CI_SHELL_TOOLS_INSTALL_STEP)
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
 
     def test_stow_invocation_does_not_use_adopt(self, tmp_path: Path) -> None:
         """A source-scan tripwire, not behavioral proof: this only confirms

@@ -43,9 +43,13 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    CI_SHELL_TOOLS_INSTALL_STEP,
+    CI_DETECT_STEP_ID,
+    CI_INSTALL_STOW_STEP_NAME,
+    CI_PIN_GIT_STEP_ID,
     CI_TEST_SLICE_JOB_ID,
     CI_ZSH_INSTALL_STEP,
+    ci_job_step,
+    ci_step_with_name,
     ci_test_slice_job,
     ci_tests_workflow_jobs,
     install_shell_exec_guard,
@@ -59,10 +63,7 @@ def _guard_shell_exec(monkeypatch):
 
 
 _AGGREGATE_JOB_ID = "tests"
-_INSTALL_STEP_NAME = CI_SHELL_TOOLS_INSTALL_STEP
 _JQ_STEP_IDENTITY = "jq"
-_PIN_GIT_STEP_ID = "pin-git"
-_DETECT_STEP_ID = "detect"
 _BASH = shutil.which("bash") or "bash"
 
 # Bounds a hung local bash run; no vendor value applies.
@@ -106,9 +107,9 @@ _EXPECTED_JOBS_WITHOUT_STEP_BODIES = {
 # (identity, step), sorted by identity.
 _EXPECTED_WORK_STEPS = [
     (
-        _INSTALL_STEP_NAME,
+        CI_INSTALL_STOW_STEP_NAME,
         {
-            "name": _INSTALL_STEP_NAME,
+            "name": CI_INSTALL_STOW_STEP_NAME,
             "if": _SHARED_GATE_CONDITION,
         },
     ),
@@ -183,8 +184,8 @@ def _work_step_identity(step: dict) -> str | None:
 
     A jq, pytest or lint step is found by its command, not its name, so a rename cannot hide one.
     """
-    if step.get("name") == _INSTALL_STEP_NAME:
-        return _INSTALL_STEP_NAME
+    if step.get("name") == CI_INSTALL_STOW_STEP_NAME:
+        return CI_INSTALL_STOW_STEP_NAME
     words = str(step.get("run", "")).split()
     if words[:1] == ["jq"]:
         return _JQ_STEP_IDENTITY
@@ -196,7 +197,7 @@ def _work_step_identity(step: dict) -> str | None:
 
 
 def _step_as_compared(identity: str, step: dict) -> dict:
-    if identity != _INSTALL_STEP_NAME:
+    if identity != CI_INSTALL_STOW_STEP_NAME:
         return step
     return {key: value for key, value in step.items() if key != "run"}
 
@@ -218,20 +219,20 @@ def _assert_work_steps_gate_their_legs(test_slice_job: dict) -> None:
         "updates the expected literal."
     )
 
-    detect_steps = [step for step in steps if step.get("id") == _DETECT_STEP_ID]
+    detect_steps = [step for step in steps if step.get("id") == CI_DETECT_STEP_ID]
     assert len(detect_steps) == 1, (
-        f"{_DETECT_STEP_MESSAGE}: found {len(detect_steps)} steps with id {_DETECT_STEP_ID!r}. "
+        f"{_DETECT_STEP_MESSAGE}: found {len(detect_steps)} steps with id {CI_DETECT_STEP_ID!r}. "
         "Zero or two matches would otherwise read as a step with no `if:`."
     )
     assert "if" not in detect_steps[0], (
         f"{_DETECT_STEP_MESSAGE}: found `if: {detect_steps[0]['if']}`. "
         "A leg that skips detection runs none of its gated steps and finishes green."
     )
-    detect_position = next(position for position, step in enumerate(steps) if step.get("id") == _DETECT_STEP_ID)
+    detect_position = next(position for position, step in enumerate(steps) if step.get("id") == CI_DETECT_STEP_ID)
     for step in steps[:detect_position]:
         assert "steps.detect" not in str(step.get("if", "")), (
             f"{_DETECT_ORDER_MESSAGE}: step {step.get('name', step.get('id'))!r} runs before the "
-            f"step with id {_DETECT_STEP_ID!r}. An output read before its step runs is empty, so the gated step skips."
+            f"step with id {CI_DETECT_STEP_ID!r}. An output read before its step runs is empty, so the gated step skips."
         )
 
     legs_named_by_conditions = {
@@ -250,16 +251,8 @@ def _assert_work_steps_gate_their_legs(test_slice_job: dict) -> None:
     assert not steps_with_continue_on_error, f"{_CONTINUE_ON_ERROR_MESSAGE}: {steps_with_continue_on_error}"
 
 
-def _step_with_name(job: dict, name: str) -> dict:
-    return next(step for step in job["steps"] if step.get("name") == name)
-
-
-def _step_with_id(job: dict, step_id: str) -> dict:
-    return next(step for step in job["steps"] if step.get("id") == step_id)
-
-
 def _parallel_and_timing_pytest_steps(job: dict) -> tuple[dict, dict]:
-    return _step_with_name(job, "Run tests (parallel)"), _step_with_name(job, "Run tests (timing, serial)")
+    return ci_step_with_name(job, "Run tests (parallel)"), ci_step_with_name(job, "Run tests (timing, serial)")
 
 
 def _swap_pytest_run_bodies(job: dict) -> None:
@@ -278,25 +271,25 @@ def _append_or_true_to_timing_step(job: dict) -> None:
 
 
 def _gate_detect_step_to_the_parallel_leg(job: dict) -> None:
-    _step_with_id(job, _DETECT_STEP_ID)["if"] = "matrix.slice == 'parallel'"
+    ci_job_step(job, CI_DETECT_STEP_ID)["if"] = "matrix.slice == 'parallel'"
 
 
 def _rename_detect_step_id(job: dict) -> None:
-    _step_with_id(job, _DETECT_STEP_ID)["id"] = "detect-renamed"
+    ci_job_step(job, CI_DETECT_STEP_ID)["id"] = "detect-renamed"
 
 
 def _add_second_step_with_the_detect_id(job: dict) -> None:
     # No `run:` and no install name, so the work-step pair list ignores it and the detect assertion is reached.
-    job["steps"].append({"name": "Second detect", "id": _DETECT_STEP_ID})
+    job["steps"].append({"name": "Second detect", "id": CI_DETECT_STEP_ID})
 
 
 def _move_detect_step_to_the_end(job: dict) -> None:
-    job["steps"].append(job["steps"].pop(job["steps"].index(_step_with_id(job, _DETECT_STEP_ID))))
+    job["steps"].append(job["steps"].pop(job["steps"].index(ci_job_step(job, CI_DETECT_STEP_ID))))
 
 
 def _move_detect_step_after_the_first_gated_step(job: dict) -> None:
     steps = job["steps"]
-    detect_step = steps.pop(steps.index(_step_with_id(job, _DETECT_STEP_ID)))
+    detect_step = steps.pop(steps.index(ci_job_step(job, CI_DETECT_STEP_ID)))
     first_gated_position = next(
         position for position, step in enumerate(steps) if "steps.detect" in str(step.get("if", ""))
     )
@@ -304,7 +297,7 @@ def _move_detect_step_after_the_first_gated_step(job: dict) -> None:
 
 
 def _jq_step(job: dict) -> dict:
-    return _step_with_name(job, "Require jq")
+    return ci_step_with_name(job, "Require jq")
 
 
 def _delete_jq_step(job: dict) -> None:
@@ -320,11 +313,11 @@ def _gate_jq_step_to_the_timing_leg(job: dict) -> None:
 
 
 def _set_shell_on_install_step(job: dict) -> None:
-    _step_with_name(job, _INSTALL_STEP_NAME)["shell"] = "bash"
+    ci_step_with_name(job, CI_INSTALL_STOW_STEP_NAME)["shell"] = "bash"
 
 
 def _change_install_step_run_body(job: dict) -> None:
-    _step_with_name(job, _INSTALL_STEP_NAME)["run"] = "sudo apt-get install -y stow direnv\n"
+    ci_step_with_name(job, CI_INSTALL_STOW_STEP_NAME)["run"] = "sudo apt-get install -y stow direnv\n"
 
 
 def _add_third_leg_without_a_step(job: dict) -> None:
@@ -332,7 +325,7 @@ def _add_third_leg_without_a_step(job: dict) -> None:
 
 
 def _set_continue_on_error_on_pin_git_step(job: dict) -> None:
-    _step_with_id(job, _PIN_GIT_STEP_ID)["continue-on-error"] = True
+    ci_job_step(job, CI_PIN_GIT_STEP_ID)["continue-on-error"] = True
 
 
 def _use_job_status_as_slice_result(jobs: dict) -> None:
@@ -414,7 +407,7 @@ def test_the_gate_check_rejects_a_workflow_where_a_failed_pass_could_report_gree
 @pytest.mark.parametrize(
     "install_step_name",
     [
-        pytest.param(CI_SHELL_TOOLS_INSTALL_STEP, id="shell-tools-install-step"),
+        pytest.param(CI_INSTALL_STOW_STEP_NAME, id="shell-tools-install-step"),
         pytest.param(CI_ZSH_INSTALL_STEP, id="zsh-install-step"),
     ],
 )

@@ -2,16 +2,16 @@
 last main-thread output with the user's next fresh prompt, and its subparser
 registration.
 
-Imports corpus, redaction, render, review_rounds, and scope by module
-(attribute access, not by name) -- see scope.py's own top-of-file comment
-for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from transcript_analysis import corpus, redaction, render, review_rounds, scope
+from transcript_analysis import branch_attribution, corpus, redaction, render, review_rounds, scope
 
 
 def cmd_judgment_pair(args: argparse.Namespace) -> None:
@@ -27,7 +27,7 @@ def cmd_judgment_pair(args: argparse.Namespace) -> None:
     the user response; see its docstring for what it filters.
 
     --branches filters on the invocation record's attributed branch
-    (scope._attributed_branch), not a single session-wide branch — a session
+    (branch_attribution._attributed_branch), not a single session-wide branch — a session
     whose branch changes between the invocation and the user response is
     filtered by where the invocation itself happened.
     """
@@ -48,7 +48,7 @@ def cmd_judgment_pair(args: argparse.Namespace) -> None:
     for jsonl, records in session_iter:
         proj_label = redaction._derive_proj_label(jsonl)
         session_id_prefix = jsonl.stem[:8]
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
 
         for rec_idx, rec in enumerate(records):
             line_no = rec_idx + 1  # 1-based line number for output
@@ -71,7 +71,7 @@ def cmd_judgment_pair(args: argparse.Namespace) -> None:
             if inv_skill is None:
                 continue
 
-            invocation_branch = scope._attributed_branch(rec, branch_context) or ""
+            invocation_branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch_filter and invocation_branch not in branch_filter:
                 continue
 

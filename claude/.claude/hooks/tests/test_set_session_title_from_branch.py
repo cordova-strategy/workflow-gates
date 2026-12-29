@@ -358,8 +358,8 @@ class TestSetSessionTitleFromBranch:
     @pytest.mark.skipif(
         sys.platform == "darwin",
         reason="APFS refuses to create a directory whose name is not valid "
-        "UTF-8 (EILSEQ) — the fixture is unconstructible on macOS; CI runs "
-        "Linux, where the byte sequence is a legal filename.",
+        "UTF-8 (EILSEQ) — the fixture is unconstructible on macOS; the Ubuntu "
+        "CI job runs it, where the byte sequence is a legal filename.",
     )
     def test_directory_rejects_invalid_utf8_basename(self, tmp_path, bare_remote, isolated_home):
         repo = Path(os.fsdecode(os.fsencode(str(tmp_path)) + b"/invalid-\xffdir"))
