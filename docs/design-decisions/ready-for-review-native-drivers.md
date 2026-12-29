@@ -64,7 +64,9 @@ The driver is new code: a hook, its own state file with eviction, a kill switch,
 - The nudge lists its exceptions first: end the turn if a step said to stop, the engineer redirected the work, or the agent is waiting.
 - It uses `decision: block`, because the Cursor adapter drops added context on `stop`.
 - `start` writes a session field for it, null when the session cannot be resolved. No gate refuses on that field: a forked or new session may rely on a run another session finished.
-- It takes its working directory only from an absolute `cwd` in the event payload, so that it stays silent under Cursor's import of `~/.claude/settings.json`. The Cursor adapter's probes on IDE 3.27.22 recorded no absolute `cwd` in any Cursor payload, imported hooks included ([observations](../../.claude/plans/cursor-adapter.md)). 3.36.4 was not checked. Cursor puts no continuation limit on an imported hook.
+- It takes its working directory only from an absolute `cwd` in the event payload, so that it stays silent under Cursor's import of `~/.claude/settings.json`. By default Cursor puts no continuation limit on an imported hook ([hooks](https://docs.grok.com/build/agents-window/hooks)). The Cursor adapter's probes on IDE 3.27.22 recorded no absolute `cwd` in any Cursor payload, imported hooks included ([observations](../../.claude/plans/cursor-adapter.md)). 3.36.4 was not checked.
+
+A smaller aid for Claude Code alone is to have `restore-session-state-on-compact.sh` print the saved run state. It helps the agent find its place after compaction and does not restart a stalled one.
 
 ## Cursor parity
 
@@ -75,7 +77,7 @@ The table and the gate are the same in both harnesses. The driver is weaker in C
 | Desktop app, through the adapter | one nudge per user turn |
 | Desktop app, through the hook import | none, by the working-directory requirement |
 | Interactive `cursor-agent` CLI | not checked |
-| `agent -p` | none; no `stop` event was observed to fire |
+| Cursor CLI `agent -p` | none; no `stop` event fired in the adapter's probes of CLI 2026.10.22-27dcf5f ([observations](../../.claude/plans/cursor-adapter.md)) |
 | New Grok Build CLI, the documented update from `cursor-agent` ([what's new](https://docs.grok.com/build/whats-new)) | none; only `PreToolUse` and `UserPromptSubmit` can block ([hooks](https://docs.grok.com/build/features/hooks)) |
 
 The engineer accepted this gap on 2026-12-28. The adapter's behavior under the new CLI has not been checked.
@@ -89,8 +91,6 @@ Build it if two or more runs stall with no explanation: the agent ends its turn 
 If runs still skip or reorder steps once the check inside `marker.sh write` ships, that calls for a stronger gate, not for the driver.
 
 Before `record`, the run has not yet marked the current commit, so the push gate denies `gh pr create` unless an earlier run already marked it. The gate still releases `git push` while the run's active marker is live. Until the active marker stops releasing pushes, a stalled run can therefore push to an open PR.
-
-A smaller aid for Claude Code alone is to have `restore-session-state-on-compact.sh` print the saved run state. It helps the agent find its place after compaction and does not restart a stalled one.
 
 ## Reopen when
 
