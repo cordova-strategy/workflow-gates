@@ -118,7 +118,7 @@ def cmd_plan_boundary(args: argparse.Namespace) -> None:
 
 
 def _plan_boundary_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | None = None) -> None:
-    """Aggregate-only report; see docs/transcript-analysis.md's plan-boundary
+    """Aggregate-only report; see docs/transcript-analysis-handoff.md's plan-boundary
     section for arm definitions and output contract.
 
     roots is None only for this module's own tests exercising the report

@@ -87,7 +87,7 @@ Placing the rule in `subagent-delegation/SKILL.md` was also declined. That skill
 - Whole-file reads of 2,000+ tokens exceed **90%** of whole-file-read tokens, against today's 87.2% — the mass concentrating further into the addressable tail.
 - The locate step's mean cost exceeds **500 tokens/call**, against today's 191, which would erode the gross-to-net gap the ceiling depends on.
 
-The `read-scope` figures in this file predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis.md` § "read-cost").
+The `read-scope` figures in this file predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis-context.md` § "read-cost").
 
 ### Revisit trigger resolution — 2026-09-05
 

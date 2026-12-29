@@ -112,6 +112,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_install_sh_bash_floor.py",
         f"{_HOOKS_TESTS}/test_record_session_config_keys.py",
     ),
+    "claude/.claude/hooks/_settings-permissions-lib.sh": (
+        f"{_HOOKS_TESTS}/test_settings_permissions_lib.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
+        _GATES_INVARIANTS_TEST,
+    ),
     "claude/.claude/hooks/config-keys.psv": (
         f"{_HOOKS_TESTS}/test_config_lib.py",
         f"{_HOOKS_TESTS}/test_lib_config_gates.py",
@@ -126,6 +131,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_doc_counts.py",
         f"{_HOOKS_TESTS}/test_enforce_marker_script_shape.py",
         f"{_SCRIPTS_TESTS}/test_claude_enable_tool.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
         f"{_SCRIPTS_TESTS}/test_migrate_legacy_config.py",
         f"{_SKILLS_TESTS}/test_review_orchestrator_and_review_pr.py",
@@ -206,6 +212,10 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
     f"{_CURSOR_ADAPTER}/gate-self-protection.sh": (
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_self_protection.py",
+        _GATES_INVARIANTS_TEST,
+    ),
+    f"{_CURSOR_ADAPTER}/gate-settings-permissions.sh": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         _GATES_INVARIANTS_TEST,
     ),
     f"{_CURSOR_ADAPTER}/hook-shim.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_shim_*.py",),

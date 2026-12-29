@@ -25,7 +25,7 @@ from helpers import (
 from .test_announce_resume_command import _REFUSED_NAME_REASON, ANNOUNCE_HOOK, _run_hook_raw
 from .test_consume_durable_continuity_file_on_read import CONSUME_HOOK
 from .test_consume_durable_continuity_file_on_read import _run_hook_raw as _run_consume_hook_raw
-from .test_lib_resume_context import _is_pending_continuity_file
+from .test_resume_continuity_lib import _is_pending_continuity_file
 
 _SYMLINK_LEAF = "handoffs/linked-handoff.md"
 

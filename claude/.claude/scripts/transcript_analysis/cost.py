@@ -1409,7 +1409,7 @@ def _add_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--no-redact", action="store_true",
         help=(
             "Emit real project names and session IDs instead of anonymized labels."
-            " Never publish --no-redact output — see docs/transcript-analysis.md."
+            " Never publish --no-redact output — see docs/transcript-analysis-cost.md."
             " Refused whenever more than one root is in scope."
         ),
     )
@@ -1428,7 +1428,7 @@ def _add_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         help=(
             "Four dimensionless percentage-share tables (class, model, thread, context bucket) —"
             " never a dollar figure, a token count, or a grand total. Refuses --by-project,"
-            " --no-redact, --summary, and --top. See docs/transcript-analysis.md."
+            " --no-redact, --summary, and --top. See docs/transcript-analysis-cost.md."
         ),
     )
     p_cost.set_defaults(func=cmd_cost)

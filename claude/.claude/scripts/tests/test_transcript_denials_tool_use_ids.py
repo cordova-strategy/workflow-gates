@@ -231,7 +231,7 @@ class TestHookDeniedToolUseIds:
         assert denials.hook_denied_tool_use_ids(records) == frozenset()
 
     def test_an_errored_agent_result_quoting_a_shipped_gate_is_collected_as_the_documented_residual(self):
-        """The residual docs/transcript-analysis.md's round-detection caveat names: a subagent that ran and
+        """The residual docs/transcript-analysis-review-rounds.md's round-detection caveat names: a subagent that ran and
         errored with text quoting a shipped gate's wording loses its round, an undercount."""
         records = [
             _launch("ran-agent", tool_name="Agent"),

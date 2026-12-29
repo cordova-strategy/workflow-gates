@@ -20,5 +20,5 @@ What stands: Phase 0's dedup fix (#688), Phase 1's `turn-shape` and `turn-shape-
 ## Sources
 
 - `.claude/plans/tool-call-compliance-enforcement.md` — the M8 floors and contingency, the A11 and A13 rows, and the precision-calibration step's rater note (Verification item 10).
-- `docs/transcript-analysis.md` — the shipped `turn-shape` family of subcommands.
+- `docs/transcript-analysis-activity.md` — the shipped `turn-shape` family of subcommands.
 - [subagent-turn-count-nudge-threshold-and.md](subagent-turn-count-nudge-threshold-and.md) — the `PostToolBatch` hook that did ship, and the payload fields it reads.

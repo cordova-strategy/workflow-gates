@@ -873,6 +873,7 @@ class TestInstallRefusesAnEntryThatCouldNotRun:
             adapter.SELF_PROTECTION_GATE_FILE_NAME,
             adapter.CREDENTIAL_EXPOSURE_GATE_FILE_NAME,
             adapter.CREDENTIAL_OUTPUT_GATE_FILE_NAME,
+            adapter.SETTINGS_PERMISSIONS_GATE_FILE_NAME,
         )
         for script_name in gate_mode_scripts:
             script = Path(adapter.stow_gate_path(script_name))

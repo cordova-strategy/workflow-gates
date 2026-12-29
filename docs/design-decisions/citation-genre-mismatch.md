@@ -19,5 +19,5 @@ Together this means the cross-reviewer `Rate` comparison is not like-for-like. A
 - `claude/.claude/scripts/transcript_analysis/reviewer_yield.py` — `_normalize_cited_path` (lexical, hashed join key) and `_reviewer_yield_cited_keys` (citation candidates drawn from the last assistant text and every `Write` blob).
 - `claude/.claude/agents/skill-fidelity-reviewer.md` — Name resolution (config-dir path reads); Output format (findings-file substance on a clean pass).
 - `claude-skills/skills/ready-for-review/SKILL.md` — the once-per-branch dispatch step.
-- `docs/transcript-analysis.md`'s `reviewer-yield` section — the `Cited`/`Active`/`Edited`/`Rate` column definitions and the digest-only redaction note.
+- `docs/transcript-analysis-reviewers.md`'s `reviewer-yield` section — the `Cited`/`Active`/`Edited`/`Rate` column definitions and the digest-only redaction note.
 - GH-762 / PR #764 — the reviewer-yield measurement fix this observation post-dates.

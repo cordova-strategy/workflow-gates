@@ -1455,14 +1455,13 @@ def run_hook_until_marker_exists(
 
 
 def marker_sh_array(name: str) -> list[str]:
-    """The members of the array `name` that marker.sh declares."""
-    result = subprocess.run(
-        ["bash", "-c", f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"'],
-        capture_output=True,
-        text=True,
-        check=True,
+    return _nonempty_shell_lines(
+        f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"', f"{name} from marker.sh"
     )
-    return [line for line in result.stdout.splitlines() if line]
+
+
+def assert_one_stderr_line(result: subprocess.CompletedProcess) -> None:
+    assert len(result.stderr.splitlines()) == 1, result.stderr
 
 
 # -- Gated skill parts -------------------------------------------------------
@@ -1472,6 +1471,8 @@ def marker_sh_array(name: str) -> list[str]:
 
 GATED_SKILL_NAME = "code-review"
 SKILL_PART_CREDIT_DIR_NAME = ".skill-part-reads.d"
+# A part's file name is this stem followed by `.md`.
+SKILL_PART_STEM_PATTERN = r"[A-Z][A-Z0-9_]*"
 
 
 def skill_part_credit_root(config_dir: Path) -> Path:
@@ -1485,14 +1486,12 @@ def skill_part_credit_dir(
 
 
 def write_skill_part_credit(config_dir: Path, session_id: str, context: str = "main", part_name: str = "ALPHA.md") -> Path:
-    """Put `part_name`'s credit file where the recorder would, and return it."""
     credit = skill_part_credit_dir(config_dir, session_id, context) / part_name
     credit.parent.mkdir(parents=True, exist_ok=True)
     credit.write_text("")
     return credit
 
 
-# Where on a credit path the refused symlink sits, and what it points at.
 # A link to a real directory is the case a write would follow and succeed through.
 SKILL_PART_REFUSED_LINK_POSITIONS = ("credit-root", "session", "context", "skill", "part")
 SKILL_PART_REFUSED_LINK_TARGETS = ("dangling", "file", "directory")
@@ -1507,7 +1506,6 @@ def plant_refused_skill_part_link(
     part_name: str,
     context: str = "main",
 ) -> Path:
-    """Put a symlink at `position` on `part_name`'s credit path and return the link's target."""
     credit_root = skill_part_credit_root(config_dir)
     credit_dir = skill_part_credit_dir(config_dir, session_id, context)
     link = {

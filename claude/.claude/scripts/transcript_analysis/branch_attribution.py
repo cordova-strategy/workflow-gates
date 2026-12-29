@@ -1,8 +1,8 @@
 """Per-record branch attribution: which branch each transcript record counts toward.
 
 `session_scan.py` imports this module, never the reverse. The attribution rules are documented in
-`docs/transcript-analysis.md`, in the "Subagent attribution", "Detached-`HEAD` attribution" and
-"Pre-branch default-branch attribution" blocks under `cost`.
+`docs/transcript-analysis-attribution.md`, in the "Subagent attribution", "Detached-`HEAD` attribution" and
+"Pre-branch default-branch attribution" blocks.
 
 Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment
 for why.
@@ -88,7 +88,8 @@ def _session_branch_index(records: Sequence[dict]) -> list[tuple[float, str, dic
     for main_rec in records:
         # Skipping sidechain records is a disclosure invariant:
         # every branch this index yields was recorded by the session's main thread.
-        # That guarantee depends on every subagent-file record carrying the flag (see docs/transcript-analysis.md, Limits).
+        # That guarantee depends on every subagent-file record carrying the flag
+        # (see docs/transcript-analysis-attribution.md, Limits).
         if bool(main_rec.get("isSidechain")):
             continue
         main_branch = _branch_tag(main_rec)
@@ -194,7 +195,7 @@ def _branch_on_both_sides(rec: dict, named_by_cwd: dict[str, _NamedRecords]) -> 
 
 def _main_thread_branch(rec: dict, ctx: _SessionBranchContext) -> str | None:
     """A main-thread record's branch before the pre-branch step: its own tag, except that a detached-HEAD record can
-    take a branch (docs/transcript-analysis.md, "Detached-HEAD attribution")."""
+    take a branch (docs/transcript-analysis-attribution.md, "Detached-HEAD attribution")."""
     tag = _branch_tag(rec)
     if tag != _DETACHED_HEAD_BRANCH:
         return tag

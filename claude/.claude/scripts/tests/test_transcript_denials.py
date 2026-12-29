@@ -727,9 +727,9 @@ class TestDenyGateLabelConformance:
         by clause (e)."""
         original = (HOOKS_DIR / "check-skill-length.sh").read_text()
         original_message = (
-            "one or more skill files grew past their limit. A SKILL.md is counted in characters over the whole file,"
-            " frontmatter included, and its cap sits a margin below the length at which Claude Code cuts a skill it"
-            " re-attaches after a compaction, so a skill past the cap can lose its later steps."
+            "one or more skill files grew past their limit. A SKILL.md or skill part is counted in characters over the"
+            " whole file, frontmatter included. The cap sits a margin below the length at which Claude Code cuts a"
+            " SKILL.md it re-attaches after a compaction, so a SKILL.md past the cap can lose its later steps."
         )
         mutated = original.replace(
             f'"{original_message}"',

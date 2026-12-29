@@ -2503,7 +2503,7 @@ class TestRenderSlackReport:
         widest_row_bytes_with_newline = (
             widest_label + 2 + widest_title_bytes + 2 + widest_status + 2 + widest_cost + len("  ") + marker_slot + len("\n")
         )
-        # docs/transcript-analysis.md's Size bullet states the same figure.
+        # docs/transcript-analysis-cost-over-time.md's Size bullet states the same figure.
         assert widest_row_bytes_with_newline == 164
         review = _review_row(99999, title, 9999.99, "merged", outside_spend=True, fallback_fed=True)
         pr = _pr_row(99999, title, 9999.99, "closed", outside_spend=True, fallback_fed=True)
@@ -2893,7 +2893,7 @@ class TestRenderSlackReport:
         assert not set("_*`") & set(cost._LIST_PRICE_CAVEAT)
 
 
-_DOCS_FILE = REPO_ROOT / "docs" / "transcript-analysis.md"
+_DOCS_FILE = REPO_ROOT / "docs" / "transcript-analysis-cost-over-time.md"
 
 
 def _docs_sample_block() -> str:

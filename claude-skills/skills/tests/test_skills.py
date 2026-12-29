@@ -54,9 +54,10 @@ from _skill_md_helpers import (
     _PLUGINS_DIR,
     _SCALAR_ONLY_SKILL,
     _UNCLOSED_BLOCK_SKILL,
-    _all_skill_md_paths,
+    _all_skill_runtime_paths,
     _fence_excluded_by_marker,
     _fenced_code_blocks,
+    _owning_skill_name,
     _skill_file,
     _write_skill_md_fixture,
 )
@@ -788,11 +789,11 @@ class TestTriggerAFenceScan:
         text = "```bash\nFOO=$(echo hi)\necho unrelated\n```"
         assert _trigger_a_matches(text) == []
 
-    @pytest.mark.parametrize("skill_md_path", _all_skill_md_paths(), ids=lambda p: str(p))
-    def test_no_trigger_a_shape_in_corpus(self, skill_md_path: Path) -> None:
-        matches = _trigger_a_matches(skill_md_path.read_text())
+    @pytest.mark.parametrize("runtime_path", _all_skill_runtime_paths(), ids=lambda p: str(p))
+    def test_no_trigger_a_shape_in_corpus(self, runtime_path: Path) -> None:
+        matches = _trigger_a_matches(runtime_path.read_text())
         assert not matches, (
-            f"{skill_md_path}: fenced block assigns and later references "
+            f"{runtime_path}: fenced block assigns and later references "
             f"{matches!r} via $(...) — the worktree-isolation Bash-tool "
             "guard's Trigger A shape (see docs/worktree-bash-guard.md); "
             "replace with a single dedicated script call, or exclude with a "
@@ -829,16 +830,16 @@ def test_disposition_rule_anchors_present() -> None:
     MIN_RULE_TEXT_CHARS = 20  # a single stripped char would pass a bare "non-empty" check
 
     found: set[tuple[str, str]] = set()
-    for skill_md_path in _all_skill_md_paths():
-        text = skill_md_path.read_text()
-        skill_name = skill_md_path.parent.name
+    for runtime_path in _all_skill_runtime_paths():
+        text = runtime_path.read_text()
+        skill_name = _owning_skill_name(runtime_path)
         anchor_names = {m.group(1) for m in _DISPOSITION_RULE_ANCHOR_RE.finditer(text)}
 
         for name in anchor_names:
             found.add((skill_name, name))
-            enclosed = extract_governing_rule(skill_md_path, name)
+            enclosed = extract_governing_rule(runtime_path, name)
             assert len(enclosed) >= MIN_RULE_TEXT_CHARS, (
-                f"{skill_md_path}: DISPOSITION_RULE:{name} encloses only {len(enclosed)} "
+                f"{runtime_path}: DISPOSITION_RULE:{name} encloses only {len(enclosed)} "
                 f"non-whitespace chars after stripping — looks deleted or gutted"
             )
 
@@ -936,14 +937,14 @@ def test_destructive_cleanup_forms_require_ask_not_allow() -> None:
 
 
 def test_every_config_get_key_named_in_a_skill_is_in_the_config_schema() -> None:
-    """Every `config-get.sh <key>` a shipped SKILL.md invokes names a schema key."""
+    """Every `config-get.sh <key>` a shipped SKILL.md or skill part invokes names a schema key."""
     schema_keys = config_schema()
     call_sites: list[tuple[Path, str]] = []
-    for skill_md_path in _all_skill_md_paths():
+    for runtime_path in _all_skill_runtime_paths():
         for key_match in re.finditer(
-            r"config-get\.sh ([a-z0-9_]+)", skill_md_path.read_text()
+            r"config-get\.sh ([a-z0-9_]+)", runtime_path.read_text()
         ):
-            call_sites.append((skill_md_path, key_match.group(1)))
+            call_sites.append((runtime_path, key_match.group(1)))
     # pr-description and transcript-analysis each carry one call site.
     minimum_call_sites = 2
     assert len(call_sites) >= minimum_call_sites, (
@@ -951,8 +952,8 @@ def test_every_config_get_key_named_in_a_skill_is_in_the_config_schema() -> None
         f"expected at least {minimum_call_sites}, so the pattern may have drifted"
     )
     unknown_keys = [
-        f"{skill_md_path}: {key}"
-        for skill_md_path, key in call_sites
+        f"{runtime_path}: {key}"
+        for runtime_path, key in call_sites
         if key not in schema_keys
     ]
     assert not unknown_keys, (

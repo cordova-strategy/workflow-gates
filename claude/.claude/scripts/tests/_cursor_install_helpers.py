@@ -32,6 +32,8 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 )
 
 RECORDED_AFTER_PYTHON = ("bash", "jq", "git", "ps", "sha256sum", "shfmt")
+# The parity-exceptions entry's (kind, key) for the settings-permissions gate, spelled out here and not read from core.py.
+PERMISSIONS_GATE_PARITY_KEY = ("adapter-gate", "gate-settings-permissions.sh")
 
 TOOL_MAP_DRIFT_FINDING = "tool-map.json differs from the map the install recorded. Quit Cursor, re-run `install` and relaunch."
 NOT_EXECUTABLE_FIX_SENTENCE = "Restore the file's execute mode in the checkout."
@@ -131,6 +133,18 @@ def make_tool_bin(tmp_path: Path) -> Path:
     return directory
 
 
+def grant_parity(world: World, monkeypatch: pytest.MonkeyPatch, *, pending: bool) -> None:
+    """Points the adapter at a parity file of the test's own, so a flip of the repository's file never changes a row."""
+    document = load_json(ADAPTER_DIR / "parity-exceptions.json")
+    document["entries"] = [entry for entry in document["entries"] if (entry["kind"], entry["key"]) != PERMISSIONS_GATE_PARITY_KEY]
+    if pending:
+        kind, key = PERMISSIONS_GATE_PARITY_KEY
+        document["entries"].append({"kind": kind, "key": key, "reason": "pending-phase", "phase": "5a", "detail": "x"})
+    path = world.tmp_path / "grant-parity.json"
+    path.write_text(json.dumps(document))
+    monkeypatch.setattr(world.adapter, "grant_exceptions_path", lambda: str(path))
+
+
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     # The installer refuses group- or world-writable targets, so files and directories must not inherit a 0002 umask.
@@ -147,7 +161,10 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         bin_dir = make_tool_bin(tmp_path)
         monkeypatch.setenv("HOME", str(home))
         monkeypatch.setenv("PATH", str(bin_dir))
-        yield World(tmp_path, home, config_dir, bin_dir, load_adapter())
+        adapter_world = World(tmp_path, home, config_dir, bin_dir, load_adapter())
+        # A row that does not test the grant keeps the grant pending, whatever the repository's own parity file lists.
+        grant_parity(adapter_world, monkeypatch, pending=True)
+        yield adapter_world
 
 
 def stub_passing_self_check(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -202,7 +202,7 @@ Evidence that rows duplicated between the two stores drift apart in practice wou
 It groups S's rows into round blocks and maps the k-th transcript round-open to the k-th block, by rank and not by `round` value.
 A value join cannot work, because a later session on a branch starts at a round number past the earlier sessions' maximum.
 
-`docs/transcript-analysis.md` "Round-number-sequence check" states when S is excluded from the headline.
+`docs/transcript-analysis-reviewers.md` "Round-number-sequence check" states when S is excluded from the headline.
 Two files claiming one round repeat a round value, so the cross-worktree race guard still holds.
 A session that reviews on two branches and whose round values fall (round 5 on one branch, then round 1 on another) is excluded.
 That exclusion is deliberate, and a test pins it.
@@ -213,7 +213,7 @@ Both read the round-to-row join that the exclusion marks untrusted.
 
 The positional join has a silent residual.
 When one round's rows are missing and a stray block with a higher round value appears, the count and order still match, and the join misattributes where a value join would have flagged a mismatch.
-`docs/transcript-analysis.md` documents this.
+`docs/transcript-analysis-reviewers.md` documents this.
 
 ## Row-size check
 

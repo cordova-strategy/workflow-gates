@@ -76,7 +76,7 @@ After a `TRIGGER`-block change, run `scripts/venv-run.sh python3 evals/run_skill
 
 ## 4. Length and the behavior test
 
-A `SKILL.md` is at most **19,000 characters**, counting the whole file. Per the Claude Code skills docs, Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
+A `SKILL.md` is at most **19,000 characters**, counting the whole file, and so is a skill part. Per the Claude Code skills docs, Claude Code keeps only the first 5,000 tokens of each invoked skill when it re-attaches skills after a compaction, and 19,000 sits a margin below that cut. Other files target **200 lines** (diminishing returns past 300).
 Skill bodies are advisory; hooks and structural tests are
 deterministic. When a rule can be encoded mechanically, prefer
 mechanical enforcement.
@@ -128,7 +128,7 @@ If not all three hold, point at the canonical source.
 
 ## 7. Review checklist
 
-When the staged diff is (or includes) `plan-review/ROUTING.md`, items 1-4 do not apply — it has no frontmatter or description — but items 5-12 do (see each item's title below).
+When the staged diff is (or includes) `plan-review/ROUTING.md` or a skill part (`claude-skills/skills/<skill>/parts/<NAME>.md`), items 1-4 do not apply to that file, but items 5-12 do (see each item's title below). Such a file has no frontmatter or description.
 
 1. **Frontmatter** — `name` matches directory; `description` present and contains both `TRIGGER when:` and `DO NOT TRIGGER when:` blocks. `allowed-tools` and `user-invocable` only if needed. Add `disable-model-invocation: true` on add-on skills loaded by a parent via Glob + the Read tool (`.claude/skills/<parent>-<project>/SKILL.md`).
 2. **Description scope** — the description's TRIGGER list matches
@@ -198,3 +198,4 @@ checks:
 - `.claude/skills/**/SKILL.md` — this repo's own project-layer skills
 - `claude-skills/skills/plan-review/ROUTING.md` — the hardcoded
   `ROUTING.md` exception
+- `claude-skills/skills/*/parts/*.md` — stowed skill parts

@@ -25,6 +25,7 @@ from .core import (
     PRINT_SET_MAX_ENTRIES,
     PRINT_VALUE_MAX_CHARS,
     SELF_PROTECTION_GATE_FILE_NAME,
+    SETTINGS_PERMISSIONS_GATE_FILE_NAME,
     SHIM_MODES,
     SHIM_SWITCH_FLAGS,
     SHIM_VALUE_FLAGS,
@@ -348,6 +349,7 @@ GATE_ENTRY_SPECS = (
     ("beforeReadFile", "credential-read", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, None, True),
     ("preToolUse", "credential-shell", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Shell$", True),
     ("preToolUse", "credential-grep", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Grep$", True),
+    ("preToolUse", "permissions-deny", SETTINGS_PERMISSIONS_GATE_FILE_NAME, "^Shell$", True),
     ("postToolUse", "credential-mcp", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "MCP:", False),
     ("postToolUse", "credential-output", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "Shell|Grep", False),
 )

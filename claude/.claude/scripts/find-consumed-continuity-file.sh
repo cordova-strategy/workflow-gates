@@ -59,8 +59,11 @@
 # - Exit 0 iff at least one row was printed; 1 otherwise.
 set -euo pipefail
 
+SCRIPT_DIR=$(dirname "$0")
 # shellcheck source=../hooks/_lib.sh
-. "$(dirname "$0")/../hooks/_lib.sh"
+. "$SCRIPT_DIR/../hooks/_lib.sh"
+# shellcheck source=../hooks/_resume-continuity-lib.sh
+. "$SCRIPT_DIR/../hooks/_resume-continuity-lib.sh"
 
 SLUG="${1:-}"
 SLUG_DISPLAY=$(_lib_sanitize_for_terminal "$SLUG")
