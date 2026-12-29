@@ -934,10 +934,10 @@ class TestStateFileMalformedBeforeMigrationRuns:
     @pytest.mark.parametrize("key", _NON_CRITICAL_LEGACY_KEYS)
     def test_wrong_type_row_is_not_overwritten_by_the_keys_legacy_file(self, key: str, tmp_path: Path) -> None:
         home = tmp_path / "home"
-        config_dir = home / ".claude"
+        config_dir = home / "account"
         config_dir.mkdir(parents=True)
         authored_line = f'{key} = "off"'
-        _state_file(config_dir).write_text(authored_line + "\n")
+        _state_file(config_dir).write_text(f"# set by hand\n\nworktree_required = true\n{authored_line}\n")
         _write_legacy_file(config_dir, _SCHEMA[key], present=True)
 
         # A real pty answering "y", so a wrongly offered delete removes the legacy file.
@@ -947,6 +947,7 @@ class TestStateFileMalformedBeforeMigrationRuns:
         new_lines = _state_file(config_dir).read_text().splitlines()
         assert [line for line in new_lines if line.startswith(f"{key} =")] == [authored_line]
         assert f"not writing {key} -- its line in claude-config.toml has a value of the wrong type" in result.stderr
+        assert f"resolves the key through {config_dir / _SCHEMA[key].legacy_filename} if that file exists" in result.stderr
         assert (config_dir / _SCHEMA[key].legacy_filename).exists()
 
 

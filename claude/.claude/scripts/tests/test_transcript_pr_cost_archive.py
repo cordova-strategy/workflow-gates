@@ -1,5 +1,5 @@
 """pr-cost's archive seam: a refusing archive ends a run before any `gh` call, and `--all-accounts --record` skips the
-refusing account instead. `--record` reads no transcript of an account that another check stops."""
+refusing account instead."""
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path

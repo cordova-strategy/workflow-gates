@@ -509,7 +509,7 @@ class TestOptInUnusable:
             'pr_cost_recording = "false"\n',
             "pr_cost_recording = false  # off\n",
             "pr_cost_recording false\n",
-            'pr_cost_recording = "dollars"\n',
+            '# note\n\nworktree_required = true\npr_cost_recording = "dollars"\npr_cost_recording = true\n',
             'pr_cost_recording = true\npr_cost_recording = "false"\n',
             'worktree_required = truepr_cost_recording = false\n',
             'pr_cost_recording = "false"\npr_cost_recording = true\n',

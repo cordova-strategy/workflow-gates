@@ -288,7 +288,7 @@ _migrate_process_key() {
   esac
 
   if [ "$should_import" -eq 1 ] && _migrate_state_file_has_row "$key"; then
-    echo "migrate-legacy-config.sh: warning: not writing $key -- its line in claude-config.toml has a value of the wrong type; until that line is corrected the key resolves through $config_dir_path if that file exists, else to its default" >&2
+    echo "migrate-legacy-config.sh: warning: not writing $key -- its line in claude-config.toml has a value of the wrong type; until that line is corrected, a command or hook that does not refuse it resolves the key through $config_dir_path if that file exists, else to its default" >&2
     should_import=0
   fi
 
