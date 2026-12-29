@@ -137,7 +137,6 @@ def _read_findings(lines: Sequence[str]) -> tuple[list[tuple[str, list[str], dic
 
 
 def parse_findings(text: str) -> tuple[Finding, ...] | Refusal:
-    """The findings of one reviewer's answer, or `()` for an answer that says there are none."""
     sections, says_no_findings = _read_findings(text.split("\n"))
     if not sections:
         if says_no_findings:
@@ -197,8 +196,6 @@ _LIST_OPENING_RE = re.compile(r"\[(?=\s*[{\]])")
 
 
 def _answer_lists(text: str) -> list[list]:
-    """Each JSON list of objects found in `text`. The lists inside a decoded one are not counted. An empty one
-    counts only on a line of its own."""
     decoder = json.JSONDecoder()
     lists: list[list] = []
     opening = _LIST_OPENING_RE.search(text)
@@ -256,7 +253,6 @@ def _read_dispatch(entry: dict, number: int, changed_paths: Collection[str]) -> 
 
 
 def parse_router_answer(text: str, *, changed_paths: Collection[str]) -> tuple[Dispatch, ...] | Refusal:
-    """The dispatches a router answer asks for, in its order, or a refusal of the whole answer."""
     lists = _answer_lists(text)
     if not lists:
         return Refusal(REFUSAL_NO_LIST, "no JSON list of objects, and no empty list on its own line")

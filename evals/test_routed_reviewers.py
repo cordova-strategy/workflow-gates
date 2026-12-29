@@ -146,6 +146,29 @@ class TestRenderedReviewers:
             if re.search(rf"(?<!\w){re.escape(_collapsed(title))}(?!\w)", body)
         ] == []
 
+    def test_every_source_block_that_asks_for_no_output_is_kept(
+        self, rendered_reviewers: dict[str, str], reviewer_sources: dict[str, str],
+    ) -> None:
+        generic_source = routed_reviewers.GENERIC_REVIEWER_FILE.read_text(encoding="utf-8")
+        lost = []
+        for name, source in {**reviewer_sources, GENERIC_REVIEWER: generic_source}.items():
+            rendered_body = _collapsed(_body(rendered_reviewers[name]))
+            for section in re.split(r"(?m)^(?=## )", _body(source)):
+                if section.startswith("## Output format\n"):
+                    continue
+                lost += [
+                    (name, block) for block in map(_collapsed, section.split("\n\n"))
+                    if block not in rendered_body and not any(phrase in block for phrase in OUTPUT_INSTRUCTION_PHRASES)
+                ]
+
+        assert lost == []
+
+    def test_every_body_says_the_tree_is_read_only(self, rendered_reviewers: dict[str, str]) -> None:
+        assert [
+            name for name, text in rendered_reviewers.items()
+            if "the tree under review is read-only." not in _collapsed(_body(text))
+        ] == []
+
 
 class TestTheSpecialistRendererRefusesAChangedFile:
     # A passage the renderer rewrites in this reviewer's file, and that file's read clause.

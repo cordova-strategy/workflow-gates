@@ -418,6 +418,7 @@ class TestParseRouterAnswerRefuses:
         assert isinstance(refusal, Refusal)
         assert refusal.reason == reason
 
+    @pytest.mark.timing
     def test_a_long_cut_off_list_is_refused_in_linear_time(self) -> None:
         # Restarting the decoder one character on after each failure would be quadratic here.
         answer = '[{"a":' * 15_000

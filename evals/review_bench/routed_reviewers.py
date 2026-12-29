@@ -250,9 +250,6 @@ _REVIEWER_PINS: dict[str, _ReviewerPin] = {
 def read_source_texts(
     relpaths: Sequence[str], *, repo_root: Path = REPO_ROOT, commit: str = SOURCE_COMMIT,
 ) -> dict[str, str]:
-    """Each file's text as `commit` holds it, whatever the working tree holds.
-
-    Raises arms.ArmSnapshotError when the commit holds no such file."""
     result = subprocess.run(
         ["git", "cat-file", "--batch"], cwd=repo_root, capture_output=True, check=True, timeout=_LOCAL_GIT_TIMEOUT_S,
         input="".join(f"{commit}:{relpath}\n" for relpath in relpaths).encode(), env=isolated_git_environment(),
@@ -309,10 +306,6 @@ def _with_study_sections(agent_text: str) -> str:
 
 
 def render_specialist(reviewer: str, source_text: str) -> str:
-    """The study's agent file for `reviewer`, from that reviewer's file text.
-
-    Raises arms.ArmSnapshotError when a listed passage or the read clause does not occur exactly
-    once, when the text differs from its pinned digest, or when arms.render_bench_agent refuses it."""
     pin = _REVIEWER_PINS[reviewer]
     if pin.read_clause is not None and (count := source_text.count(pin.read_clause)) != 1:
         raise arms.ArmSnapshotError(
@@ -346,10 +339,6 @@ def render_reviewer_agents(*, repo_root: Path = REPO_ROOT) -> dict[str, str]:
 
 
 def render_router(*, repo_root: Path = REPO_ROOT, commit: str = SOURCE_COMMIT) -> str:
-    """The router's agent file: its own text, the names and limits its answer is held to, the routing
-    sections of the `/code-review` skill and the project's layer of that skill.
-
-    Raises arms.ArmSnapshotError when a section or the layer is absent at `commit`."""
     texts = read_source_texts(
         (_CODE_REVIEW_SKILL_RELPATH, _PROJECT_LAYER_RELPATH), repo_root=repo_root, commit=commit,
     )
