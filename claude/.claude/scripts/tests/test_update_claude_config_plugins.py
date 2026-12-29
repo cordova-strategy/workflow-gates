@@ -13,6 +13,7 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+import pytest
 from helpers import init_git_repo
 
 _SCRIPT = Path(__file__).parent.parent / "update-claude-config-plugins.sh"
@@ -304,6 +305,8 @@ class TestAssumeYes:
         assert len(calls) == 2
         assert any(c["plugin"] == "alpha@claude-config" for c in calls)
         assert any(c["plugin"] == "beta@claude-config" for c in calls)
+        assert "loading straight from" not in result.stdout
+        assert "git pull for a clone" not in result.stdout
 
     def test_passes_correct_scope_to_update(self, tmp_path: Path) -> None:
         marketplace = _make_marketplace_dir(
@@ -841,3 +844,96 @@ class TestBadArguments:
         result = _run_script("--unknown-flag", bin_dir=bin_dir, cwd=tmp_path)
 
         assert result.returncode == 2
+
+
+class TestReadFromFolder:
+    @pytest.mark.parametrize("scope", ["user", "project", "local"])
+    def test_in_place_install_is_not_updated(self, tmp_path: Path, scope: str) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [{"name": "alpha", "version": "2.0.0"}],
+        )
+        update_log = tmp_path / "updates.log"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        entry = _make_installed_plugin(
+            "alpha", "1.0.0", scope=scope,
+            project_path="" if scope == "user" else str(repo),
+        )
+        entry["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        _make_claude_shim(bin_dir, marketplace, [entry], update_log)
+
+        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
+
+        assert result.returncode == 0
+        assert "1 @claude-config install(s) recorded as loading straight from" in result.stdout
+        assert "Outdated" not in result.stdout
+        assert "up to date" not in result.stdout
+        assert not update_log.exists()
+
+    def test_note_prints_outside_the_installs_project(self, tmp_path: Path) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [{"name": "alpha", "version": "2.0.0"}],
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        entry = _make_installed_plugin("alpha", "1.0.0", project_path=str(tmp_path / "repo"))
+        entry["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
+
+        result = _run_script(bin_dir=bin_dir, cwd=elsewhere)
+
+        assert result.returncode == 0
+        assert "need no plugin update" in result.stdout
+
+    def test_copied_install_is_still_updated_beside_an_in_place_one(self, tmp_path: Path) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [
+                {"name": "alpha", "version": "2.0.0"},
+                {"name": "beta", "version": "2.0.0"},
+                {"name": "gamma", "version": "2.0.0"},
+            ],
+        )
+        update_log = tmp_path / "updates.log"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo))
+        in_place["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        copied = _make_installed_plugin("beta", "1.0.0", project_path=str(repo))
+        second_in_place = _make_installed_plugin("gamma", "2.0.0", project_path=str(repo))
+        second_in_place["readFromFolder"] = str(marketplace / "plugins" / "gamma")
+        _make_claude_shim(bin_dir, marketplace, [in_place, copied, second_in_place], update_log)
+
+        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
+
+        assert result.returncode == 0
+        assert [c["plugin"] for c in _read_update_log(update_log)] == ["beta@claude-config"]
+        assert f"2 @claude-config install(s) recorded as loading straight from {marketplace}," in result.stdout
+        assert "update it (git pull for a clone)" in result.stdout
+
+    def test_current_copied_install_beside_an_in_place_one_reports_none_outdated(self, tmp_path: Path) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [{"name": "alpha", "version": "2.0.0"}, {"name": "beta", "version": "2.0.0"}],
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo))
+        in_place["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        copied = _make_installed_plugin("beta", "2.0.0", project_path=str(repo))
+        _make_claude_shim(bin_dir, marketplace, [in_place, copied], tmp_path / "updates.log")
+
+        result = _run_script(bin_dir=bin_dir, cwd=repo)
+
+        assert result.returncode == 0
+        assert "No outdated copied installs found among those checked." in result.stdout

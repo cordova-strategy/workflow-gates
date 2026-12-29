@@ -7,13 +7,17 @@
 # (enforced by the plugin-semver plugin), making the version comparison clean.
 # Other marketplaces use sha-pinned refs with no comparable semver — out of scope.
 #
+# An install that Claude Code reads straight from its marketplace folder
+# (`readFromFolder` in `claude plugin list --json`) is never offered for update,
+# whatever version is recorded for it.
+#
 # Run this script from the root of the consumer repo whose plugins you want to
 # update. Project- and local-scope plugin entries are filtered to those installed
 # in the current project root; user-scope entries are shown regardless of cwd.
 # Pass --all-projects to sweep project- and local-scope entries across every repo
-# on the machine instead. Either way, a project- or local-scope update is applied
-# by cd-ing into the entry's own project root, since the claude CLI has no
-# cwd-override flag.
+# the active account records instead. Either way, a project- or local-scope
+# update is applied by cd-ing into the entry's own project root, since the claude
+# CLI has no cwd-override flag.
 #
 # Usage:
 #   update-claude-config-plugins.sh
@@ -168,9 +172,17 @@ declare -a OUTDATED_INSTALLED_VERSIONS=()
 declare -a OUTDATED_LATEST_VERSIONS=()
 declare -a OUTDATED_SCOPES=()
 declare -a OUTDATED_PROJECT_PATHS=()
+IN_PLACE_COUNT=0
 
-while IFS=$'\t' read -r entry_name installed_version entry_scope entry_project_path; do
+# The path comes last because `read` collapses the empty field between two tabs.
+while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scope entry_project_path; do
   [ -z "$entry_name" ] && continue
+
+  # Counted before the project filter, so the note prints from any directory.
+  if [ "$read_from_folder" = "1" ]; then
+    IN_PLACE_COUNT=$(( IN_PLACE_COUNT + 1 ))
+    continue
+  fi
 
   if [ "$ALL_PROJECTS" -eq 0 ] && is_project_bound_scope "$entry_scope" && [ "$entry_project_path" != "$PROJECT_ROOT" ]; then
     continue
@@ -218,8 +230,14 @@ for e in entries:
     version = e.get('version', '')
     scope = e.get('scope', '')
     project_path = e.get('projectPath', '')
-    print(f'{name}\t{version}\t{scope}\t{project_path}')
+    read_from_folder = 1 if e.get('readFromFolder') else 0
+    print(f'{name}\t{version}\t{read_from_folder}\t{scope}\t{project_path}')
 " 2>/dev/null || true)
+
+if [ "$IN_PLACE_COUNT" -gt 0 ]; then
+  echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update."
+  echo "To get new versions in every account that reads that folder, update it (git pull for a clone), then restart Claude Code or run /reload-plugins."
+fi
 
 # ---------------------------------------------------------------------------
 # Early exit when nothing is outdated
@@ -233,8 +251,10 @@ print(sum(1 for e in entries if e.get('id','').endswith('@claude-config')))
 " 2>/dev/null || echo 0)
   if [ "$any_installed" -eq 0 ]; then
     echo "No @claude-config plugins are installed in this project."
-  else
+  elif [ "$IN_PLACE_COUNT" -eq 0 ]; then
     echo "All @claude-config plugins are up to date."
+  else
+    echo "No outdated copied installs found among those checked."
   fi
   exit 0
 fi
