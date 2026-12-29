@@ -317,12 +317,12 @@ def _router_answer(*entries: dict) -> str:
 class TestParseRouterAnswerAccepts:
     def test_a_reviewer_listed_twice_with_two_questions(self) -> None:
         answer = _router_answer(
-            _entry(paths=["app/orders.py"], question="Is the retry tested?"),
+            _entry(paths=["app/users.py", "app/orders.py"], question="Is the retry tested?"),
             _entry(paths=["app/users.py"], question="Is the deny path tested?"),
         )
 
         assert routed_protocol.parse_router_answer(answer, changed_paths=CHANGED_PATHS) == (
-            Dispatch(reviewer="staff-sdet", paths=("app/orders.py",), question="Is the retry tested?"),
+            Dispatch(reviewer="staff-sdet", paths=("app/users.py", "app/orders.py"), question="Is the retry tested?"),
             Dispatch(reviewer="staff-sdet", paths=("app/users.py",), question="Is the deny path tested?"),
         )
 
@@ -374,7 +374,10 @@ class TestParseRouterAnswerRefuses:
             _router_answer(*[_entry()] * (ROUTER_DISPATCH_LIMIT + 1)), "too-many-dispatches", id="thirteen-entries",
         ),
         pytest.param(_router_answer(_entry(reviewer="staff-qa")), "unknown-reviewer", id="unknown-name"),
-        pytest.param(_router_answer(_entry(paths=["app/other.py"])), "path-outside-change", id="path-outside"),
+        pytest.param(
+            _router_answer(_entry(paths=["app/orders.py"]), _entry(paths=["app/users.py", "app/other.py"])),
+            "path-outside-change", id="path-outside-beside-valid-paths-and-a-valid-entry",
+        ),
         pytest.param(_router_answer(_entry(paths=[])), "empty-path-list", id="empty-path-list"),
         pytest.param(_router_answer(_entry(paths="app/orders.py")), "malformed-entry", id="paths-not-a-list"),
         pytest.param(_router_answer(_entry(paths=[3])), "path-outside-change", id="path-not-a-string"),
