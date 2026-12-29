@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from helpers import (
     write_input,
 )
 
+from ._lib_sh_helpers import core_shim_text, replace_linked_library
 from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 from .test_data_file_lib import ARCHIVED_JSONL_COPY_PHRASE
 
@@ -101,24 +101,15 @@ class TestDenyDataFileReads:
 
     @staticmethod
     def _isolated_hook_without_data_file_library(tmp_path: Path, library_state: str) -> Path:
-        """An isolated copy of the hook whose `_data-file-lib.sh` link is replaced, never written through.
-
-        `build_isolated_hook` links every helper to the checkout's own file, so opening the link for
-        writing would empty the tracked library. `library_state` is `removed` or `empty`.
-        """
+        assert library_state in ("removed", "empty"), f"unknown library state: {library_state}"
         isolated_hook = build_isolated_hook(tmp_path, DENY_DATA_FILE_READS_HOOK)
-        library_link = isolated_hook.parent / "_data-file-lib.sh"
-        library_link.unlink()
-        if library_state == "empty":
-            library_link.write_text("")
+        replace_linked_library(isolated_hook.parent / "_data-file-lib.sh", "" if library_state == "empty" else None)
         return isolated_hook
 
     @staticmethod
     def _replace_lib_with_shim_lacking_lib_file_size(isolated_hook: Path) -> None:
         """Replace the isolated `_lib.sh` link with a file that loads the checkout's `_lib.sh`, then drops `_lib_file_size`."""
-        lib_shim = isolated_hook.parent / "_lib.sh"
-        lib_shim.unlink()
-        lib_shim.write_text(f". {shlex.quote(str(HOOKS_DIR / '_lib.sh'))}\nunset -f _lib_file_size\n")
+        replace_linked_library(isolated_hook.parent / "_lib.sh", core_shim_text(dropped_function="_lib_file_size"))
 
     @pytest.mark.parametrize("read_path", [BENIGN_READ_PATH, DOWNLOADS_READ_PATH], ids=["benign path", "Downloads path"])
     @pytest.mark.parametrize("library_state", ["removed", "empty"])

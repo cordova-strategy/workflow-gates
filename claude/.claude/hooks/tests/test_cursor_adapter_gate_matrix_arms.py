@@ -8,6 +8,7 @@ first asserts that `git rev-parse --git-dir` fails there under its own environme
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -63,6 +64,11 @@ from ._cursor_payloads import (
     shim_argv,
     without_git_environment,
     write_hook_script,
+)
+from ._lib_sh_helpers import (
+    CONSUMED_DAY_FILE_GLOB,
+    RESUME_CONTEXT_DESTINATION_PREFIX,
+    resume_context_index_dir,
 )
 
 # The fixture lives once in the helper module. An import would trip F811 on every test parameter that names it.
@@ -234,6 +240,13 @@ class WriteTrigger:
     setup: Callable[[World], None] | None = None
 
 
+# Snapshot-key patterns for what a consume leaves under the tmp root: the consumed copy, and the index directory with
+# its day-file children.
+CONSUMED_COPY_KEY_PATTERN = f"tmp:tmp/{re.escape(RESUME_CONTEXT_DESTINATION_PREFIX)}[A-Za-z0-9]+"
+INDEX_DIR_KEY_PATTERN = (
+    re.escape(f"tmp:{resume_context_index_dir(Path('tmp')).as_posix()}") + f"(/{glob.translate(CONSUMED_DAY_FILE_GLOB)})?"
+)
+
 # Each trigger is modeled on a case in the hook's own tests.
 INFORMATIONAL_WRITE_TRIGGERS: dict[str, WriteTrigger] = {
     "record-session-config-keys.sh": WriteTrigger(
@@ -250,8 +263,8 @@ INFORMATIONAL_WRITE_TRIGGERS: dict[str, WriteTrigger] = {
         _read_payload_for(lambda world: str(world.config / "handoffs" / "fixture-handoff.md")),
         (
             r"config:config/handoffs(/[^/]+)?",
-            r"tmp:tmp/resume-context\.[A-Za-z0-9]+",
-            r"tmp:tmp/resume-context-index-[0-9]+(/consumed\.[0-9-]+\.tsv)?",
+            CONSUMED_COPY_KEY_PATTERN,
+            INDEX_DIR_KEY_PATTERN,
         ),
         setup=_install_continuity_file,
     ),
