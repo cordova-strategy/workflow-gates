@@ -3,7 +3,6 @@
 require faking gh). gh-integration scenarios live in test_transcript_pr_cost_gh.py."""
 import fcntl
 import json
-import os
 import random
 import stat
 import subprocess
@@ -116,6 +115,7 @@ from .conftest import (
     _priced,
     _skill_block,
     _slash_user,
+    _stub_one_worktree_repo,
     _two_declared_roots,
     _user_msg,
     _write_jsonl,
@@ -406,15 +406,7 @@ class TestPrCostPreBranchAndSubagentAttribution:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
         self._write_prefix_and_divergent_sidechain_sessions(mine)
 
         cost._cost_report(_cost_args(summary=True, this_repo=True, branches="feature-x"), self.TODAY)
