@@ -47,6 +47,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`pr-cost --record` now checks an account's opt-in before it reads that account's transcripts, and exits 1 on an opt-in it cannot use.** See `docs/pr-cost.md` § "Refusals".
+  - Under `--record --all-accounts`, neither the transcripts nor the transcript archive of an account that is not opted in are listed.
+  - An opt-in cannot be used when `claude-config.toml` cannot be read, a rejected line contains `pr_cost_recording`, or a line gives it a value of the wrong type. This holds whether the key otherwise reads as on or off. A single-account run exits 1, and `--all-accounts` skips the account and exits 1.
+  - Under `--record --all-accounts`, an opted-in account whose ledger path is inside a git working tree is still skipped, and the run now exits 1 instead of 0.
 - **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
   - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
   - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.

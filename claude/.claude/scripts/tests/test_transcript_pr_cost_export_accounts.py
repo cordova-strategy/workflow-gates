@@ -14,6 +14,7 @@ from transcript_analysis import (
 
 from ._pr_cost_helpers import (
     _DROPPED_LINE_PREFIX,
+    _LEGACY_PR_COST_OPT_IN_FILENAME,
     _PRE_HOST_HEADER_LINE,
     _PRE_MODEL_HEADER_LINE,
     _assert_one_temp_file_in_directory_with_command_prefix_and_removed,
@@ -169,8 +170,8 @@ class TestPrCostExportOptIn:
         same gate, since inclusion here means the row leaves the machine."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        os.symlink(acct_a / ".pr-cost-enabled", acct_b / ".pr-cost-enabled")
+        (acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
+        os.symlink(acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME, acct_b / _LEGACY_PR_COST_OPT_IN_FILENAME)
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         pr_cost_ledger._write_pr_cost_ledger_file(acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=2)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
@@ -189,7 +190,7 @@ class TestPrCostExportOptIn:
         """Inverse of the live-symlink case above: Path.exists() follows a
         symlink to a nonexistent target and returns False, so a dangling
         .pr-cost-enabled is treated the same as no sentinel at all."""
-        os.symlink(tmp_path / "nonexistent-target", tmp_path / ".pr-cost-enabled")
+        os.symlink(tmp_path / "nonexistent-target", tmp_path / _LEGACY_PR_COST_OPT_IN_FILENAME)
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"
 
@@ -228,7 +229,7 @@ class TestPrCostExportOptIn:
         offer defaults to No. A bare sentinel_path.exists() check wrongly
         included this account despite the explicit revocation."""
         (tmp_path / "claude-config.toml").write_text("pr_cost_recording = false\n")
-        (tmp_path / ".pr-cost-enabled").touch()
+        (tmp_path / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"

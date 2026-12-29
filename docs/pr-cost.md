@@ -215,13 +215,16 @@ pr-cost: <n> row(s) recorded with failed cells (<list>); those rows are valid --
 
 `<list>` is `PR #<a> (<cells>), PR #<b> (<cells>)`, where `<cells>` is `model_breakdown`, `review_rounds`, or `model_breakdown and review_rounds`. Each entry is prefixed `account-K ` under `--all-accounts`. A run that stops early after such a row prints no count line, so its per-PR lines are the only record.
 
-The count line is what tells the meanings of exit 1 apart: a run that ends with it completed every branch of each account it did not skip and left rows to re-capture. Under `--all-accounts --record`, it may also have skipped an opted-in account whose archive refused, which that account's stderr skip line (`pr-cost: account-<N>: <cause> -- skipped, ...`) names. It may also have left a shared head name unrecorded, which a line before the count line says (see "`--record`'s capture"). Exit 1 without it means one of these:
+The count line is what tells the meanings of exit 1 apart: a run that ends with it completed every branch of each account it did not skip and left rows to re-capture. Under `--all-accounts --record`, it may also have skipped an account for one of the `--all-accounts --record` reasons listed below, which that account's stderr skip line names. It may also have left a shared head name unrecorded, which a line before the count line says (see "`--record`'s capture"). Exit 1 without it means one of these:
 
 - The run stopped early.
 - The run refused.
 - The run finished its other branches and accounts and left a shared head name unrecorded (see "`--record`'s capture").
 - Under `--all-accounts`, the run completed with a refused `--force` re-capture (see "The re-record contract").
-- Under `--all-accounts --record`, the run completed having skipped an opted-in account whose archive refused (`docs/transcript-analysis.md` § "Archived transcripts").
+- Under `--all-accounts --record`, the run completed having skipped one of these:
+  - an account whose opt-in cannot be used (see "Refusals");
+  - an opted-in account whose ledger path is inside a git working tree (see "Refusals");
+  - an opted-in account whose archive refused (`docs/transcript-analysis.md` § "Archived transcripts").
 
 The per-PR line carries no `account-K` label under `--all-accounts`, and neither does a `--force` refusal line. On stderr, the nearest `pr-cost: resolving branch account-K/branch-N...` line above it names the account. The count line also names the account for every PR once the run completes. A `--force` refusal adds no count-line entry, so its refusal line is the record.
 
@@ -559,6 +562,20 @@ A `repo` row and a row with an empty `capture_scope` that a `--this-repo` run re
 
 Each account's own `pr_cost_recording` config key still individually gates whether *that account's* row is durably written: an account whose key resolves false or unset is skipped, not aborted, with a per-account stderr notice, and the run ends with a summary line stating how many of the declared accounts actually recorded a row. Symlinking one account's `claude-config.toml` (or its legacy `.pr-cost-enabled` file) to another's is not a shortcut — the existence/read check follows the symlink, so a symlinked file silently opts both accounts in together, defeating the per-account gate, and — because every key now lives in the same file — also merges every other config key between the two accounts; see [`docs/config-file.md`](config-file.md)'s "Per-account isolation" section. Create each account's `claude-config.toml` as its own regular file.
 
+`--record` does not read the transcripts of an account that is not opted in, or whose opt-in cannot be used. Under `--all-accounts`, it does not list such an account's transcript archive either.
+
+**Unusable opt-in (exit 1).** Under `--record`, an account's opt-in cannot be used when any of these holds, whether the key otherwise reads as on or off:
+
+- its `claude-config.toml` exists but cannot be read, which includes a dangling link or a directory in the file's place;
+- a line that the config reader rejects contains `pr_cost_recording`;
+- a line gives `pr_cost_recording` a value of the wrong type.
+
+A valid line elsewhere in the file does not change this. A single-account run prints `pr-cost: --record cannot use the opt-in (pr_cost_recording) -- see docs/pr-cost.md` and exits 1. `--all-accounts` skips the account with `pr-cost: account-<N>'s opt-in (pr_cost_recording) cannot be used -- skipped, see docs/pr-cost.md`, counts it as skipped and exits 1 after its summary.
+
+To clear it, make `claude-config.toml` a readable file, or correct the line by hand. `install.sh` and `config-set.sh` do not write to a file that cannot be read or that holds a line outside the grammar (see [`docs/config-file.md`](config-file.md)'s "Writing a value" section).
+
+**Opted-in account skipped over its ledger path (exit 1).** `--all-accounts --record` skips an opted-in account whose ledger path is inside a git working tree, and exits 1 after its summary. To clear it, move that account's config directory out of the repository, or turn its key off. When one account is declared and `PR_COST_LEDGER_PATH` names the path, point it outside the repository instead. With several accounts declared, the run refuses that variable, so it does not clear this skip.
+
 `PR_COST_LEDGER_PATH` forces one shared absolute ledger path; combined with `--all-accounts` across more than one resolved root, this would silently commingle every account's rows into a single file, defeating the per-account separation the config-key gate above depends on — refused outright (exit 2) instead. Drop `--all-accounts`, or unset `PR_COST_LEDGER_PATH` and let each account default to its own `$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv`.
 
 **Residual cross-account correlation risk under `--all-accounts`.** `pr_number`, `machine`, the three round-count columns, and both timestamp columns (`merged_at`, `captured_at`) print raw, unredacted, in the read-mode listing — only `repo`/`head_branch` are redacted (see "Redaction" below). At single-account scope this was never a cross-account signal; under `--all-accounts`, two (or more) accounts' rows now print within one continuous invocation, so these columns become a real correlation surface between accounts. This is documented here, not newly redacted: the fields are genuine operator-facing data, and the risk is specific to genuinely multi-tenant declared accounts, not a single operator's own machine.
@@ -586,7 +603,7 @@ No redaction applies to what this tool sends to GitHub: read mode and `--record`
 
 `transcript-analysis.py pr-cost-export --out PATH` reads every declared account's own `pr-cost-ledger.tsv`, collapses each to current state, redacts the five identity columns, truncates the three remaining timestamps to a date for a writer-form value, and writes the union to a single operator-named TSV — the reproducible input the cross-account, cross-repo analysis this ledger exists to support otherwise has no way to get. It makes no `gh` call and scans no transcript corpus of its own: it is a pure local file transform over ledger files already on disk. `--out` is required and there is no stdout fallback, since stdout inside a Claude Code session is captured into that session's own transcript — the exact leak this command exists to avoid. The destination must not already exist (refused, never overwritten). It must also sit outside any git working tree, reusing the same check `--record`'s own ledger-path refusal uses. See "Residual replication paths the git-tree check doesn't close" below for that check's own blind spots, which apply here too.
 
-**Same per-account opt-in gate as `--all-accounts`.** An account is included only if its own `pr_cost_recording` config key resolves true (see "`--all-accounts`" above, and [`docs/config-file.md`](config-file.md) for the file and legacy-fallback mechanics). An account not opted in is skipped, not aborted, with a per-account stderr notice and a count in the provenance line's `skipped_not_opted_in`. This reuses the same `_config.config_enabled` call, so it inherits the same legacy-sentinel symlink caveat when `claude-config.toml` doesn't set the key: symlinking one account's `<config-dir>/.pr-cost-enabled` to another's silently opts both accounts into the export together, defeating the per-account gate. Create each account's sentinel (or `claude-config.toml`) as its own regular file.
+**Per-account opt-in gate.** An account is included only if its own `pr_cost_recording` config key resolves true (see "`--all-accounts`" above, and [`docs/config-file.md`](config-file.md) for the file and legacy-fallback mechanics). Unlike `--record`, the export does not refuse an unusable opt-in (see "Refusals"), so such an account is included when its key still resolves true. An account not opted in is skipped, not aborted, with a per-account stderr notice and a count in the provenance line's `skipped_not_opted_in`. This reuses the same `_config.config_enabled` call, so it inherits the same legacy-sentinel symlink caveat when `claude-config.toml` doesn't set the key: symlinking one account's `<config-dir>/.pr-cost-enabled` to another's silently opts both accounts into the export together, defeating the per-account gate. Create each account's sentinel (or `claude-config.toml`) as its own regular file.
 
 **Parsing.** The file opens with a `#`-prefixed provenance line above the TSV header — pass `comment="#"` to a tab reader (`pandas.read_csv` handles this as-is), or `tail -n +2` before a raw split. `cut -f`, a bare `awk -F'\t'`, and spreadsheet imports all silently shift every column by one row if the preamble isn't stripped first.
 

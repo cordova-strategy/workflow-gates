@@ -188,9 +188,10 @@ session-1        private-project-2                  2.04
   - the review-round pass or a cell's write-time check failed for a row this run recorded;
   - a `--force` re-capture was refused because it would lose captured review rounds;
   - an `--all-accounts` run skipped an opted-in account whose transcript archive refused (see `docs/transcript-analysis.md` § "Archived transcripts");
+  - an `--all-accounts` run skipped an account whose opt-in cannot be used, or an opted-in account whose ledger path is inside a git working tree;
   - a head name that several same-repository merged PRs share was left unrecorded because its newest PR merged too recently.
 
-  See `docs/pr-cost.md` § "Write-time check failures", § "The re-record contract" and § "`--record`'s capture".
+  See `docs/pr-cost.md` § "Write-time check failures", § "The re-record contract", § "`--record`'s capture" and § "Refusals".
 - `--pr N` — with `--record`, select PR N's head branch instead of every branch with local corpus activity. Read mode ignores it.
 - `--machine-label LABEL` — narrows read mode's uncaptured-PR listing to one machine: an opaque token matching `^[a-z0-9]{1,8}$`. Refused (exit 1) together with `--record` — machine identity is generated and persisted automatically there (see `docs/pr-cost.md`'s "Machine identity").
 - `--force` — with `--record` and `--pr`, append a correcting row for an already-captured PR instead of refusing, unless the guard detects a loss of captured review rounds (see `docs/pr-cost.md` § "The re-record contract").
