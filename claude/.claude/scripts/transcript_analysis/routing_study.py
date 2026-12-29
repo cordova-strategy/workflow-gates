@@ -33,13 +33,14 @@ from transcript_analysis import (
     review_rounds,
     routing_guard,
     scope,
+    session_scan,
 )
 
 _COMMAND = "routing-study"
 
-# Bump when the logged-label rules, which round rules the study keeps, or the run file's layout change, so a --pool file
-# written under other rules is refused.
-_STUDY_REVISION = 2
+# Bump when the logged-label rules, which round rules the study keeps, the run file's layout or the cell values a row may
+# hold change, so a --pool file written under other rules is refused.
+_STUDY_REVISION = 3
 
 # Every constant from here to _BOOTSTRAP_SEED is read when it is used, so a test can lower it.
 
@@ -288,7 +289,7 @@ class _AccountRows(NamedTuple):
 def _local_account_rows(account_roots: Sequence[Path], host: str, repo: str) -> list[_AccountRows]:
     """Each opted-in account's labelled rows, in sorted resolved-root order. A not-opted-in account is not read
     further."""
-    ordinals = scope._redaction_ordinals(account_roots)
+    ordinals = session_scan._redaction_ordinals(account_roots)
     root_by_resolved = {root.resolve(): root for root in account_roots}
     account_rows: list[_AccountRows] = []
     for resolved_root in sorted(ordinals):

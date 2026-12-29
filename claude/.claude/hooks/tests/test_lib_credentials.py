@@ -452,8 +452,8 @@ def _sed_is_gnu() -> bool:
     _sed_is_gnu(),
     reason="GNU sed passes an invalid UTF-8 byte through rather than "
     "failing, so this fail-closed path (BSD sed's \"illegal byte sequence\" "
-    "exit under a UTF-8 locale) only reproduces on BSD sed; CI runs "
-    "ubuntu-24.04 (GNU sed) and would not observe the failure this test pins.",
+    "exit under a UTF-8 locale) only reproduces on BSD sed; the Ubuntu CI "
+    "job (GNU sed) would not observe the failure this test pins.",
 )
 def test_lib_strip_env_file_flag_args_returns_original_text_unchanged_on_sed_failure() -> None:
     """On a sed failure, the function returns $1 unchanged rather

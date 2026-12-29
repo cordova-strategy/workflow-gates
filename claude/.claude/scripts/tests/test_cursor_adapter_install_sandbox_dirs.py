@@ -1,16 +1,16 @@
-"""The directories cursor-adapter.py's sandbox grant lists, each written by an identity consumer."""
+"""The directories cursor-adapter.py's sandbox grant lists, written by identity consumers and by ready-for-review-run.py."""
 
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import types
 from collections.abc import Iterable
 
 import pytest
-from helpers import CLAUDE_DIR, ready_for_review_run_record_name
+from helpers import CLAUDE_DIR, marker_sh_array, ready_for_review_run_record_name
+from ready_for_review_run_helpers import RUN_DIRECTORY, RUN_SCRIPT_PATH
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
@@ -28,7 +28,7 @@ world = install_helpers.world
 fast_world = install_helpers.fast_world
 
 
-# --- the directories the grant lists, written by each identity consumer ---
+# --- the directories the grant lists ---
 
 # marker.sh's kinds that need more than a repository with one staged change, and the consumers no row drives. The meta row
 # below fails a kind that is in neither a row nor this table.
@@ -46,6 +46,7 @@ DRIVEN_DIRECTORIES_BY_ROW = {
     "plan-review": "plan-review-markers",
     "ready-for-review": "ready-for-review-markers",
     "verification": "verification-markers",
+    "ready-for-review-run": RUN_DIRECTORY,
 }
 ACTIVATE_DIRECTORIES = {
     "plan-review": ".plan-review-active.d",
@@ -81,15 +82,8 @@ def writable_directories_without_a_row_or_a_reason(listed: Iterable[str]) -> set
     return set(listed) - accounted
 
 
-def marker_script_array(name: str) -> list[str]:
-    text = (CLAUDE_DIR / "scripts" / "marker.sh").read_text()
-    match = re.search(rf"^{name}=\(([^)]*)\)", text, re.MULTILINE)
-    assert match, name
-    return match.group(1).split()
-
-
 class TestSandboxWritableDirs:
-    """Runs the identity consumers' write paths against a config dir that is writable only in the listed directories."""
+    """Runs each driven writer against a config dir that is writable only in the listed directories."""
 
     @pytest.fixture
     def scene(self, world: World) -> types.SimpleNamespace:
@@ -121,10 +115,10 @@ class TestSandboxWritableDirs:
         yield types.SimpleNamespace(world=world, config=config, stub_bin=stub_bin, repo=repo)
         config.chmod(0o700)
 
-    def run_marker(
-        self, scene: types.SimpleNamespace, *argv: str, host_pid: str = "424242"
+    def run_sandboxed(
+        self, scene: types.SimpleNamespace, command: list[str], host_pid: str = "424242"
     ) -> subprocess.CompletedProcess:
-        """Runs marker.sh as a sandboxed agent Shell call does: the pin's exports and a `ps` that fails."""
+        """Runs `command` as a sandboxed agent Shell call does: the pin's exports and a `ps` that fails."""
         environment = {
             "HOME": str(scene.world.home),
             "PATH": f"{scene.stub_bin}:{scene.world.bin_dir}:/usr/bin:/bin",
@@ -133,7 +127,7 @@ class TestSandboxWritableDirs:
             "CLAUDE_CONFIG_ADAPTER_HOST_PID": host_pid,
         }
         return subprocess.run(
-            ["bash", str(CLAUDE_DIR / "scripts" / "marker.sh"), *argv],
+            command,
             cwd=scene.repo,
             env=environment,
             capture_output=True,
@@ -141,6 +135,14 @@ class TestSandboxWritableDirs:
             check=False,
             timeout=60,
         )
+
+    def run_marker(
+        self, scene: types.SimpleNamespace, *argv: str, host_pid: str = "424242"
+    ) -> subprocess.CompletedProcess:
+        return self.run_sandboxed(scene, ["bash", str(CLAUDE_DIR / "scripts" / "marker.sh"), *argv], host_pid)
+
+    def start_run(self, scene: types.SimpleNamespace) -> subprocess.CompletedProcess:
+        return self.run_sandboxed(scene, [sys.executable, str(RUN_SCRIPT_PATH), "start"])
 
     def stage_change(self, scene: types.SimpleNamespace, path: str) -> None:
         (scene.repo / path).write_text("a\nb\n")
@@ -223,9 +225,34 @@ class TestSandboxWritableDirs:
         assert result.returncode != 0
         assert not (scene.config / "code-review-markers").exists()
 
+    def test_a_run_start_writes_one_file_in_its_listed_directory_and_nowhere_else(
+        self, scene: types.SimpleNamespace
+    ) -> None:
+        directory = DRIVEN_DIRECTORIES_BY_ROW["ready-for-review-run"]
+
+        result = self.start_run(scene)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        written = self.written(scene, directory)
+        assert len(written) == 1
+        files = sorted(path for path in scene.config.rglob("*") if path.is_file())
+        assert files == sorted([scene.config / "settings.json", scene.config / directory / written[0]])
+        assert sorted(os.listdir(scene.config)) == sorted(["settings.json", *scene.world.adapter.SANDBOX_WRITABLE_DIRECTORIES])
+
+    def test_a_run_start_fails_when_its_directory_is_not_listed(self, scene: types.SimpleNamespace) -> None:
+        directory = DRIVEN_DIRECTORIES_BY_ROW["ready-for-review-run"]
+        scene.config.chmod(0o700)
+        (scene.config / directory).rmdir()
+        scene.config.chmod(0o500)
+
+        result = self.start_run(scene)
+
+        assert result.returncode != 0
+        assert not (scene.config / directory).exists()
+
     def test_every_marker_kind_and_listed_directory_has_a_row_or_a_stated_reason_it_has_none(self, world: World) -> None:
-        write_kinds = set(marker_script_array("WRITE_SKILLS"))
-        bypass_kinds = set(marker_script_array("ACTIVE_BYPASS_SKILLS"))
+        write_kinds = set(marker_sh_array("WRITE_SKILLS"))
+        bypass_kinds = set(marker_sh_array("ACTIVE_BYPASS_SKILLS"))
         assert write_kinds - set(DRIVEN_DIRECTORIES_BY_ROW) - set(WRITABLE_DIRS_NOT_DRIVEN) == set()
         assert bypass_kinds == set(ACTIVATE_DIRECTORIES)
         listed = world.adapter.SANDBOX_WRITABLE_DIRECTORIES

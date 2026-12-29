@@ -17,8 +17,10 @@ from helpers import (
     WORKTREE_STATE_TYPE_MEMBER,
     _make_git_recording_argv,
     _run_git,
+    absolute_git_dir,
     bare_remote_with_default_branch,
     isolated_git_config_env,
+    push_conflicting_edit_to_origin,
     ready_for_review_run_record_name,
     reviewer_round_state_key,
     set_origin_head,
@@ -249,6 +251,87 @@ def _assert_valid_tree_oid(repo: Path, oid: str) -> None:
         capture_output=True,
     )
     assert result.returncode == 0, f"{oid!r} is not a valid tree oid"
+
+
+def _build_conflicted_merge_via_origin(tmp_path: Path) -> Path:
+    """A conflicted merge whose MERGE_HEAD is trusted via the origin/<default>
+    anchor. Returns the clone with the resolution staged."""
+    bare, clone = bare_remote_with_default_branch(tmp_path)
+    (clone / "f").write_text("ours-edit\n")
+    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
+    subprocess.run(["git", "commit", "-qm", "ours edits f"], cwd=clone, check=True)
+    push_conflicting_edit_to_origin(tmp_path, bare, "f", "origin-edit\n")
+    subprocess.run(["git", "fetch", "-q", "origin"], cwd=clone, check=True)
+    result = subprocess.run(
+        ["git", "merge", "-q", "origin/main"], cwd=clone, capture_output=True, text=True
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert (absolute_git_dir(clone) / "MERGE_HEAD").exists(), result.stdout + result.stderr
+    (clone / "f").write_text("resolved\n")
+    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
+    return clone
+
+
+def _merge_tree_base(repo: Path) -> str:
+    """Independently computes the same reference tree
+    _lib_gate_diff_base's merge row computes. It passes the literal MERGE_HEAD
+    OID, not the ref name, to merge-tree. Git embeds an argument's textual form
+    in the conflict marker label (`>>>>>>> MERGE_HEAD` vs `>>>>>>> <sha>`), and
+    production reads the OID from the gitdir file, so the ref name would
+    compute a byte-different tree. Exit status is deliberately not checked:
+    `merge-tree --write-tree` exits 0 for a clean merge and 1 for a
+    conflicted one, and writes the tree on its first stdout line in both
+    cases."""
+    merge_head_oid = (absolute_git_dir(repo) / "MERGE_HEAD").read_text().strip()
+    out = subprocess.run(
+        ["git", "merge-tree", "--write-tree", "HEAD", merge_head_oid],
+        cwd=repo, capture_output=True, text=True, check=False,
+    ).stdout
+    return out.strip().splitlines()[0]
+
+
+def _build_forged_anchor_clean_merge(
+    tmp_path: Path, name: str = "repo", payload_content: str = "payload\n"
+) -> Path:
+    """The forged-anchor + clean-merge attack: a plain update-ref points
+    origin/main at a commit M holding an unreviewed payload file, so merging it
+    auto-stages the payload with no conflict and the base-relative diff is
+    empty. `name` distinguishes multiple repos under one tmp_path;
+    `payload_content` distinguishes their forged trees, and so their resolved
+    bases."""
+    repo = tmp_path / name
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.invalid"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=repo, check=True)
+    (repo / "base.txt").write_text("base\n")
+    subprocess.run(["git", "add", "base.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+    head_oid = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    (repo / "payload.txt").write_text(payload_content)
+    subprocess.run(["git", "add", "payload.txt"], cwd=repo, check=True)
+    tree_oid = subprocess.run(
+        ["git", "write-tree"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    m_oid = subprocess.run(
+        ["git", "commit-tree", tree_oid, "-p", head_oid, "-m", "forged"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+    # Return the working tree to a clean HEAD state -- the merge below must
+    # introduce payload.txt itself, not find it already sitting untracked.
+    subprocess.run(["git", "reset", "--hard", "-q", "HEAD"], cwd=repo, check=True)
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", m_oid], cwd=repo, check=True)
+    result = subprocess.run(
+        ["git", "merge", "--no-ff", "--no-commit", "-q", "refs/remotes/origin/main"],
+        cwd=repo, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (absolute_git_dir(repo) / "MERGE_HEAD").exists(), result.stdout + result.stderr
+    return repo
 
 
 # The seed commit's file on `trunk`, from bare_remote_with_default_branch's default.

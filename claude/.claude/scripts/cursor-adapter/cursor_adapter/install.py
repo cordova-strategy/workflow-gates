@@ -436,6 +436,7 @@ def run_install(arguments):
     for line in run_mode_lines(record):
         print(line)
     print(f"Relaunch Cursor, then run `{invocation('check')}`.")
+    print("Then run check 10 of the Cursor-update regression checklist in docs/cursor-adapter.md.")
     return 0
 
 

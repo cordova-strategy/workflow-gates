@@ -36,9 +36,9 @@ _PR_COST_LEDGER_PRE_MODEL_COLUMNS: tuple[str, ...] = (
     "turn_count", "session_count",
     "opus_dollars", "opus_dollar_share_pct",
     "sum_context_at_turn", "mean_context_at_turn",
-    # gh-sourced PR size/rework.
+    # PR size, then commit and review counts. A new row leaves the counts empty or copies them.
     "additions", "deletions", "changed_files", "commit_count", "review_comment_count",
-    # Mechanical review-surface proxies -- configurable, with claude-config defaults.
+    # Review-surface proxies over the changed files, empty or copied as the counts above are.
     "distinct_top_level_dirs", "distinct_file_extensions",
     "tests_changed", "plan_file_added", "risk_surface_flag",
 )
@@ -118,19 +118,22 @@ _PR_COST_INT_COLUMNS = (
     "distinct_top_level_dirs", "distinct_file_extensions", "invalid_usage_records",
 )
 _PR_COST_BOOL_COLUMNS = ("tests_changed", "plan_file_added", "risk_surface_flag")
+# A ledger can hold an empty cell in these, meaning not collected. Never drop a name, and never revert to code that lacks one.
+_PR_COST_NULLABLE_COLUMNS = (
+    "commit_count", "review_comment_count", "distinct_top_level_dirs", "distinct_file_extensions",
+    "tests_changed", "plan_file_added", "risk_surface_flag",
+)
 
-# status is a fixed enum carrying no embedded gh diagnostic text. A ledger can
-# hold a degraded value, marking a row whose enrichment is incomplete.
-# --record writes only "ok".
+# status is a fixed enum carrying no embedded gh diagnostic text. --record writes
+# only "ok". An older row can hold a degraded value, marking that its
+# _PR_COST_NULLABLE_COLUMNS values were never fetched.
 _PR_COST_STATUS_OK = "ok"
 _PR_COST_STATUS_DEGRADED_RATE_LIMIT = "degraded_rate_limit"
 _PR_COST_STATUS_DEGRADED_NETWORK = "degraded_network"
 _PR_COST_STATUS_VALUES = (_PR_COST_STATUS_OK, _PR_COST_STATUS_DEGRADED_RATE_LIMIT, _PR_COST_STATUS_DEGRADED_NETWORK)
 
-# "high": direct headRefName match corroborated by plan-slug or SHA overlap. "medium": direct match, uncorroborated.
-# "low": the head name matched more than one merged PR, a cross-repository one included. The branch-reuse tie-break
-# (highest commit-SHA overlap, most recent mergedAt) resolves among the same-repository matches. An unresolved match
-# writes no row.
+# A new row is "medium" when one merged PR used its head name, and "low" when more than one did, a cross-repository
+# one included. "high" is only on older rows, whose headRefName match a plan-file slug or a commit SHA corroborated.
 _PR_COST_JOIN_CONFIDENCE_HIGH = "high"
 _PR_COST_JOIN_CONFIDENCE_MEDIUM = "medium"
 _PR_COST_JOIN_CONFIDENCE_LOW = "low"
@@ -493,12 +496,18 @@ def _parse_pr_cost_ledger_row_cells(cells: list[str], line_no: int) -> dict:
             raise _PrCostLedgerParseError(f"line {line_no}: non-finite {float_col}")
 
     for int_col in _PR_COST_INT_COLUMNS:
+        if int_col in _PR_COST_NULLABLE_COLUMNS and row[int_col] == "":
+            row[int_col] = None
+            continue
         try:
             row[int_col] = int(row[int_col])
         except ValueError:
             raise _PrCostLedgerParseError(f"line {line_no}: non-numeric {int_col}") from None
 
     for bool_col in _PR_COST_BOOL_COLUMNS:
+        if bool_col in _PR_COST_NULLABLE_COLUMNS and row[bool_col] == "":
+            row[bool_col] = None
+            continue
         if row[bool_col] not in ("true", "false"):
             raise _PrCostLedgerParseError(f"line {line_no}: malformed {bool_col} (expected true/false)")
         row[bool_col] = row[bool_col] == "true"
@@ -602,7 +611,9 @@ def _format_pr_cost_ledger_row(row: dict, *, columns: Sequence[str] = _PR_COST_L
     cells: list[str] = []
     for col in columns:
         value = row[col]
-        if col in _PR_COST_BOOL_COLUMNS:
+        if value is None and col in _PR_COST_NULLABLE_COLUMNS:
+            cell = ""
+        elif col in _PR_COST_BOOL_COLUMNS:
             cell = "true" if value else "false"
         elif col in _PR_COST_FLOAT_COLUMNS:
             cell = f"{value:.6f}"

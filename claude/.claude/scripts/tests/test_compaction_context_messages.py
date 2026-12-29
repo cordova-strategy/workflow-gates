@@ -1,8 +1,8 @@
 """Tests for compaction-context.py's message rules, record sequences, prompt counting and framing lines."""
 import re
-import time
 
 import pytest
+from cpu_time_bounds import run_within
 
 from ._compaction_context_helpers import (
     ABSENT,
@@ -246,14 +246,11 @@ class TestExcludedRecords:
         invocation = user_prompt(f"<command-name>/scratch</command-name>\n{unclosed_openers}")
         records = [user_prompt(PRIOR), invocation, skill_load()]
 
-        started = time.perf_counter()
-        block = block_for(tmp_path, records)
-        elapsed = time.perf_counter() - started
+        # A quadratic match over 8,000 unclosed openers takes far longer than this bound, and the find-based match is linear.
+        block = run_within(lambda: block_for(tmp_path, records), 1)
 
         assert quoted_messages(block) == [PRIOR]
         assert block.count(SKILL_PATH) == 1
-        # A quadratic match over 8,000 unclosed openers takes far longer than this bound, and the find-based match is linear.
-        assert elapsed < 5
 
     def test_tool_run_interrupt_in_recorded_order_leaves_the_prompt_before_the_tool_use_as_newest(self, tmp_path):
         records = [

@@ -6,7 +6,6 @@ import json
 import os
 import re
 import subprocess
-import time
 
 import pytest
 
@@ -34,6 +33,7 @@ _RATE_LIMIT_KIND_TEXT = "rate_limit"
 _RATE_LIMIT_KIND = f"({_RATE_LIMIT_KIND_TEXT})"
 _HOST_MISMATCH_KIND_TEXT = "host_mismatch"
 _HOST_MISMATCH_KIND = f"({_HOST_MISMATCH_KIND_TEXT})"
+_NOT_FOUND_KIND = "(not_found)"
 _FAILED_AND_STOPPED = "failed -- the run stopped"
 _GH_LOGIN_ADVICE = "gh auth login"
 
@@ -57,10 +57,6 @@ _TRANSIENT_GH_FAILURES = [
     pytest.param(None, _NETWORK_KIND, id="timeout"),
     pytest.param(f"{_DISTINCTIVE_GH_ERROR}: connection reset by peer\n", _NETWORK_KIND, id="network"),
     pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_RATE_LIMIT_FAILURE_STDERR}", _RATE_LIMIT_KIND, id="rate-limit"),
-]
-_SIGN_IN_AND_HOST_GH_FAILURES = [
-    pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_AUTH_FAILURE_STDERR}", _AUTH_KIND, id="sign-in"),
-    pytest.param(f"{_DISTINCTIVE_GH_ERROR}: {_HOST_MISMATCH_FAILURE_STDERR}", _HOST_MISMATCH_KIND, id="gh-host-mismatch"),
 ]
 
 _GRAPHQL_ARGV_PREFIX = ["gh", "api", "graphql"]
@@ -117,14 +113,6 @@ def _raise_on_gh_auth_status(monkeypatch, error: Exception) -> None:
         return installed_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run_or_raise)
-
-
-@pytest.fixture
-def recorded_sleeps(monkeypatch) -> list[float]:
-    """Replaces time.sleep so no test waits out a backoff, and returns the list of requested durations."""
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(time, "sleep", sleep_calls.append)
-    return sleep_calls
 
 
 def _force_gh_color_in_synthetic_environment(monkeypatch) -> dict[str, str]:

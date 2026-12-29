@@ -2,8 +2,9 @@
 by model family, plus tool-result text bytes per thread and per producing
 tool, every MCP tool name collapsed into _MCP_TOOL_BUCKET_LABEL.
 
-Imports corpus, pricing, redaction, render, and scope by module (attribute
-access, not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, redaction, render, scope
+from transcript_analysis import branch_attribution, corpus, pricing, redaction, render, scope, session_scan
 
 
 def cmd_subagents(args: argparse.Namespace) -> None:
@@ -41,7 +42,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     _root_scoped_display_label, account-<K>/branch-<N>) since a raw branch
     slug from a foreign account would otherwise be printed.
     _DO_NOT_PUBLISH_BANNER is stamped on stdout and stderr under multi-root.
-    A record's branch is its attributed branch (scope._attributed_branch); the
+    A record's branch is its attributed branch (branch_attribution._attributed_branch); the
     rule is docs/transcript-analysis.md "Subagent attribution" and
     "Pre-branch default-branch attribution".
     Under --this-repo, a branch prints raw (account-<K>/<branch>) only when
@@ -78,7 +79,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     # — the same physical root must read as the same account-N here as in
     # every other multi-root diagnostic (redaction._build_redact_map, cost's
     # per-row key), regardless of which profile is currently active.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots) if multi_root else {}
     branch_redact_map: dict[tuple[int, str], str] = {}
 
     # Keyed on (root_index_or_None, raw gitBranch) — root_index is always None
@@ -105,11 +106,11 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     corpus_sidechain_turns = 0
 
     for jsonl, records in session_iter:
-        root_idx = scope._root_index_for_path(jsonl, resolved_roots) if multi_root else None
+        root_idx = session_scan._root_index_for_path(jsonl, resolved_roots) if multi_root else None
         records = pricing.dedup_turns_by_request_id(records)
         corpus_spawns += pricing._count_subagent_spawns(records)
         # Built before the --since filter so a window never changes which entry is first.
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         # tool_use id -> tool name, built inline as records are walked in
         # order: a tool_result always follows its own tool_use within the
         # same file, and include_subagents=True appends each subagent file
@@ -132,7 +133,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
                 own_branch = rec.get("gitBranch") or ""
                 if own_branch and not bool(rec.get("isSidechain")):
                     main_thread_branches.add((root_idx, own_branch))
-                branch = scope._attributed_branch(rec, branch_context) or ""
+                branch = branch_attribution._attributed_branch(rec, branch_context) or ""
                 if not branch or (branch_filter and branch not in branch_filter):
                     continue
                 if since_ts is not None:
@@ -146,7 +147,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
                 own_branch = rec.get("gitBranch") or ""
                 if own_branch and not bool(rec.get("isSidechain")):
                     main_thread_branches.add((root_idx, own_branch))
-                branch = scope._attributed_branch(rec, branch_context) or ""
+                branch = branch_attribution._attributed_branch(rec, branch_context) or ""
                 if not branch or (branch_filter and branch not in branch_filter):
                     continue
                 if since_ts is not None:

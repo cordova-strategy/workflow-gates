@@ -82,8 +82,9 @@ SANDBOX_GRANT_PENDING_LINE = (
 )
 SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = "while its prerequisite (gate-settings-permissions.sh) is pending"
 SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker that no gate denies"
-# The routed config dir's directories that the agent-run identity consumers write: marker.sh, pr-diff-against-base.sh, the
-# review-pr scripts and review-ledger.sh. The routed config dir itself is never listed.
+# The routed config dir's directories that agent-run scripts write. The routed config dir itself is never listed.
+# The writers that are identity consumers: marker.sh, pr-diff-against-base.sh, the review-pr scripts and review-ledger.sh.
+# ready-for-review-run.py also writes one, and reads no session identity.
 # `.handoff-nudge.log`, which handoff-record-conversion.sh appends to directly in that dir, is left out by name.
 SANDBOX_WRITABLE_DIRECTORIES = (
     "code-review-markers",
@@ -91,6 +92,7 @@ SANDBOX_WRITABLE_DIRECTORIES = (
     "skill-review-markers",
     "plan-review-markers",
     "ready-for-review-markers",
+    "ready-for-review-run-markers",
     "cumulative-review-markers",
     "cumulative-review-subject-markers",
     "cumulative-review-diff-markers",

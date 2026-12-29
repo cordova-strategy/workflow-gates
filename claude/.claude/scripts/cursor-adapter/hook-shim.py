@@ -5,9 +5,9 @@ Usage: hook-shim.py --contract-version V --claude-event CLAUDE_EVENT [--mode hoo
   [--matcher REGEX] [--script PATH] [--label NAME] [--deadline SECONDS] [--fail-closed|--fail-open]
 
 Cursor's payload arrives on stdin and Cursor's output leaves on stdout as one JSON document.
-The launch guard that `cursor-adapter.py generate` writes runs this file with the recorded python3 under
-`-I -S` and turns a missing document into the entry's deny or `{}`. A test can load the module in-process. The install record at
-$HOME/.cursor/cursor-adapter/install.json fixes the routed config dir, the tool paths and the tool map.
+The launch guard that `cursor-adapter.py generate` writes runs this file with the recorded python3 under `-I -S` and turns a
+missing document into the entry's deny or `{}`, where the shell runs the guard. A test can load the module in-process. The install
+record at $HOME/.cursor/cursor-adapter/install.json fixes the routed config dir, the tool paths and the tool map.
 """
 
 import contextlib
@@ -204,8 +204,8 @@ ENTRY_MAX_BYTES = 2 * ENTRY_FIELD_MAX_CHARS * 12 + 128
 _CONTROL_CHARACTER_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # Unicode categories Cf (format, such as bidi overrides and zero-width marks), Zl (line separator) and Zp (paragraph separator).
 ENTRY_REFUSED_CATEGORIES = frozenset({"Cf", "Zl", "Zp"})
-# The hooks whose verdict keys on `agent_type` or `agent_id`, run once per distinct type in a marked call's active set. A
-# test ties this set to the hooks under claude/.claude/hooks/ that read those fields.
+# The delivered hooks whose verdict turns on the caller's agent type, run once per distinct type in a marked call's active
+# set. A test ties this set to the hooks under claude/.claude/hooks/ that read `agent_type` or `agent_id`.
 AGENT_KEYED_HOOK_SCRIPTS = (
     "deny-reviewer-tree-mutation.sh",
     "deny-plan-writer-off-plan-writes.sh",

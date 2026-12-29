@@ -33,6 +33,9 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 - A change whose purpose is a rare-state or I/O-error path keeps that path's test only when the orchestrator counts the path's own trigger as typical use, since no checklist item asks for a test of new behavior in general.
 - Reviewers keep raising per-arm findings, and each costs a DEFER row.
 - Unless the orchestrator reads a gate, hook or marker check as a control item 13 covers, a deny arm only a forged, stale or hand-written entry reaches is DEFER. Deleting that arm can then leave every test passing. The enforcement-invariant bar fires on a diff that opens a path once a review round notices it.
+- Checklist item 10 in `code-review/SKILL.md` carries a typical-use condition, so naming the item does not make an additive finding ADDRESS unless the orchestrator counts as typical use the case or setup that breaks the limitation the finding would document, such as a memory-limited container the code ignores by design.
+  - Such a limitation reaches a PR body's deferred-findings table, or the findings `/review-pr` posts, only when a reviewer raised it, since item 10 does not ask the orchestrator to raise it.
+  - The orchestrator's own pass can miss a deployment or environment assumption that typical use does break, since nothing in item 10 points the orchestrator at one, such as single tenancy.
 
 ## Alternatives set aside
 

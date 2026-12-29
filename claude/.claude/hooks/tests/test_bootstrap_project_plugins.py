@@ -1114,6 +1114,7 @@ class TestTrustLayerTwo:
         widening_locale = installed_locale_where(
             'case "$1" in *[!A-Za-z0-9._-]*) exit 1 ;; esac', fullwidth_digit_entrypoint,
             absent_message="no installed locale widens the entrypoint `case` glob range",
+            absent_on_macos=True,
         )
 
         sandbox.run(entrypoint=fullwidth_digit_entrypoint, extra_env={"LC_ALL": widening_locale})

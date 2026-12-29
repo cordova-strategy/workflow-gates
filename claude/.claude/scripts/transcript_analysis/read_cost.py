@@ -29,14 +29,13 @@ from transcript_analysis import (
     render,
     scope,
     session_pricing,
+    session_scan,
     subagent_mix,
 )
 
 # ~4 chars/token, the estimate read-scope uses. A deliberate second pin rather than a shared constant, so
 # recalibrating one report's figures does not silently move the other's.
 _READ_COST_CHARS_PER_TOKEN = 4
-
-_EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
 _LINE_THRESHOLDS = (350, 800)
 
@@ -49,7 +48,7 @@ _SIZE_BUCKETS: tuple[tuple[int, str], ...] = (
 _SIZE_OVERFLOW_LABEL = "5000+"
 
 # Scan-gap level tags for the subagent directories, files, and sidecars this module reads itself. The
-# project-directory and main-file tags come from scope.
+# project-directory and main-file tags come from session_scan.
 _GAP_SUBAGENT_DIR = "subagent-dir"
 _GAP_SUBAGENT_FILE = "subagent-file"
 _GAP_SUBAGENT_META = "subagent-meta"
@@ -346,7 +345,7 @@ def _scan_window(
     repeated_reads = 0
 
     for rec in records:
-        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(rec):
             boundary_turns.append(turn_index)
             continue
         # Attachment records are not conversation records, so the filter below would drop them.
@@ -392,7 +391,7 @@ def _scan_window(
                             "allow_large": read_call.tool_input.get("allow_large") is True,
                             "call_order": call_order_by_tool_id.setdefault(tool_id, len(call_order_by_tool_id)),
                         }
-                elif block.get("name") in _EDIT_TOOLS and (edited_path := _tool_use_path(block)):
+                elif block.get("name") in corpus.CODE_WRITE_TOOLS and (edited_path := _tool_use_path(block)):
                     edited_at_turn[edited_path] = turn_index
             elif block.get("type") == "tool_result":
                 result_tool_id = block.get("tool_use_id")
@@ -565,7 +564,7 @@ def _agent_type_for(agent_file: Path, scan_gaps: Counter | None = None) -> str:
 
 def _read_subagent_windows(main_jsonl: Path, scan_gaps: Counter) -> Iterator[tuple[str, list[dict]]]:
     subagent_dir = main_jsonl.parent / main_jsonl.stem / corpus.SUBAGENT_SUBDIR
-    for agent_file in scope._list_dir_recording_gaps(subagent_dir, scan_gaps, _GAP_SUBAGENT_DIR):
+    for agent_file in session_scan._list_dir_recording_gaps(subagent_dir, scan_gaps, _GAP_SUBAGENT_DIR):
         if agent_file.suffix != ".jsonl":
             continue
         # Each transcript is parsed before its agent type is read, so a caller that discards a type still pays the parse.
@@ -761,9 +760,9 @@ def _print_read_cost_report(
 def _skipped_input_line(gaps: Counter, invalid_usage_turns: int) -> str:
     return (
         "skipped input:"
-        f" unreadable_roots={gaps[scope._SCAN_GAP_ROOT]:,}"
-        f" unreadable_project_dirs={gaps[scope._SCAN_GAP_PROJECT_DIR]:,}"
-        f" unreadable_main_files={gaps[scope._SCAN_GAP_SESSION_FILE]:,}"
+        f" unreadable_roots={gaps[session_scan._SCAN_GAP_ROOT]:,}"
+        f" unreadable_project_dirs={gaps[session_scan._SCAN_GAP_PROJECT_DIR]:,}"
+        f" unreadable_main_files={gaps[session_scan._SCAN_GAP_SESSION_FILE]:,}"
         f" unreadable_subagent_dirs={gaps[_GAP_SUBAGENT_DIR]:,}"
         f" unreadable_subagent_files={gaps[_GAP_SUBAGENT_FILE]:,}"
         f" unreadable_subagent_meta={gaps[_GAP_SUBAGENT_META]:,}"

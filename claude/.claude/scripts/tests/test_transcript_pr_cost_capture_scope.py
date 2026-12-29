@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cli, pr_cost, pr_cost_ledger, review_rounds, scope
 
-from ._gh_lookup_helpers import _branches_asked, _lookup_failure_line_start
+from ._gh_lookup_helpers import _NOT_FOUND_KIND, _branches_asked, _lookup_failure_line_start
 from ._pr_cost_helpers import (
     _EMPTY_SCOPE_RESCOPE_HINT,
     _GLOB_RESCOPE_HINT,
@@ -33,7 +33,7 @@ from ._pr_cost_helpers import (
     _spy_on_scans,
     _stub_repo_slugs,
 )
-from ._pr_cost_record_helpers import _gh_pr_view_calls, _stub_merged_prs, _viewed_pr_numbers
+from ._pr_cost_record_helpers import _fork_pr, _stub_merged_prs
 from ._pr_cost_round_rule_helpers import _REASON_LESS_COMPLETE, _seed_an_older_rule_row
 from .conftest import _priced, _skill_block, _two_declared_roots, _write_jsonl
 
@@ -86,10 +86,6 @@ def _fork_refusal_line(pr_number: int) -> str:
         f"pr-cost: PR #{pr_number} is cross-repository, which the ledger never records -- refusing;"
         " see docs/pr-cost.md"
     )
-
-
-def _fork_pr(number: int, branch: str, **overrides) -> dict:
-    return {**_merged_pr(number, branch), "isCrossRepository": True, **overrides}
 
 
 def _arrange_roots(tmp_path, monkeypatch, *, all_accounts: bool = False, stub_repo_scope: bool = True) -> list[Path]:
@@ -289,6 +285,16 @@ class TestPrCostSubparserScopeDefault:
         rendered_help = " ".join(capsys.readouterr().out.split())
         for rule_fragment in ("--projects", "--projects '*'", "scoped to this repo"):
             assert rule_fragment in rendered_help
+
+    @pytest.mark.parametrize("removed_flag", ["--plan-file-glob", "--risk-surface-glob"])
+    def test_a_removed_flag_exits_2(self, removed_flag, capsys):
+        parser = cli.build_parser()
+
+        with pytest.raises(SystemExit) as exc_info:
+            parser.parse_args(["pr-cost", removed_flag, "docs/**"])
+
+        assert exc_info.value.code == 2
+        assert f"unrecognized arguments: {removed_flag}" in capsys.readouterr().err
 
 
 class TestCaptureScopeOfARecordRun:
@@ -532,18 +538,13 @@ class TestJoinGuardInTheBranchWalk:
         assert err_lines.count(_FORK_BRANCH_SKIP_LINE) == 1
         assert not _ledger_path_of(root).exists()
 
-    def test_a_same_repository_pr_sharing_its_head_with_a_later_fork_pr_records_at_low_and_enriches_no_fork_pr(
-        self, tmp_path, monkeypatch, capsys,
+    def test_a_same_repository_pr_sharing_its_head_with_a_later_fork_pr_records_at_low(
+        self, tmp_path, monkeypatch,
     ):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
         _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "shared-session", [_branch_turn("shared")])
-        fork_commit_sha = "a" * 40
-        call_log: list[list[str]] = []
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
             merged_prs=[_merged_pr(1, "shared"), _fork_pr(2, "shared", mergedAt="2026-01-05T00:00:00Z")],
-            enrichment_by_pr={2: {"commits": [{"oid": fork_commit_sha}]}},
-            local_git_shas={fork_commit_sha},
-            call_log=call_log,
         ))
 
         pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
@@ -552,10 +553,8 @@ class TestJoinGuardInTheBranchWalk:
         assert (row["pr_number"], row["join_confidence"]) == (
             1, pr_cost_ledger._PR_COST_JOIN_CONFIDENCE_LOW,
         )
-        assert "ambiguous branch-to-PR match" not in capsys.readouterr().err
-        assert "2" not in _viewed_pr_numbers(call_log)
 
-    def test_a_captured_pr_sharing_its_head_with_an_earlier_listed_fork_pr_is_skipped_without_a_gh_pr_view_call(
+    def test_a_captured_pr_sharing_its_head_with_an_earlier_listed_fork_pr_is_skipped(
         self, tmp_path, monkeypatch, capsys,
     ):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
@@ -564,11 +563,10 @@ class TestJoinGuardInTheBranchWalk:
         pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
         rows_before = _ledger_rows(_ledger_path_of(root))
         capsys.readouterr()
-        call_log = _stub_merged_prs(monkeypatch, _fork_pr(2, "shared"), _merged_pr(1, "shared"))
+        _stub_merged_prs(monkeypatch, _fork_pr(2, "shared"), _merged_pr(1, "shared"))
 
         pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
 
-        assert _gh_pr_view_calls(call_log) == []
         assert _already_captured_line(1) in capsys.readouterr().err.splitlines()
         assert _ledger_rows(_ledger_path_of(root)) == rows_before
 
@@ -628,7 +626,7 @@ class TestMergedPrPayloadCheck:
 
     @pytest.mark.parametrize("size_field", ["additions", "deletions", "changedFiles"])
     @pytest.mark.parametrize("is_absent", [True, False], ids=["missing", "null"])
-    def test_a_pr_without_one_of_its_sizes_stops_the_run_before_any_gh_pr_view_call(
+    def test_a_pr_without_one_of_its_sizes_stops_the_run_and_writes_no_row(
         self, tmp_path, monkeypatch, capsys, size_field, is_absent,
     ):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
@@ -636,14 +634,13 @@ class TestMergedPrPayloadCheck:
         pr = {**_merged_pr(1, "feature-a"), size_field: None}
         if is_absent:
             del pr[size_field]
-        call_log = _stub_merged_prs(monkeypatch, pr)
+        _stub_merged_prs(monkeypatch, pr)
 
         with pytest.raises(SystemExit) as exc_info:
             pr_cost._pr_cost_report(_pr_cost_args(record=True, projects=None), _NOW, [root])
 
         assert exc_info.value.code == 1
         assert capsys.readouterr().err.splitlines()[-1] == _PAYLOAD_REFUSAL_LINE
-        assert _gh_pr_view_calls(call_log) == []
         assert not _ledger_path_of(root).exists()
 
 
@@ -722,24 +719,21 @@ class TestBranchNamesAndPrTargetsOfALookup:
 
         assert exc_info.value.code == 1
         err_lines = capsys.readouterr().err.splitlines()
-        line_start = _lookup_failure_line_start("pr-cost", "(not_found)", pr_number=999)
+        line_start = _lookup_failure_line_start("pr-cost", _NOT_FOUND_KIND, pr_number=999)
         assert any(line.startswith(line_start) for line in err_lines)
         assert _branches_asked(call_log) == []
         assert not _ledger_path_of(root).exists()
 
-    def test_a_read_run_lists_two_uncaptured_merged_prs_without_a_gh_pr_view_call(
-        self, tmp_path, monkeypatch, capsys,
-    ):
+    def test_a_read_run_lists_two_uncaptured_merged_prs(self, tmp_path, monkeypatch, capsys):
         (root,) = _arrange_roots(tmp_path, monkeypatch)
         _write_session(root, _LIVE_UNDER_PREFIX_SLUG, "session", [
             _branch_turn("feature-a"), _branch_turn("feature-b"),
         ])
-        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
+        _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
 
         pr_cost._pr_cost_report(_pr_cost_args(projects=None), _NOW, [root])
 
         assert _listed_pr_numbers(capsys.readouterr().out) == [1, 2]
-        assert _gh_pr_view_calls(call_log) == []
 
     def test_a_read_run_with_a_pr_target_lists_the_same_uncaptured_prs_as_one_without(
         self, tmp_path, monkeypatch, capsys,
@@ -757,19 +751,18 @@ class TestBranchNamesAndPrTargetsOfALookup:
         assert listed_without_target == [1, 2]
         assert _listed_pr_numbers(capsys.readouterr().out) == listed_without_target
 
-    def test_an_all_accounts_pr_target_makes_no_gh_pr_view_call_for_an_account_with_no_session_on_its_branch(
+    def test_an_all_accounts_pr_target_writes_no_row_for_an_account_with_no_session_on_its_branch(
         self, tmp_path, monkeypatch,
     ):
         off_branch_root, on_branch_root = _arrange_roots(tmp_path, monkeypatch, all_accounts=True)
         _write_session(off_branch_root, _LIVE_UNDER_PREFIX_SLUG, "other", [_branch_turn("another-branch")])
         _write_session(on_branch_root, _LIVE_UNDER_PREFIX_SLUG, "target", [_branch_turn("feature-a")])
-        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
+        _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"))
 
         pr_cost._pr_cost_report(
             _pr_cost_args(record=True, pr=1, projects=None, all_accounts=True), _NOW, [off_branch_root, on_branch_root],
         )
 
-        assert _viewed_pr_numbers(call_log) == ["1"]
         assert not _ledger_path_of(off_branch_root).exists()
         assert [row["pr_number"] for row in _ledger_rows(_ledger_path_of(on_branch_root))] == [1]
 

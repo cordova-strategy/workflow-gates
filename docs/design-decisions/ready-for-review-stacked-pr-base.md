@@ -28,7 +28,7 @@ The stops, notices, name-shape rules and caps live in the headers of `claude/.cl
 
 Reasoning behind individual stops:
 
-- **A stack base that cannot be fetched.** A timeout and a branch deleted on origin fail the same way, so the stop line says to retry before changing the key.
+- **A stack base that cannot be fetched.** Only a non-zero git exit that is not consistent with a cap kill gets the key-fix line. A network error and a branch deleted on origin can still look alike there, so that line says to retry before changing the key.
 - **A PR-derived base that cannot be fetched.** The stop does not use the key-fix formatter, because no key was set.
 - **An OPEN PR targeting another base.** `pr-diff-against-base.sh` stops at step 3, after any step-1 sync. It ignores a merged or closed PR's base, because `gh pr view` with no argument can return one.
 - **`/respond-pr`'s precheck.** It runs the same recipe and handles a failed run as `respond-pr/SKILL.md` step 3 states.

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, _hook_class, symlink_hooks_lib_chain
+from helpers import HOOKS_DIR, SCRIPTS_DIR, SKILL_PART_CREDIT_DIR_NAME, _hook_class, symlink_hooks_lib_chain
 
 from . import _cursor_gate_matrix_helpers as gate_matrix_helpers
 from ._cursor_active_set import AGENT_TOOLS_RECORD_KEY, AGENT_TOOLS_TABLE, PERMISSIVE_TYPE, plant_entry, set_dir
@@ -100,6 +100,7 @@ DELIVERED_GATE_ARMS = frozenset(
         "PreToolUse|Bash|deny-network-installs.sh",
         "PreToolUse|Bash|deny-default-branch-push.sh",
         "PreToolUse|Bash|require-worktree-for-git-writes.sh",
+        "PreToolUse|Bash|require-skill-part-read.sh",
         "PreToolUse|Edit|Write|MultiEdit|require-worktree-for-file-writes.sh",
         "PreToolUse|Edit|Write|MultiEdit|require-plan-review.sh",
         "PreToolUse|Edit|Write|MultiEdit|require-memory-skill.sh",
@@ -131,6 +132,7 @@ DELIVERED_INFORMATIONAL_ARMS = frozenset(
         "PreToolUse|Edit|Write|MultiEdit|ask-new-dependency-disclosure.sh",
         "PostToolUse|Read|log-routing-read.sh",
         "PostToolUse|Read|consume-durable-continuity-file-on-read.sh",
+        "PostToolUse|Read|track-skill-part-reads.sh",
         "PostToolUse|Bash|Read|WebFetch|Grep|Task|redact-credential-values.sh",
         "PostToolUse|Bash|announce-approved-plan-path.sh",
         "PostToolUse|Agent|Task|log-reviewer-round.sh",
@@ -252,6 +254,10 @@ INFORMATIONAL_WRITE_TRIGGERS: dict[str, WriteTrigger] = {
             r"tmp:tmp/resume-context-index-[0-9]+(/consumed\.[0-9-]+\.tsv)?",
         ),
         setup=_install_continuity_file,
+    ),
+    "track-skill-part-reads.sh": WriteTrigger(
+        _read_payload_for(lambda world: str(world.repo / "skills" / "code-review" / "parts" / "PROBE.md")),
+        (rf"config:config/{re.escape(SKILL_PART_CREDIT_DIR_NAME)}(/[^/]+){{0,4}}",),
     ),
 }
 

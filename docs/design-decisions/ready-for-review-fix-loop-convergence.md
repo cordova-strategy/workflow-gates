@@ -2,6 +2,8 @@
 
 *2026-09-17.*
 
+**Superseded in part by [ready-for-review-state-machine.md](ready-for-review-state-machine.md) (2026-12-24):** the clause "so a skill-procedural-fidelity finding's own fix does not trigger a second step-4 pass" holds only when `findings` was reported to `ready-for-review-run.py` before the fix commit.
+
 **Superseded in part by [settled-site-findings-take-the-contradiction-consult.md](settled-site-findings-take-the-contradiction-consult.md) (2026-11-29):** a finding at a settled or twice-rewritten site now takes the contradiction consult before the human. The last sentence of the first paragraph of "The contradiction route", the first contradiction-route bullet under "How often the new stops interrupt a run", and that section's sentences from "The site stop has no non-convergence precondition" through "still stops at that site" no longer hold.
 
 **Superseded in part (2026-11-11):** an ADDRESS ledger row now also requires `--source`, and the two-rewrites site stop counts earlier fixes from those rows, not from session context. "The contradiction route" and the site-stop paragraph under "How often the new stops interrupt a run" therefore no longer rest on session context, and `--source` no longer "stays optional for every other disposition".

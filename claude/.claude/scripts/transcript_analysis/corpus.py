@@ -26,6 +26,10 @@ _GIT_BRANCH_FIELD_RE = re.compile(rb'"gitBranch"[ \t\r]*:[ \t\r]*"([^"\\\x00-\x1
 CONVERSATION_RECORD_TYPES = frozenset({"assistant", "user", "human"})
 
 
+def is_compact_boundary(record: dict) -> bool:
+    return record.get("type") == "system" and record.get("subtype") == "compact_boundary"
+
+
 def _index_subagent_dispatches(jsonl: Path) -> tuple[dict[str, tuple[Path, str | None]], int]:
     """Map each subagent dispatch's toolUseId to (its paired .jsonl path,
     requested model), for one session.
@@ -319,10 +323,7 @@ def _parse_ts(ts_str: str | None) -> float | None:
         return None
 
 
-# Tool names that write code to disk, classifying a tool_use block's record
-# shape -- used by both reviewer-yield's parent-edit index and audit-routing's
-# per-turn classifier.
-_CODE_WRITE_TOOLS: frozenset[str] = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+CODE_WRITE_TOOLS: frozenset[str] = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 
 # Shell operators that chain multiple invocations into one Bash command --
 # splitting on these keeps one invocation from hiding in a later segment of

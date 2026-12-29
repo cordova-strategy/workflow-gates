@@ -11,13 +11,13 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from collections import Counter
 from pathlib import Path
 
 import measure_subagent_model_resolution as msmr
 import pytest
 import run_review_bench
+from cpu_time_bounds import run_within
 from review_bench import adjudicate, analysis, arms, defects, fixture_repo, runner
 from review_bench.defects import ConfirmedDefect
 from review_bench_test_helpers import expected_usage_fields, usage_fields
@@ -994,15 +994,12 @@ class TestAnswerFormatMatchingIsLinearTime:
     _MAX_SECONDS = 1.0
     _LONG_LINE_LENGTH = 20_000
     _LONG_WHITESPACE_LINE_LENGTH = 40_000
-    _BLANK_LINE_COUNT_FOR_HEADER = 2_000
+    _BLANK_LINE_COUNT_FOR_HEADER = 10_000
     _BLANK_LINE_COUNT = 20_000
     _QUOTE_FREE_TAIL_LINE_COUNT = 100_000
 
     def _timed(self, work):
-        started = time.perf_counter()
-        result = work()
-        assert time.perf_counter() - started < self._MAX_SECONDS
-        return result
+        return run_within(work, self._MAX_SECONDS)
 
     @pytest.mark.parametrize("separator_char", ["-", ":", "–", "—"])
     def test_a_long_run_of_separator_characters_is_neutralized_quickly(self, separator_char: str) -> None:

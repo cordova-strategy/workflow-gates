@@ -9,15 +9,15 @@ shapes: the `Skill` tool_use, the `/slash` tag, and an `Agent`/`Task` spawn of
 an agent type in _ROUND_OPEN_AGENT_SKILLS. It attributes each round's dollars
 recursively, via corpus._index_subagent_dispatches' toolUseId join.
 
-Imports corpus, cwd_scope, denials, pricing, redaction, render, scope, and session_pricing by
-module (attribute access, not by name) — see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) — see scope.py's own top-of-file comment for why.
 
 This module never imports cost.py. A round's own branch is the opening
-record's scope._main_thread_branch, carried forward when absent, then passed
-through scope._attribute_carried_branch so a session's leading default-branch
+record's branch_attribution._main_thread_branch, carried forward when absent, then passed
+through branch_attribution._attribute_carried_branch so a session's leading default-branch
 records count toward the first branch it enters. A main-thread
 round-opening record is never a worktree-agent-* sidechain record, so
-the sidechain timeline step in scope._attributed_branch is never needed for
+the sidechain timeline step in branch_attribution._attributed_branch is never needed for
 a round's own branch key (see docs/transcript-analysis-architecture.md).
 """
 from __future__ import annotations
@@ -38,6 +38,7 @@ from typing import NamedTuple
 from _config_dir import declared_roots_file_is_overridden
 from transcript_analysis import (
     archived_sessions,
+    branch_attribution,
     corpus,
     cwd_scope,
     denials,
@@ -46,6 +47,7 @@ from transcript_analysis import (
     render,
     scope,
     session_pricing,
+    session_scan,
 )
 
 # The three review-loop skills a round opens on.
@@ -282,12 +284,12 @@ def _session_record_branches(
     """Per-record branch attribution for one session, computed once before
     pricing.
 
-    Pass 1 carries forward the last scope._main_thread_branch of a
-    non-sidechain record at every index, mirroring scope._session_branch_index's
+    Pass 1 carries forward the last branch_attribution._main_thread_branch of a
+    non-sidechain record at every index, mirroring branch_attribution._session_branch_index's
     main-thread-only timeline. A sidechain record's own gitBranch can be an
     isolation:"worktree" dispatch's ephemeral worktree-agent-* branch, not this
     session's real one, so it is read but never becomes the carried value.
-    Each index's carried value then goes through scope._attribute_carried_branch,
+    Each index's carried value then goes through branch_attribution._attribute_carried_branch,
     which credits the session's leading default-branch records to the first
     branch the session enters, by that index's own record timestamp.
 
@@ -298,15 +300,15 @@ def _session_record_branches(
     changes mid-window. Windows are disjoint and in index order, so this
     never writes one index twice.
     """
-    branch_context = scope._session_branch_context(records, ancestor_scope, transcript_path)
+    branch_context = branch_attribution._session_branch_context(records, ancestor_scope, transcript_path)
     branches: list[str] = [""] * len(records)
     last_branch = ""
     for idx, rec in enumerate(records):
         if not rec.get("isSidechain"):
-            branch = scope._main_thread_branch(rec, branch_context)
+            branch = branch_attribution._main_thread_branch(rec, branch_context)
             if branch:
                 last_branch = branch
-        branches[idx] = scope._attribute_carried_branch(last_branch, rec, branch_context) or ""
+        branches[idx] = branch_attribution._attribute_carried_branch(last_branch, rec, branch_context) or ""
     for open_idx, window_end, _skill in windows:
         window_branch = branches[open_idx]
         for idx in range(open_idx, window_end):
@@ -536,7 +538,7 @@ def compute_review_round_costs(
     formula this branch total feeds.
 
     A round's branch is keyed (root_idx, branch). branch is the round's own
-    opening record's scope._main_thread_branch, carried forward from the last non-empty
+    opening record's branch_attribution._main_thread_branch, carried forward from the last non-empty
     main-thread value when absent and credited to the first branch the
     session enters when it is a leading default-branch record
     (_session_record_branches), and every record inside that round's
@@ -547,7 +549,7 @@ def compute_review_round_costs(
     mid-window. A record outside every window still carries forward the
     last main-thread branch, unaffected by any window. root_idx is None
     under a single scan root, else the 0-based index into resolved_roots
-    the session's own jsonl resolves under (scope._root_index_for_path).
+    the session's own jsonl resolves under (session_scan._root_index_for_path).
     This keying keeps two different roots' identically-named branches from
     merging into one row, mirroring subagent-mix's own (root_idx, branch)
     keying. resolved_roots is only consulted when it has more than one
@@ -583,7 +585,7 @@ def compute_review_round_costs(
 
     for jsonl, records in session_iter:
         records = pricing.dedup_turns_by_request_id(records)  # dedup before pricing — see pricing.py
-        root_idx = scope._root_index_for_path(jsonl, resolved_roots) if multi_root else None
+        root_idx = session_scan._root_index_for_path(jsonl, resolved_roots) if multi_root else None
         windows = detect_round_windows(records)
         if rounds_only and not windows:
             continue
@@ -752,7 +754,7 @@ _POOLED_REFUSAL_DOC_POINTER = (
 
 # The message's diagnosis and "restore read access" advice hold because a
 # gap is recorded only when an existing directory or regular file fails to
-# read (scope.py's _list_dir_recording_gaps/_failed_transcript_read_is_gap).
+# read (session_scan.py's _list_dir_recording_gaps/_failed_transcript_read_is_gap).
 # A missing path, a stray non-directory, and a non-regular *.jsonl never
 # reach it. A non-permission OSError on an existing path (e.g. EIO) still
 # does. There, the advice and the find hint don't apply, but the refusal
@@ -1174,7 +1176,7 @@ def _render_pooled_block(
     # on rounds-list order or on scan-order root indexes.
     # The order is fixed by the resolved-path root ordinal and the branch name.
     # The ordinal is a sort key only and is never printed.
-    root_ordinals = scope._redaction_ordinals(roots)
+    root_ordinals = session_scan._redaction_ordinals(roots)
     ordinal_by_root_idx = {root_idx: root_ordinals[root.resolve()] for root_idx, root in enumerate(roots)}
     for branch_key in sorted(by_branch, key=lambda k: (ordinal_by_root_idx[k[0]], k[1])):
         branch_rounds = by_branch[branch_key]
@@ -1437,7 +1439,7 @@ def cmd_review_round_cost(args: argparse.Namespace) -> None:
             scope.print_resolved_scope("review-round-cost", scope_label, roots)
 
         resolved_roots = [root.resolve() for root in roots] if multi_root else None
-        # --pooled routes through the diagnostic-filtering wrapper: scope's own
+        # --pooled routes through the diagnostic-filtering wrapper: session_scan's own
         # "scanning root N/M..." print would otherwise disclose the resolved
         # root count on stderr. Every other path calls compute_review_round_costs
         # directly, with stderr unchanged.
@@ -1474,7 +1476,7 @@ def cmd_review_round_cost(args: argparse.Namespace) -> None:
         print("\nNo review rounds found in scope.")
         return
 
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots) if multi_root else {}
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots) if multi_root else {}
     branch_redact_map: dict[tuple[int, str], str] = {}
 
     def _branch_label(branch_key: tuple[int | None, str]) -> str:

@@ -23,7 +23,17 @@ from pathlib import Path
 import pytest
 import yaml
 from helpers import HOOKS_DIR, REPO_ROOT, SKILLS_DIR
-from transcript_analysis import corpus, cost, gh_cli, period_cost, pr_cost_ledger, pricing, scope
+from transcript_analysis import (
+    branch_attribution,
+    corpus,
+    cost,
+    gh_cli,
+    period_cost,
+    pr_cost_ledger,
+    pricing,
+    scope,
+    session_scan,
+)
 
 from ._period_cost_helpers import (
     _DEADLINE,
@@ -279,7 +289,7 @@ def _totals(*sessions: list[dict], since: str = "2026-09-01", until: str = "2026
 
 
 def _context(records: list[dict]):
-    return scope._session_branch_context(records)
+    return branch_attribution._session_branch_context(records)
 
 
 def _fractional_cent_turn(turn_index: int) -> dict:
@@ -1177,7 +1187,6 @@ class TestValidatedPrList:
             json_fields="number",
             label="pr list (all)",
             command_name="period-cost",
-            max_attempts=1,
         )
         assert (payload, status) == (None, "")
 
@@ -1200,7 +1209,6 @@ class TestValidatedPrList:
             json_fields="number",
             label="pr list (all)",
             command_name="period-cost",
-            max_attempts=1,
         )
 
         result = period_cost._validated_pr_list(payload, status)
@@ -3828,14 +3836,14 @@ class TestAnchorOracle:
 
 class TestStaleBranchAfterAWorktreeEntry:
     """The documented limit: a lagging recorded branch is carried by the shared attribution unchanged, so each key's branch
-    equals scope._attributed_branch for every record outside a review window."""
+    equals branch_attribution._attributed_branch for every record outside a review window."""
 
     @staticmethod
     def _assert_keys_follow_the_shared_attribution(records, totals):
         deduped = pricing.dedup_turns_by_request_id(records)
-        ctx = scope._session_branch_context(deduped)
+        ctx = branch_attribution._session_branch_context(deduped)
         branch_by_id = {
-            rec["message"]["usage"]["output_tokens"]: scope._attributed_branch(rec, ctx)
+            rec["message"]["usage"]["output_tokens"]: branch_attribution._attributed_branch(rec, ctx)
             for rec in deduped
             if rec.get("type") == "assistant"
         }
@@ -4104,7 +4112,7 @@ class TestTopologyReport:
         window = _window()
         totals = period_cost._period_stream_totals(
             period_cost._contained_sessions(
-                scope._iter_glob_scoped_sessions([period_cost._projects_root()], "*", True),
+                session_scan._iter_glob_scoped_sessions([period_cost._projects_root()], "*", True),
                 period_cost._projects_root(),
                 period_cost._ScanTally(),
             ),
@@ -4509,9 +4517,9 @@ class TestResolutionFailures:
         real_session = _write_session(projects_dir, "real-session", [_hand_priced(1, 1, day=_FIRST_DAY, cwd=str(repos / "gone"))])
         (projects_dir / "links-inside").mkdir()
         (projects_dir / "links-inside" / "alias.jsonl").symlink_to(real_session)
-        real_read = scope._read_session_file_partitioned
+        real_read = session_scan._read_session_file_partitioned
         monkeypatch.setattr(
-            scope,
+            session_scan,
             "_read_session_file_partitioned",
             lambda jsonl, include_subagents: [] if jsonl == unreadable else real_read(jsonl, include_subagents),
         )
@@ -4568,7 +4576,7 @@ class TestResolutionFailures:
 
     def test_a_read_failure_through_the_scan_sets_the_floor_and_note_six(self, projects_dir, monkeypatch):
         _write_session(projects_dir, "unreadable-only", [_hand_priced(1, 1, day=_FIRST_DAY)])
-        monkeypatch.setattr(scope, "_read_session_file_partitioned", lambda jsonl, include_subagents: [])
+        monkeypatch.setattr(session_scan, "_read_session_file_partitioned", lambda jsonl, include_subagents: [])
         _install_fake(monkeypatch, origins_by_dir={}, pr_lists_by_repo={})
 
         report, notices = _run_report()
@@ -5478,7 +5486,7 @@ class TestCommandAborts:
         def forbid_scan(*args, **kwargs):
             raise AssertionError("no transcript is read when git is missing")
 
-        monkeypatch.setattr(scope, "_iter_glob_scoped_sessions", forbid_scan)
+        monkeypatch.setattr(session_scan, "_iter_glob_scoped_sessions", forbid_scan)
 
         code, captured = self._abort(Namespace(since="2026-09-01", until="2026-09-30", sample=False), capsys)
 
@@ -5733,13 +5741,13 @@ class TestCommandWiring:
         self, small_account, monkeypatch, capsys, clock
     ):
         call_log = small_account.install(monkeypatch)
-        real_read = scope._read_session_file_partitioned
+        real_read = session_scan._read_session_file_partitioned
 
         def read_session_after_the_clock_passes_the_deadline(jsonl, include_subagents):
             clock.now = period_cost._RUN_DEADLINE_S + 1
             return real_read(jsonl, include_subagents)
 
-        monkeypatch.setattr(scope, "_read_session_file_partitioned", read_session_after_the_clock_passes_the_deadline)
+        monkeypatch.setattr(session_scan, "_read_session_file_partitioned", read_session_after_the_clock_passes_the_deadline)
 
         report, notices = self._run_command(capsys)
 

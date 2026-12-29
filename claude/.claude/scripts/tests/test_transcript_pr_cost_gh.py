@@ -1,9 +1,8 @@
 """Tests for transcript_analysis/pr_cost.py's gh-integration paths (cmd_pr_cost's gh-repo-identity
 pinning end to end, cross-repo ledger isolation, and redaction of every gh-integration print
-site). Local-mechanics coverage (attribution, ledger I/O, join logic, mechanical proxies) lives
+site). Local-mechanics coverage (attribution, ledger I/O, join logic) lives
 in test_transcript_pr_cost.py; gh_cli.py's own unit coverage lives in test_transcript_gh_cli.py."""
 import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -13,18 +12,13 @@ from pathlib import Path
 import pytest
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
 
-from . import _gh_lookup_helpers as gh_lookup_helpers
 from ._gh_lookup_helpers import (
-    _AUTH_FAILURE_STDERR,
     _AUTH_STATUS_ARGV_PREFIX,
     _DISTINCTIVE_BRANCH,
     _DISTINCTIVE_GH_ERROR,
-    _FAILED_AND_STOPPED,
     _HOST_AND_REPO,
     _LOOKUP_NAMES_PER_REQUEST,
     _ONE_TRY_TIMEOUT_S,
-    _SIGN_IN_AND_HOST_GH_FAILURES,
-    _TRANSIENT_GH_FAILURES,
     _assert_nothing_distinctive_printed,
     _auth_preflight_failed_line,
     _auth_preflight_unanswered_line,
@@ -37,15 +31,12 @@ from ._gh_lookup_helpers import (
     _raise_on_gh_auth_status,
 )
 from ._pr_cost_helpers import (
-    _EMPTY_PR_VIEW_REPLY,
     _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
     _NOW,
     _SEEDED_MACHINE_IDENTITY,
     _all_accounts_summary_line,
     _already_captured_line,
-    _argv_carries_repo_pin,
     _arrange_record_run,
-    _arrange_round_run,
     _enable_pr_cost,
     _fake_pr_cost_subprocess_run,
     _ledger_rows,
@@ -59,12 +50,10 @@ from ._pr_cost_helpers import (
     _write_ledger_row_on_lock_acquire,
 )
 from ._pr_cost_record_helpers import (
-    _gh_pr_view_calls,
     _stub_merged_prs,
     _too_recently_merged_line,
     _write_account_session,
 )
-from ._pr_cost_round_rule_helpers import _seed_an_older_rule_row
 from .conftest import _priced, _two_declared_roots, _write_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
@@ -75,175 +64,6 @@ _spec = importlib.util.spec_from_file_location("transcript_analysis", _SCRIPT)
 _mod = importlib.util.module_from_spec(_spec)
 sys.path.insert(0, str(_SCRIPT.parent))
 _spec.loader.exec_module(_mod)
-_UNUSABLE_VIEW_REPLY_REASON = (
-    "returned no usable reply (not a JSON object with a list for each of commits, reviews and files)"
-    " -- the run stopped; see docs/pr-cost.md"
-)
-# An import would trip F811 on every test parameter that names it.
-recorded_sleeps = gh_lookup_helpers.recorded_sleeps
-_UNUSABLE_VIEW_REPLIES = [
-    pytest.param("", id="empty-output"),
-    pytest.param("not json", id="not-json"),
-    pytest.param("null", id="null"),
-    pytest.param("[]", id="list"),
-    *[
-        pytest.param(
-            json.dumps({key: value for key, value in _EMPTY_PR_VIEW_REPLY.items() if key != field}),
-            id=f"missing-{field}",
-        )
-        for field in _EMPTY_PR_VIEW_REPLY
-    ],
-    *[
-        pytest.param(json.dumps({**_EMPTY_PR_VIEW_REPLY, field: value}), id=f"{shape}-{field}")
-        for field in _EMPTY_PR_VIEW_REPLY
-        for shape, value in (("null", None), ("object", {}))
-    ],
-]
-
-
-def _gh_pr_view_failing_for(
-    monkeypatch, *, merged_prs: list[dict], failing_prs: set[int], stderr: str | None,
-) -> list[tuple[list[str], dict]]:
-    view_calls: list[tuple[list[str], dict]] = []
-    working_run = _fake_pr_cost_subprocess_run(merged_prs=merged_prs, **_HOST_AND_REPO)
-
-    def fake_run(cmd, *args, **kwargs):
-        if cmd[:3] == ["gh", "pr", "view"]:
-            view_calls.append((cmd, kwargs))
-            if int(cmd[3]) in failing_prs:
-                return _failed_gh_call(cmd, stderr, kwargs)
-        return working_run(cmd, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    return view_calls
-
-
-def _view_stopped_line(pr_number: int) -> str:
-    return f"pr-cost: gh pr view for PR #{pr_number} {_FAILED_AND_STOPPED}; see docs/pr-cost.md"
-
-
-class TestPrCostFailedGhPrViewStopsTheRun:
-    @pytest.mark.parametrize("stderr,kind", [*_TRANSIENT_GH_FAILURES, *_SIGN_IN_AND_HOST_GH_FAILURES])
-    def test_a_failed_call_is_tried_once_for_30_seconds_writes_no_row_and_exits_1(
-        self, fake_projects, tmp_path, monkeypatch, capsys, recorded_sleeps, stderr, kind,
-    ):
-        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=(_DISTINCTIVE_BRANCH,))
-        view_calls = _gh_pr_view_failing_for(
-            monkeypatch, merged_prs=[_merged_pr(1, _DISTINCTIVE_BRANCH)], failing_prs={1}, stderr=stderr,
-        )
-
-        with pytest.raises(SystemExit) as exc_info:
-            _run_record(fake_projects)
-
-        assert exc_info.value.code == 1
-        assert [kwargs["timeout"] for _cmd, kwargs in view_calls] == [_ONE_TRY_TIMEOUT_S]
-        assert recorded_sleeps == []
-        assert not ledger_path.exists()
-        err = capsys.readouterr().err
-        assert any(line.startswith(f"pr-cost: pr view 1 failed {kind}") for line in err.splitlines())
-        assert _view_stopped_line(1) in err.splitlines()
-        _assert_nothing_distinctive_printed(err)
-
-    @pytest.mark.parametrize("stdout", _UNUSABLE_VIEW_REPLIES)
-    def test_an_unusable_reply_at_exit_0_writes_no_row_and_exits_1(
-        self, fake_projects, tmp_path, monkeypatch, capsys, stdout,
-    ):
-        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=(_DISTINCTIVE_BRANCH,))
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-            merged_prs=[_merged_pr(1, _DISTINCTIVE_BRANCH)], gh_pr_view_stdout=stdout, **_HOST_AND_REPO,
-        ))
-
-        with pytest.raises(SystemExit) as exc_info:
-            _run_record(fake_projects)
-
-        assert exc_info.value.code == 1
-        assert not ledger_path.exists()
-        err = capsys.readouterr().err
-        assert f"pr-cost: gh pr view for PR #1 {_UNUSABLE_VIEW_REPLY_REASON}" in err.splitlines()
-        _assert_nothing_distinctive_printed(err)
-
-    def test_a_reply_with_three_empty_lists_writes_an_ok_row(self, fake_projects, tmp_path, monkeypatch):
-        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-            merged_prs=[_merged_pr(1, "feature-a")], gh_pr_view_stdout=json.dumps(_EMPTY_PR_VIEW_REPLY),
-        ))
-
-        _run_record(fake_projects)
-
-        (row,) = _ledger_rows(ledger_path)
-        assert row["status"] == "ok"
-        assert (row["commit_count"], row["review_comment_count"]) == (0, 0)
-
-    def test_the_call_asks_for_each_of_the_three_lists_the_reply_check_requires(
-        self, fake_projects, tmp_path, monkeypatch,
-    ):
-        _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("feature-a",))
-        call_log: list[list[str]] = []
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-            merged_prs=[_merged_pr(1, "feature-a")], call_log=call_log,
-        ))
-
-        _run_record(fake_projects)
-
-        (view_call,) = _gh_pr_view_calls(call_log)
-        assert set(view_call[view_call.index("--json") + 1].split(",")) == set(_EMPTY_PR_VIEW_REPLY)
-
-    def test_a_failure_on_the_second_of_three_branches_keeps_the_first_row_and_a_rerun_records_the_rest(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps,
-    ):
-        branches = ("feature-a", "feature-b", "feature-c")
-        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=branches)
-        merged_prs = [_merged_pr(number, branch) for number, branch in enumerate(branches, start=1)]
-        view_calls = _gh_pr_view_failing_for(
-            monkeypatch, merged_prs=merged_prs, failing_prs={2}, stderr="connection reset\n",
-        )
-
-        with pytest.raises(SystemExit) as exc_info:
-            _run_record(fake_projects)
-
-        assert exc_info.value.code == 1
-        assert [cmd[3] for cmd, _kwargs in view_calls] == ["1", "2"]
-        assert [row["pr_number"] for row in _ledger_rows(ledger_path)] == [1]
-
-        _gh_pr_view_failing_for(monkeypatch, merged_prs=merged_prs, failing_prs=set(), stderr=None)
-        _run_record(fake_projects)
-
-        assert [row["pr_number"] for row in _ledger_rows(ledger_path)] == [1, 2, 3]
-
-    @pytest.mark.parametrize("failing_pr,other_pr", [(1, 2), (2, 1)])
-    def test_a_shared_head_name_gets_no_row_when_either_prs_call_fails(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps, failing_pr, other_pr,
-    ):
-        ledger_path = _arrange_record_run(fake_projects, tmp_path, monkeypatch, branches=("shared",))
-        newer_pr = {**_merged_pr(2, "shared"), "mergedAt": "2026-01-05T00:00:00Z"}
-        _gh_pr_view_failing_for(
-            monkeypatch, merged_prs=[_merged_pr(1, "shared"), newer_pr], failing_prs={failing_pr},
-            stderr="connection reset\n",
-        )
-
-        with pytest.raises(SystemExit) as sweep_exit:
-            _run_record(fake_projects)
-        with pytest.raises(SystemExit) as targeted_exit:
-            _run_record(fake_projects, pr=other_pr)
-
-        assert (sweep_exit.value.code, targeted_exit.value.code) == (1, 1)
-        assert not ledger_path.exists()
-
-    def test_a_failed_call_over_an_older_rule_row_exits_1_and_leaves_the_ledger_unchanged(
-        self, fake_projects, tmp_path, monkeypatch, recorded_sleeps,
-    ):
-        ledger_path = _arrange_round_run(fake_projects, tmp_path, monkeypatch)
-        _seed_an_older_rule_row(fake_projects, ledger_path)
-        bytes_before = ledger_path.read_bytes()
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(
-            merged_prs=[_merged_pr(1, "feature-a")], gh_pr_view_failure_stderr=_AUTH_FAILURE_STDERR,
-        ))
-
-        with pytest.raises(SystemExit) as exc_info:
-            _run_record(fake_projects)
-
-        assert exc_info.value.code == 1
-        assert ledger_path.read_bytes() == bytes_before
 
 
 class TestPrCostRecordedPrSizes:
@@ -361,12 +181,7 @@ class TestPrCostFailedLookupStopsTheRun:
 
 
 class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
-    def test_every_post_resolution_gh_call_carries_repo_pin(self, fake_projects, tmp_path, monkeypatch):
-        """Every PR lookup and `gh pr view` call this run makes after
-        _resolve_pinned_gh_repo resolves the identity must name that
-        repository. The fake raises AssertionError on a `gh pr view` missing
-        the pin (enforce_repo_pin). A regression that drops the pin therefore
-        fails loud rather than returning a stale canned response."""
+    def test_every_post_resolution_gh_call_names_the_resolved_repository(self, fake_projects, tmp_path, monkeypatch):
         _enable_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
@@ -385,37 +200,29 @@ class TestPrCostGhCallsPinnedAfterRepoIdentityResolution:
         call_log: list[list[str]] = []
         monkeypatch.setattr(
             subprocess, "run",
-            _fake_pr_cost_subprocess_run(
-                repo="owner/repo", merged_prs=merged_prs, call_log=call_log, enforce_repo_pin="owner/repo",
-            ),
+            _fake_pr_cost_subprocess_run(repo="owner/repo", merged_prs=merged_prs, call_log=call_log),
         )
 
         args = _pr_cost_args(record=True)
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
-        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert _lookup_targets(call_log) == [("github.com", "owner", "repo")]
-        assert len(gh_pr_view_calls) == 2
-        for cmd in gh_pr_view_calls:
-            assert _argv_carries_repo_pin(cmd, "owner/repo")
-        # _argv_carries_repo_pin accepts a bare-or-host-qualified suffix match
-        # (needed for the GHE case below), so this exact-equality check is the
-        # one place confirming the default github.com origin is itself
-        # host-qualified to "github.com/owner/repo", not left bare.
-        for cmd in gh_pr_view_calls:
-            assert cmd[cmd.index("--repo") + 1] == "github.com/owner/repo"
 
-
-class TestPrCostGheHostQualifiesGhRepoCalls:
-    def test_ghe_origin_scopes_auth_preflight_lookup_and_pr_view_to_its_host(
+    def test_a_record_runs_gh_calls_are_the_sign_in_check_the_repository_check_and_the_pr_lookup(
         self, fake_projects, tmp_path, monkeypatch,
     ):
-        """A GHE origin (acme-corp.ghe.com, not github.com) must scope `gh auth
-        status` and the PR lookup to that host AND host-qualify every `gh pr
-        view` --repo value the same way -- gh's bare OWNER/REPO --repo form
-        always resolves against api.github.com regardless of the invoking
-        directory's own git remote, so an unqualified value here would
-        silently query the wrong host under the same owner/repo."""
+        _arrange_record_run(fake_projects, tmp_path, monkeypatch)
+        call_log = _stub_merged_prs(monkeypatch, _merged_pr(1, "feature-a"), _merged_pr(2, "feature-b"))
+
+        _run_record(fake_projects)
+
+        assert [cmd[:3] for cmd in call_log if cmd[0] == "gh"] == [
+            ["gh", "auth", "status"], ["gh", "repo", "view"], ["gh", "api", "graphql"],
+        ]
+
+
+class TestPrCostGheOriginScopesGhCalls:
+    def test_ghe_origin_scopes_auth_preflight_and_lookup_to_its_host(self, fake_projects, tmp_path, monkeypatch):
         _enable_pr_cost(tmp_path)
         ledger_path = tmp_path / "pr-cost-ledger.tsv"
         monkeypatch.setenv("PR_COST_LEDGER_PATH", str(ledger_path))
@@ -438,19 +245,7 @@ class TestPrCostGheHostQualifiesGhRepoCalls:
         pr_cost._pr_cost_report(args, datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent])
 
         assert [*_AUTH_STATUS_ARGV_PREFIX, "--hostname", "acme-corp.ghe.com"] in call_log
-
-        gh_pr_view_calls = _gh_pr_view_calls(call_log)
         assert _lookup_targets(call_log) == [("acme-corp.ghe.com", "owner", "repo")]
-        assert len(gh_pr_view_calls) == 1
-        for cmd in gh_pr_view_calls:
-            assert _argv_carries_repo_pin(cmd, "acme-corp.ghe.com/owner/repo")
-        # _argv_carries_repo_pin's suffix branch alone can't distinguish a
-        # correctly-qualified value from a double-qualified one (e.g. a
-        # regression producing "acme-corp.ghe.com/acme-corp.ghe.com/owner/repo"
-        # would still pass via the suffix match), so pin the exact value too --
-        # mirroring the equivalent check on the default github.com path.
-        for cmd in gh_pr_view_calls:
-            assert cmd[cmd.index("--repo") + 1] == "acme-corp.ghe.com/owner/repo"
 
 
 class TestPrCostCrossRepoLedgerIsolation:

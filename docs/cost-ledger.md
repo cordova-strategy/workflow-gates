@@ -1,6 +1,6 @@
 # Cost-trend ledger
 
-A local, per-account, append-only record of this repo's own
+A local, per-account, append-only record of
 volume-invariant workflow cost and efficiency metrics — one row per week per
 machine, appended by `transcript-analysis.py cost-ledger --record`. Claude
 Code deletes transcripts on a rolling window (`cleanupPeriodDays`, default
@@ -16,6 +16,8 @@ denominator) were left out.
 (prompted by `install.sh`, alongside `pr_cost_recording`; see
 [`docs/config-file.md`](config-file.md) for the file and legacy-fallback
 mechanics).
+
+The projects `--record` reads follow `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
 
 ## Schema
 
@@ -36,15 +38,6 @@ mechanics).
 transcript records alongside the main thread, matching `review-trace`'s own
 widened default scope. A row recorded before that date and one recorded
 after it are not comparable on this column alone.
-
-Every column that reads `--this-repo` scope (`usd`, `context_pct`, `opus_pct`,
-`ge200k_pct`, `denials`, and `reviewer_gap_pp`) widened when `--this-repo` began
-reading the project directories of removed worktrees under
-`<main>/.claude/worktrees/`. A row recorded with `--this-repo` before that
-change and one recorded after it are not comparable. The default `--record`
-scope is machine-wide and did not change. Each machine takes the change at its
-own `git pull`, and the ledger has no scope column that marks which rows
-predate it.
 
 `reviewer_gap_pp` holds the reviewers that a main-thread `review-orchestrator`
 dispatch ran when the checkout that recorded the row counts them, in any week

@@ -27,7 +27,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from _config_dir import config_dir
-from transcript_analysis import corpus, correction_candidates, input_checks, render, reviewer_yield
+from transcript_analysis import (
+    corpus,
+    correction_candidates,
+    input_checks,
+    pricing,
+    render,
+    reviewer_yield,
+)
 
 # The agent type and tool name are the harness's own. The labeler may Read a file whose path ends in the rules parts.
 LABELER_AGENT_TYPE = "Explore"
@@ -44,6 +51,8 @@ PROBLEMS = (
     "unclear", "too_much", "omitted", "no_rationale", "already_decided", "wrong", PROBLEM_OPTIONS_DID_NOT_FIT, "other",
 )
 MAX_QUOTE_CHARS = 300
+# The model family of a return none of whose records carries a readable model.
+UNKNOWN_FAMILY = "unknown"
 
 
 class LabelerListingError(Exception):
@@ -79,6 +88,8 @@ class LabelerReturn:
     transcript_path: Path
     barred_call: StopCall | None
     read_error: StopCall | None
+    # `render._fam` labels of the assistant records' models, or `UNKNOWN_FAMILY` alone.
+    model_families: frozenset[str]
 
     @property
     def order(self) -> tuple[float, str]:
@@ -167,8 +178,19 @@ def _sentence_of_prompt(prompt: str, sentences: Collection[str]) -> str | None:
     return matched[0] if len(matched) == 1 else None
 
 
+def _readable_family(message: object) -> str | None:
+    """The family of an assistant record's model, or None when the record carries no usable model.
+
+    The scan also serves `report` and `sample`, so a model value that `render._fam` cannot take must not raise.
+    """
+    model = message.get("model") if isinstance(message, dict) else None
+    if not isinstance(model, str) or model in ("", pricing._SYNTHETIC_MODEL_ID):
+        return None
+    return render._fam(model)
+
+
 def _scan_labeler_transcript(transcript_path: Path, batch_file_path: str) -> LabelerReturn:
-    """A matched transcript's return, first barred call and first errored Read.
+    """A matched transcript's return, first barred call, first errored Read and model families.
 
     Raises on a read or parse failure, and when no record of the transcript carries a usable timestamp.
     """
@@ -179,6 +201,7 @@ def _scan_labeler_transcript(transcript_path: Path, batch_file_path: str) -> Lab
     barred_call: StopCall | None = None
     read_error: StopCall | None = None
     read_targets: dict[str, str] = {}
+    model_families: set[str] = set()
     for record in records:
         if not isinstance(record, dict):
             continue
@@ -191,6 +214,8 @@ def _scan_labeler_transcript(transcript_path: Path, batch_file_path: str) -> Lab
         if record.get("type") == "user" and read_error is None:
             read_error = _errored_read_result(blocks, read_targets)
         elif record.get("type") == "assistant":
+            if (family := _readable_family(message)) is not None:
+                model_families.add(family)
             text = reviewer_yield._handback_message(content) or render._content_text(content)
             if text.strip():
                 return_text = text
@@ -207,6 +232,7 @@ def _scan_labeler_transcript(transcript_path: Path, batch_file_path: str) -> Lab
         transcript_path=transcript_path,
         barred_call=barred_call,
         read_error=read_error,
+        model_families=frozenset(model_families or {UNKNOWN_FAMILY}),
     )
 
 

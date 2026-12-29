@@ -59,6 +59,7 @@ HOST_NAME_LOOKALIKES = (
     "ssh-agent",
     "/x/agent/bin/node",
     "node",
+    "grok-agents.bak",
 )
 
 # What a stand-in `ps` answers when it shows a `Cursor` host above every caller.

@@ -2027,7 +2027,7 @@ _lib_git_global_flag_takes_value() {
   return 1
 }
 
-# Builtins that `git --list-cmds=builtins` prints on git 2.43, CI's git.
+# Builtins that `git --list-cmds=builtins` prints on git 2.43.
 # Internal helpers and platform-conditional daemons are left off.
 # Git ignores an alias that hides one of these names.
 _LIB_GIT_BUILTIN_SUBCOMMANDS=(
@@ -4277,14 +4277,17 @@ _lib_payload_is_untranslated_cursor() {
 
 # _lib_cursor_host_pid
 # Prints the PID of the caller's host process and returns 0.
-# The host is the nearest ancestor whose executable basename is exactly `Cursor`, the main process every Cursor IDE record
-# descends from. That ancestor is found before any `claude` ancestor.
+# The host is the nearest ancestor whose `comm` basename is exactly `Cursor` or `grok-agents`. That ancestor is found
+# before any `claude` ancestor.
+# `Cursor` is the IDE's main process. `grok-agents` is a background daemon of the IDE, detached from that process, so a
+# chain under the daemon holds no `Cursor`.
 # Failing that, the host is the nearest ancestor named `agent` or `cursor-agent`, the names the Cursor CLI's launcher is
 # invoked by. Such an ancestor counts only when it is seen before the walk stops at a `claude` ancestor or the chain's top.
 # A name is never split on whitespace, because a macOS helper's path holds a `Cursor` component followed by a space.
 # The names `Cursor`, `agent` and `cursor-agent` were observed on macOS, where `ps -o comm=` prints an executable's path.
-# On Linux, `comm` is the executable's basename cut to 15 characters, and the Cursor main process's name there is
-# unrecorded, so a different name returns 2.
+# `grok-agents` was observed there too. It is a process title, so `ps -o comm=` prints it with no path.
+# On Linux, `comm` is the executable's basename cut to 15 characters. The names of the Cursor main process and the daemon
+# there are unrecorded, so a different name returns 2.
 # Returns:
 #   - 2 when the walk reaches the chain's top with no host. The top is a PPID read that succeeds with output that is
 #     empty, `0` or `1`.
@@ -4308,7 +4311,7 @@ _lib_cursor_host_pid() {
     name="${name##*/}"
     name="${name#-}"
     case "$name" in
-      Cursor)
+      Cursor | grok-agents)
         printf '%s' "$pid"
         return 0
         ;;
@@ -4862,6 +4865,9 @@ _lib_worktree_lock_is_mine() {
 #   works in it. A session_id match never re-stamps the lock, so the lock
 #   keeps naming the exited old PID. A third session's call then finds that
 #   PID dead and reclaims the lock.
+# - Cursor: replacing or restarting the `grok-agents` daemon leaves an open or
+#   reopened conversation's lock naming a dead PID, which another conversation
+#   can reclaim.
 # - Two resumes of one conversation started after the old PID exited both pass
 #   the session_id match on every call.
 # - A resumed session that runs `/clear` carries a new session_id and the

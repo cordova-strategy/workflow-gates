@@ -3,7 +3,7 @@ cmd_audit_routing_shape, and cmd_audit_routing_samples -- per-turn Opus
 routing-class classification, the code-read turn-shape distributions, and
 a seeded sample of code-read turns for manual curation.
 
-Imports corpus, pricing, redaction, render, and scope by module (attribute
+Imports its package dependencies by module (attribute
 access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 import random
 import sys
 
-from transcript_analysis import corpus, pricing, redaction, render, scope
+from transcript_analysis import corpus, pricing, redaction, render, scope, session_scan
 
 # Skills that open a judgment span in audit-routing: any turn within an active span
 # (from skill invocation until the next user turn) is classified as `judgment`, not
@@ -55,7 +55,7 @@ def _classify_opus_turn(
         return "orchestration"
     if in_judgment_span or plan_mode_active:
         return "judgment"
-    if tool_names & corpus._CODE_WRITE_TOOLS:
+    if tool_names & corpus.CODE_WRITE_TOOLS:
         return "code-write"
     if tool_use_blocks and tool_names <= _CODE_READ_TOOLS:
         return "code-read"
@@ -91,12 +91,12 @@ def cmd_audit_routing(args: argparse.Namespace) -> None:
 
     redact_map: dict[redaction._RedactMapKey, str] = redaction._build_redact_map(roots) if redact else {}
     session_redact_map: dict[str, str] = {}
-    # Only computed under multi-root redaction: scope._root_index_for_path needs
-    # already-resolved roots, and scope._redaction_ordinals is the same
+    # Only computed under multi-root redaction: session_scan._root_index_for_path needs
+    # already-resolved roots, and session_scan._redaction_ordinals is the same
     # resolved-path-sorted mapping redaction._build_redact_map's keys and cost's own
     # per-row lookup share, so a row's ordinal always agrees with the map's.
     resolved_roots = [r.resolve() for r in roots] if (redact and multi_root) else []
-    redact_ordinals = scope._redaction_ordinals(roots) if (redact and multi_root) else {}
+    redact_ordinals = session_scan._redaction_ordinals(roots) if (redact and multi_root) else {}
 
     # Per-session accumulators: session_key → {class → {out, cr, dollars}}
     session_rows: list[dict] = []
@@ -119,7 +119,7 @@ def cmd_audit_routing(args: argparse.Namespace) -> None:
         if redact:
             redaction._assign_session_redact_label(session_id, session_redact_map)
         if redact and multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_roots)
             redact_key: redaction._RedactMapKey = (redact_ordinals[resolved_roots[root_position]], proj_label)
         else:
             redact_key = proj_label

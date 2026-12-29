@@ -6,7 +6,16 @@ from pathlib import Path
 
 import pytest
 from helpers import ARCHIVE_FREE_HOME, stub_git_worktree_listing, worktree_porcelain
-from transcript_analysis import archived_sessions, corpus, cost_ledger, ledger_common, pr_cost_ledger, redaction, scope
+from transcript_analysis import (
+    archived_sessions,
+    corpus,
+    cost_ledger,
+    ledger_common,
+    pr_cost_ledger,
+    redaction,
+    scope,
+    session_scan,
+)
 
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
@@ -66,7 +75,7 @@ class TestAutouseIsolationPinsTheTranscriptArchive:
     def test_both_are_empty_and_the_archive_home_is_archive_free_in_the_test_body(self):
         assert archived_sessions._KEPT_ARCHIVES == {}
         assert corpus._ARCHIVED_GENERATIONS == {}
-        assert scope._archive_home() == ARCHIVE_FREE_HOME
+        assert session_scan._archive_home() == ARCHIVE_FREE_HOME
 
 
 @pytest.mark.parametrize("form", ["no-home", "inherited-home", "default-form", "home-the-caller-chose"])

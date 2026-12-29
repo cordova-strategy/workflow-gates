@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import _branch_records
-from transcript_analysis import archived_sessions, scope
+from transcript_analysis import archived_sessions, session_scan
 
 # review-narrative-ledger's own directory name, one level under a Claude
 # Code config-dir root -- mirrors review-ledger.sh's own $LEDGER_DIR.
@@ -293,7 +293,7 @@ def read_ledger_file(
     )
 
 
-# Level tag for the gap counter of a copy directory's listing, as scope's own level tags are.
+# Level tag for the gap counter of a copy directory's listing, as session_scan's own level tags are.
 _GAP_COPY_DIR = "copy-dir"
 
 
@@ -323,7 +323,7 @@ class LedgerArchive:
     """
 
     def __init__(self, home: str | os.PathLike[str] | None = None):
-        self._home = scope._archive_home() if home is None else home
+        self._home = session_scan._archive_home() if home is None else home
         self._lookups: dict[Path, _RootLookup] = {}
         # (copies read, copies unread, whether the stem has no live file), per (root, stem name), last read wins.
         self._stem_reads: dict[tuple[Path, str], tuple[int, int, bool]] = {}
@@ -339,7 +339,7 @@ class LedgerArchive:
         if subtree.state is not _branch_records.SubtreeState.PRESENT:
             return _RootLookup(subtree.state, [])
         gaps: Counter[str] = Counter()
-        entries = scope._list_dir_recording_gaps(subtree.directory, gaps, _GAP_COPY_DIR)
+        entries = session_scan._list_dir_recording_gaps(subtree.directory, gaps, _GAP_COPY_DIR)
         if gaps:
             return _RootLookup(_branch_records.SubtreeState.UNREADABLE, [])
         return _RootLookup(subtree.state, [entry for entry in entries if entry.name.endswith(".jsonl")])

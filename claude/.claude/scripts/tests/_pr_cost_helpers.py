@@ -48,6 +48,12 @@ _FROZEN_PR_COST_HEADER_LINES: tuple[str, ...] = (
 )
 # The columns the writer's header adds after the newest frozen header, spelled out as the writer emits them.
 _COLUMNS_AFTER_PRE_CAPTURE_SCOPE_HEADER = "\treview_rounds_absence\tearliest_surviving_activity_at\tcapture_scope"
+# The integer and boolean ledger columns whose cell may be empty, spelled out apart from the code's own tuple.
+_UNCOLLECTED_INT_COLUMNS = (
+    "commit_count", "review_comment_count", "distinct_top_level_dirs", "distinct_file_extensions",
+)
+_UNCOLLECTED_BOOL_COLUMNS = ("tests_changed", "plan_file_added", "risk_surface_flag")
+_UNCOLLECTED_COLUMNS = (*_UNCOLLECTED_INT_COLUMNS, *_UNCOLLECTED_BOOL_COLUMNS)
 
 # Hand-written data rows under each frozen header. Cells are pairwise distinct within a row and from the other row's,
 # except the three bool cells, which can take only two values.
@@ -416,8 +422,6 @@ def _pr_cost_args(
     machine_label: str | None = None,
     force: bool = False,
     asof_window_days: float | None = None,
-    plan_file_glob: str | None = None,
-    risk_surface_globs: list[str] | None = None,
     all_accounts: bool = False,
 ) -> object:
     """projects defaults to "*", the glob arm; pass None for the parser's bare default."""
@@ -430,8 +434,6 @@ def _pr_cost_args(
         "machine_label": machine_label,
         "force": force,
         "asof_window_days": asof_window_days,
-        "plan_file_glob": plan_file_glob,
-        "risk_surface_globs": risk_surface_globs,
         "all_accounts": all_accounts,
     })()
 
@@ -443,24 +445,16 @@ def _pr_cost_export_args(*, out: str | None, extra_config_dirs: list[str] | None
     })()
 
 
-_EMPTY_PR_VIEW_REPLY = {"commits": [], "reviews": [], "files": []}
-
-
 def _fake_pr_cost_subprocess_run(
     *,
     repo: str = "owner/repo",
     host: str = "github.com",
     merged_prs: list[dict] | None = None,
-    enrichment_by_pr: dict[int, dict] | None = None,
-    local_git_shas: set[str] | None = None,
     gh_repo_name_with_owner: str | None = None,
     gh_repo_view_host: str | None = None,
     gh_auth_status_failure: bool = False,
     gh_repo_view_failure_stderr: str | None = None,
-    gh_pr_view_failure_stderr: str | None = None,
-    gh_pr_view_stdout: str | None = None,
     call_log: list[list[str]] | None = None,
-    enforce_repo_pin: str | None = None,
     git_tracked: bool = False,
     withheld_fields: frozenset[str] = frozenset(),
 ):
@@ -469,9 +463,8 @@ def _fake_pr_cost_subprocess_run(
     (host defaults to github.com; pass a GHE hostname to simulate a
     GHE-pinned repo), the git-tracked-ledger check (answers "not a git
     repository" unless git_tracked=True, so --record never trips the
-    git-tracked refusal against a tmp_path ledger by default), gh
-    auth/repo-view/pr-lookup/pr-view, and cat-file --batch-check (answers from
-    local_git_shas). Raises AssertionError on any other command shape, so an
+    git-tracked refusal against a tmp_path ledger by default), and gh
+    auth/repo-view/pr-lookup. Raises AssertionError on any other command shape, so an
     untested call path fails loud instead of silently returning "".
 
     gh-integration extension points (all default to the local-mechanics
@@ -482,18 +475,14 @@ def _fake_pr_cost_subprocess_run(
     case-fold/mismatch scenarios); a
     *_failure_stderr param makes every call of that kind fail with the given
     stderr text instead of succeeding (rate-limit/network/auth-shaped
-    classification, retry-exhaustion); call_log, when given, collects every
-    matched command's argv; enforce_repo_pin, when given, raises
-    AssertionError on any `gh pr view` call whose argv doesn't carry
-    `--repo <enforce_repo_pin>` contiguously; git_tracked, when True, makes
+    classification); call_log, when given, collects every
+    matched command's argv; git_tracked, when True, makes
     the git-tracked-ledger check answer as if the ledger path sits inside a
     tracked git working tree; withheld_fields drops those fields from every
     PR the lookup returns, which models a payload lacking them, whatever the
     cause.
     """
     merged_prs = merged_prs if merged_prs is not None else []
-    enrichment_by_pr = enrichment_by_pr or {}
-    local_git_shas = local_git_shas or set()
     gh_repo_name_with_owner = gh_repo_name_with_owner if gh_repo_name_with_owner is not None else repo
     gh_repo_view_host = gh_repo_view_host if gh_repo_view_host is not None else host
 
@@ -512,10 +501,6 @@ def _fake_pr_cost_subprocess_run(
             else:
                 proc.returncode = 128
                 proc.stderr = "fatal: not a git repository (or any of the parent directories): .git\n"
-        elif cmd[0] == "git" and len(cmd) > 1 and cmd[1] == "cat-file":
-            queried = kwargs.get("input", "").split()
-            found = [sha for sha in queried if sha in local_git_shas]
-            proc.stdout = "".join(f"{sha} commit\n" for sha in found)
         elif cmd[:2] == ["gh", "auth"]:
             if gh_auth_status_failure:
                 proc.returncode = 1
@@ -545,16 +530,6 @@ def _fake_pr_cost_subprocess_run(
                 })
         elif cmd[:3] == _GRAPHQL_ARGV_PREFIX:
             proc = _answer_gh_lookup(cmd, merged_prs, withheld_fields=withheld_fields)
-        elif cmd[:3] == ["gh", "pr", "view"]:
-            if enforce_repo_pin is not None and not _argv_carries_repo_pin(cmd, enforce_repo_pin):
-                raise AssertionError(f"gh pr view call missing --repo {enforce_repo_pin!r} pin: {cmd}")
-            if gh_pr_view_failure_stderr is not None:
-                proc.returncode = 1
-                proc.stderr = gh_pr_view_failure_stderr
-            elif gh_pr_view_stdout is not None:
-                proc.stdout = gh_pr_view_stdout
-            else:
-                proc.stdout = json.dumps({**_EMPTY_PR_VIEW_REPLY, **enrichment_by_pr.get(int(cmd[3]), {})})
         else:
             raise AssertionError(f"unexpected subprocess.run call in pr-cost test: {cmd}")
         if call_log is not None:
@@ -562,16 +537,6 @@ def _fake_pr_cost_subprocess_run(
         return proc
 
     return fake_run
-
-
-def _argv_carries_repo_pin(cmd: list[str], pinned_repo: str) -> bool:
-    """True when `--repo <pinned_repo>` appears contiguously in cmd, where
-    the argv value may be the bare pin or a host-qualified `HOST/<pinned_repo>`
-    form -- _fake_pr_cost_subprocess_run's enforce_repo_pin check."""
-    return any(
-        cmd[i] == "--repo" and (cmd[i + 1] == pinned_repo or cmd[i + 1].endswith(f"/{pinned_repo}"))
-        for i in range(len(cmd) - 1)
-    )
 
 
 def _sample_pr_cost_row(**overrides) -> dict:

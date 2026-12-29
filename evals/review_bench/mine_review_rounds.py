@@ -29,7 +29,7 @@ _SCRIPTS_DIR = _REPO_ROOT / "claude" / ".claude" / "scripts"
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from transcript_analysis import corpus, denials, pricing, review_rounds, reviewer_yield, scope  # noqa: E402
+from transcript_analysis import corpus, denials, pricing, review_rounds, reviewer_yield, scope, session_scan  # noqa: E402
 
 from review_bench import mine_szz  # noqa: E402
 from review_bench.defects import (  # noqa: E402
@@ -62,7 +62,7 @@ def resolve_scoped_sessions(roots: Sequence[Path] | None = None):
         )
         sys.exit(2)
     slugs = scope._repo_scoped_project_slugs("mine-rounds")
-    return scope._iter_scoped_sessions(slugs, include_subagents=False, roots=resolved_roots)
+    return session_scan._iter_scoped_sessions(slugs, include_subagents=False, roots=resolved_roots)
 
 
 def _window_records(records: list[dict], window: tuple[int, int, str]) -> list[dict]:
@@ -198,7 +198,7 @@ def _main_thread_write_events(records: list[dict]) -> list[tuple[int, str]]:
         for block in (rec.get("message") or {}).get("content") or []:
             if not isinstance(block, dict) or block.get("type") != "tool_use":
                 continue
-            if block.get("name") not in corpus._CODE_WRITE_TOOLS:
+            if block.get("name") not in corpus.CODE_WRITE_TOOLS:
                 continue
             target = reviewer_yield._code_write_target_path(block.get("input") or {})
             if not isinstance(target, str) or not target:

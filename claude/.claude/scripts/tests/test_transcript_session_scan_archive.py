@@ -1,53 +1,41 @@
-"""scope.py's archive seam: the live-then-archived merge in the three iterators, attribution and the per-root scan count."""
+"""session_scan.py's archive seam: the live-then-archived merge in the three iterators, attribution
+and the per-root scan count."""
 import argparse
 import errno
-import os
 from collections import Counter
 from pathlib import Path
 
 import pytest
-from transcript_analysis import archived_sessions, corpus, scope
+from transcript_analysis import archived_sessions, corpus, scope, session_scan
 
 from ._branch_records_helpers import build_archive_env
 from ._transcript_archive_helpers import (
+    _ARCHIVE_ONLY_SLUG,
+    _LIVE_SLUG,
+    _MAIN_SLUG,
+    _REMOVED_SLUG,
     ARCHIVE_HOME_AT_IMPORT,
-    DOC_POINTER,
     SECOND_MTIME_NS,
     SECOND_STAMP,
     ErrnoInjector,
+    _marked,
+    _markers,
     beside_name,
     build_archive_home,
     classified_archive,
     link_projects_to,
     make_config_dir,
-    refusal_line,
-    spy_on_parsed_reads,
     this_repo_scope_label,
     write_archive_file,
     write_live_session,
     write_session_whose_plain_file_is_a_link,
-    zero_match_refusal_head,
 )
-from .conftest import _asst
 
 _SLUG = "-home-user-archivedrepo"
-_MODEL = "claude-sonnet-4-6"
-
-
-def _marked(marker: str) -> list[dict]:
-    return [_asst(_MODEL, branch=marker)]
-
-
-def _markers(records: list[dict]) -> set[str]:
-    return {record["gitBranch"] for record in records}
-
-
-def _zero_match_refusal_prefix() -> str:
-    return f"{zero_match_refusal_head('test')} (checked 1 live worktree slug(s)"
 
 
 def _archived_merge(archive, *, include_subagents=False, yielded=None, scan_gaps=None, slug_selected=lambda slug: True):
-    return list(scope._iter_archived_root_sessions(
+    return list(session_scan._iter_archived_root_sessions(
         archive, slug_selected, include_subagents, set() if yielded is None else yielded, scan_gaps,
     ))
 
@@ -63,9 +51,9 @@ class TestArchiveHome:
         home = Path(build_archive_env(tmp_path, config_dir=config_dir)["HOME"])
         archived = write_archive_file(home, config_dir, f"{_SLUG}/archived-only.jsonl", _marked("archived"))
         monkeypatch.setenv("HOME", str(home))
-        monkeypatch.setattr(scope, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
+        monkeypatch.setattr(session_scan, "_archive_home", ARCHIVE_HOME_AT_IMPORT)
 
-        sessions = list(scope.iter_root_sessions(config_dir / "projects", "*", False))
+        sessions = list(session_scan.iter_root_sessions(config_dir / "projects", "*", False))
 
         assert [path for path, _records in sessions] == [archived]
 
@@ -168,8 +156,8 @@ class TestArchivedGaps:
 
         def run(scan_gaps):
             if iterator == "scoped":
-                return list(scope._iter_scoped_sessions([_SLUG, _BROKEN_SLUG], False, roots, scan_gaps=scan_gaps))
-            return list(scope._iter_glob_scoped_sessions(roots, "*", False, scan_gaps=scan_gaps))
+                return list(session_scan._iter_scoped_sessions([_SLUG, _BROKEN_SLUG], False, roots, scan_gaps=scan_gaps))
+            return list(session_scan._iter_glob_scoped_sessions(roots, "*", False, scan_gaps=scan_gaps))
 
         scan_gaps: Counter[str] = Counter()
         sessions = run(scan_gaps)
@@ -187,11 +175,7 @@ class TestArchivedGaps:
             assert _markers(twin_records) == {"live"}
 
 
-_LIVE_SLUG = "-home-user-liverepo-slug"
-_ARCHIVE_ONLY_SLUG = "-home-user-archiveonly-slug"
 _UNMATCHED_SLUG = "-home-user-unmatched"
-_MAIN_SLUG = scope._path_to_project_slug("/srv/checkouts/repo")
-_REMOVED_SLUG = scope._path_to_project_slug("/srv/checkouts/repo/.claude/worktrees/gone")
 # Outside the main checkout's worktrees directory, so only the listed slugs admit it.
 _LIVE_WORKTREE_SLUG = scope._path_to_project_slug("/srv/checkouts/repo-feature")
 
@@ -227,32 +211,6 @@ class TestScopeBranches:
             (empty_live_copy, {"archived-empty-live"}),
         ]
 
-    @pytest.mark.parametrize(
-        ("worktree_slug", "archived_slug"),
-        [(_ARCHIVE_ONLY_SLUG, _ARCHIVE_ONLY_SLUG), (_MAIN_SLUG, _REMOVED_SLUG)],
-        ids=["live-worktree-slug", "removed-worktree-slug"],
-    )
-    def test_this_repo_under_a_config_dir_refuses_when_only_the_archive_holds_a_matching_slug(
-        self, tmp_path, monkeypatch, capsys, worktree_slug, archived_slug,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch)
-        write_archive_file(home, config_dir, f"{archived_slug}/only.jsonl", _marked("archive-only"))
-        args = argparse.Namespace(
-            this_repo=True, projects="*", config_dir=str(config_dir), _this_repo_slugs=[worktree_slug],
-        )
-
-        with pytest.raises(SystemExit) as exit_info:
-            scope._resolve_project_scope(args, "test", roots=[config_dir / "projects"])
-
-        assert exit_info.value.code == 1
-        stderr = capsys.readouterr().err
-        assert stderr.startswith(_zero_match_refusal_prefix())
-        assert stderr.endswith(
-            "Only project directories on disk were checked, not those of ancestor directories. "
-            f"The refusal stands even when this account's transcript archive holds the slug; {DOC_POINTER}\n",
-        )
-
     def test_this_repo_reads_and_counts_a_removed_worktree_that_only_the_archive_holds(
         self, tmp_path, monkeypatch,
     ):
@@ -283,22 +241,6 @@ class TestScopeBranches:
         assert {marker for _path, records in session_iter for marker in _markers(records)} == {"live", "archived"}
         assert label == this_repo_scope_label(live=0, unlisted=2)
 
-    def test_this_repo_under_a_config_dir_reads_a_removed_worktree_whose_directory_is_live(
-        self, tmp_path, monkeypatch,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        home = build_archive_home(tmp_path, monkeypatch)
-        write_live_session(config_dir, _REMOVED_SLUG, "live-session", _marked("live"))
-        write_archive_file(home, config_dir, f"{_REMOVED_SLUG}/archived-session.jsonl", _marked("archived"))
-        args = argparse.Namespace(
-            this_repo=True, projects=None, config_dir=str(config_dir), _this_repo_slugs=[_MAIN_SLUG],
-        )
-
-        session_iter, label = scope._resolve_project_scope(args, "test", roots=[config_dir / "projects"])
-
-        assert {marker for _path, records in session_iter for marker in _markers(records)} == {"live", "archived"}
-        assert label == this_repo_scope_label(live=0, unlisted=2)
-
     @pytest.mark.parametrize(
         ("live_directory_on_disk", "expected_live"), [(False, 1), (True, 2)], ids=["archive-only", "also-on-disk"],
     )
@@ -318,38 +260,6 @@ class TestScopeBranches:
 
         assert label == this_repo_scope_label(live=expected_live, unlisted=0)
 
-    def test_this_repo_refuses_on_an_unmounted_archive_before_listing_or_reading_any_root(
-        self, tmp_path, monkeypatch, capsys,
-    ):
-        config_dir = make_config_dir(tmp_path)
-        build_archive_home(tmp_path, monkeypatch, "empty")
-        write_live_session(config_dir, _LIVE_SLUG, "live", _marked("live"))
-        projects_directory = config_dir / "projects"
-        listed_directories: list[object] = []
-
-        def recording_listing_under_projects(real_listing):
-            def wrapper(directory, *args, **kwargs):
-                if isinstance(directory, str | os.PathLike) and Path(os.fspath(directory)).is_relative_to(projects_directory):
-                    listed_directories.append(directory)
-                return real_listing(directory, *args, **kwargs)
-            return wrapper
-
-        monkeypatch.setattr(Path, "iterdir", recording_listing_under_projects(Path.iterdir))
-        monkeypatch.setattr(os, "listdir", recording_listing_under_projects(os.listdir))
-        monkeypatch.setattr(os, "scandir", recording_listing_under_projects(os.scandir))
-        parsed_reads = spy_on_parsed_reads(monkeypatch)
-        args = argparse.Namespace(this_repo=True, projects=None, _this_repo_slugs=[_LIVE_SLUG])
-
-        with pytest.raises(SystemExit) as exit_info:
-            scope._resolve_project_scope(args, "test", roots=[config_dir / "projects"])
-
-        captured = capsys.readouterr()
-        assert exit_info.value.code == 1
-        assert captured.err == refusal_line("unmounted") + "\n"
-        assert captured.out == ""
-        assert listed_directories == []
-        assert parsed_reads == []
-
     @pytest.mark.parametrize("archive_root_state", ["marked", "linked"])
     def test_two_accounts_read_their_own_archives_and_attribute_each_path_to_its_own_root(
         self, tmp_path, monkeypatch, archive_root_state,
@@ -363,13 +273,13 @@ class TestScopeBranches:
         write_archive_file(home, account_b, f"{_SLUG}/y.jsonl", _marked("y-in-b"))
         roots = [account_a / "projects", account_b / "projects"]
 
-        sessions = list(scope._iter_glob_scoped_sessions(roots, "*", False))
+        sessions = list(session_scan._iter_glob_scoped_sessions(roots, "*", False))
 
         assert [(path.stem, _markers(records)) for path, records in sessions] == [
             ("x", {"live-x-in-a"}), ("y", {"y-in-a"}), ("x", {"x-in-b"}), ("y", {"y-in-b"}),
         ]
         resolved_roots = [root.resolve() for root in roots]
-        assert [scope._root_index_for_path(path, resolved_roots) for path, _records in sessions] == [0, 0, 1, 1]
+        assert [session_scan._root_index_for_path(path, resolved_roots) for path, _records in sessions] == [0, 0, 1, 1]
 
     @pytest.mark.parametrize("iterator", ["glob", "scoped"])
     def test_two_config_dirs_sharing_one_projects_directory_read_each_session_once_under_one_ordinal(
@@ -391,16 +301,30 @@ class TestScopeBranches:
         assert len(roots) == 2
 
         if iterator == "glob":
-            sessions = list(scope._iter_glob_scoped_sessions(roots, "*", False))
+            sessions = list(session_scan._iter_glob_scoped_sessions(roots, "*", False))
         else:
-            sessions = list(scope._iter_scoped_sessions([_SLUG], False, roots))
+            sessions = list(session_scan._iter_scoped_sessions([_SLUG], False, roots))
 
         assert sorted((path.stem, tuple(_markers(records))) for path, records in sessions) == [
             ("b", ("first-b",)), ("l", ("live-l",)), ("s", ("second-s",)),
         ]
         resolved_roots = [root.resolve() for root in roots]
-        ordinals = scope._redaction_ordinals(roots)
-        assert {ordinals[resolved_roots[scope._root_index_for_path(path, resolved_roots)]] for path, _ in sessions} == {1}
+        ordinals = session_scan._redaction_ordinals(roots)
+        assert {ordinals[resolved_roots[session_scan._root_index_for_path(path, resolved_roots)]] for path, _ in sessions} == {1}
+
+
+class TestRepoProjectDirCounts:
+    def test_on_disk_counts_the_live_directory_and_not_the_slug_only_the_archive_holds(self, tmp_path, monkeypatch):
+        config_dir = make_config_dir(tmp_path)
+        home = build_archive_home(tmp_path, monkeypatch)
+        write_live_session(config_dir, _MAIN_SLUG, "live-session", _marked("live"))
+        for slug in (_MAIN_SLUG, _REMOVED_SLUG, f"{_REMOVED_SLUG}-two"):
+            write_archive_file(home, config_dir, f"{slug}/gone-session.jsonl", _marked("gone"))
+        archives = [classified_archive(config_dir, home)]
+
+        counts = session_scan._repo_project_dir_counts([_MAIN_SLUG], [config_dir / "projects"], archives)
+
+        assert (counts.live, counts.unlisted, counts.on_disk) == (2, 2, 1)
 
 
 class TestScanRootTranscriptsCountsArchive:
@@ -417,7 +341,7 @@ class TestScanRootTranscriptsCountsArchive:
         write_archive_file(home, config_dir, f"{_SLUG}/live-empty.jsonl", _marked("archived-copy"))
         write_archive_file(home, config_dir, f"{_SLUG}/only.jsonl", _marked("only"))
 
-        assert scope._scan_root_transcripts(root, "*") == (2, 0)
+        assert session_scan._scan_root_transcripts(root, "*") == (2, 0)
 
     @pytest.mark.parametrize(
         ("scenario", "expected"),
@@ -449,7 +373,7 @@ class TestScanRootTranscriptsCountsArchive:
             injector.fail("lstat", subagent, errno.EIO)
             assert archived_sessions.archived_sessions_in(archived.parent)["s"] is archived_sessions.GAP
 
-        assert scope._scan_root_transcripts(root, "*") == expected
+        assert session_scan._scan_root_transcripts(root, "*") == expected
 
     @pytest.mark.parametrize("selection", ["slugs", "glob"])
     def test_a_selection_counts_one_id_live_under_one_slug_and_archived_under_another_and_nothing_unselected(
@@ -462,9 +386,9 @@ class TestScanRootTranscriptsCountsArchive:
         write_archive_file(home, config_dir, "-slug-c/id2.jsonl", _marked("unselected"))
 
         if selection == "slugs":
-            counts = scope._scan_root_transcripts(root, "*", slugs=["-slug-a", "-slug-b"])
+            counts = session_scan._scan_root_transcripts(root, "*", slugs=["-slug-a", "-slug-b"])
         else:
-            counts = scope._scan_root_transcripts(root, "-slug-[ab]")
+            counts = session_scan._scan_root_transcripts(root, "-slug-[ab]")
 
         assert counts == (2, 0)
 
@@ -474,4 +398,4 @@ class TestScanRootTranscriptsCountsArchive:
         write_live_session(config_dir, _MAIN_SLUG, "live-session", _marked("live"))
         write_archive_file(home, config_dir, f"{_REMOVED_SLUG}/gone-session.jsonl", _marked("gone"))
 
-        assert scope._scan_root_transcripts(root, "*", slugs=[_MAIN_SLUG]) == (2, 0)
+        assert session_scan._scan_root_transcripts(root, "*", slugs=[_MAIN_SLUG]) == (2, 0)

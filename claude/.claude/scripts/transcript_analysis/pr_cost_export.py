@@ -12,7 +12,7 @@ from pathlib import Path
 
 import _config
 from _config_dir import declared_roots_file_is_overridden
-from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, pricing, redaction, review_rounds, scope
+from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, pricing, redaction, review_rounds, scope, session_scan
 
 # pr_cost_ledger._PR_COST_LEDGER_COLUMNS with a leading account column.
 # head_branch is renamed head_branch_label: a stored label is per-run, not a
@@ -153,7 +153,7 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
     docs/pr-cost.md's "Redacted cross-account export" section for account
     iteration order and corpus_identities' construction.
     """
-    ordinals = scope._redaction_ordinals(roots)
+    ordinals = session_scan._redaction_ordinals(roots)
     root_by_resolved = {root.resolve(): root for root in roots}
     declared = len(roots)
     opted_in = skipped_not_opted_in = legacy_header_accounts = legacy_machine_value_rows = 0

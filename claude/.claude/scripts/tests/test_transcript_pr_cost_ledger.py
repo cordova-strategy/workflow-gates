@@ -48,6 +48,7 @@ from ._pr_cost_helpers import (
     _sample_review_rounds,
     _upgrade_notice_line,
 )
+from ._pr_cost_record_helpers import _refuse_every_ledger_write
 from .conftest import _priced, _two_declared_roots, _write_jsonl
 
 
@@ -1366,10 +1367,7 @@ class TestRecordUpgradeNotice:
         _write_jsonl(fake_projects / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000, branch="feature-a")])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
 
-        def refuse_every_write(ledger_path_arg, rows):
-            raise pr_cost_ledger._PrCostLedgerParseError("refusing to write the ledger (ledger unchanged): test double")
-
-        monkeypatch.setattr(pr_cost_ledger, "_write_pr_cost_ledger_file", refuse_every_write)
+        _refuse_every_ledger_write(monkeypatch, "refusing to write the ledger (ledger unchanged): test double")
 
         with pytest.raises(SystemExit) as exc_info:
             pr_cost._pr_cost_report(

@@ -1,16 +1,17 @@
-"""Tests for the shfmt floor in `_config.sh`, tests.yml's shfmt pin, README.md's shfmt requirement and install.sh's floor check.
+"""Tests for the shfmt floor in `_config.sh`, the CI shfmt pins, README.md's shfmt requirement and install.sh's floor check.
 
-The pin is the CI step that installs the shfmt build the shell-syntax-tree tests run on.
+The pins are the CI steps that install the shfmt build the shell-syntax-tree tests run on.
 
 Sections:
 
-- the pin's literals: a dotted version and a SHA-256 digest;
+- the two workflows' pins: one script and one version, with a platform and digest each;
+- tests.yml's pin literals: a dotted version and a SHA-256 digest;
 - the pin equals the floor `_config.sh` holds;
 - README.md's shfmt bullet opens with that floor;
-- the step's place: it runs in both legs, after the stow step, and no env sets the install-dir seam;
+- tests.yml's step place: it runs in both legs, after the stow step, and no env sets the install-dir seam;
 - the scan for that seam, run over workflows built for the purpose;
 - the runner's shfmt is the pin, which shows the step ran;
-- the step's `run:` body, executed against stub `curl` and `sudo`, a stub shfmt asset, the real `install` and `sha256sum`;
+- the install script, executed against stub `curl` and `sudo`, a stub shfmt asset, the real `install` and `sha256sum`;
 - the sudo stub's install root, which refuses a destination outside it;
 - the floor functions in `_config.sh`, run by sourcing it, over the spellings of a shfmt version;
 - install.sh's floor-check block, run under a stub shfmt, and its place before the script's first change to `$HOME`.
@@ -23,22 +24,32 @@ import re
 import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 from helpers import (
     BASH_PATH,
-    CI_INSTALL_STEP_NAME,
+    CI_INSTALL_STOW_STEP_NAME,
+    CI_PIN_SHFMT_STEP_ID,
+    CI_SHFMT_PLATFORM_ENV,
+    CI_SHFMT_SHA256_ENV,
+    CI_SHFMT_VERSION_ENV,
     HOOKS_DIR,
-    PIN_STEP_LOGGING_STUB,
+    REPO_ROOT,
+    STEP_LOGGING_STUB,
     StubShfmt,
+    ci_job_step,
+    ci_macos_gate_job,
+    ci_macos_gate_workflow,
     ci_test_slice_job,
     ci_test_slice_step,
     ci_tests_workflow,
-    pin_step_calls_to,
     pin_step_sudo_stub,
-    run_pin_step_script,
+    run_step_script_with_stubs,
+    step_stub_call_arguments,
+    step_stub_calls_to,
     write_stub_shfmt,
 )
 from helpers import completed_process_output as _output_of
@@ -49,8 +60,8 @@ from .test_bash_floor import _run_in_bash, readme_requirements_bullet
 from .test_git_floor import python_floor_fields, run_install_sh_in_tmp_repo, shfmt_floor_version
 from .test_install_sh_claude_code_version_check import _extract_marked_block
 
-_PIN_STEP_ID = "pin-shfmt"
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
+_INSTALL_SCRIPT = "scripts/ci-install-pinned-shfmt.sh"
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
 
 # Where the step installs shfmt on the runner, which is also where the step requires `command -v shfmt` to resolve.
@@ -58,31 +69,55 @@ _CI_SHFMT_INSTALL_PATH = "/usr/local/bin/shfmt"
 
 
 def _pin_step() -> dict:
-    return ci_test_slice_step(_PIN_STEP_ID)
+    return ci_test_slice_step(CI_PIN_SHFMT_STEP_ID)
 
 
 def _pin_step_env() -> dict:
     return _pin_step().get("env", {})
 
 
+def _macos_pin_step() -> dict:
+    return ci_job_step(ci_macos_gate_job(), CI_PIN_SHFMT_STEP_ID)
+
+
+class TestMacosPinStep:
+    def test_both_workflows_run_the_install_script(self) -> None:
+        assert _pin_step()["run"] == f"bash {_INSTALL_SCRIPT}"
+        assert _macos_pin_step()["run"] == f"bash {_INSTALL_SCRIPT}"
+
+    def test_both_workflows_pin_the_same_version(self) -> None:
+        assert _macos_pin_step()["env"][CI_SHFMT_VERSION_ENV] == _pin_step_env()[CI_SHFMT_VERSION_ENV]
+
+    def test_each_workflow_names_its_own_release_platform(self) -> None:
+        assert _pin_step_env()[CI_SHFMT_PLATFORM_ENV] == "linux_amd64"
+        assert _macos_pin_step()["env"][CI_SHFMT_PLATFORM_ENV] == "darwin_arm64"
+
+    def test_the_digest_is_a_quoted_lowercase_sha256_hex_literal_of_its_own(self) -> None:
+        pinned_digest = _macos_pin_step()["env"].get(CI_SHFMT_SHA256_ENV)
+        assert isinstance(pinned_digest, str), f"{CI_SHFMT_SHA256_ENV} must be a quoted string, got {pinned_digest!r}"
+        assert re.fullmatch(r"[0-9a-f]{64}", pinned_digest), pinned_digest
+        assert pinned_digest != _pin_step_env()[CI_SHFMT_SHA256_ENV]
+
+
 class TestPinLiterals:
     def test_the_version_is_a_quoted_dotted_three_field_version(self) -> None:
-        pinned_version = _pin_step_env().get("CI_SHFMT_VERSION")
-        assert isinstance(pinned_version, str), f"CI_SHFMT_VERSION must be a quoted string, got {pinned_version!r}"
+        pinned_version = _pin_step_env().get(CI_SHFMT_VERSION_ENV)
+        assert isinstance(pinned_version, str), f"{CI_SHFMT_VERSION_ENV} must be a quoted string, got {pinned_version!r}"
         assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", pinned_version), pinned_version
 
     def test_the_digest_is_a_quoted_lowercase_sha256_hex_literal(self) -> None:
-        pinned_digest = _pin_step_env().get("CI_SHFMT_SHA256")
-        assert isinstance(pinned_digest, str), f"CI_SHFMT_SHA256 must be a quoted string, got {pinned_digest!r}"
+        pinned_digest = _pin_step_env().get(CI_SHFMT_SHA256_ENV)
+        assert isinstance(pinned_digest, str), f"{CI_SHFMT_SHA256_ENV} must be a quoted string, got {pinned_digest!r}"
         assert re.fullmatch(r"[0-9a-f]{64}", pinned_digest), pinned_digest
 
 
 class TestPinEqualsTheFloor:
     def test_the_pinned_version_is_the_floor_in_config_sh(self) -> None:
         """The pin is the floor build, so a floor change cannot leave CI testing another shfmt."""
-        pinned_version = _pin_step_env()["CI_SHFMT_VERSION"]
+        pinned_version = _pin_step_env()[CI_SHFMT_VERSION_ENV]
         assert pinned_version == shfmt_floor_version(), (
-            f"tests.yml's {_PIN_STEP_ID} step pins shfmt {pinned_version} but _config.sh's floor is {shfmt_floor_version()}."
+            f"tests.yml's {CI_PIN_SHFMT_STEP_ID} step pins shfmt {pinned_version}"
+            f" but _config.sh's floor is {shfmt_floor_version()}."
             " A floor change moves the pin, its digest and the floor together."
         )
 
@@ -121,21 +156,22 @@ class TestPinStepPlacement:
 
     def test_the_step_runs_after_the_stow_step(self) -> None:
         steps = ci_test_slice_job()["steps"]
-        pin_position = _position_of_step(steps, "id", _PIN_STEP_ID)
-        stow_position = _position_of_step(steps, "name", CI_INSTALL_STEP_NAME)
+        pin_position = _position_of_step(steps, "id", CI_PIN_SHFMT_STEP_ID)
+        stow_position = _position_of_step(steps, "name", CI_INSTALL_STOW_STEP_NAME)
         assert stow_position < pin_position
 
     def test_the_step_precedes_every_pytest_step(self) -> None:
         steps = ci_test_slice_job()["steps"]
-        pin_position = _position_of_step(steps, "id", _PIN_STEP_ID)
+        pin_position = _position_of_step(steps, "id", CI_PIN_SHFMT_STEP_ID)
         pytest_positions = [i for i, step in enumerate(steps) if str(step.get("run", "")).startswith("pytest")]
         assert pytest_positions, "vacuous check: no step whose run starts with pytest was found"
         assert all(pin_position < position for position in pytest_positions), (pin_position, pytest_positions)
 
-    def test_no_workflow_job_or_step_env_sets_the_install_dir_seam(self) -> None:
-        workflow = ci_tests_workflow()
+    @pytest.mark.parametrize("load_workflow", [ci_tests_workflow, ci_macos_gate_workflow])
+    def test_no_workflow_job_or_step_env_sets_the_install_dir_seam(self, load_workflow: Callable[[], dict]) -> None:
+        workflow = load_workflow()
         assert any(
-            "CI_SHFMT_VERSION" in block for block in _env_blocks_of(workflow)
+            CI_SHFMT_VERSION_ENV in block for block in _env_blocks_of(workflow)
         ), "vacuous check: the pin step's env was not scanned"
         assert not _env_blocks_setting_the_install_dir_seam(workflow)
 
@@ -184,27 +220,29 @@ class TestInstallDirSeamScan:
     reason="CI-only: compares the pinned build to the runner's installed shfmt",
 )
 def test_ci_shfmt_equals_the_pin() -> None:
-    pinned_version = _pin_step_env()["CI_SHFMT_VERSION"]
+    pinned_version = _pin_step_env()[CI_SHFMT_VERSION_ENV]
     assert shutil.which("shfmt") == _CI_SHFMT_INSTALL_PATH, (
-        f"CI resolves shfmt to {shutil.which('shfmt')!r}, not the {_CI_SHFMT_INSTALL_PATH} the {_PIN_STEP_ID} step installs"
+        f"CI resolves shfmt to {shutil.which('shfmt')!r}, "
+        f"not the {_CI_SHFMT_INSTALL_PATH} the {CI_PIN_SHFMT_STEP_ID} step installs"
     )
     running_shfmt = subprocess.run(
         ["shfmt", "--version"], capture_output=True, text=True, check=True, timeout=BASH_RUN_TIMEOUT_SECONDS
     ).stdout.strip()
     assert running_shfmt.removeprefix("v") == pinned_version, (
-        f"CI's `shfmt --version` printed {running_shfmt!r} but tests.yml's {_PIN_STEP_ID} step pins {pinned_version}."
+        f"CI's `shfmt --version` printed {running_shfmt!r} but tests.yml's {CI_PIN_SHFMT_STEP_ID} step pins {pinned_version}."
         f" Either the step did not run before the tests, or the pin and the build it installs differ."
     )
 
 
-# Differs from the workflow pin so a version hard-coded in the step body fails the tests.
+# Differs from the workflow pin so a version hard-coded in the install script fails the tests.
 _FIXTURE_VERSION = "9.99.0"
+_FIXTURE_PLATFORM = "fixtureos_fixturearch"
 _OTHER_DIGEST = hashlib.sha256(b"other bytes").hexdigest()
 
 # The `curl` stub writes STUB_CURL_BODY to the path after `--output`.
 # It exits 22 after an error line of its own when STUB_CURL_FAILS is set.
 _CURL_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """if [ -n "${STUB_CURL_FAILS:-}" ]; then
   echo "curl: (22) stub fetch failed" >&2
   exit 22
@@ -221,7 +259,7 @@ printf '%s' "$STUB_CURL_BODY" > "$output"
 # It then runs the real `install` on that file, or on STUB_INSTALL_ALTERNATE_SOURCE when that is set,
 # so the installed bytes are checkable.
 _INSTALL_STUB = (
-    PIN_STEP_LOGGING_STUB
+    STEP_LOGGING_STUB
     + """read -r installed_digest _ < <(sha256sum "$3")
 printf 'installed-digest <%s>\\n' "$installed_digest" >> "$STUB_LOG"
 [ -z "${STUB_INSTALL_ALTERNATE_SOURCE:-}" ] || set -- "$1" "$2" "$STUB_INSTALL_ALTERNATE_SOURCE" "$4"
@@ -264,7 +302,7 @@ def _run_pin_step(
     install_dir_on_path: bool = True,
     default_install_dir: bool = False,
 ) -> _PinStepRun:
-    """Run the `pin-shfmt` step's `run:` body under bash against stub commands, a stub shfmt asset and the real `install`.
+    """Run the install script under bash against stub commands, a stub shfmt asset and the real `install`.
 
     The stubs' directory stands in for /usr/local/bin and is on PATH, unless `install_dir_on_path` is False.
     With `another_shfmt_first_on_path`, a second stub shfmt precedes it on PATH.
@@ -303,15 +341,16 @@ def _run_pin_step(
         "TMPDIR": str(tmp_path),
         "STUB_CURL_BODY": asset_text,
         "STUB_REAL_INSTALL": real_install,
-        "CI_SHFMT_VERSION": _FIXTURE_VERSION,
-        "CI_SHFMT_SHA256": asset_digest,
+        CI_SHFMT_VERSION_ENV: _FIXTURE_VERSION,
+        CI_SHFMT_PLATFORM_ENV: _FIXTURE_PLATFORM,
+        CI_SHFMT_SHA256_ENV: asset_digest,
     }
     if not default_install_dir:
         env[_INSTALL_DIR_SEAM] = str(install_dir)
     env.update(env_overrides or {})
-    result, call_log = run_pin_step_script(
+    result, call_log = run_step_script_with_stubs(
         tmp_path,
-        _pin_step()["run"],
+        (REPO_ROOT / _INSTALL_SCRIPT).read_text(),
         stub_dir=stub_dir,
         stub_texts={
             "curl": _CURL_STUB,
@@ -324,12 +363,8 @@ def _run_pin_step(
     return _PinStepRun(result, call_log, asset_shfmt, other_shfmt, asset_digest, install_dir)
 
 
-def _arguments_of(call_line: str) -> list[str]:
-    return re.findall(r"<([^>]*)>", call_line)
-
-
-class TestPinStepRunBody:
-    """The fetch, the digest checks and the install decide what CI runs on, so the `run:` body executes here against stubs."""
+class TestInstallScript:
+    """The fetch, the digest checks and the install decide what CI runs on, so the install script executes here against stubs."""
 
     def test_a_matching_digest_installs_the_downloaded_bytes_after_the_check_and_prints_the_version(
         self, tmp_path: Path
@@ -338,12 +373,12 @@ class TestPinStepRunBody:
 
         assert run.result.returncode == 0, _output_of(run.result)
         assert [line.split(" ", 1)[0] for line in run.call_log] == ["curl", "sudo", "installed-digest"], run.call_log
-        install_calls = pin_step_calls_to(run.call_log, "install")
+        install_calls = step_stub_calls_to(run.call_log, "install")
         assert len(install_calls) == 1, run.call_log
-        install_arguments = _arguments_of(install_calls[0])
+        install_arguments = step_stub_call_arguments(install_calls[0])
         assert install_arguments[:2] == ["-m", "0755"], install_calls
         assert install_arguments[3] == str(run.install_dir / "shfmt")
-        assert _arguments_of(run.call_log[2]) == [run.asset_digest]
+        assert step_stub_call_arguments(run.call_log[2]) == [run.asset_digest]
         assert [call.argv for call in run.asset_shfmt.calls()] == [["--version"]]
         assert f"shfmt resolved on PATH: {run.install_dir / 'shfmt'}" in run.result.stdout, _output_of(run.result)
 
@@ -351,7 +386,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = _arguments_of(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         for flag in ("--retry", "--retry-max-time", "--max-time"):
             assert flag in curl_arguments, curl_arguments
             assert curl_arguments[curl_arguments.index(flag) + 1].isdigit(), (flag, curl_arguments)
@@ -362,7 +397,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = _arguments_of(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         retry_window_seconds = int(curl_arguments[curl_arguments.index("--retry-max-time") + 1])
         attempt_cap_seconds = int(curl_arguments[curl_arguments.index("--max-time") + 1])
         assert retry_window_seconds > attempt_cap_seconds, curl_arguments
@@ -371,7 +406,7 @@ class TestPinStepRunBody:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = _arguments_of(pin_step_calls_to(run.call_log, "curl")[0])
+        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
         for flag in ("--fail", "--location", "--silent", "--show-error"):
             assert flag in curl_arguments, (flag, curl_arguments)
 
@@ -381,7 +416,7 @@ class TestPinStepRunBody:
         assert run.result.returncode == 1, _output_of(run.result)
         assert _RESOLVED_PATH_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert str(tmp_path / "other-shfmt" / "shfmt") in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert run.asset_shfmt.calls() == []
         assert run.other_shfmt is not None
         assert run.other_shfmt.calls() == []
@@ -392,35 +427,35 @@ class TestPinStepRunBody:
         assert run.result.returncode == 1, _output_of(run.result)
         assert _RESOLVED_PATH_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert "shfmt resolves to 'none found'" in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert run.asset_shfmt.calls() == []
 
     def test_the_default_install_dir_is_usr_local_bin(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path, default_install_dir=True)
 
-        install_calls = pin_step_calls_to(run.call_log, "install")
+        install_calls = step_stub_calls_to(run.call_log, "install")
         assert len(install_calls) == 1, (run.call_log, _output_of(run.result))
-        assert _arguments_of(install_calls[0])[3] == _CI_SHFMT_INSTALL_PATH
+        assert step_stub_call_arguments(install_calls[0])[3] == _CI_SHFMT_INSTALL_PATH
 
     def test_the_fetch_url_holds_the_version_from_the_env_and_not_the_workflow_pin(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
         fetched_urls = [
-            argument for argument in _arguments_of(pin_step_calls_to(run.call_log, "curl")[0]) if "://" in argument
+            argument for argument in step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0]) if "://" in argument
         ]
         assert fetched_urls == [
-            f"https://github.com/mvdan/sh/releases/download/v{_FIXTURE_VERSION}/shfmt_v{_FIXTURE_VERSION}_linux_amd64"
+            f"https://github.com/mvdan/sh/releases/download/v{_FIXTURE_VERSION}/shfmt_v{_FIXTURE_VERSION}_{_FIXTURE_PLATFORM}"
         ]
-        assert _pin_step_env()["CI_SHFMT_VERSION"] not in fetched_urls[0]
+        assert _pin_step_env()[CI_SHFMT_VERSION_ENV] not in fetched_urls[0]
 
     def test_a_digest_mismatch_exits_non_zero_names_the_check_and_makes_no_install_call(self, tmp_path: Path) -> None:
-        run = _run_pin_step(tmp_path, env_overrides={"CI_SHFMT_SHA256": _OTHER_DIGEST})
+        run = _run_pin_step(tmp_path, env_overrides={CI_SHFMT_SHA256_ENV: _OTHER_DIGEST})
 
         assert run.result.returncode != 0, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
-        assert pin_step_calls_to(run.call_log, "curl"), run.call_log
-        assert pin_step_calls_to(run.call_log, "install") == [], run.call_log
+        assert step_stub_calls_to(run.call_log, "curl"), run.call_log
+        assert step_stub_calls_to(run.call_log, "install") == [], run.call_log
         assert run.asset_shfmt.calls() == []
 
     def test_installed_bytes_that_differ_from_the_checked_bytes_exit_1_naming_the_installed_file(
@@ -437,7 +472,7 @@ class TestPinStepRunBody:
         assert _INSTALLED_DIGEST_FAILURE_SENTENCE in run.result.stderr, _output_of(run.result)
         assert str(run.install_dir / "shfmt") in run.result.stderr, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE not in run.result.stderr, _output_of(run.result)
-        assert len(pin_step_calls_to(run.call_log, "install")) == 1, run.call_log
+        assert len(step_stub_calls_to(run.call_log, "install")) == 1, run.call_log
         assert alternate_shfmt.calls() == []
 
     def test_a_failed_fetch_exits_1_names_the_fetch_and_makes_no_install_call(self, tmp_path: Path) -> None:
@@ -448,10 +483,10 @@ class TestPinStepRunBody:
         assert "re-run the job first" in run.result.stderr, _output_of(run.result)
         assert _DIGEST_FAILURE_SENTENCE not in run.result.stderr, _output_of(run.result)
         assert "curl: (22) stub fetch failed" in run.result.stderr, _output_of(run.result)
-        assert pin_step_calls_to(run.call_log, "install") == [], run.call_log
+        assert step_stub_calls_to(run.call_log, "install") == [], run.call_log
         assert run.asset_shfmt.calls() == []
 
-    @pytest.mark.parametrize("missing_key", ["CI_SHFMT_VERSION", "CI_SHFMT_SHA256"])
+    @pytest.mark.parametrize("missing_key", [CI_SHFMT_VERSION_ENV, CI_SHFMT_PLATFORM_ENV, CI_SHFMT_SHA256_ENV])
     def test_a_missing_key_exits_non_zero_naming_the_key_before_any_call(self, tmp_path: Path, missing_key: str) -> None:
         run = _run_pin_step(tmp_path, env_overrides={missing_key: ""})
 
@@ -461,7 +496,7 @@ class TestPinStepRunBody:
 
 
 class TestSudoStubInstallRoot:
-    """The run-body tests run the real `install`, so the `sudo` stub is what keeps a step that ignores the seam inside tmp_path.
+    """The install-script tests run the real `install`, so the `sudo` stub keeps a script that ignores the seam inside tmp_path.
 
     The test's `outside` directory stands in for /usr/local/bin and is itself under tmp_path.
     """
@@ -475,7 +510,7 @@ class TestSudoStubInstallRoot:
         (tmp_path / "outside").mkdir()
         source_file = tmp_path / "source"
         source_file.write_text("payload")
-        return run_pin_step_script(
+        return run_step_script_with_stubs(
             tmp_path,
             f"sudo install -m 0755 {shlex.quote(str(source_file))} {shlex.quote(destination)}\n",
             stub_dir=stub_dir,
@@ -508,7 +543,7 @@ class TestSudoStubInstallRoot:
         assert result.returncode == 2, _output_of(result)
         assert "refusing to install" in result.stderr, _output_of(result)
         assert not (tmp_path / "outside" / "shfmt").exists()
-        assert len(pin_step_calls_to(call_log, "install")) == 1, call_log
+        assert len(step_stub_calls_to(call_log, "install")) == 1, call_log
 
 
 def _run_floor_script(
@@ -634,7 +669,7 @@ class TestShfmtFloorStatus:
         assert (result.returncode, status_text) in {(0, "0"), (0, "1")}, f"{version_line!r}: {_output_of(result)}"
         assert printed in version_line, (printed, version_line)
         if os.environ.get("GITHUB_ACTIONS"):
-            assert (status_text, printed) == ("0", _pin_step_env()["CI_SHFMT_VERSION"]), (version_line, printed)
+            assert (status_text, printed) == ("0", _pin_step_env()[CI_SHFMT_VERSION_ENV]), (version_line, printed)
 
 
 class TestShfmtVersionMeetsFloor:

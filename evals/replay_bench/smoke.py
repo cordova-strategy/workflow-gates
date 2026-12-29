@@ -24,11 +24,20 @@ from replay_bench.provenance import NO_READING
 from replay_bench.runner import BlockOutcome, RunOutcome, run_block
 from replay_bench.spend import SpendAppendError, SpendFile
 
+_SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "claude" / ".claude" / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+# E402: the import follows the `sys.path` edit above. This module keeps its own insert so it does not rely on
+# `review_bench.runner`'s import-time insert.
+from transcript_analysis import corpus  # noqa: E402
+
 SMOKE_ARM_NAMES = (arms_mod.TOOLKIT.name, arms_mod.BARE.name)
 CONDITION_READ_GRANT_DENIED = "read-grant-denied"
 CONDITION_READ_GRANT_UNEXERCISED = "read-grant-unexercised"
+_SORTED_WRITE_TOOL_NAMES = sorted(corpus.CODE_WRITE_TOOLS)
 READ_GRANT_UNEXERCISED_NO_EDIT_HINT = (
-    f"; the toolkit run made no {', '.join(checks.WRITE_TOOL_NAMES[:-1])} or {checks.WRITE_TOOL_NAMES[-1]} call that "
+    f"; the toolkit run made no {', '.join(_SORTED_WRITE_TOOL_NAMES[:-1])} or {_SORTED_WRITE_TOOL_NAMES[-1]} call that "
     "ran, so the reviewer-file Reads the self-review requires after an edit may not have been triggered"
 )
 # The printed nominal ceiling still counts two attempts per run, as an upper bound.

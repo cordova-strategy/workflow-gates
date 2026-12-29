@@ -318,6 +318,7 @@ _BOOTSTRAP_FALLBACK_HOOKS: tuple[tuple[str, str], ...] = (
     ("deny-plan-writer-off-plan-writes.sh", "plan-writer-scope"),
     ("require-diff-size-prompt.sh", "diff-size"),
     ("deny-default-branch-push.sh", "default-branch-push"),
+    ("require-skill-part-read.sh", "skill-part-read"),
 )
 
 

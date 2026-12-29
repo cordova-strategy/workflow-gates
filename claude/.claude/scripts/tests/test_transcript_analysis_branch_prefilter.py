@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
-from transcript_analysis import cli, corpus, cost, pricing, review_rounds, review_trace, scope
+from transcript_analysis import branch_attribution, cli, corpus, cost, pricing, review_rounds, review_trace, session_scan
 
 from ._transcript_archive_helpers import (
     SECOND_MTIME_NS,
@@ -69,20 +69,20 @@ def _force_every_session_to_be_parsed(monkeypatch) -> None:
 
 
 class _ReadSpies:
-    """`parsed` sees every `corpus._parse_jsonl_records` call. `read` sees only `scope`'s own
+    """`parsed` sees every `corpus._parse_jsonl_records` call. `read` sees only `session_scan`'s own
     `_read_session_file_partitioned` calls, live and archived. `_build_redact_map` reads live sessions
     through `corpus`, so it never puts a live session's path in `read`."""
 
     def __init__(self, monkeypatch) -> None:
         self.parsed = spy_on_parsed_reads(monkeypatch)
         self.read: list[Path] = []
-        real_read = scope._read_session_file_partitioned
+        real_read = session_scan._read_session_file_partitioned
 
         def spy_read(jsonl, include_subagents):
             self.read.append(jsonl)
             return real_read(jsonl, include_subagents)
 
-        monkeypatch.setattr(scope, "_read_session_file_partitioned", spy_read)
+        monkeypatch.setattr(session_scan, "_read_session_file_partitioned", spy_read)
 
 
 @pytest.fixture()
@@ -341,7 +341,7 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
     from the session's own records."""
     jsonl = _write_attribution_session(tmp_path / "-repo-main", shape)
     records, group_boundaries = review_trace._fresh_records_and_group_boundaries(jsonl, [], include_subagents=True)
-    branch_context = scope._session_branch_context(records)
+    branch_context = branch_attribution._session_branch_context(records)
     own_tags = {rec["gitBranch"] for rec in records if rec.get("gitBranch")}
     events, _tool_use_commands, _pre_regime = review_trace._review_trace_session_events(
         records, None, None, None, group_boundaries=group_boundaries,
@@ -349,7 +349,7 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
     if shape != "no-main-tag":
         assert events, f"{shape}: review-trace yielded no event, so its branch leg would pass empty"
 
-    record_level_branches = {scope._attributed_branch(rec, branch_context) for rec in records}
+    record_level_branches = {branch_attribution._attributed_branch(rec, branch_context) for rec in records}
     record_level_branches |= set(review_rounds._session_record_branches(records, []))
     for branch in sorted(b for b in record_level_branches if b):
         assert branch in own_tags, f"{shape}: {branch!r} is no record's gitBranch"
@@ -362,12 +362,12 @@ def test_attributed_branches_are_tags_from_the_sessions_own_records(tmp_path, sh
 
 
 class TestArchivedSessions:
-    """The archive arm of `scope._iter_scoped_sessions` applies the prefilter to the generation it would read."""
+    """The archive arm of `session_scan._iter_scoped_sessions` applies the prefilter to the generation it would read."""
 
     _SLUG = "-repo-main"
 
     def _scoped_sessions(self, config_dir: Path):
-        return list(scope._iter_scoped_sessions(
+        return list(session_scan._iter_scoped_sessions(
             [self._SLUG], False, [config_dir / "projects"], branch_prefilter={_FILTERED_BRANCH},
         ))
 

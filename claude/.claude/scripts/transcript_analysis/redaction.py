@@ -2,8 +2,7 @@
 session/branch/subagent-type label assignment. No dependency on any cmd_*
 subcommand.
 
-Reads scope.PROJECTS_DIR and scope._redaction_ordinals by attribute access on
-the imported `scope` module, never by name-import -- see scope.py's own
+Reads `scope` and `session_scan` by attribute access, never by name-import -- see scope.py's own
 top-of-file comment for why.
 """
 from __future__ import annotations
@@ -16,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from functools import lru_cache
 from pathlib import Path
 
-from transcript_analysis import scope
+from transcript_analysis import scope, session_scan
 from transcript_analysis.render import _sanitize_table_cell
 
 
@@ -25,8 +24,9 @@ def _derive_proj_label(jsonl: Path) -> str:
     return jsonl.parent.name.lstrip("-").replace("-", "/", 2).split("/", 2)[-1]
 
 
-# _derive_proj_label carries a linked worktree's scope._WORKTREE_SLUG_INFIX and directory name through unchanged onto its output.
-_WORKTREE_SUFFIX_RE = re.compile(re.escape(scope._WORKTREE_SLUG_INFIX) + r".+$")
+# _derive_proj_label carries a linked worktree's session_scan._WORKTREE_SLUG_INFIX and directory name through
+# unchanged onto its output.
+_WORKTREE_SUFFIX_RE = re.compile(re.escape(session_scan._WORKTREE_SLUG_INFIX) + r".+$")
 
 
 def _project_family(raw_proj_label: str) -> str:
@@ -75,7 +75,7 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     ordinal assignment — the per-root scan _build_redact_map shares across its
     single- and multi-root branches.
 
-    Scans via scope.iter_root_sessions(root, "*"), ignoring any caller's own --projects
+    Scans via session_scan.iter_root_sessions(root, "*"), ignoring any caller's own --projects
     filter, so a project always binds to the same placeholder whether it was
     found by a narrowed cost run or a full audit-routing run — a narrower scan
     would let the same label mean two different projects across two published
@@ -90,7 +90,7 @@ def _sorted_distinct_proj_labels(root: Path) -> list[str]:
     miss on that project's session row.
     """
     labels: list[str] = []
-    for jsonl, _records in scope.iter_root_sessions(root, "*", True):
+    for jsonl, _records in session_scan.iter_root_sessions(root, "*", True):
         label = _derive_proj_label(jsonl)
         if label not in labels:
             labels.append(label)
@@ -122,7 +122,7 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
     any caller passing exactly one, e.g. cmd_audit_routing) gets the original
     flat private-project-N map, unnamespaced by account. More than one root
     namespaces every label account-<K>/private-project-N, where <K> is the
-    root's ordinal from scope._redaction_ordinals (resolved-path-sorted,
+    root's ordinal from session_scan._redaction_ordinals (resolved-path-sorted,
     stable across which profile is active) — never the config-dir path or
     its basename, which would leak the account/client identifier the
     directory name encodes. <N> restarts at 1 within each account and runs
@@ -151,7 +151,7 @@ def _build_redact_map(roots: Sequence[Path] | None = None) -> dict[_RedactMapKey
                 num_index += 1
         return redact_map
 
-    ordinals = scope._redaction_ordinals(roots)
+    ordinals = session_scan._redaction_ordinals(roots)
     labels_by_ordinal: dict[int, set[str]] = {}
     for root in roots:
         labels_by_ordinal.setdefault(ordinals[root.resolve()], set()).update(_sorted_distinct_proj_labels(root))
@@ -205,11 +205,11 @@ def _assign_root_scoped_redact_label(
     """Assign one (root, value) pair a stable, account-namespaced opaque
     label the first time it's seen this run, and return it.
 
-    `ordinal` must be looked up from scope._redaction_ordinals(roots), not a
-    raw scan-order position (scope._root_index_for_path) — scan order puts
+    `ordinal` must be looked up from session_scan._redaction_ordinals(roots), not a
+    raw scan-order position (session_scan._root_index_for_path) — scan order puts
     the active profile first, so a position-based number would renumber the
     same physical account depending on which profile produced the report,
-    the exact desync class scope._redaction_ordinals exists to prevent
+    the exact desync class session_scan._redaction_ordinals exists to prevent
     everywhere else in this file (_build_redact_map, cost's per-row key, its
     --by-project column). Generic across every value kind that needs this
     exact shape of redaction: neither _redact_proj_label nor
@@ -250,14 +250,18 @@ def _root_scoped_display_label(
     return _assign_root_scoped_redact_label(kind, ordinal, value, redact_map)
 
 
-# Every variable `git rev-parse --local-env-vars` lists except the GIT_CONFIG* ones. git-rev-parse(1) calls them
-# "local to the repository". An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another
-# repository or index. The GIT_CONFIG* variables are left out because they set configuration, not the repository.
-_REPOSITORY_LOCATING_GIT_VARIABLES = frozenset({
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE",
-    "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
-    "GIT_SHALLOW_FILE", "GIT_COMMON_DIR",
-})
+# Every variable `git rev-parse --local-env-vars` lists. git-rev-parse(1) calls them "local to the repository".
+# An inherited GIT_DIR or GIT_INDEX_FILE, per git(1), points `git -C <dir>` at another repository or index.
+GIT_LOCAL_ENV_VARS = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+)
+# The GIT_CONFIG* variables are left out because they set configuration, not the repository.
+_REPOSITORY_LOCATING_GIT_VARIABLES = frozenset(
+    name for name in GIT_LOCAL_ENV_VARS if not name.startswith("GIT_CONFIG")
+)
 
 
 def _git_environment_for_checkout_listing() -> dict[str, str]:
@@ -311,8 +315,8 @@ def _repo_tracked_agent_type_names() -> frozenset[str]:
       own flat agents_dir / f"{agent_type}.md" resolution -- a nested
       tracked file over-redacts, the safe direction.
     - Same exception set and timeout as scope._repo_scoped_project_slugs
-      (scope.py:108-111's rationale: a hung local git must not block the
-      whole CLI with no exit), diverging in one way, deliberately: failure
+      (`_repo_worktree_paths` in scope.py gives the rationale: a hung local git must
+      not block the whole CLI with no exit), diverging in one way, deliberately: failure
       here returns the built-ins alone rather than exiting, since failing
       closed means more redaction, and an operator's report should not die
       because git is unavailable.
