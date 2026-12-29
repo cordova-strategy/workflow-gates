@@ -15,7 +15,7 @@ These subcommands measure spend over calendar periods: week by week, in a retain
 
 No `--redact` flag: like `spend-over-threshold`, this subcommand's output (week / $ / context-share % / Opus-share %) is aggregate-only and names no per-session or per-project field.
 
-Its table is not a publication instrument at any scope (`docs/private-project-redaction.md` § "This repository, one account"), and a table that covers more than this repository on one account is not published at all (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
+Its table is not a publication instrument at any scope (`docs/private-project-redaction.md` § "This repository, one account"). A table that covers more than this repository on one account is not published at all (`docs/private-project-redaction.md` § "A wider corpus goes to the owner, never into a public artifact").
 
 **Sample output.**
 ```

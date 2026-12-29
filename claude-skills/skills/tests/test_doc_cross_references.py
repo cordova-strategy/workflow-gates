@@ -350,11 +350,6 @@ def test_cost_trend_share_only_citation_resolves_to_real_heading(relative_path: 
     """The `cost` section's `cost-trend`/`--share-only` exclusion and the
     `cost-trend` section's publication limits cite
     `docs/private-project-redaction.md` headings that exist.
-
-    A prior wording of the exclusion's citation named the wrong section ("What
-    it permits", a requirement `cost-trend` already satisfies) and shipped
-    without any test catching it — this test exists so a future rename or
-    mis-citation fails here instead of requiring manual review.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -554,7 +549,6 @@ def test_routing_guard_section_cites_real_key_state_headings(target: str, headin
 
 
 def _level_two_headings(markdown_path: Path) -> list[str]:
-    """Each `## ` heading outside a closed fence, normalized for comparison."""
     lines = markdown_path.read_text().splitlines()
     fenced_lines = _closed_fence_line_indices(lines)
     return [
@@ -565,11 +559,8 @@ def _level_two_headings(markdown_path: Path) -> list[str]:
 
 
 def test_transcript_analysis_index_matches_the_family_files() -> None:
-    """The index table in docs/transcript-analysis.md lists each family file
-    once with its `##` headings, and no subcommand section sits in that file.
-
-    A subcommand name is all lower-case letters, digits and hyphens, a shape
-    no shared heading of that file has.
+    """A subcommand name is all lower-case letters, digits and hyphens, a shape
+    no shared heading of docs/transcript-analysis.md has.
     """
     docs_dir = REPO_ROOT / "docs"
     shared_doc = docs_dir / "transcript-analysis.md"

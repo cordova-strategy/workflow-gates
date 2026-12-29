@@ -37,7 +37,7 @@ bin          sessions   turns  skill-inv  skill/1k commits  w-skill  wo-skill  n
 
 **Purpose.** Emit an ordered event timeline per session — skill invocations, hook denials, reviewer-agent spawns, and plan-architect consult dispatches.
 
-**Publication.** Output is not publish-safe at the default scope; see `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
+**Publication.** Output is not publish-safe at the default scope; see `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`". No run of this command is a publication instrument (see `docs/private-project-redaction.md` § "This repository, one account").
 
 **Flags.**
 - `--projects GLOB` — project directory glob (default: `*`)

@@ -1,7 +1,7 @@
 # transcript-analysis.py architecture
 
 This is the contributor-facing counterpart to the CLI reference ([`docs/transcript-analysis.md`](transcript-analysis.md)
-and the family files it lists): where each piece of `transcript-analysis.py`'s logic lives, not what each subcommand does.
+and the files it lists): where each piece of `transcript-analysis.py`'s logic lives, not what each subcommand does.
 
 `transcript-analysis.py` stays a plain top-level script at its own path — every existing caller
 (the hook nudge, the `/transcript-analysis` skill, a contributor's own shell history) keeps working
