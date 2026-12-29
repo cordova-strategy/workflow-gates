@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import SKILLS_DIR
+from helpers import SKILLS_DIR, code_review_part_path
 
 from .conftest import _commit, _init_repo, _make_feature_branch, _make_repo_with_remote, _make_worktree
 
@@ -34,10 +34,10 @@ _BARE_SUFFIX_RE = re.compile(r"^[0-9]+-[A-Za-z0-9-]{1,20}$")
 # whose two inputs are provably all-stripped, not merely permitted to be.
 _EMPTY_SLUG_SUFFIX_RE = re.compile(r"^[0-9]+-$")
 
-# The findings_path template as it appears in code-review/SKILL.md's dispatch
+# The findings_path template as it appears in code-review's dispatch
 # contract -- kept in sync with test_review_dispatch_contracts.py's _FINDINGS_PATH_RECIPE_TOKENS,
 # which pins the same literal for the same reason.
-_CODE_REVIEW_SKILL_MD = SKILLS_DIR / "code-review" / "SKILL.md"
+_CODE_REVIEW_DISPATCH_MD = code_review_part_path("CHANGE_TYPES.md")
 _FINDINGS_PATH_TEMPLATE = "agent-reviews/<agent-name>-<suffix>.md"
 
 # ready-for-review/SKILL.md hardcodes the agent name into its own template
@@ -189,15 +189,15 @@ class TestRecombinationWithDispatcherTemplate:
     diagnostic line) would break only when an agent actually splices them,
     which no other test would see.
 
-    The template half is read out of code-review/SKILL.md's own text rather
-    than hand-typed here, so a real template edit in that file fails this
-    test instead of leaving two independently-authored copies to drift.
+    The template half is read out of code-review/parts/CHANGE_TYPES.md's own
+    text rather than hand-typed here, so a real template edit in that file fails
+    this test instead of leaving two independently-authored copies to drift.
     """
 
     def test_suffix_plus_template_matches_documented_findings_path_shape(self, tmp_path):
-        code_review_text = _CODE_REVIEW_SKILL_MD.read_text()
+        code_review_text = _CODE_REVIEW_DISPATCH_MD.read_text()
         assert _FINDINGS_PATH_TEMPLATE in code_review_text, (
-            f"{_CODE_REVIEW_SKILL_MD}: findings_path template {_FINDINGS_PATH_TEMPLATE!r} "
+            f"{_CODE_REVIEW_DISPATCH_MD}: findings_path template {_FINDINGS_PATH_TEMPLATE!r} "
             "not found -- this test's template half would silently stop tracking the real contract"
         )
 
@@ -218,7 +218,7 @@ class TestRecombinationWithDispatcherTemplate:
 
 class TestRecombinationWithReadyForReviewTemplate:
     """ready-for-review/SKILL.md hardcodes `skill-fidelity-reviewer` into its
-    own findings_path template rather than reusing code-review/SKILL.md's
+    own findings_path template rather than reusing code-review's
     generic `<agent-name>` placeholder, so
     TestRecombinationWithDispatcherTemplate above never exercises this
     literal. A typo in ready-for-review's own template (wrong separator,

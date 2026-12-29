@@ -10,7 +10,7 @@
 _REVIEW_LEDGER_DELIM_START='<!-- code-review:deferred:start -->'
 _REVIEW_LEDGER_DELIM_END='<!-- code-review:deferred:end -->'
 
-# The five DEFER criteria, named after the closed list in code-review/SKILL.md.
+# The five DEFER criteria, named after the closed list in code-review/parts/DEFER_AND_CHALLENGE.md.
 _REVIEW_LEDGER_DEFER_CRITERIA=(
   orthogonal-scope
   coordinated-multi-pr-effort
@@ -19,13 +19,13 @@ _REVIEW_LEDGER_DEFER_CRITERIA=(
   edge-case-below-current-scale
 )
 
-# The three round-cap consult verdicts, named after the verdict words in code-review/SKILL.md's round-cap section.
+# The three round-cap consult verdicts, named after the verdict words in code-review/parts/ROUND_CAP.md.
 _REVIEW_LEDGER_CONSULT_VERDICTS=(re-plan noise one-defect)
 
 # The kinds of review pass a row can record, named after the Step 0.1 sentence in code-review/SKILL.md.
 _REVIEW_LEDGER_PASS_KINDS=(staged cumulative review-pr other)
 
-# The ids --stop accepts: the DISPOSITION_RULE block names in code-review/SKILL.md plus the non-block ids its Review-narrative ledger section names.
+# The ids --stop accepts: the DISPOSITION_RULE block names in code-review's parts plus the non-block ids its Review-narrative ledger section names.
 _REVIEW_LEDGER_STOP_RULES=(
   code-review-contradiction-route
   code-review-defer-invariant

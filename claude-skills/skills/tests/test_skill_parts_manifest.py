@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import skill_part_probe_records as probe
 from _skill_md_helpers import (
     _all_skill_md_files,
     _all_skill_md_paths,
@@ -23,11 +24,18 @@ from _skill_md_helpers import (
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
 from helpers import (
+    CODE_REVIEW_PART_NAMES,
+    CODE_REVIEW_PARTS_DIR,
     GATED_SKILL_NAME,
+    HOOKS_DIR,
     REPO_ROOT,
+    SKILL_PART_GATED_COMMAND,
     SKILL_PART_STEM_PATTERN,
+    SKILLS_DIR,
     heading_texts,
+    link_shipped_skills,
     normalize_heading,
+    run_hook_reason,
 )
 
 _PART_FILE_NAME_RE = re.compile(rf"{SKILL_PART_STEM_PATTERN}\.md")
@@ -272,3 +280,62 @@ def test_each_runtime_variant_takes_in_single_level_parts(tmp_path: Path, monkey
 )
 def test_the_owning_skill_of_a_runtime_file_is_its_skill_directory(runtime_path: str) -> None:
     assert _owning_skill_name(Path(runtime_path)) == "owner"
+
+
+# ------------------------------------------------------------------ #
+# The shipped code-review parts                                       #
+# ------------------------------------------------------------------ #
+
+
+
+def test_code_review_ships_exactly_the_literal_part_names() -> None:
+    shipped = {path.name for path in CODE_REVIEW_PARTS_DIR.iterdir()} - _IGNORED_FILE_NAMES
+
+    assert sorted(shipped) == sorted(CODE_REVIEW_PART_NAMES)
+
+
+@pytest.mark.parametrize(
+    "runtime_variant", [_all_skill_runtime_files, _all_skill_runtime_paths], ids=["files", "paths"]
+)
+def test_each_runtime_variant_takes_in_the_shipped_parts(runtime_variant) -> None:
+    listed = [path.name for path in runtime_variant() if path.parent == CODE_REVIEW_PARTS_DIR]
+
+    assert listed == sorted(CODE_REVIEW_PART_NAMES)
+
+
+@pytest.mark.parametrize(
+    ("earlier_label", "later_label"),
+    [
+        ("Test each DEFER against the closed list, then challenge", "Append each disposition to the ledger"),
+        ("Append each disposition to the ledger", "Dispatch the fixes"),
+        ("Append each disposition to the ledger", "Persist review findings"),
+        ("Log the CONSULT row", "Retry the denied spawn"),
+    ],
+    ids=[
+        "defer-challenge-before-ledger",
+        "ledger-before-fix-dispatch",
+        "ledger-before-persistence",
+        "consult-row-before-retry",
+    ],
+)
+def test_the_round_order_index_keeps_each_pair_in_order(earlier_label: str, later_label: str) -> None:
+    index = _extract_scope_anchor_region(SKILLS_DIR / GATED_SKILL_NAME / "SKILL.md", _INDEX_ANCHOR)
+    labels = [line.partition(":")[0].removeprefix("- ") for line in index.split("\n") if line.strip()]
+
+    assert labels.index(earlier_label) < labels.index(later_label)
+
+
+def test_the_gate_denies_a_closing_marker_write_against_the_shipped_parts(tmp_path: Path) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    link_shipped_skills(config_dir)
+
+    reason = run_hook_reason(
+        HOOKS_DIR / "require-skill-part-read.sh",
+        probe.claude_bash_payload(SKILL_PART_GATED_COMMAND),
+        home=tmp_path,
+        extra_env={"CLAUDE_CONFIG_DIR": str(config_dir)},
+    )
+
+    assert reason is not None
+    assert str(config_dir / "skills" / GATED_SKILL_NAME / "parts") in reason

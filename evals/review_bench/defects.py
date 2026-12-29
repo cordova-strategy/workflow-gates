@@ -350,7 +350,7 @@ def guess_lens(path: str) -> str:
     """A miner's pre-fill guess for a candidate's owning lens.
 
     Heuristic only, based on the changed path's shape -- real routing is
-    judgment over code-review/SKILL.md's Item-ownership table, which this
+    judgment over code-review/parts/CHANGE_TYPES.md's Item-ownership table, which this
     function does not read. `confirm` shows this value, and the engineer
     confirms or changes it at the lens prompt after a `y`.
     """

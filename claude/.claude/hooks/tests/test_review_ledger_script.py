@@ -1896,7 +1896,7 @@ def _slug(phrase: str) -> str:
 
 
 def _skill_defer_criterion_names() -> list[str]:
-    """The five criteria of code-review/SKILL.md's closed DEFER list, each
+    """The five criteria of code-review's closed DEFER list, each
     named by the slug of its bold lead phrase up to the first comma. Empty
     when the skill file is missing or its markers are gone, so a moved or
     reworded skill fails the parity tests below instead of failing collection
@@ -1975,7 +1975,7 @@ _ROUND_CAP_REGION_END = "<!-- DISPOSITION_RULE:code-review-round-cap-consult-ver
 
 
 def _skill_round_cap_region() -> str:
-    """The round-cap consult verdict region of code-review/SKILL.md. Empty when the skill file is missing or
+    """The round-cap consult verdict region of code-review's skill text. Empty when a skill file is missing or
     its markers are gone, so a moved or reworded skill fails the parity tests below instead of failing
     collection of this whole file."""
     try:
@@ -2046,13 +2046,13 @@ class TestRoundCapVerdictSkillParity:
 _LONG_FLAG_PATTERN = re.compile(r"(?<![\w-])--[a-z][a-z-]*")
 # What the script's argument loop prints for a flag it does not recognize.
 _UNKNOWN_FLAG_MESSAGE = "unknown argument"
-# Flags the script accepts that code-review/SKILL.md deliberately never names.
+# Flags the script accepts that code-review's SKILL.md and parts deliberately never name.
 _FLAGS_UNDOCUMENTED_BY_DESIGN: dict[str, set[str]] = {"append": set(), "render": set()}
 
 
 def _skill_ledger_invocation_flags() -> dict[str, set[str]]:
     """Per review-ledger.sh subcommand, every `--flag` that follows it inside a
-    code span of code-review/SKILL.md. A flag before the script name belongs to
+    code span of code-review's SKILL.md and parts. A flag before the script name belongs to
     another command in the same span (`gh pr view --json body | ...`). Empty
     when the skill file is missing, so the parity tests below fail instead of
     collection of this whole file."""
@@ -2078,7 +2078,7 @@ def _usage_section_flags(usage: str, subcommand: str, next_subcommand: str) -> s
 
 
 class TestReviewLedgerSkillFlagParity:
-    """The flags code-review/SKILL.md tells the orchestrator to pass and the
+    """The flags code-review's skill text tells the orchestrator to pass and the
     flags the script accepts name each other, in both directions. A renamed or
     dropped flag otherwise leaves the skill stale and every round's ledger
     step exits 2 on `unknown argument`. Drives the CLI, per test-conventions
@@ -2127,7 +2127,7 @@ class TestReviewLedgerSkillFlagParity:
 
 
 class TestReviewLedgerUsageStatesTheCarryRules:
-    """code-review/SKILL.md leaves the carry rules to `--help`, so the usage
+    """code-review's skill text leaves the carry rules to `--help`, so the usage
     text is the one statement an orchestrator reads. The behavior each phrase
     names is pinned by the carry tests in this file and in
     scripts/tests/test_review_ledger_lib.py."""

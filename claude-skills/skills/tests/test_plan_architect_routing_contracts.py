@@ -7,8 +7,11 @@ from typing import NamedTuple
 import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
+    _CODE_REVIEW_DEFER_CITATION,
+    _CODE_REVIEW_DISPOSITION_CITATION,
+    _CODE_REVIEW_DISPOSITION_PATH,
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
-    _CODE_REVIEW_SKILL_PATH,
+    _CODE_REVIEW_ROUND_CAP_PATH,
     _PLAN_ARCHITECT_BLOCKING_MARK,
     _PLAN_ARCHITECT_FINDING_LINE_ACCEPT,
     _PLAN_IT_STEP5_HEADING,
@@ -96,7 +99,7 @@ _PLAN_ARCHITECT_ROUTING_SITES = (
     ),
     _PlanArchitectPinnedPhrase(
         name="code-review-fix-route",
-        path=_CODE_REVIEW_SKILL_PATH,
+        path=_CODE_REVIEW_DISPOSITION_PATH,
         heading=_CODE_REVIEW_FINDING_DISPOSITION_HEADING,
         phrase=(
             "An ADDRESS row whose fix edits a plan from its `## Approach` heading down, whichever rule "
@@ -104,7 +107,7 @@ _PLAN_ARCHITECT_ROUTING_SITES = (
             "§ \"Step 5 — Architecture design\" "
             f"says, and this line names `{_PLAN_ARCHITECT_PLAN_REVISION_LABEL}` for it. The rest of its fix "
             "keeps its usual route, which runs first because a plan edit re-arms `require-plan-review.sh`. "
-            "An ADDRESS row for a finding the enforcement-invariant rule below covers, whose "
+            f"An ADDRESS row for a finding the enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} covers, whose "
             f"`{_PLAN_ARCHITECT_PLAN_REVISION_LABEL}` return {_PLAN_ARCHITECT_NO_ACCEPT_RETURN}, "
             "ends in that rule's blocking stop-and-ask with the keep logged as that rule says, "
             "and is not left standing as "
@@ -115,7 +118,7 @@ _PLAN_ARCHITECT_ROUTING_SITES = (
     ),
     _PlanArchitectPinnedPhrase(
         name="code-review-replan-verdict",
-        path=_CODE_REVIEW_SKILL_PATH,
+        path=_CODE_REVIEW_ROUND_CAP_PATH,
         heading="### Round-cap architect consult",
         phrase=(
             "Revise the branch's `.claude/plans/<slug>.md` through `plan-it` Step 5's revision "
@@ -160,12 +163,13 @@ _PLAN_ARCHITECT_ROUTING_SITES = (
         phrase=(
             "- With any `HALT:` entry, first, "
             f"when at least one entry names `{_PLAN_ARCHITECT_PLAN_REVISION_LABEL}`, dispatch "
-            "`plan-architect` with every such entry, as `code-review/SKILL.md` § \"Finding disposition\" "
+            f"`plan-architect` with every such entry, as {_CODE_REVIEW_DISPOSITION_CITATION} "
             "says, and after each return stage that plan as step 2 stages `Fix paths:`; otherwise skip that clause. "
             f"A `{_PLAN_ARCHITECT_BLOCKING_MARK}` entry whose return "
             f"{_PLAN_ARCHITECT_NO_ACCEPT_RETURN}, ends in "
-            "that section's enforcement-invariant stop-and-ask, asked of the user now, with its answer "
-            "logged as that rule and `code-review/SKILL.md` § \"Review-narrative ledger\" say, under the "
+            f"the enforcement-invariant stop-and-ask of {_CODE_REVIEW_DEFER_CITATION}, asked of the user now, "
+            "with its answer "
+            "logged as that rule and `code-review/parts/LEDGER.md` § \"Review-narrative ledger\" say, under the "
             "newest round number `review-ledger.sh show` reports, or round 1 when it reports `max_round=0`. "
             "Then name the paths just staged, including any from your own "
             "dispatch, then run `/code-review` inline in this session at once, invoking the skill with "

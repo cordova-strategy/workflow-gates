@@ -14,7 +14,15 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, markdown_table_rows, normalize_heading
+from helpers import (
+    HOOKS_DIR,
+    REPO_ROOT,
+    SCRIPTS_DIR,
+    SKILLS_DIR,
+    heading_texts,
+    markdown_table_rows,
+    normalize_heading,
+)
 
 
 def test_handoff_nudge_doc_cites_handoff_warrant_check_section() -> None:
@@ -31,6 +39,54 @@ def test_handoff_nudge_doc_cites_handoff_warrant_check_section() -> None:
         "Before writing: is a handoff warranted?",
         repo_root=REPO_ROOT,
     )
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "target", "heading"),
+    [
+        (
+            "claude/.claude/agents/review-orchestrator.md",
+            "code-review/parts/LEDGER.md",
+            "Review-findings persistence",
+        ),
+        (
+            "claude/.claude/agents/skill-fidelity-reviewer.md",
+            "code-review/parts/CHANGE_TYPES.md",
+            "Change-type table and spawn mechanics",
+        ),
+        ("claude/.claude/agents/skill-fidelity-reviewer.md", "code-review/parts/SPAWNING.md", "Ripple effect triage"),
+        ("docs/hooks.md", "code-review/parts/ROUND_CAP.md", "Round-cap architect consult"),
+        ("docs/scripts.md", "code-review/parts/LEDGER.md", "Review-narrative ledger"),
+        (
+            "docs/cost-levers-considered.md",
+            "claude-skills/skills/code-review/parts/SPAWNING.md",
+            "Step 0.6 — Pre-judgment table check",
+        ),
+    ],
+)
+def test_code_review_part_citation_outside_the_skill_tree_resolves(
+    relative_path: str, target: str, heading: str
+) -> None:
+    """These files sit outside the corpus test_skill_citations_resolve_to_real_headings scans."""
+    _assert_citation_resolves_to_heading(REPO_ROOT / relative_path, target, heading, repo_root=REPO_ROOT)
+
+
+def test_architect_consult_deny_text_names_a_real_part_heading() -> None:
+    """The deny text names a part and heading in prose, which the citation grammar does not read."""
+    hook_text = (HOOKS_DIR / "require-architect-consult.sh").read_text()
+    named = re.findall(r"(code-review/parts/[A-Z0-9_]+\.md)'s '([^']+)' section", hook_text)
+
+    assert named, "require-architect-consult.sh no longer names a code-review part section"
+    for part_path, heading in named:
+        assert normalize_heading(heading) in heading_texts((SKILLS_DIR / part_path).read_text())
+
+
+def test_review_ledger_lib_comments_name_real_code_review_files() -> None:
+    lib_text = (SCRIPTS_DIR / "_review-ledger-lib.sh").read_text()
+    named = re.findall(r"code-review/(?:parts/)?[A-Z0-9_]+\.md", lib_text)
+
+    assert named, "_review-ledger-lib.sh no longer names a code-review file"
+    assert [path for path in named if not (SKILLS_DIR / path).is_file()] == []
 
 
 @pytest.mark.parametrize(

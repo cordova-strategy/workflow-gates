@@ -55,7 +55,7 @@ The review pipeline runs *through* these skills, so they will appear in the list
 **Named exception: `code-review`'s spawn-dispatch obligation.** When your
 prompt includes a `review-trace` timeline (see Input contract), a
 *completed* `code-review` pass on this branch comes into scope for one
-question only: for each Ripple effect triage Change-type row you
+question only: for each Change-type table row you
 independently judge this diff matches, was a corresponding specialist
 actually dispatched anywhere on this branch? See "The code-review
 spawn-dispatch check" below — a distinct comparison from the rest of this
@@ -99,8 +99,9 @@ followed step by step.
 Only when a `review-trace` timeline is present in your prompt, for the
 completed `code-review` pass(es) in scope:
 
-1. Read `code-review/SKILL.md`'s Ripple effect triage Change-type table
-   fresh from disk.
+1. Read the Change-type table and its skip rules fresh from disk:
+   `code-review/parts/CHANGE_TYPES.md` § "Change-type table and spawn mechanics"
+   and `code-review/parts/SPAWNING.md` § "Ripple effect triage".
 2. Form your own independent judgment of which rows this diff matches,
    applying the table's own qualifiers exactly as it states them — e.g. a
    high-stakes row whose carve-out needs `surface=dev-only`,

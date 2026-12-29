@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from _skill_md_helpers import _normalized_anchor_text, _skill_file
+from _skill_md_helpers import _CODE_REVIEW_ROUND_CAP_PATH, _normalized_anchor_text
 
 
 class TestRoundCapSecondNoiseVerdictStop:
@@ -10,7 +10,7 @@ class TestRoundCapSecondNoiseVerdictStop:
 
     def _region_text(self) -> str:
         return _normalized_anchor_text(
-            _skill_file("code-review"), "DISPOSITION_RULE:code-review-round-cap-consult-verdict"
+            _CODE_REVIEW_ROUND_CAP_PATH, "DISPOSITION_RULE:code-review-round-cap-consult-verdict"
         )
 
     @pytest.mark.parametrize(

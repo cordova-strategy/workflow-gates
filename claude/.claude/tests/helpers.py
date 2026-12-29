@@ -243,9 +243,19 @@ def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
     return rows
 
 
+def skill_runtime_paths(skill_md_path: Path) -> list[Path]:
+    """A skill's SKILL.md and then its parts in name order."""
+    return [skill_md_path, *sorted(skill_md_path.parent.glob("parts/*.md"))]
+
+
+def skill_runtime_text(skill_md_path: Path) -> str:
+    """A skill's SKILL.md and parts as one string, for a check that spans the whole skill."""
+    return "\n\n".join(path.read_text() for path in skill_runtime_paths(skill_md_path))
+
+
 def change_type_table_rows(skill_md_path: Path) -> list[str]:
-    """Raw lines of every data row in a SKILL.md's Change-type table."""
-    return markdown_table_rows(skill_md_path, "| Change type | Spawn / invoke |")
+    """Raw lines of every data row in the Change-type table of a skill's `parts/CHANGE_TYPES.md`."""
+    return markdown_table_rows(skill_md_path.parent / "parts" / "CHANGE_TYPES.md", "| Change type | Spawn / invoke |")
 
 
 def _nonempty_shell_lines(shell_body: str, what: str) -> list[str]:
@@ -1472,9 +1482,34 @@ def assert_one_stderr_line(result: subprocess.CompletedProcess) -> None:
 # The gated skill's name and the layout are spelled out here, not read from the code under test.
 
 GATED_SKILL_NAME = "code-review"
+# One command the part-read gate denies until every part is credited.
+SKILL_PART_GATED_COMMAND = "~/.claude/scripts/marker.sh write code-review"
 SKILL_PART_CREDIT_DIR_NAME = ".skill-part-reads.d"
 # A part's file name is this stem followed by `.md`.
 SKILL_PART_STEM_PATTERN = r"[A-Z][A-Z0-9_]*"
+# The gated skill's parts, spelled out so a part added, renamed or dropped fails a test. Sorted as the gate's glob lists them.
+CODE_REVIEW_PART_NAMES = (
+    "CHANGE_TYPES.md",
+    "CHECKLIST.md",
+    "DEFER_AND_CHALLENGE.md",
+    "DISPOSITION.md",
+    "DOMAINS.md",
+    "LEDGER.md",
+    "ROUND_CAP.md",
+    "SPAWNING.md",
+)
+
+
+CODE_REVIEW_PARTS_DIR = SKILLS_DIR / GATED_SKILL_NAME / "parts"
+
+
+def code_review_part_path(part_name: str) -> Path:
+    return CODE_REVIEW_PARTS_DIR / part_name
+
+
+def link_shipped_skills(config_dir: Path) -> None:
+    """The stow layout: the config dir's `skills` is a symlink into the checkout."""
+    (config_dir / "skills").symlink_to(SKILLS_DIR)
 
 
 def skill_part_credit_root(config_dir: Path) -> Path:

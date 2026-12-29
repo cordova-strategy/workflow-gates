@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
-    _CODE_REVIEW_SKILL_PATH,
+    _CODE_REVIEW_CHECKLIST_PATH,
     _GLOBAL_CLAUDE_MD,
     _heading_section_text,
 )
@@ -147,9 +147,9 @@ def test_every_preloaded_skill_resolves_to_a_skill_file(agent_file):
 
 def test_code_review_judgment_step_loads_the_skill():
     """Wiring-presence tripwire: it proves the load phrase exists, not that a run follows it."""
-    step_text = _heading_section_text(_CODE_REVIEW_SKILL_PATH, _CODE_REVIEW_JUDGMENT_HEADING).lower()
+    step_text = _heading_section_text(_CODE_REVIEW_CHECKLIST_PATH, _CODE_REVIEW_JUDGMENT_HEADING).lower()
     load_phrase = f"load the `{_SKILL_NAME}` skill"
     assert load_phrase in step_text, (
-        f"{_CODE_REVIEW_SKILL_PATH}: {_CODE_REVIEW_JUDGMENT_HEADING!r} lacks {load_phrase!r}; naming "
+        f"{_CODE_REVIEW_CHECKLIST_PATH}: {_CODE_REVIEW_JUDGMENT_HEADING!r} lacks {load_phrase!r}; naming "
         "the skill without a load step leaves the main session's durable-text edits without its rules."
     )

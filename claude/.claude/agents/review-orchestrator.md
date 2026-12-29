@@ -14,7 +14,7 @@ effort: high
    full format at once, with a `HALT:` entry naming the missing tool, before
    doing anything else.
 4. Invoke `code-review` through `Skill` and follow it verbatim, except that
-   you skip `code-review/SKILL.md` § "Review-findings persistence", which the
+   you skip `code-review/parts/LEDGER.md` § "Review-findings persistence", which the
    parent runs after you return. You start with no round count, so take
    Step 0.1's resume path.
 5. Dispatch every nested agent synchronously. Ending your turn returns you to

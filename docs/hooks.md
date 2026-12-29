@@ -178,7 +178,7 @@ Cites are to quoted header text, not line numbers, since the tier line's own ins
 
   Every non-reviewer `Agent`/`Task` dispatch exits before the first git call, and the current state's own `git diff --cached` hash is paid only once the state file is already at the threshold. The kill switch stops the gate from demanding a consult and leaves consults dispatched on other routes unaffected. The deny message names:
   - the compliance path (`plan-architect MODE=consult`)
-  - `code-review/SKILL.md` § "Round-cap architect consult", for routing the consult's return
+  - `code-review/parts/ROUND_CAP.md` § "Round-cap architect consult", for routing the consult's return
   - the stop-after-consulting sentence: an agent that already dispatched the consult for this denial reports to the engineer instead of consulting again
   - the report-to-engineer escalation if that's not workable in-session
   - a subagent-specific report-to-dispatcher clause
@@ -764,7 +764,7 @@ Alternatively, commit directly from a terminal outside Claude Code — Claude Co
 
 ```bash
 # Every staged file the gate covers: SKILL.md, ROUTING.md, and skill parts.
-# Mid-merge, cherry-pick or rebase, do not run this: leave the files staged and use the terminal fallback below.
+# Mid-merge, cherry-pick, revert or rebase, do not run this: leave the files staged and use the terminal fallback below.
 git reset HEAD -- <files>
 ```
 

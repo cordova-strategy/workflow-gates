@@ -22,6 +22,7 @@ from helpers import (
 
 from ._cursor_payloads import IS_ROOT, shell_pre_payload
 from ._skill_part_helpers import (
+    LEDGER_SCRIPT_COMMAND,
     MARKER_SCRIPT_COMMAND,
     SKILL_PART_GATE_HOOK,
     SKILL_PART_GATED_COMMAND,
@@ -42,7 +43,7 @@ from ._skill_part_helpers import (
 CLOSING_WRITE_NAMES = ("code-review", "cumulative-review", "review-pr")
 
 MARKER = MARKER_SCRIPT_COMMAND
-LEDGER = "~/.claude/scripts/review-ledger.sh"
+LEDGER = LEDGER_SCRIPT_COMMAND
 GATED_COMMAND = SKILL_PART_GATED_COMMAND
 
 _FINDING_FLAGS = "--finding 'placeholder' --rationale 'placeholder' --source src/a.py:1 --round 1 --pass-kind staged"

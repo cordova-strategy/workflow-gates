@@ -1,7 +1,7 @@
 """Structural invariants for claude/.claude/agents/*.md.
 
 These tests enforce conventions that are stated as prose rules in
-code-review/SKILL.md and agent documentation — specifically the file-based
+code-review/parts/CHANGE_TYPES.md and agent documentation — specifically the file-based
 output canary requirement. They catch the failure mode where a new reviewer
 agent is added to the roster without the required frontmatter or output section.
 """
@@ -16,6 +16,7 @@ from helpers import (
     REPO_ROOT,
     SKILLS_DIR,
     change_type_table_rows,
+    code_review_part_path,
     heading_section_bounds,
     input_contract_field_tokens,
     input_contract_section,
@@ -32,6 +33,7 @@ from validate_skill_structure import FrontmatterError, parse_frontmatter
 AGENTS_DIR = CLAUDE_DIR / "agents"
 
 CODE_REVIEW_SKILL_MD = SKILLS_DIR / "code-review" / "SKILL.md"
+CODE_REVIEW_CHANGE_TYPES_MD = code_review_part_path("CHANGE_TYPES.md")
 ITEM_OWNERSHIP_TABLE_HEADER = "| Item | Primary owner | Co-owners |"
 
 # The stack-specialist reviewer roster — the personas dispatched by /plan-review
@@ -194,7 +196,7 @@ class TestReviewerAgentRoster:
         The file-based output canary requires the Write tool. Passing findings_path
         to an agent without Write causes a permissions error and full-inline fallback,
         defeating the context-saving mechanism. This is the structural half of the
-        ordering rule stated in code-review/SKILL.md: add Write to the agent BEFORE
+        ordering rule: add Write to the agent BEFORE
         updating the dispatcher to pass findings_path.
         """
         for name in CANARY_AGENTS:
@@ -917,7 +919,7 @@ class TestReviewLedgerLaneRoster:
             pytest.param("Change-type", lambda: change_type_table_rows(CODE_REVIEW_SKILL_MD), id="change-type"),
             pytest.param(
                 "Item-ownership",
-                lambda: markdown_table_rows(CODE_REVIEW_SKILL_MD, ITEM_OWNERSHIP_TABLE_HEADER),
+                lambda: markdown_table_rows(CODE_REVIEW_CHANGE_TYPES_MD, ITEM_OWNERSHIP_TABLE_HEADER),
                 id="item-ownership",
             ),
         ],
@@ -929,7 +931,7 @@ class TestReviewLedgerLaneRoster:
         assert "staff-sdet" in walked, f"the {table_name} walk found no staff-sdet: a renamed header or an empty walk"
         unrostered = walked - set(reviewer_persona_agents())
         assert not unrostered, (
-            f"code-review/SKILL.md's {table_name} table spawns {sorted(unrostered)}, which have no roster lane. "
+            f"code-review's {table_name} table spawns {sorted(unrostered)}, which have no roster lane. "
             "Add each reviewer to _LIB_REVIEW_ONLY_AGENTS in _lib.sh, or its findings land under the composite "
             "unrostered-agent lane and cannot be split per agent. A writing agent is not a reviewer: list it in "
             "NON_REVIEWER_AGENTS, because adding it to _LIB_REVIEW_ONLY_AGENTS would put it under "

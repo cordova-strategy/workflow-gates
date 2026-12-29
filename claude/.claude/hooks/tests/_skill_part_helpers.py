@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import skill_part_probe_records as probe
-from helpers import GATED_SKILL_NAME, HOOKS_DIR, SKILL_PART_STEM_PATTERN
+from helpers import GATED_SKILL_NAME, HOOKS_DIR, SKILL_PART_GATED_COMMAND, SKILL_PART_STEM_PATTERN
 
 from ._cursor_payloads import hook_args, run_shim
 
@@ -28,8 +28,8 @@ SKILL_REVIEW_PATHSPECS = (
     "claude-skills/skills/plan-review/ROUTING.md",
     SKILL_PARTS_PATHSPEC,
 )
-MARKER_SCRIPT_COMMAND = "~/.claude/scripts/marker.sh"
-SKILL_PART_GATED_COMMAND = f"{MARKER_SCRIPT_COMMAND} write code-review"
+MARKER_SCRIPT_COMMAND = SKILL_PART_GATED_COMMAND.partition(" ")[0]
+LEDGER_SCRIPT_COMMAND = "~/.claude/scripts/review-ledger.sh"
 SKILL_PART_RECORDER_HOOK = HOOKS_DIR / "track-skill-part-reads.sh"
 SKILL_PART_GATE_HOOK = HOOKS_DIR / "require-skill-part-read.sh"
 SKILL_PART_RECORDER_SHIM_ARM = {
