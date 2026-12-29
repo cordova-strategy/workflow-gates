@@ -27,10 +27,8 @@
 #   covered this diff. Reading the session key as an authorization predicate
 #   would deny a resumed session (new session_id) a review it already
 #   completed against the identical staged state.
-# - The marker is scoped to SKILL.md, plan-review/ROUTING.md and skill-part
-#   (claude-skills/skills/<skill>/parts/*.md) diffs only (not the full staged
-#   diff), so re-staging other files after a clean skill-review does not
-#   invalidate the marker.
+# - Re-staging files outside MARKER_PATHSPECS after a clean skill-review does
+#   not invalidate the marker.
 # - The trigger, the structural validator's path list, and the marker hash
 #   below are all threaded through one novel-content base
 #   (_lib_skill_review_diff_base): mid-merge/cherry-pick/rebase, gated
@@ -235,10 +233,7 @@ if [ -n "$BASE" ]; then
 fi
 
 # Disarm: this hook is a no-op when no gated skill file is novel relative to BASE.
-# ROUTING.md and parts are listed apart from SKILL_DIFF because the structural
-# validator's path list below covers SKILL.md only -- they have no frontmatter
-# and must not reach that validator. Both listings include deletions, and both
-# must succeed AND report empty before this disarms.
+# Both listings include deletions, and both must succeed AND report empty before this disarms.
 SKILL_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "${SKILL_CONTENT_PATHSPECS[@]}")
 SKILL_DIFF_STATUS=$?
 ROUTING_AND_PARTS_DIFF=$(gated_paths_at_base "$REPO_ROOT" "$BASE" "" "$ROUTING_PATHSPEC" "$PARTS_PATHSPEC")

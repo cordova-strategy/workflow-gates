@@ -5339,6 +5339,19 @@ class TestSkillReviewGateSkillParts:
         assert reason is not None and _MARKER_GATE_TOKEN in reason
         assert ("Gate deadlock recovery" in reason) is names_runbook
 
+    def test_a_part_added_during_a_merge_denies_with_only_the_merge_note(self, isolated_home, tmp_path):
+        repo = build_conflicted_merge_via_origin_with_upstream_skill_edit(tmp_path)
+        _stage_gated_file(repo, _PART_REL, _PART_CONTENT)
+
+        reason = run_hook_reason(
+            SKILL_REVIEW_HOOK,
+            bash_input("git commit -m merge", session_id="part-mid-merge-session"),
+            cwd=repo,
+        )
+
+        assert reason is not None and "novel-content base" in reason
+        assert reason.count("Gate deadlock recovery") == 1
+
     def test_an_upstream_part_edit_carried_in_by_a_merge_allows_with_no_marker(self, isolated_home, tmp_path):
         bare, clone = bare_remote_with_default_branch(tmp_path)
         _stage_gated_file(clone, _PART_REL, _PART_CONTENT)
