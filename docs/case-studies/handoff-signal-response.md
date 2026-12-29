@@ -31,7 +31,7 @@
 
 ## Numeric findings
 
-**Reading these tables.** "Median $ after" is the central-tendency statistic reported for `dollars_after_signal` — priced main-thread dollars spent strictly after the signal's own turn, excluding whatever that turn itself cost (`docs/transcript-analysis.md` § "handoff-signal-response").
+**Reading these tables.** "Median $ after" is the central-tendency statistic reported for `dollars_after_signal` — priced main-thread dollars spent strictly after the signal's own turn, excluding whatever that turn itself cost (`docs/transcript-analysis-handoff.md` § "handoff-signal-response").
 
 The `ready-for-review` marker-context split is a second, independent axis, not a signal kind of its own. It tracks one specific thing: whether a live `ready-for-review` active-bypass marker (`marker.sh activate ready-for-review` / `deactivate`) was armed at the moment the signal fired — i.e. the signal happened mid-run of that one skill. "Inactive" is not a single alternate pipeline stage; it's every other context a signal can fire in:
 
@@ -65,7 +65,7 @@ Sessions with at least one signal: 601. Operator-response-lag cross-check agains
 
 ### Cost share and the startup-burn benchmark
 
-`docs/transcript-analysis.md` § "handoff-signal-response" defines the startup-burn benchmark as a session-count-weighted average, across every branch in this scope, of that branch's own non-first sessions' first 5 main-thread turns' combined dollar cost — the price a fresh session on an already-active branch pays before it does anything else, independent of any signal. Comparing a signal's own post-signal spend against this one corpus-wide figure answers a directly actionable question: did staying past the signal cost more than a fresh session's own startup tax would have?
+`docs/transcript-analysis-handoff.md` § "handoff-signal-response" defines the startup-burn benchmark as a session-count-weighted average, across every branch in this scope, of that branch's own non-first sessions' first 5 main-thread turns' combined dollar cost — the price a fresh session on an already-active branch pays before it does anything else, independent of any signal. Comparing a signal's own post-signal spend against this one corpus-wide figure answers a directly actionable question: did staying past the signal cost more than a fresh session's own startup tax would have?
 
 This run: **$0.31 per continuation session**. **97.9% (1,459/1,490)** of signals' own `dollars_after_signal` exceeded that figure — continuing past a signal costs more than a fresh start's own overhead in all but a small minority of cases, regardless of whether the continuation was ever reasoned through.
 
@@ -120,7 +120,7 @@ This does not establish how often either pattern recurs across the full 1,490-si
 ## Sources
 
 - **`claude/.claude/scripts/transcript-analysis.py`** — the `handoff-signal-response` subcommand (census and `--sample`/`--seed`/`--format md`/`--context-turns` curation modes), run directly this session.
-- **`docs/transcript-analysis.md`** § "handoff-signal-response" — the subcommand's own documentation, including the excerpt source-turn eligibility restriction and the startup-burn benchmark definition this study relies on.
+- **`docs/transcript-analysis-handoff.md`** § "handoff-signal-response" — the subcommand's own documentation, including the excerpt source-turn eligibility restriction and the startup-burn benchmark definition this study relies on.
 - **`docs/handoff-nudge.md`** — the nudge hook's own documentation, including the advisory clause the `ready-for-review` deferral fix qualifies.
 - **`.claude/plans/handoff-nudge-rationalization-gap.md`** — this study's own plan, including the classification rubric, the excerpt-source-eligibility restriction (no `tool_use`/`tool_result`/user turn is ever excerpt-eligible) and the no-session-id publication decision, and the rationale for ranking the sample by post-signal spend.
 - A `general-purpose` (Sonnet) dispatch, classifying the 40 sampled curation cards against the rubric above, followed by manual review of its 22 "unclassifiable" cards; not committed, reproducible from the sample command and rubric stated here.

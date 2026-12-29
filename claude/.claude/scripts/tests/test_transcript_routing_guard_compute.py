@@ -77,7 +77,7 @@ _LISTED_MODEL_NOT_IN_THE_SAMPLE = next(
 )
 _CAPTURES_DIR = "routing-guard-captures"
 _LOCATOR = re.compile(r"note line \d+")
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
+_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md"
 _SAMPLE_OUTPUT_HEADING = "### Sample output"
 # `routing_guard.py` names the file, not an attribute of the module.
 _CITED_MODULE_NAME = re.compile(r"routing_guard\.(?!py\b)([A-Za-z_]\w*)")

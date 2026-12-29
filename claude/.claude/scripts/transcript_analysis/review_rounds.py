@@ -251,7 +251,7 @@ def detect_round_windows(
     routing_guard.py and the miner also call round_opened_by_spawn.
     author_outcome.py reads only each window's own open_idx/skill (its own
     outcome-span definition is not this function's window_end -- see
-    docs/transcript-analysis.md's author-outcome section).
+    docs/transcript-analysis-reviewers.md's author-outcome section).
 
     cmd_judgment_pair keeps its own `Skill`-only matcher, so it deliberately
     does not open a round on a spawn block.
@@ -533,7 +533,7 @@ def compute_review_round_costs(
 
     Computes every review-skill round window, its main-thread plus
     recursively-priced subagent dollars, and each touched branch's total
-    dollars (main + subagent, round or not) — see docs/transcript-analysis.md's
+    dollars (main + subagent, round or not) — see docs/transcript-analysis-review-rounds.md's
     review-round-cost section for the round/non-round reconciliation-line
     formula this branch total feeds.
 
@@ -666,7 +666,7 @@ def compute_review_round_counts(
 # no dollar amount, no raw count printed directly, no per-account/
 # per-project/per-branch split. In a small pool the percentages can still
 # reveal the round count and approximate the per-branch spread; see
-# docs/transcript-analysis.md § "review-round-cost" Small-pool residual.
+# docs/transcript-analysis-review-rounds.md § "review-round-cost" Small-pool residual.
 # See docs/private-project-redaction.md § "The owner can authorize
 # one figure, case by case". Promotion trigger: when a second subcommand
 # grows a pooled mode, move the doc pointer and approval pointer below to
@@ -687,7 +687,7 @@ _POOLED_PUBLICATION_POINTER = (
     "whether a skipped-account notice appeared on stderr. Keep that\n"
     "statement out of the artifact and its citation. The proposal must also say,\n"
     "without digits, whether the pool is small (few branch units or few rounds;\n"
-    "docs/transcript-analysis.md § review-round-cost, Small-pool residual, says\n"
+    "docs/transcript-analysis-review-rounds.md § review-round-cost, Small-pool residual, says\n"
     "how to judge). Keep the small-pool statement out of the artifact and its\n"
     "citation as well."
 )
@@ -848,7 +848,7 @@ def _pooled_scope_refusal(
 ) -> str | None:
     """The first applicable --pooled refusal message, or None once every
     check passes -- evaluated in the order of the `--pooled` refusal list under
-    docs/transcript-analysis.md § "review-round-cost".
+    docs/transcript-analysis-review-rounds.md § "review-round-cost".
 
     roots=None defers the root-count check. scan_gaps=None defers the
     scan-gap check. Only cmd_review_round_cost's own calls may rely on
@@ -1123,7 +1123,7 @@ def _render_pooled_block(
     """--pooled's entire render path: shares and 95% confidence intervals
     only, never a dollar amount, a directly printed raw count, or a
     per-account/per-project/per-branch split. A small pool can still reveal
-    its round count through the shares; see docs/transcript-analysis.md
+    its round count through the shares; see docs/transcript-analysis-review-rounds.md
     § "review-round-cost" Small-pool residual. See
     docs/private-project-redaction.md
     § "The owner can authorize one figure, case by case".
@@ -1148,7 +1148,7 @@ def _render_pooled_block(
 
     The drift line is the one deliberate data-dependent exception: it prints
     when a requestId run in the scanned transcripts disagrees on an invariant
-    usage class. See docs/transcript-analysis.md § "review-round-cost" for
+    usage class. See docs/transcript-analysis-review-rounds.md § "review-round-cost" for
     the exact trigger. Any further data-dependent bit needs its own review.
     """
     refusal = _pooled_scope_refusal(args, roots=roots or [], scan_gaps=scan_gaps)
@@ -1157,7 +1157,7 @@ def _render_pooled_block(
         sys.exit(2)
 
     # show_withheld-requires-pooled is enforced only at cmd_review_round_cost's
-    # own CLI boundary, not re-checked here. See `docs/transcript-analysis.md`
+    # own CLI boundary, not re-checked here. See `docs/transcript-analysis-review-rounds.md`
     # § "review-round-cost" for the --show-withheld flag's own contract.
     show_withheld = bool(getattr(args, "show_withheld", False))
 
@@ -1203,10 +1203,10 @@ def _render_pooled_block(
     # Two independent floors collapse to the same degenerate wording below:
     # `contributing_roots` bounds contributing-account count,
     # `_pooled_dominance_breach` bounds relative weight. See
-    # `docs/transcript-analysis.md` § "review-round-cost" for both floors'
+    # `docs/transcript-analysis-review-rounds.md` § "review-round-cost" for both floors'
     # own residual.
     contributing_roots = {branch_key[0] for branch_key in by_branch}
-    # docs/transcript-analysis.md's Small-pool residual cites these literals as
+    # docs/transcript-analysis-review-rounds.md's Small-pool residual cites these literals as
     # "four branch units and two accounts".
     too_few_for_bootstrap = len(per_branch) < 4 or len(contributing_roots) < 2
     intervals = (
@@ -1357,7 +1357,7 @@ def cmd_review_round_cost(args: argparse.Namespace) -> None:
     _session_record_branches attributes it. A branch with zero rounds in scope
     is not reported.
 
-    See docs/transcript-analysis.md's review-round-cost section for the
+    See docs/transcript-analysis-review-rounds.md's review-round-cost section for the
     round/non-round reconciliation-line formula, and for the
     "Non-round dollars"/"Subagent-dispatch dollars"/"Dangling dispatches"/
     "Unpriced turns" footer lines.

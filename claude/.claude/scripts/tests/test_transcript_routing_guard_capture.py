@@ -109,7 +109,7 @@ _DIGIT_SCAN_EXEMPT_PREFIXES = ("routing-guard: git-tracked check",)
 _CAPTURED_FILE_MODE = 0o600
 _CAPTURES_DIR_MODE = 0o700
 _WORKTREE_INFIX = "--claude-worktrees-"
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
+_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md"
 _SESSION_CONFIG_KEYS_LOG_DOC = REPO_ROOT / "docs" / "session-config-keys-log.md"
 
 
@@ -1073,7 +1073,7 @@ class TestLoops:
     def test_a_write_whose_ok_result_reports_nothing_to_review_still_ends_its_loop_characterization(
         self, world, capsys, assembled_loops,
     ):
-        # Pins the behavior docs/transcript-analysis.md § "routing-guard" states in its Purpose paragraph.
+        # Pins the behavior docs/transcript-analysis-routing-gate.md § "routing-guard" states in its Purpose paragraph.
         nothing_to_review = "marker.sh: staged diff is empty -- nothing to review. Exiting without writing a marker."
         records = _round(_BRANCH, "a", 0, marker=False)
         records += [
@@ -2117,7 +2117,7 @@ class TestReconcileDenies:
         assert "2026-08-01 10:31 UTC" in outcome.err
         for load_bearing_token in (
             "falls on a branch the note does not list", "review-trace", "--config-dir", "--deny-only", "--this-repo",
-            "docs/transcript-analysis.md",
+            "docs/transcript-analysis-routing-gate.md",
         ):
             assert load_bearing_token in outcome.err
         assert "--projects" not in outcome.err
@@ -5371,7 +5371,7 @@ def _message_citations() -> set[tuple[str, str]]:
 
 
 # Messages cite the routing-guard doc section as `<path> routing-guard "<heading>"`, a form `_MESSAGE_CITATION_RE` misses.
-_ROUTING_GUARD_CITATION_RE = re.compile(r'docs/transcript-analysis\.md routing-guard "(?P<heading>[^"\n]+)"')
+_ROUTING_GUARD_CITATION_RE = re.compile(r'docs/transcript-analysis-routing-gate\.md routing-guard "(?P<heading>[^"\n]+)"')
 
 # The banner cites its doc as `<path>` section "<heading>", a form `_MESSAGE_CITATION_RE` does not match.
 _BANNER_CITATION_RE = re.compile(r'`(?P<doc_path>[\w./-]+\.md)` section "(?P<heading>[^"\n]+)"')

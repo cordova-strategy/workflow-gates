@@ -136,7 +136,7 @@ class _LongPromptTier(NamedTuple):
 # Adding a tier row for a model that already has captured groups leaves those groups under non-long-prompt labels,
 # repriced at the lower tier with no notice.
 # A new row therefore needs a routing_guard._CAPTURE_REVISION decision
-# or the remedy in "Known gaps" of the routing-guard section of docs/transcript-analysis.md.
+# or the remedy in "Known gaps" of the routing-guard section of docs/transcript-analysis-routing-gate.md.
 _LONG_PROMPT_TIERS: dict[str, _LongPromptTier] = {
     # Claude Haiku 5.5's over-100,000-token row, fetched 2026-11-20.
     "claude-haiku-5-5": _LongPromptTier(threshold_tokens=100_000, base_input_rate=0.50),

@@ -71,4 +71,4 @@ Two first attempts missed because of their fixtures. The bar was kept each time,
 - `claude-skills/skills/plan-review/ROUTING.md` § "Reviewer roles".
 - `claude/.claude/agents/comment-discipline-reviewer.md` § "Scope".
 - `claude-skills/skills/plan-review/SKILL.md` § "Record review completion + deactivate".
-- `docs/transcript-analysis.md` § "review-trace".
+- `docs/transcript-analysis-review-rounds.md` § "review-trace".

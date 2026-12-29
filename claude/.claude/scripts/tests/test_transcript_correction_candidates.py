@@ -442,7 +442,7 @@ class TestPublishFailure:
         assert status == 0
         (temp_name,) = linked_sources
         assert temp_name.startswith(".correction-candidates-")
-        # `.jsonl` is the extension docs/transcript-analysis.md says the armed read guard covers.
+        # `.jsonl` is the extension docs/transcript-analysis-corrections.md says the armed read guard covers.
         assert temp_name.endswith(".jsonl")
 
     def test_a_destination_that_appears_mid_scan_exits_2_and_is_left_unchanged(

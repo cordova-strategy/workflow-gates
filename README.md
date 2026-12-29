@@ -393,7 +393,7 @@ If the agent ends its turn asking whether you want to review the diff before it 
 
 The key resolves to exactly one config dir (`$CLAUDE_CONFIG_DIR` if set and absolute, else `$HOME/.claude`) and its value (`dollars` vs. anything else) toggles the mode account-wide, so one account's opt-in never activates disclosure under another — see [`docs/config-file.md`](docs/config-file.md) for the file format and resolution precedence.
 
-The disclosed fields are not a safe-by-default aggregate — see the "The disclosed fields are not neutral" paragraph in [`docs/transcript-analysis.md`](docs/transcript-analysis.md)'s `cost` section and [`docs/hooks.md`](docs/hooks.md)'s "Non-hook opt-in/opt-out sentinels" for the full mechanics. `./install.sh`'s sentinel inventory (`report_sentinel_inventory`) reports this key's state alongside every other opt-in.
+The disclosed fields are not a safe-by-default aggregate — see the "The disclosed fields are not neutral" paragraph in [`docs/transcript-analysis-cost.md`](docs/transcript-analysis-cost.md)'s `cost` section and [`docs/hooks.md`](docs/hooks.md)'s "Non-hook opt-in/opt-out sentinels" for the full mechanics. `./install.sh`'s sentinel inventory (`report_sentinel_inventory`) reports this key's state alongside every other opt-in.
 
 ### Prose tightening pass
 

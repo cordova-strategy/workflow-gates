@@ -15,7 +15,7 @@ transcript's prompt. `correction_labels_returns.py` holds that scan and the vali
 pass has its own returns and its own retry. `plan` reads both passes with and without the flag, and `compare` reads
 both too. A stop in either pass ends both actions. `report` and `sample` read the first pass alone.
 
-The candidate-file format is docs/transcript-analysis.md's correction-candidates section.
+The candidate-file format is docs/transcript-analysis-corrections.md's correction-candidates section.
 
 Reaches every `transcript_analysis` module by attribute access, not by name; see `scope.py`'s top-of-file comment.
 """

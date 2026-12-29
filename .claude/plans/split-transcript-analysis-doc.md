@@ -70,6 +70,7 @@ All eleven files sit in `docs/`. Sections keep their present order inside each f
 17. [engineer-verified: "Keep it (Recommended)"] The added publication sentence in the `cost-trend` section stays in this plan's scope. — anchors: root
 18. [verified: `transcript_analysis/cost.py:1308-1349`, `docs/private-project-redaction.md:204-205`] `cost-trend` refuses no wider scope, so the redaction doc does not count it as a publication instrument at any scope. — anchors: root
 19. [verified: ran the four patterns of Verification step 3 over the doc at `d7bd0ef1`] They print about 113,000 characters across the eleven files. They reach pointers that a search for exact headings misses, such as "Scoping to this repo" at lines 407 and 451 and "(see Terms)" at lines 790 and 3176. — anchors: root
+20. [engineer-verified: "Add and fix (Recommended)"] `claude/.claude/scripts/transcript_analysis/cost.py` joins this plan's Critical files. — anchors: root
 
 **Mechanisms:**
 
@@ -129,7 +130,7 @@ Modules, in `claude/.claude/scripts/transcript_analysis/`:
 - to `-routing-gate`: `routing_guard.py` (4, 107, 232, 1333), `pricing.py` (139)
 - to `-context`: `read_cost.py` (594), `skill_reinjection.py` (5, 323)
 - to `-corrections`: `correction_candidates.py` (5-6, the record schema only), `correction_labels.py` (18)
-- to `-cost`: `scope.py` (408), `subagent_mix.py` (513)
+- to `-cost`: `scope.py` (408), `subagent_mix.py` (513), `cost.py` (1431)
 - to `-handoff`: `plan_boundary.py` (121)
 - to `-activity`: `duration.py` (18)
 

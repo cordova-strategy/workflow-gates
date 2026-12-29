@@ -191,7 +191,7 @@ re-run and check.
       the working directory and the checkout whose
       `transcript-analysis.py` ran.
 
-    Both must be this repository (see `docs/transcript-analysis.md` § "skill-reinjection").
+    Both must be this repository (see `docs/transcript-analysis-context.md` § "skill-reinjection").
     The report cannot identify its repository.
   - A run that reports `sessions=0` is no measurement.
   - Publish a skill name only if it is on `origin`'s default branch, and
@@ -216,7 +216,7 @@ regardless of any flag. Neither call can be pointed at a wider corpus,
 so there is nothing for a reviewer to approve per PR — the review
 question is answered once, here, rather than re-litigated on every
 merge. The dollar block's `Scope:` caption echoes the branch name the
-wrapper passes; the `--branches` echo note in `docs/transcript-analysis.md`
+wrapper passes; the `--branches` echo note in `docs/transcript-analysis-cost.md`
 lists what that echo can carry.
 
 The dollar block can also print either of two fixed lines, and neither
@@ -229,7 +229,7 @@ names a branch or a count:
   show that none ran.
 - `TURNS ON NO BRANCH`, when a session counted in its totals also has turns
   tagged `HEAD` that the "Detached-`HEAD` attribution" block of
-  `docs/transcript-analysis.md` leaves on no branch.
+  `docs/transcript-analysis-attribution.md` leaves on no branch.
   It tells a reader that such a session exists.
 
 The pre-clearance
@@ -290,7 +290,7 @@ worked on, so it does not exclude:
   `git worktree list` still lists it.
 
 Both calls apply the "Detached-`HEAD` attribution" block of
-`docs/transcript-analysis.md`, which counts some `HEAD`-tagged records
+`docs/transcript-analysis-attribution.md`, which counts some `HEAD`-tagged records
 toward the PR's branch.
 This `HEAD` rule changes which records the calls count and not which sessions
 they parse.
@@ -444,7 +444,7 @@ The mechanical backstop is this repository's own human-only merge
 gate: the owner reviews every PR before it merges and can catch a
 citation for a yes that was never given.
 
-`review-round-cost --pooled` prints a publication pointer and refusals; it checks no authorization. `docs/transcript-analysis.md` § "review-round-cost" holds its refusal list, withholding floors, and sample output.
+`review-round-cost --pooled` prints a publication pointer and refusals; it checks no authorization. `docs/transcript-analysis-review-rounds.md` § "review-round-cost" holds its refusal list, withholding floors, and sample output.
 
 An authorization covers the figure, the command, and the artifact it
 named. The following each count as a fresh ask:
@@ -499,7 +499,7 @@ things stay barred alongside it:
   plain `--pooled` run. It is barred outright and is never a candidate
   for owner authorization. A floor breach means the figure is
   functionally a single-account disclosure
-  (`docs/transcript-analysis.md` § "review-round-cost").
+  (`docs/transcript-analysis-review-rounds.md` § "review-round-cost").
 
 ### Own-history counts were never inside this class
 
@@ -560,7 +560,7 @@ How many accounts or declared config-dir roots exist is never
 published as a digit or a bounded range, at any pooling breadth. An
 account can correspond to a single private engagement, so its
 cardinality is the per-account dimension the repo-root `CLAUDE.md`
-bars absolutely. `docs/transcript-analysis.md`'s sample outputs elide
+bars absolutely. `docs/transcript-analysis-context.md`'s sample outputs elide
 the root count for this reason.
 
 How many machines exist may be stated as a digit. A machine is the

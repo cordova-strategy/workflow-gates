@@ -1,7 +1,7 @@
 # transcript-analysis.py architecture
 
-This is the contributor-facing counterpart to [`docs/transcript-analysis.md`](transcript-analysis.md)'s
-CLI reference: where each piece of `transcript-analysis.py`'s logic lives, not what each subcommand does.
+This is the contributor-facing counterpart to the CLI reference ([`docs/transcript-analysis.md`](transcript-analysis.md)
+and the family files it lists): where each piece of `transcript-analysis.py`'s logic lives, not what each subcommand does.
 
 `transcript-analysis.py` stays a plain top-level script at its own path — every existing caller
 (the hook nudge, the `/transcript-analysis` skill, a contributor's own shell history) keeps working
@@ -111,11 +111,11 @@ package module, and `scope.py` passes it the slug rule.
 ### `branch_attribution.py`
 
 The per-record branch attribution that the consumers listed under "Pre-branch default-branch attribution" in
-`docs/transcript-analysis.md` share: `_session_branch_context` (built once per session), `_main_thread_branch` (a
+`docs/transcript-analysis-attribution.md` share: `_session_branch_context` (built once per session), `_main_thread_branch` (a
 main-thread record's branch after the detached-`HEAD` step, which positional consumers carry forward),
 `_attributed_branch` (the timeline step for sidechain records, then the pre-branch step) and
 `_attribute_carried_branch` (the pre-branch step alone, for positional consumers).
-The rules themselves are documented in `docs/transcript-analysis.md` under "Subagent attribution",
+The rules themselves are documented in `docs/transcript-analysis-attribution.md` under "Subagent attribution",
 "Detached-`HEAD` attribution" and "Pre-branch default-branch attribution".
 `session_scan.py` imports it, not the reverse.
 
@@ -381,7 +381,7 @@ The author-outcome command family: `cmd_author_outcome` and every helper used on
 for each `--agent`-typed dispatch (default `code-writer`), joins it to the `code-review` round
 that judged its diff (`compute_author_outcomes`), by completion-index ordering against
 `review_rounds.detect_round_windows`' own `open_idx`, and classifies the outcome by reading that
-session's own review-narrative-ledger rows through `review_ledger`. See `docs/transcript-analysis.md`'s
+session's own review-narrative-ledger rows through `review_ledger`. See `docs/transcript-analysis-reviewers.md`'s
 author-outcome section ("Ledger lookup") for the attribution rules and the residual gaps they
 still leave. `_round_blocks` groups a session's rows into blocks, and the k-th round-open takes
 the k-th block by rank, not by `round` value. The transcript is still the sole source for
@@ -400,7 +400,7 @@ write depends on.
 Imports `corpus`, `input_checks`, `orchestrator_spawns`, `pricing`, `render`, `review_ledger`, `review_rounds`, and `scope` all by module
 (attribute access), matching `review_rounds.py`'s own convention.
 `_add_author_outcome_subparser` is the one name `build_parser()` reaches bare. See
-`docs/transcript-analysis.md`'s author-outcome section for the full failure definition, output
+`docs/transcript-analysis-reviewers.md`'s author-outcome section for the full failure definition, output
 shape, and documented scope gaps.
 
 ### `review_ledger.py`
@@ -508,7 +508,7 @@ takes the config root, the worktree paths, the window and the scanned session id
 - `publication_scope._this_repo_ledger_files` drops a directory, or a symlink to a directory, without counting it.
 - A file is also unreadable when its read printed anything, because that reader prints the file's path.
 - A file whose read raises `ValueError` or `RecursionError` is unreadable too, and the exception reaches no output.
-- The row reduction and the supersession rule are in the module docstring. `docs/transcript-analysis.md`'s `reviewer-reads` section states them under "Review-ledger dispositions".
+- The row reduction and the supersession rule are in the module docstring. `docs/transcript-analysis-reviewers.md`'s `reviewer-reads` section states them under "Review-ledger dispositions".
 - The module takes no transcript gap counter, so an unreadable ledger directory shows only as its `directory_state`.
 
 Imports, all by module (attribute access): `author_outcome`, `corpus`, `publication_scope` and `review_ledger`.
@@ -528,7 +528,7 @@ accumulation of each Read's outcome, and the report.
 - It classifies each whole-file call from the structured fields that scan carries, in one precedence order.
 - It decides the follow-up and coverage figures per window over line intervals, in one pass over each path's reads.
 - Its round-window count finds Read calls through `read_cost._read_call`, the predicate `_scan_window` applies.
-- `_usable_record` reduces the record fields the shared consumers read. Its docstring lists them, and `docs/transcript-analysis.md`'s `reviewer-reads` section states them under "Malformed records". Fields outside that list are not checked.
+- `_usable_record` reduces the record fields the shared consumers read. Its docstring lists them, and `docs/transcript-analysis-reviewers.md`'s `reviewer-reads` section states them under "Malformed records". Fields outside that list are not checked.
 - It calls `scope._repo_worktree_paths` once and seeds `args._this_repo_slugs` from the result, so the transcript scope and the ledger scope use the same worktree paths and both iterators over the scope share one resolution.
 - A second, subagent-inclusive iterator over the same root feeds `reviewer_yield.compute_reviewer_yield_data`. An `AttributeError`, `TypeError`, `ValueError` or `RecursionError` from that pass ends it with a fixed notice, because `reviewer_yield` and `corpus` read some fields unguarded. The `RecursionError` catch is reachable through a `.meta.json` sidecar, and a transcript line nested past the decoder's stack aborts the run in the shared corpus parser before this pass.
 - It keeps its own untracked-agent-type fold, because `read_cost._fold_untracked_agent_types` merges read-cost's row type.
@@ -591,15 +591,15 @@ The period-cost command shares four pieces of this module:
   nothing: an empty status is success, and `_GH_PR_LIST_UNPARSEABLE` is gh answering with stdout that
   is empty or not JSON. It takes `env`, which it forwards to the call, and `command_name`, which prefixes
   every message `_gh_call` prints. The call is bounded by
-  `_GH_PR_LIST_TIMEOUT_S`, not the shorter `_GH_CALL_TIMEOUT_S` that every other gh call uses. The values are in `docs/transcript-analysis.md` § "period-cost".
+  `_GH_PR_LIST_TIMEOUT_S`, not the shorter `_GH_CALL_TIMEOUT_S` that every other gh call uses. The values are in `docs/transcript-analysis-cost-over-time.md` § "period-cost".
 - **`_is_plain_owner_repo`** is the Python copy of the owner/repo grammar in `_lib_parse_pr_identity`
   (`claude/.claude/hooks/_lib.sh`), with parity tests against the bash parser.
 - **`_environ_without_gh_tokens`** returns a copy of `os.environ` without the four variables gh reads as
   tokens. A child that must not send an ambient gh token gets that environment. The call sites are in
-  `docs/transcript-analysis.md` § "period-cost".
+  `docs/transcript-analysis-cost-over-time.md` § "period-cost".
 - **`_origin_identity_at`** resolves a recorded directory's `origin` where the cwd lookup resolves the
   process's own, so it lives in `gh_cli` beside that lookup. It returns `None` on any failure and prints
-  nothing. See docs/transcript-analysis.md, "Repository resolution", for the git call and the vetting.
+  nothing. See docs/transcript-analysis-cost-over-time.md, "Repository resolution", for the git call and the vetting.
 
 ### `pr_cost_ledger.py`
 
@@ -792,7 +792,7 @@ functions of in-memory records, so tests drive it without files: `_prompt_verdic
 `_counts_and_checks`, `_scope_record` (which takes its generation time as an argument), and
 `_jsonl_text`. Imports `corpus`, `ledger_common`, `pricing`, `redaction`, `render`, `review_rounds`,
 `scope`, `skill_invocation`, and `user_input` all by module (attribute access), matching `cost.py`'s
-convention. The record schema and the typed-prompt rule live in `docs/transcript-analysis.md`.
+convention. The record schema lives in `docs/transcript-analysis-corrections.md`, and the typed-prompt rule in `docs/transcript-analysis.md`.
 `_add_correction_candidates_subparser` is the one name `build_parser()` reaches bare.
 
 ### `correction_labels.py`
@@ -810,7 +810,7 @@ second pass's batches being copies with `pass_name` set. `_model_lines` compares
 by batch.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
-The label format and the statuses live in `docs/transcript-analysis.md`.
+The label format and the statuses live in `docs/transcript-analysis-corrections.md`.
 `_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
 
 ### `correction_labels_compare.py`
@@ -869,7 +869,7 @@ access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
 as `scope.config_dir` by attribute access, per the rule under `scope.py` above, and registers no
 `--config-dir` flag. Its subprocess calls are listed in
-`docs/transcript-analysis.md` § "period-cost".
+`docs/transcript-analysis-cost-over-time.md` § "period-cost".
 `_add_period_cost_subparser` is the one name `build_parser()` reaches bare.
 
 ### `buckets.py`
@@ -1012,7 +1012,7 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports its package dependencies by module (attribute access), and `_config` for the opt-in read.
+`docs/transcript-analysis-routing-gate.md` § "routing-guard" states what each mode reads and writes. Imports its package dependencies by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 
 ### `routing_study.py`
@@ -1275,7 +1275,7 @@ again at its detection/reporting seam:
 - `tests/test_transcript_period_cost.py` covers `period_cost.py`: the window refusals, review windows,
   anchor directories, repository resolution, PR join, report rendering, notices, and `cmd_period_cost`
   end to end against a fake `subprocess.run`. Its golden test compares `--sample` to the sample in
-  `docs/transcript-analysis.md`.
+  `docs/transcript-analysis-cost-over-time.md`.
 
 `tests/_handoff_nudge_helpers.py`, a plain module, not a test file itself, holds the six helpers more
 than one file reads: `_spend_over_threshold_args`, `_rearm_backtest_args`,

@@ -234,7 +234,7 @@ class TestScanWindow:
         assert scan.events == []
 
     def test_text_block_list_result_is_dropped_like_any_non_string_result(self):
-        # docs/transcript-analysis.md's read-cost Known limits: a result that is not plain text is left out.
+        # docs/transcript-analysis-context.md's read-cost Known limits: a result that is not plain text is left out.
         scan = _scan([
             _turn("m1", [_read_use("r1", file_path="/a.py")]),
             _read_result("r1", [{"type": "text", "text": _HUNDRED_TOKEN_TEXT}]),

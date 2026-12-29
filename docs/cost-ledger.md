@@ -63,7 +63,7 @@ line), carry the counts into `--note` only for a week where one of these holds:
 - The coverage line shows a non-zero count other than `read`.
 
 Noting takes a second `--record --force --note "..."` run, which repeats the
-whole-corpus scan. `docs/transcript-analysis.md` § "reviewer-yield" describes
+whole-corpus scan. `docs/transcript-analysis-reviewers.md` § "reviewer-yield" describes
 both lines.
 - A share line, or a coverage line whose only non-zero count is `read`,
   describes the row's population, not a gap.
@@ -72,7 +72,7 @@ both lines.
   `had no sidecar` count a missed nested-reviewer sidecar. Either can instead
   come from a dispatch that never ran, and the line alone does not tell which.
   The bullets under the coverage line in
-  `docs/transcript-analysis.md` § "reviewer-yield" give the causes.
+  `docs/transcript-analysis-reviewers.md` § "reviewer-yield" give the causes.
 
 A `review_orchestrator_routing` flip moves dispatches between the inline and
 orchestrator paths without changing whether they count, so its note records the

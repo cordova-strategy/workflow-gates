@@ -49,7 +49,7 @@ from .test_transcript_cost_counts import _cost_counts_args
 # receives it never prints the stale-rate line whatever the live clock reads.
 _PRE_EXPIRY_TODAY = date(2000, 1, 1)
 
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
+_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis-review-rounds.md"
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
 _AGENTS_DIR = REPO_ROOT / "claude" / ".claude" / "agents"
 
@@ -4047,7 +4047,7 @@ class TestPooledPricingTrustLines:
     def test_a_disagreeing_non_contiguous_request_id_group_never_sets_the_format_drift_bit(
         self, capsys,
     ):
-        """docs/transcript-analysis.md § "review-round-cost" bounds the one
+        """docs/transcript-analysis-review-rounds.md § "review-round-cost" bounds the one
         data-dependent drift bit: a disagreeing non-contiguous group is
         rejected before the canary reads it. A disagreeing contiguous group,
         built from the same usage pair, does set the bit, so the first
@@ -4500,7 +4500,7 @@ class TestCmdReviewRoundCostPooled:
         flag alone. Plain --pooled prints nine share lines and no
         data-quality-gap section, and --show-withheld adds the section's two
         lines, whatever the data. The drift line is the one deliberate
-        data-dependent exception; docs/transcript-analysis.md §
+        data-dependent exception; docs/transcript-analysis-review-rounds.md §
         "review-round-cost" states its bound. Stubs the bootstrap so both
         runs render numeric figures.
         """
@@ -4699,7 +4699,7 @@ class TestCmdReviewRoundCostPooled:
         keep-out-of-the-artifact clause.
         Plain --pooled does print the skipped-account notice on stderr, so
         the notice may appear only in the relay clause, never in the
-        --show-withheld instruction. docs/transcript-analysis.md's sample
+        --show-withheld instruction. docs/transcript-analysis-review-rounds.md's sample
         output must carry the same sentences as the constant.
 
         Compares whitespace-normalized text so a line-wrap reflow does not
@@ -4725,7 +4725,7 @@ class TestCmdReviewRoundCostPooled:
         assert "out of the artifact and its citation" in relay_clause
         assert "without digits" in small_pool_clause
         assert "pool is small" in small_pool_clause
-        assert "Small-pool residual" in small_pool_clause
+        assert f"{_TRANSCRIPT_ANALYSIS_DOC.relative_to(REPO_ROOT)} § review-round-cost, Small-pool residual" in small_pool_clause
         assert "out of the artifact and its citation" in small_pool_clause
         docs_text = _TRANSCRIPT_ANALYSIS_DOC.read_text()
         assert proposer_sentences in docs_text
@@ -4733,7 +4733,7 @@ class TestCmdReviewRoundCostPooled:
         assert "**Small-pool residual" in review_round_cost_section
 
     def test_pooled_docs_sample_output_carries_the_publication_pointer_and_caption(self):
-        """docs/transcript-analysis.md's sample --pooled output must contain
+        """docs/transcript-analysis-review-rounds.md's sample --pooled output must contain
         both constants verbatim, so a reworded constant cannot drift from
         the documented output."""
         docs_text = _TRANSCRIPT_ANALYSIS_DOC.read_text()
@@ -5237,7 +5237,7 @@ class TestCmdReviewRoundCostPooled:
         """A session directory holding subagents/ that cannot be searched
         reads as a session with no dispatches, so it does not refuse: the
         scan-gap refusal covers scan roots, project directories, and
-        main-thread transcripts only. docs/transcript-analysis.md's Pooled
+        main-thread transcripts only. docs/transcript-analysis-review-rounds.md's Pooled
         mode section documents the resulting dangling-dispatch residual.
         """
         roots = _pooled_two_root_fixture(tmp_path, monkeypatch)
