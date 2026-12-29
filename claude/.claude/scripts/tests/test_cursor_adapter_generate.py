@@ -288,6 +288,7 @@ class TestGeneratedEntries:
             "credential-read",
             "credential-shell",
             "credential-grep",
+            "permissions-deny",
             "credential-mcp",
             "credential-output",
         ]

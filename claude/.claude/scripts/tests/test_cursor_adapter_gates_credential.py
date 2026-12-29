@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._cursor_gate_verdicts import gate_denied_with, is_deny_envelope
 from ._cursor_gates_helpers import (
     ABSENT,
     CREDENTIAL_DETECTION_CONTEXT,
@@ -42,7 +43,6 @@ from ._cursor_gates_helpers import (
     POST_CALL_ALLOW,
     PRE_CALL_ALLOW,
     REDACTED_MARKER,
-    gate_denied_with,
     gates_env,
     grep_gate_payload,
     mcp_result_text,
@@ -345,12 +345,7 @@ class TestCredentialArms:
             assert "--arg pattern" in record
         for failed in range(1, calls + 1):
             result, _ = self._fault_run(CREDENTIAL_EXPOSURE_GATE, payload, tmp_path, failed)
-            denied_by_envelope = (
-                result.returncode == 0
-                and bool(result.stdout)
-                and json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
-            )
-            assert result.returncode == 2 or denied_by_envelope, (case, failed, result.returncode, result.stdout)
+            assert result.returncode == 2 or is_deny_envelope(result), (case, failed, result.returncode, result.stdout)
 
     @pytest.mark.parametrize("case", list(OUTPUT_CASES))
     def test_every_failed_jq_call_of_the_output_script_exits_1_with_the_fault_line_and_no_output(
