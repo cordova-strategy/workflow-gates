@@ -1,4 +1,4 @@
-"""Helpers shared by two or more test modules that exercise _lib.sh, the resume-continuity library or resume-context.sh."""
+"""Helpers shared by two or more test modules that source _lib.sh or another hook shell library."""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    BASH_PATH,
     HOOKS_DIR,
     SCRIPTS_DIR,
     WORKTREE_STATE_TYPE_MEMBER,
@@ -27,7 +28,6 @@ from helpers import (
     set_origin_head,
     transcript_line,
     write_prewarmed_stub,
-    xargs_is_gnu,
 )
 
 # Path to _lib.sh: this module lives in hooks/tests/, _lib.sh is in hooks/.
@@ -43,8 +43,6 @@ REPO_ROOT_LOOKUP_DENY_PREFIX = "the repo-root lookup for the session's working d
 # The clause of that deny reason that bounds an agent's retries.
 REPO_ROOT_LOOKUP_DENY_STOP_CLAUSE = "If the retry also fails, stop and report this deny to the user."
 
-
-requires_gnu_xargs = pytest.mark.skipif(not xargs_is_gnu(), reason="needs GNU xargs")
 
 READY_FOR_REVIEW_ACTIVE_DIR_NAME = ".ready-for-review-active.d"
 
@@ -168,6 +166,24 @@ def _run_lib_call(call: str, env: dict) -> subprocess.CompletedProcess:
         text=True,
         check=False,
         env=env,
+    )
+
+
+# Bounds a hung local bash run; no vendor value applies.
+BASH_RUN_TIMEOUT_SECONDS = 60
+
+
+def run_bash_after_sourcing(
+    shell_file: Path, script: str, *args: str, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Source `shell_file`, then run `script` with `args` as its positional parameters, under exactly `env`."""
+    return subprocess.run(
+        [BASH_PATH, "-c", f'. "$1"\nshift\n{script}', "_", str(shell_file), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+        timeout=BASH_RUN_TIMEOUT_SECONDS,
     )
 
 
