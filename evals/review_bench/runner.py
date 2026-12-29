@@ -1438,7 +1438,7 @@ _NO_SESSION_ID_YET = ""
 
 def is_fixture_directory(directory: Path, *, fixture_root: Path | None = None) -> bool:
     """True when `directory` is a non-symlink `review-bench-` child of `fixture_root`, the shape `mkdtemp`
-    gives every fixture. `fixture_root` must be resolved, and defaults to the system temp dir."""
+    gives every fixture. `fixture_root` must be resolved."""
     fixture_root = fixture_root if fixture_root is not None else Path(tempfile.gettempdir()).resolve()
     return (
         directory.is_absolute()

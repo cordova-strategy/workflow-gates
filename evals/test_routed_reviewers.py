@@ -1,5 +1,5 @@
-"""Tests for evals/review_bench/routed_reviewers.py, over the nine real reviewer files at the
-source commit. Reading that commit needs a checkout with its history. No test launches `claude`.
+"""Tests for evals/review_bench/routed_reviewers.py. Reading the source commit needs a checkout
+with its history. No test launches `claude`.
 """
 from __future__ import annotations
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from review_bench import runner
 
-# The reviewers the routed-reviewer study can dispatch. Spelled out, not imported: a router answer names them.
+# Spelled out, not imported: a router answer names them.
 ROUTED_REVIEWER_NAMES = (
     "ciso-reviewer",
     "comment-discipline-reviewer",
