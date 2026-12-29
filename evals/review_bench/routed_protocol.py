@@ -229,6 +229,9 @@ def _read_dispatch(entry: dict, number: int, changed_paths: Collection[str]) -> 
         named = reviewer if isinstance(reviewer, str) else "that is not a string"
         return Refusal(REFUSAL_UNKNOWN_REVIEWER, f"entry {number} names the reviewer {named}")
 
+    if entry.keys() - {"reviewer", "paths", "question"}:
+        return Refusal(REFUSAL_MALFORMED_ENTRY, f"entry {number} holds a key the answer form lacks")
+
     paths = entry.get("paths")
     if paths is not None:
         if not isinstance(paths, list):

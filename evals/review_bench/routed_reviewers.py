@@ -229,6 +229,7 @@ _REVIEWER_PINS: dict[str, _ReviewerPin] = {
             _scope_rewrite("product"),
             ("Name the flow, the drift from user intent, the required outcome. ", ""),
             _FOUNDATION_REWRITE,
+            ("leaves out. Cite the rule in words in a finding, never by its number:", "leaves out:"),
             *_SCRATCH_REWRITES,
         ),
     ),
@@ -241,6 +242,21 @@ _REVIEWER_PINS: dict[str, _ReviewerPin] = {
             ("Name the risk, the layer, the untested invariant. ", ""),
             _FOUNDATION_REWRITE,
             ('; phrase as "also noting:..."', "."),
+            (
+                'When a finding maps to a section, cite it by section number (e.g., "test-evaluation §4: tautological '
+                'assertion"). Freehand findings without anchors are weaker. Before citing a §N section, Read '
+                "`~/.claude/skills/test-conventions/SKILL.md` to ground the citation",
+                "Before applying either skill, Read `~/.claude/skills/test-conventions/SKILL.md`",
+            ),
+            (
+                "both sides' implementation? Cite `test-conventions` §7.",
+                "both sides' implementation? See `test-conventions` §7.",
+            ),
+            ("Cite `test-conventions` §5.", "See `test-conventions` §5."),
+            ("Cite `test-evaluation` §4.", "See `test-evaluation` §4."),
+            ("Cite `test-conventions` §9", "See `test-conventions` §9"),
+            ("can it pass vacuously? Cite `test-conventions` §7.", "can it pass vacuously? See `test-conventions` §7."),
+            ("Cite conventions by section number when findings map (", "Apply the conventions that fit ("),
             *_SCRATCH_REWRITES,
         ),
     ),
@@ -274,7 +290,6 @@ def _reviewer_relpath(reviewer: str) -> str:
 
 
 def named_skill_names(*, repo_root: Path = REPO_ROOT, commit: str = SOURCE_COMMIT) -> frozenset[str]:
-    """The skills that the nine reviewer files name by a path, and those listed as named without one."""
     texts = read_source_texts(
         [_reviewer_relpath(reviewer) for reviewer in REVIEWER_NAMES], repo_root=repo_root, commit=commit,
     )

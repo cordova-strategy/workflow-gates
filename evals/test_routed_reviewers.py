@@ -40,6 +40,7 @@ OUTPUT_INSTRUCTION_PHRASES = (
     "concrete fix it needs",
     "give the compression", "name where the content", "remedy: cite", "text that remains as its fix",
     "name in the cut", "one line before your first finding", "quote the rule",
+    "by section number", "cite `test-conventions`", "cite `test-evaluation`", "cite the rule in words",
 )
 
 

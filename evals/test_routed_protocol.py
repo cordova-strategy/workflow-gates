@@ -380,6 +380,10 @@ class TestParseRouterAnswerRefuses:
         pytest.param(_router_answer(_entry(paths=[3])), "path-outside-change", id="path-not-a-string"),
         pytest.param(_router_answer(_entry(question=["why"])), "malformed-entry", id="question-not-a-string"),
         pytest.param(
+            _router_answer({"reviewer": "staff-sdet", "files": ["app/orders.py"], "question": None}),
+            "malformed-entry", id="misnamed-paths-key",
+        ),
+        pytest.param(
             _router_answer(_entry(question="q" * (ROUTER_QUESTION_CHAR_LIMIT + 1))), "question-too-long",
             id="question-501",
         ),
