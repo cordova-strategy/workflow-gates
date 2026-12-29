@@ -161,7 +161,7 @@ flowchart LR
     F -->|"require-ready-for-review.sh\ngates git push"| G([git push / PR open])
     G --> H([Review comments arrive])
     H --> I[/respond-pr/]
-    I -->|"require-respond-pr.sh\ngates gh api comment reads/posts"| J([PR replies posted])
+    I -->|"require-respond-pr.sh\ngates comment reads/posts"| J([PR replies posted])
 
     K([Session start]) -->|"capture-session-id.sh\nwrites session-id for marker lookup"| D
     K --> F
@@ -202,7 +202,7 @@ flowchart LR
 | `deny-no-op-dispatch.sh` | `Agent`/`Task` spawn whose prompt is under 600 characters and matches a closed no-work idiom list | No clear — state the dispatch's actual work in the prompt, or end the turn without a tool call |
 | `require-ready-for-review.sh` | `git push`, `gh pr ready`, `gh pr create` | `/ready-for-review` run since last commit |
 | `deny-default-branch-push.sh` | `Bash` push whose destination is a protected branch or cannot be resolved, and a mutating `gh api` call to a ref-moving endpoint | No clear — push a feature branch and open a PR, or ask the engineer to run the push with the `!` prefix. Best-effort command-text parsing: the hook header lists the Known gaps and the accepted over-denials, `docs/hooks.md` covers how to react to the over-denials, and `docs/security-hardening.md` covers the required server-side branch protection |
-| `require-respond-pr.sh` | `gh api` PR comment reads/posts | `/respond-pr` active bypass marker |
+| `require-respond-pr.sh` | PR and issue comment reads and posts — see [`docs/hooks.md`](docs/hooks.md)'s `require-respond-pr.sh` bullet for the exact commands and the one post it releases | `/respond-pr` active bypass marker |
 | `advance-past-commit-stall.sh` | — (Stop, `turn-gate`) | Forces the turn to continue past a commit/push/PR-open permission question; see [Autonomous shipping](#autonomous-shipping) |
 | `send-back-skipped-self-review.sh` | — (PreToolUse `SubagentHandback` + SubagentStop, `turn-gate`) | Sends a `code-writer` subagent back once when its return lacks reviewer-file Reads, a ledger line or a diff re-read; see [`docs/hooks.md`](docs/hooks.md) |
 | `capture-session-id.sh` | — (SessionStart, no gate) | Writes session-id so marker filenames are per-session |
