@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -20,7 +21,11 @@ import run_review_bench
 from cpu_time_bounds import run_within
 from review_bench import adjudicate, analysis, arms, defects, fixture_repo, runner
 from review_bench.defects import ConfirmedDefect
-from review_bench_test_helpers import expected_usage_fields, usage_fields
+from review_bench_test_helpers import (
+    REVIEW_BENCH_FIXTURE_PREFIX,
+    expected_usage_fields,
+    usage_fields,
+)
 from test_review_bench_mining import (
     ENGINEER_GIT_SETUPS,
     SOURCE_REPO_DIFF_SETTINGS,
@@ -3034,10 +3039,11 @@ class TestRunDefectJudgesRecallPersistence:
 
         def fake_temp_dir(prefix: str) -> Path:
             temp_dir_calls["n"] += 1
-            d = tmp_path / f"temp-dir-{temp_dir_calls['n']}"
+            d = tmp_path / f"{prefix}{temp_dir_calls['n']}"
             d.mkdir(parents=True, exist_ok=True)
             return d
 
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setattr(runner.msmr, "_resolved_temp_project_dir", fake_temp_dir)
         monkeypatch.setattr(
             adjudicate, "install_recall_judge_fixture", lambda *a, **k: adjudicate.JudgeInput(text="", order=("r1",)),
@@ -3111,7 +3117,8 @@ class TestRunDefectJudgesRecallPersistence:
 
         monkeypatch.setattr(runner, "read_environment_record", lambda: runner.EnvironmentRecord("v1", "sha1"))
         monkeypatch.setattr(runner, "session_store_dir_for", lambda projects_root, session_id: None)
-        monkeypatch.setattr(runner.msmr, "_resolved_temp_project_dir", lambda prefix: tmp_path / f"fixture-{prefix}")
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        monkeypatch.setattr(runner.msmr, "_resolved_temp_project_dir", lambda prefix: tmp_path / f"{prefix}fixture")
         monkeypatch.setattr(
             adjudicate, "install_recall_judge_fixture", lambda *a, **k: adjudicate.JudgeInput(text="", order=("r1",)),
         )
@@ -3152,10 +3159,11 @@ class TestRunDefectJudgesEnvironmentChecks:
 
         def fake_temp_dir(prefix: str) -> Path:
             temp_dir_calls["n"] += 1
-            directory = tmp_path / f"temp-dir-{temp_dir_calls['n']}"
+            directory = tmp_path / f"{prefix}{temp_dir_calls['n']}"
             directory.mkdir(parents=True, exist_ok=True)
             return directory
 
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
         monkeypatch.setattr(runner.msmr, "_resolved_temp_project_dir", fake_temp_dir)
         monkeypatch.setattr(
             adjudicate, "install_recall_judge_fixture", lambda *a, **k: adjudicate.JudgeInput(text="", order=("r1",)),
@@ -3302,9 +3310,12 @@ class TestRunDefectJudgesCleanUp:
             (directory / "nested" / "leftover.txt").write_text("leftover")
 
         def fake_temp_dir(prefix: str) -> Path:
-            fixture_dirs.append(tmp_path / f"judge-dir-{len(fixture_dirs)}")
+            fixture_dirs.append(tmp_path / f"{prefix}{len(fixture_dirs)}")
             leave_a_nested_file(fixture_dirs[-1])
             return fixture_dirs[-1]
+
+        # The clean-up deletes only a fixture directory that sits directly under the temporary directory.
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
         def session_store_dir_for(projects_root: Path, session_id: str) -> Path | None:
             looked_up_roots.append(projects_root)
@@ -3352,3 +3363,90 @@ class TestRunDefectJudgesCleanUp:
         assert looked_up_roots == [tmp_path / "config" / "projects"] * 2
         # A judge dispatches no reviewer, so its record carries neither usage nor a missing cause.
         assert [usage_fields(record) for record in records] == [expected_usage_fields()] * 2
+
+
+def _directory_outside_the_temp_root(temp_root: Path, elsewhere: Path) -> Path:
+    directory = elsewhere / f"{REVIEW_BENCH_FIXTURE_PREFIX}outside"
+    directory.mkdir()
+    return directory
+
+
+def _directory_without_the_prefix(temp_root: Path, elsewhere: Path) -> Path:
+    directory = temp_root / "judge-dir"
+    directory.mkdir()
+    return directory
+
+
+def _symlink_with_the_prefix(temp_root: Path, elsewhere: Path) -> Path:
+    link_target = elsewhere / "link-target"
+    link_target.mkdir()
+    link = temp_root / f"{REVIEW_BENCH_FIXTURE_PREFIX}link"
+    link.symlink_to(link_target)
+    return link
+
+
+def _directory_one_level_too_deep(temp_root: Path, elsewhere: Path) -> Path:
+    directory = temp_root / "parent" / f"{REVIEW_BENCH_FIXTURE_PREFIX}deep"
+    directory.mkdir(parents=True)
+    return directory
+
+
+class TestRunJudgeAndCleanUpRefusesADirectoryItCannotDelete:
+    @pytest.fixture
+    def temp_root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        root = tmp_path / "temp-root"
+        root.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(root))
+        monkeypatch.setattr(runner, "config_dir", lambda: tmp_path / "config")
+        monkeypatch.setattr(runner, "SESSION_FLUSH_TIMEOUT_S", 0.0)
+        return root
+
+    @pytest.mark.parametrize("make_fixture_dir", [
+        pytest.param(_directory_outside_the_temp_root, id="outside-the-temp-dir"),
+        pytest.param(_directory_without_the_prefix, id="without-the-prefix"),
+        pytest.param(_symlink_with_the_prefix, id="symlink-with-the-prefix"),
+        pytest.param(_directory_one_level_too_deep, id="one-level-too-deep"),
+    ])
+    def test_refuses_before_any_launch_and_leaves_the_directory(
+        self, tmp_path: Path, temp_root: Path, make_fixture_dir,
+    ) -> None:
+        fixture_dir = make_fixture_dir(temp_root, tmp_path)
+        launches: list[Path] = []
+
+        def launch(cmd, cwd, timeout_s):
+            launches.append(cwd)
+            return [], True
+
+        with pytest.raises(runner.HarnessInvalidatedError, match="refusing to delete"):
+            adjudicate.run_judge_and_clean_up(
+                _judge_run_context(adjudicate.JUDGE_ARM_RECALL, fixture_dir=fixture_dir), launch=launch, run_store=None,
+            )
+
+        assert launches == []
+        assert fixture_dir.is_dir()
+
+    @pytest.mark.parametrize("temp_dir_is_a_symlink", [
+        pytest.param(False, id="direct-temp-dir"),
+        pytest.param(True, id="symlinked-temp-dir"),
+    ])
+    def test_runs_and_deletes_a_prefixed_directory_directly_under_the_temp_dir(
+        self, tmp_path: Path, temp_root: Path, monkeypatch: pytest.MonkeyPatch, temp_dir_is_a_symlink: bool,
+    ) -> None:
+        if temp_dir_is_a_symlink:
+            link = tmp_path / "temp-root-link"
+            link.symlink_to(temp_root)
+            monkeypatch.setattr(tempfile, "tempdir", str(link))
+        fixture_dir = temp_root.resolve() / f"{REVIEW_BENCH_FIXTURE_PREFIX}allowed"
+        fixture_dir.mkdir()
+        launches: list[Path] = []
+
+        def launch(cmd, cwd, timeout_s):
+            launches.append(cwd)
+            return [], True
+
+        adjudicate.run_judge_and_clean_up(
+            _judge_run_context(adjudicate.JUDGE_ARM_RECALL, fixture_dir=fixture_dir), launch=launch, run_store=None,
+        )
+
+        assert launches == [fixture_dir] * runner.ATTEMPTS_PER_RUN
+        assert not fixture_dir.exists()

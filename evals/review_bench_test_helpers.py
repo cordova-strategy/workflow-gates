@@ -6,6 +6,25 @@ from pathlib import Path
 import pytest
 from review_bench import runner
 
+# Spelled out, not imported: a router answer names them.
+ROUTED_REVIEWER_NAMES = (
+    "ciso-reviewer",
+    "comment-discipline-reviewer",
+    "staff-analytics-engineer",
+    "staff-backend-engineer",
+    "staff-data-engineer",
+    "staff-frontend-engineer",
+    "staff-platform-engineer",
+    "staff-product-engineer",
+    "staff-sdet",
+)
+
+# Spelled out, not imported, so that a change to one of these values in the code fails a test.
+REVIEW_BENCH_FIXTURE_PREFIX = "review-bench-"
+ROUTER_DISPATCH_LIMIT = 12
+ROUTER_QUESTION_CHAR_LIMIT = 500
+REVIEW_ARM_TOOLS_FIELD = "Read, Grep, Glob"
+
 # API-error record shapes, by which of `isApiErrorMessage` and the synthetic model a record carries.
 API_ERROR_RECORD_FIELDS = [
     pytest.param({"model": "<synthetic>", "isApiErrorMessage": True}, id="synthetic-and-flagged"),

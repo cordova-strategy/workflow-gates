@@ -404,6 +404,15 @@ class TestHarnessClosure:
                        "reviewer_usage", "runner"):
             assert f"evals/review_bench/{module}.py" in closure
 
+    def test_closure_holds_no_routed_study_module(self) -> None:
+        assert list(analysis.REVIEW_BENCH_DIR.glob("routed_*.py")), "no routed_*.py file exists to keep out"
+
+        assert _routed_modules_in(analysis.compute_harness_closure()) == []
+
+
+def _routed_modules_in(closure: dict[str, str]) -> list[str]:
+    return sorted(path for path in closure if Path(path).name.startswith("routed_"))
+
 
 class TestHarnessClosureOverASyntheticTree:
     """The import walk, run over a tree it can be pointed at, resolves each
@@ -449,6 +458,22 @@ class TestHarnessClosureOverASyntheticTree:
             "evals/review_bench/relative_sibling.py",
             "evals/top_level_helper.py",
         }
+
+    @pytest.mark.parametrize("runner_source", [
+        "from review_bench import routed_x\n",
+        "import review_bench.routed_x\n",
+    ])
+    def test_a_runner_that_imports_a_routed_module_puts_it_in_the_closure(
+        self, synthetic_tree: Path, monkeypatch: pytest.MonkeyPatch, runner_source: str,
+    ) -> None:
+        package_dir = synthetic_tree / "evals" / "review_bench"
+        (package_dir / "runner.py").write_text(runner_source)
+        (package_dir / "routed_x.py").write_text("value = 1\n")
+        monkeypatch.setattr(analysis, "_CLOSURE_ROOTS", ("review_bench.runner",))
+
+        closure = analysis.compute_harness_closure(repo_root=synthetic_tree)
+
+        assert _routed_modules_in(closure) == ["evals/review_bench/routed_x.py"]
 
     def test_editing_a_closure_member_changes_the_manifest_hash_and_fails_the_freeze_precondition(
         self, synthetic_tree: Path,
