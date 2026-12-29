@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
-from helpers import SLUG_PAIRS, worktree_porcelain
+from helpers import SLUG_PAIRS, stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
 from ._root_count_helpers import CONFIG_DIRS_LABEL, ROOT_NOTE_NO_DECLARED_FILE, ROOT_NOTE_UNREADABLE
@@ -18,6 +18,7 @@ from .conftest import (
     _option_help,
     _priced,
     _scan_counts,
+    _stub_one_worktree_repo,
     _two_declared_roots,
     _write_jsonl,
 )
@@ -177,14 +178,7 @@ class TestRepoScopedProjectSlugsGuard:
     def test_cwd_inside_worktree_subdirectory_resolves_successfully(self, monkeypatch):
         """Containment (not slug equality) lets --this-repo run from a subdirectory
         of the worktree root."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested/dir")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), "/repo/nested/dir", "/repo")
 
         slugs = scope._repo_scoped_project_slugs("duration")
         assert slugs == [scope._path_to_project_slug("/repo")]
@@ -209,14 +203,7 @@ class TestRepoScopedProjectSlugsGuard:
         toplevel reporting from the worktree-list enumeration. Every other test
         in this class returns the same path from both git calls, so this is the
         only test that would catch a typo bug in the identity check itself."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/outer\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), "/repo/nested", "/outer")
 
         with pytest.raises(SystemExit):
             scope._repo_scoped_project_slugs("duration")
@@ -243,14 +230,7 @@ class TestRepoScopedProjectSlugsContainmentGuard:
     @pytest.mark.parametrize("cwd", ["/somewhere/else", "/repo-fork/nested", "/"])
     def test_cwd_outside_worktrees_is_rejected_by_containment_check(self, monkeypatch, capsys, cwd):
         """The stubbed rev-parse passes the identity check, so only the containment check can reject."""
-        monkeypatch.setattr(os, "getcwd", lambda: cwd)
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), cwd, "/repo")
 
         with pytest.raises(SystemExit) as exc_info:
             scope._repo_scoped_project_slugs("duration")
@@ -259,14 +239,9 @@ class TestRepoScopedProjectSlugsContainmentGuard:
 
     def test_cwd_under_non_first_worktree_is_accepted_and_returns_all_slugs(self, monkeypatch):
         """Containment is satisfied by any listed worktree, not only the first."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/other/wt/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo", "/other/wt"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/other/wt\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(
+            monkeypatch, worktree_porcelain("/repo", "/other/wt"), "/other/wt/nested", "/other/wt",
+        )
 
         slugs = scope._repo_scoped_project_slugs("duration")
         assert slugs == [scope._path_to_project_slug("/repo"), scope._path_to_project_slug("/other/wt")]
@@ -276,13 +251,7 @@ class TestRepoWorktreePaths:
     """`_repo_worktree_paths` is the guarded `git worktree list` read that `_repo_scoped_project_slugs` maps to slugs."""
 
     def test_returns_the_porcelain_paths_in_order_unslugged(self, monkeypatch):
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo", "/other/wt"), "")
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo", "/other/wt"), "/repo/nested", "/repo")
 
         assert scope._repo_worktree_paths("duration") == ["/repo", "/other/wt"]
 
@@ -387,14 +356,7 @@ class TestResolveProjectScope:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_asst("claude-sonnet-4-6", branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         args = argparse.Namespace(this_repo=True, projects="*")
         iter1, label1 = scope._resolve_project_scope(args, "audit-routing")
@@ -414,14 +376,7 @@ class TestResolveProjectScope:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
         out_repo = capsys.readouterr().out
@@ -513,15 +468,7 @@ class TestThisRepoUnionsAcrossRoots:
         roots_file.write_text(f"{root_b}\n")
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
 
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = worktree_porcelain("/repo/main")
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
         out = capsys.readouterr().out
