@@ -401,6 +401,35 @@ class TestProjectScopeFiltering:
 
         assert result.returncode == 0
         assert "tool" not in result.stdout
+        assert "--all-projects" in result.stdout
+        assert "up to date" not in result.stdout
+        assert "No outdated copied installs found among those checked." in result.stdout
+
+    def test_skipped_note_prints_alongside_an_outdated_install(self, tmp_path: Path) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [{"name": "tool", "version": "2.0.0"}],
+        )
+        update_log = tmp_path / "updates.log"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        this_repo = tmp_path / "this-repo"
+        this_repo.mkdir()
+        other_repo = tmp_path / "other-repo"
+        other_repo.mkdir()
+        _make_claude_shim(
+            bin_dir, marketplace,
+            [
+                _make_installed_plugin("tool", "1.0.0", project_path=str(this_repo)),
+                _make_installed_plugin("tool", "1.0.0", project_path=str(other_repo)),
+            ],
+            update_log,
+        )
+
+        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=this_repo)
+
+        assert result.returncode == 0
+        assert "were not checked" in result.stdout
 
     def test_project_entry_for_current_project_updated_from_its_project_path_when_run_from_a_subdirectory(
         self, tmp_path: Path
@@ -503,6 +532,7 @@ class TestAllProjects:
         assert result.returncode == 0
         assert "tool" in result.stdout
         assert str(other_repo) in result.stdout
+        assert "were not checked" not in result.stdout
 
     def test_update_runs_with_cwd_set_to_project_path(self, tmp_path: Path) -> None:
         marketplace = _make_marketplace_dir(
@@ -890,6 +920,8 @@ class TestReadFromFolder:
 
         assert result.returncode == 0
         assert "need no plugin update" in result.stdout
+        assert "No outdated copied installs found among those checked." in result.stdout
+        assert "were not checked" not in result.stdout
 
     def test_copied_install_is_still_updated_beside_an_in_place_one(self, tmp_path: Path) -> None:
         marketplace = _make_marketplace_dir(
@@ -937,3 +969,21 @@ class TestReadFromFolder:
 
         assert result.returncode == 0
         assert "No outdated copied installs found among those checked." in result.stdout
+
+    def test_other_marketplaces_in_place_install_is_not_counted(self, tmp_path: Path) -> None:
+        marketplace = _make_marketplace_dir(
+            tmp_path / "marketplace",
+            [{"name": "alpha", "version": "2.0.0"}],
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        entry = _make_installed_plugin("alpha", "1.0.0", scope="user")
+        entry["id"] = "alpha@other-marketplace"
+        entry["readFromFolder"] = "/fake/other-marketplace/plugins/alpha"
+        _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
+
+        result = _run_script(bin_dir=bin_dir, cwd=tmp_path)
+
+        assert result.returncode == 0
+        assert "No @claude-config plugins are installed in this project." in result.stdout
+        assert "loading straight from" not in result.stdout

@@ -173,6 +173,7 @@ declare -a OUTDATED_LATEST_VERSIONS=()
 declare -a OUTDATED_SCOPES=()
 declare -a OUTDATED_PROJECT_PATHS=()
 IN_PLACE_COUNT=0
+SKIPPED_OTHER_PROJECT=0
 
 # The path comes last because `read` collapses the empty field between two tabs.
 while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scope entry_project_path; do
@@ -185,6 +186,7 @@ while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scop
   fi
 
   if [ "$ALL_PROJECTS" -eq 0 ] && is_project_bound_scope "$entry_scope" && [ "$entry_project_path" != "$PROJECT_ROOT" ]; then
+    SKIPPED_OTHER_PROJECT=1
     continue
   fi
 
@@ -238,6 +240,9 @@ if [ "$IN_PLACE_COUNT" -gt 0 ]; then
   echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update."
   echo "To get new versions in every account that reads that folder, update it (git pull for a clone), then restart Claude Code or run /reload-plugins."
 fi
+if [ "$SKIPPED_OTHER_PROJECT" -eq 1 ]; then
+  echo "Copied installs recorded for other projects were not checked. Pass --all-projects to include them."
+fi
 
 # ---------------------------------------------------------------------------
 # Early exit when nothing is outdated
@@ -251,8 +256,8 @@ print(sum(1 for e in entries if e.get('id','').endswith('@claude-config')))
 " 2>/dev/null || echo 0)
   if [ "$any_installed" -eq 0 ]; then
     echo "No @claude-config plugins are installed in this project."
-  elif [ "$IN_PLACE_COUNT" -eq 0 ]; then
-    echo "All @claude-config plugins are up to date."
+  elif [ "$IN_PLACE_COUNT" -eq 0 ] && [ "$SKIPPED_OTHER_PROJECT" -eq 0 ]; then
+    echo "All @claude-config plugins with a version in the marketplace are up to date."
   else
     echo "No outdated copied installs found among those checked."
   fi
