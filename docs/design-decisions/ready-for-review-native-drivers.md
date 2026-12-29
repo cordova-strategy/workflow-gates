@@ -54,7 +54,7 @@ Nothing was run inside Cursor, and nothing from its Agent SDK, which needs a pac
 
 ## The driver
 
-The driver is new code: a hook, its own state file with eviction, a kill switch, a `stop` entry in the Cursor adapter, and tests. It removes none of the existing machinery. These are its requirements:
+The driver is new code: a hook, its own state file with eviction, a session field in the run file, a kill switch, a `stop` entry in the Cursor adapter, and tests. It removes none of the existing machinery. These are its requirements:
 
 - It reads the saved run without writing. It never calls `next`, which moves a finished run back to `verify` once HEAD changes.
 - It stays silent with no run, a finished run, a run at `preconditions`, another session's run, a subagent, or a live `/handoff` marker.
