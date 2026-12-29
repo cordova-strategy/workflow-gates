@@ -30,9 +30,9 @@ A new script, `record-cost-ledgers.py <directory>`, runs `pr-cost --record --all
 - It tells an opt-in it cannot use apart from one that is off.
 - It exits 1 when it skips an account that is opted in, or whose opt-in it cannot use.
 
-The work has two parts. Part A changes `pr-cost`, and part B adds the script. Part A can ship alone. Part B needs part A, because the script runs `pr-cost` and row 4 limits what that run reads.
+The work has two parts. Part A changes `pr-cost` and the installer's legacy import, and part B adds the script. Part A can ship alone. Part B needs part A, because the script runs `pr-cost` and row 4 limits what that run reads.
 
-**Part A: the account loop in `_pr_cost_report`, and one check in `_config.py`**
+**Part A: the account loop in `_pr_cost_report`, one check in `_config.py`, and the installer's legacy import**
 
 - **Opt-in before reading.** Three changes:
   - The transcript scan and the lines it prints become one helper. Read mode calls it where the scan is today.
@@ -50,6 +50,10 @@ The work has two parts. Part A changes `pr-cost`, and part B adds the script. Pa
 
   The printed line says that the opt-in cannot be used, not that it is off, and under `--all-accounts` it names the account. The summary counts the account as skipped, not as "not opted in". Today's reader treats all three cases as if the key were absent (row 21).
 - **No silent skip.** Under `--all-accounts`, an opted-in account whose ledger path is inside a git working tree is skipped today with exit 0 (row 10). That skip and the unusable opt-in skip now set the same exit-1 flag as an account whose archive refuses. The flag's name covers all three.
+- **Legacy import.** `install.sh` runs `migrate-legacy-config.sh`, which copies each old per-key file into `claude-config.toml`. It no longer writes a key that already has a line there, even one whose value has the wrong type, because today it can turn an opt-out into an opt-in (row 44).
+  - The import leaves the line as written and does not offer the key's legacy file for deletion.
+  - The line still does not decide the key. The legacy file or the default does, until the line is corrected (row 21).
+  - The import warns when it skips a key for this reason. The warning names the key, says that its value has the wrong type, and says what decides the key until the line is corrected.
 
 The code stays in `pr_cost.py`, because the split that `code-file-size-exceptions.toml` names for that file keeps `_pr_cost_report` whole.
 
@@ -90,6 +94,7 @@ The script imports only `_config` and `_config_dir`, not the `transcript_analysi
 - A shared state directory for all accounts. It would put every account's run files where every account's sessions read them.
 - One `pr-cost` run per account, each with its run file in that account's own directory. It would keep other accounts' output out of the session account's run file (row 27). It is possible today, with the costs in row 39. The engineer was told that it is possible and kept one run for every opted-in account (row 31).
 - Bash, as in `reconcile-project-plugins.sh`. Part A's new opt-in check needs Python (row 33).
+- Making a line of the wrong type decide its key, so that `"off"` turns the key off. It would change how every hook and script reads every key, and would have to guess what the author meant.
 
 **Assumption ledger**
 
@@ -151,6 +156,9 @@ Rows:
 39. `CLAUDE_CONFIG_DIR` and `TRANSCRIPT_CONFIG_DIRS_FILE` together already limit a `pr-cost` run to one account. The docs rule that pair out for a real run. Such a run also does not refuse `PR_COST_LEDGER_PATH`, so one run per account would put several accounts' rows in one file. `[verified: scope.py:646-653; docs/transcript-analysis.md § "Testing against a synthetic corpus"; pr_cost.py:688]` anchors: row31
 40. PR 3b ships no run lock, and PR 6 decides how to limit overlapping runs. `[engineer-verified: "Remove the lock (Recommended)"]` anchors: row13
 41. The script takes no run lock, because a hung run would hold it. Nothing limits a run's local file reads (row 22), so a run can hang. Every later run for the same account and repository would then exit 0 and record nothing. Without a lock, overlapping runs repeat the scan of row 14 but damage no ledger (row 13). `[verified: rows 13, 14 and 22]` anchors: row22
+42. `claude/.claude/scripts/migrate-legacy-config.sh` and `claude/.claude/scripts/tests/test_migrate_legacy_config.py` join this plan's Critical files. `[engineer-verified: "Yes, fix here (Recommended)"]` anchors: root
+43. `docs/config-file.md` joins this plan's Critical files. `[engineer-verified: "Yes, fix it (Recommended)"]` anchors: root
+44. Today the import looks only for a line that the reader accepts, so it overwrites one whose value has the wrong type. `pr_cost_recording = "off"` beside `.pr-cost-enabled` becomes `true`, and a later `--record` run sends that account's branch names to GitHub. This affects the 11 keys the import can write. The three enforcement-critical keys with a legacy file are safe, because the import never writes the value their file gives. `[verified: migrate-legacy-config.sh _migrate_process_key; _config.sh _config_read_key_from_file and _config_set; config-keys.psv]` anchors: row42
 
 ## Critical files
 
@@ -162,7 +170,7 @@ Two `code-writer` dispatches, part A first, because part B's docs describe the b
 - `claude/.claude/scripts/_config.py`: the new check. It shares the reader's file loading, line parser and type rule. For a line that the parser rejects, it only looks for the key's name (row 38), so no second parser exists.
 - `claude/.claude/scripts/tests/test_transcript_pr_cost_archive.py`: tests 1 to 3. Rename `test_an_account_another_check_skips_never_reaches_the_archive_skip_or_sets_the_exit_status` and change the exit code it expects for the git case, which it pins at 0 today. `test_every_other_run_refuses_before_any_gh_call_or_read` does not change.
 - `claude/.claude/scripts/tests/test_config_py.py`: test 4.
-- `code-file-size-exceptions.toml`: the new line count of `pr_cost.py`.
+- `code-file-size-exceptions.toml`: the new line counts of `pr_cost.py` and `test_migrate_legacy_config.py`.
 - `docs/pr-cost.md`:
   - § "Refusals", the `--all-accounts` paragraphs:
     - `--record` does not read the transcripts of an account that is not opted in, or whose opt-in cannot be used.
@@ -171,7 +179,14 @@ Two `code-writer` dispatches, part A first, because part B's docs describe the b
   - § "Write-time check failures", in both the paragraph on the count line and the list of what exit 1 means without it: the two skips that now exit 1.
   - § "Redacted cross-account export", the paragraph that calls the export's opt-in gate the same as `--all-accounts`: the export does not refuse an unusable opt-in, and `--record` does.
 - `docs/transcript-analysis.md` § "pr-cost": the same two skips in the list of when a completed `--record` run exits 1.
-- `CHANGELOG.md`: one entry under "Changed" for the three behaviors, naming the new exit code.
+- `CHANGELOG.md`:
+  - One entry under "Changed" for the three behaviors, naming the new exit code.
+  - One entry under "Fixed" for the import. It says that the kept line still does not decide the key, so that nobody reads `"off"` as now honored.
+- `claude/.claude/scripts/migrate-legacy-config.sh`: the skip and its warning. The existing could-not-write warning stays for a file that the import cannot write.
+- `claude/.claude/scripts/tests/test_migrate_legacy_config.py`: the import test in § "Verification".
+- `docs/config-file.md` § "Resolution precedence". It must say that a line whose value has the wrong type does not decide its key, that the legacy file or the default does until the line is corrected, and that the import does not rewrite the line. Two passages contradict this today, and both change:
+  - the step that reads the legacy file only when the key is "entirely absent" from the file (`:102-104`);
+  - the paragraph that says "once a key has any row", that row is authoritative (`:108-111`).
 
 **Part B**
 
@@ -225,6 +240,8 @@ No test calls the real `gh` or writes a real ledger.
    - It reports a quoted `"false"`, `false` with a trailing comment, a line with no `=`, and a value of the wrong type. It still reports the quoted `"false"` when a valid `true` line precedes it.
    - It reports nothing for an absent file, a valid line, a comment that names the key, or a rejected line that does not contain the key's name.
 
+**Part A import test.** For each of the 11 keys in row 44, `claude-config.toml` gives the key a value of the wrong type, and the key's legacy file exists. `migrate-legacy-config.sh` exits 0 and leaves that line as the key's only one. Its stderr names the key and says that the value has the wrong type. It does not offer the legacy file for deletion.
+
 **How the part B tests run the script.** Each runs a copy of the script, `_config.py`, `_config_dir.py` and `config-keys.psv` in a temporary tree, where a stub stands in for `transcript-analysis.py`. That tree has no `transcript_analysis` package, so every test fails if the script imports it.
 
 - The stub is a Python program that writes to both streams without flushing. The tests remove `PYTHONUNBUFFERED`, so the output keeps its order only if the script starts the stub unbuffered.
@@ -255,6 +272,7 @@ No test calls the real `gh` or writes a real ledger.
 
 - Tests 1 to 3 must fail on the unchanged `pr_cost.py`. Test 1 must also fail when only the archive check stays ahead of the loop.
 - Tests 2, 3 and 6 fail when the new check runs only while the key reads as on, and when it runs only while the key reads as off.
+- The import test must fail on the unchanged `migrate-legacy-config.sh`.
 - Test 5 fails when the script asks whether any account is opted in instead of the session's own.
 - Test 7 fails when the script's own git call keeps the git variables, or uses the directory the script was started from.
 - Test 8 fails when the stub starts buffered, and when the last line is written without a newline before it.
@@ -307,5 +325,7 @@ The calls to `gh` are real and read-only.
 **Not changed:**
 
 - How `pr-cost-export`, `routing-study` and `routing-guard compute` read an unusable `pr_cost_recording` (`pr_cost_export.py:178`, `routing_guard.py:549`). The legacy file or the default still decides there. Only a person starts these commands, and no PR in this series automates them.
+- `install.sh`'s opt-in prompt. Beside an old `.pr-cost-enabled` file, it can show and keep as enabled a `pr_cost_recording` whose line `--record` refuses, which is accepted because the import's warning names the key and the cause just before the prompt, and the refused run exits 1.
+- Other copies of the rule that the legacy file counts only when the key has no line, in `docs/hooks.md`, `_config.sh`, `_config.py`, `config-set.sh`, `advance-past-commit-stall.sh` and `install.sh`. This plan does not change how any reader resolves a key, so they are no less exact than before, and `docs/config-file.md` holds the full rule.
 - A session started in a subdirectory of the main checkout. `--this-repo` does not read it, and `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity" says so.
 - `pr-cost`'s exit codes, beyond the two skips in part A. PR 5 can read the reason from the kept output.

@@ -121,6 +121,18 @@ _migrate_prompt_delete_legacy_file() {
   return 0
 }
 
+# _migrate_state_file_has_row KEY
+# Returns 0 when $_MIGRATE_STATE_FILE has a grammatical row for KEY, even one whose value has the wrong type.
+_migrate_state_file_has_row() {
+  local key="$1" line key_out value_out
+  while IFS= read -r line; do
+    if _config_line_key_value "$line" key_out value_out && [ "$key_out" = "$key" ]; then
+      return 0
+    fi
+  done < <(_config_file_lines "$_MIGRATE_STATE_FILE")
+  return 1
+}
+
 # _migrate_process_key KEY TYPE LEGACY_IMPORT LEGACY_FILENAME LEGACY_POLARITY HUMAN_NAME
 # Appends zero or more records to _MIGRATE_RECORDS, writes KEY's value via
 # _config_set when this run's import decision says to (only when KEY has no
@@ -274,6 +286,11 @@ _migrate_process_key() {
       ;;
     *) should_import=1 ;;
   esac
+
+  if [ "$should_import" -eq 1 ] && _migrate_state_file_has_row "$key"; then
+    echo "migrate-legacy-config.sh: warning: not writing $key -- its line in claude-config.toml has a value of the wrong type; until that line is corrected the key resolves through $config_dir_path if that file exists, else to its default" >&2
+    should_import=0
+  fi
 
   if [ "$should_import" -eq 1 ] && _config_set "$key" "$winner_value"; then
     [ "$config_dir_status" -eq 0 ] && _migrate_add_record "$config_dir_path" "$key" "$config_dir_value" \

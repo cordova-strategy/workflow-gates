@@ -669,11 +669,6 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
     scope may carry fewer or less complete rounds (see _review_rounds_force_refusal).
     --record reads an account's transcripts only after that account's opt-in and ledger-path checks pass.
     A refusing transcript archive ends every run but an --all-accounts --record one before any `gh` call.
-    A --record run without --all-accounts exits 1 on an unusable opt-in (see _config.opt_in_unusable).
-    Under --all-accounts --record, each of these accounts is skipped, and the run exits 1 after its summary:
-    - one whose opt-in is unusable;
-    - an opted-in one whose ledger path is inside a git working tree;
-    - an opted-in one whose archive refuses.
 
     A lookup reply the join guard cannot read exits 1 before that account writes any row.
 
@@ -707,8 +702,8 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         print(
             "pr-cost: more than one root resolved -- refusing a durable write (or a read that"
             " could conflate two accounts' branch/repo data) across accounts; pass --all-accounts"
-            " to scan every declared account in one run (each account's own pr_cost_recording config key still"
-            " gates its own write), or scope to a single profile (drop --config-dir)",
+            " to cover every declared account in one run (under --record, each account's own pr_cost_recording config"
+            " key gates whether it is scanned and written), or scope to a single profile (drop --config-dir)",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -1273,7 +1268,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
     p_pr_cost.add_argument(
         "--all-accounts", action="store_true",
         help=(
-            "Scan every declared account in one run instead of refusing when more than one root"
+            "Cover every declared account in one run instead of refusing when more than one root"
             " resolves. Each account's own pr_cost_recording config key still individually"
             " gates whether that account's row is recorded -- see docs/pr-cost.md."
         ),

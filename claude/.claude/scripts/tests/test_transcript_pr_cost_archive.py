@@ -60,7 +60,9 @@ def _seed_ledger(config_dir) -> bytes:
 
 
 def _make_opt_in_unusable(config_dir, *, beside_legacy_file: bool) -> None:
-    """The reader rejects a quoted boolean, so the key falls back to the legacy file: on beside it, off without it."""
+    """The reader rejects a quoted boolean, so the key falls back to the legacy file.
+    It reads on beside that file and off without it.
+    """
     append_config_rows(config_dir, 'pr_cost_recording = "false"\n')
     if beside_legacy_file:
         (config_dir / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
@@ -199,7 +201,7 @@ class TestPrCostArchive:
         self, tmp_path, monkeypatch, capsys, skip_reason,
     ):
         roots = _two_declared_roots(tmp_path, monkeypatch)
-        recording_config_dir, skipped_config_dir = roots[0].parent, roots[1].parent
+        skipped_config_dir, recording_config_dir = roots[0].parent, roots[1].parent
         home = build_archive_home(tmp_path, monkeypatch)
         _live_session(roots[0], _MAIN_SLUG)
         _live_session(roots[1], _MAIN_SLUG)
@@ -212,10 +214,10 @@ class TestPrCostArchive:
             monkeypatch.setattr(
                 ledger_common, "_ledger_path_is_git_tracked", lambda ledger_path, command: ledger_path == skipped_ledger_path,
             )
-            expected_line = "pr-cost: account-2's ledger path is inside a git working tree -- skipped"
+            expected_line = "pr-cost: account-1's ledger path is inside a git working tree -- skipped"
         else:
             _make_opt_in_unusable(skipped_config_dir, beside_legacy_file=skip_reason == "unusable-beside-the-legacy-file")
-            expected_line = "pr-cost: account-2's opt-in (pr_cost_recording) cannot be used -- skipped"
+            expected_line = "pr-cost: account-1's opt-in (pr_cost_recording) cannot be used -- skipped"
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
         listed = _install_path_spies(monkeypatch).listed
         parsed_reads = spy_on_parsed_reads(monkeypatch)

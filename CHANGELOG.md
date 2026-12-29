@@ -48,8 +48,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 ### Changed
 
 - **`pr-cost --record` now checks an account's opt-in before it reads that account's transcripts, and exits 1 on an opt-in it cannot use.** See `docs/pr-cost.md` § "Refusals".
-  - Under `--record --all-accounts`, neither the transcripts nor the transcript archive of an account that is not opted in are listed.
-  - An opt-in cannot be used when `claude-config.toml` cannot be read, a rejected line contains `pr_cost_recording`, or a line gives it a value of the wrong type. This holds whether the key otherwise reads as on or off. A single-account run exits 1, and `--all-accounts` skips the account and exits 1.
+  - `--all-accounts` skips such an account and exits 1, whether the key otherwise reads as on or off.
   - Under `--record --all-accounts`, an opted-in account whose ledger path is inside a git working tree is still skipped, and the run now exits 1 instead of 0.
 - **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
   - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
@@ -1174,6 +1173,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **`./install.sh`'s legacy import no longer overwrites a config line whose value has the wrong type.** The kept line still does not decide its key. Until you correct it, the key's legacy file decides if that file exists, and the default decides otherwise, so a value such as `"off"` is not honored.
 - **A merge of the default branch can now be recorded without denying on lines already published there.** `deny-private-project-refs.sh` and `deny-pii-in-commits.sh` scanned the whole staged diff against `HEAD`, which mid-merge holds everything the merge brings in. When the conditions listed above `_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold, both now scan only what differs from git's own merge result: conflict resolutions and hand edits. Every other merge is still scanned in full, and so are cherry-picks, reverts and rebases. A credential or private reference that is already on the default branch is therefore no longer reported by such a merge. See `docs/design-decisions/content-scanners-skip-published-merge-content.md`.
 
 ### Removed
