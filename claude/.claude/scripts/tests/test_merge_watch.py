@@ -45,14 +45,14 @@ def _unknown_line(*, lookup_exit: int) -> str:
         f"MERGE_WATCH_RESULT: unknown {_PR_URL} lookup_exit={lookup_exit} -- The PR's state is unknown, and this "
         "command has stopped looking. Tell the engineer that, with the lookup_exit status, and that "
         f"/post-merge {_PR_URL} looks once more in any kind of session. Tell them too that {_RESTART_COMMAND} run in "
-        f"the background starts a new watch, and do neither unasked. {_CLOSING_SENTENCE}"
+        f"the background starts a new watch, but only in a cli session, and do neither unasked. {_CLOSING_SENTENCE}"
     )
 
 
 _CLOSED_LINE = (
     f"MERGE_WATCH_RESULT: closed {_PR_URL} -- The PR closed without merging, and this command does not watch it if it "
-    f"is reopened. Tell the engineer that, and that {_RESTART_COMMAND} run in the background starts a new watch. "
-    f"Do not start it unasked, and recommend nothing. {_CLOSING_SENTENCE}"
+    f"is reopened. Tell the engineer that, and that {_RESTART_COMMAND} run in the background starts a new watch, "
+    f"but only in a cli session. Do not start it unasked, and recommend nothing. {_CLOSING_SENTENCE}"
 )
 _OPEN_LINE = (
     f"MERGE_WATCH_RESULT: open {_PR_URL} -- The PR has not merged. Tell the engineer that, and recommend nothing. "

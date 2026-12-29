@@ -77,7 +77,7 @@ while true; do
       exit 0
       ;;
     CLOSED)
-      print_ending "closed ${PR_URL}" "The PR closed without merging, and this command does not watch it if it is reopened. Tell the engineer that, and that ~/.claude/scripts/merge-watch.sh ${PR_URL} run in the background starts a new watch. Do not start it unasked, and recommend nothing."
+      print_ending "closed ${PR_URL}" "The PR closed without merging, and this command does not watch it if it is reopened. Tell the engineer that, and that ~/.claude/scripts/merge-watch.sh ${PR_URL} run in the background starts a new watch, but only in a cli session. Do not start it unasked, and recommend nothing."
       exit 0
       ;;
     OPEN)
@@ -91,7 +91,7 @@ while true; do
   esac
 
   if [[ "$look_once" -eq 1 || "$failed_lookups_in_a_row" -ge "$FAILED_LOOKUP_LIMIT" ]]; then
-    print_ending "unknown ${PR_URL} lookup_exit=${lookup_status}" "The PR's state is unknown, and this command has stopped looking. Tell the engineer that, with the lookup_exit status, and that /post-merge ${PR_URL} looks once more in any kind of session. Tell them too that ~/.claude/scripts/merge-watch.sh ${PR_URL} run in the background starts a new watch, and do neither unasked."
+    print_ending "unknown ${PR_URL} lookup_exit=${lookup_status}" "The PR's state is unknown, and this command has stopped looking. Tell the engineer that, with the lookup_exit status, and that /post-merge ${PR_URL} looks once more in any kind of session. Tell them too that ~/.claude/scripts/merge-watch.sh ${PR_URL} run in the background starts a new watch, but only in a cli session, and do neither unasked."
     exit 1
   fi
   sleep "$POLL_INTERVAL_SECONDS"
