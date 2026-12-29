@@ -25,27 +25,11 @@ from .conftest import (
     _write_jsonl,
     _write_subagent_jsonl,
 )
+from .conftest import _context_distribution_args as _read_scope_args
 
 # ---------------------------------------------------------------------------
 # read-scope
 # ---------------------------------------------------------------------------
-
-
-def _read_scope_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    no_redact: bool = False,
-    extra_config_dirs: list[str] | None = None,
-    since: str | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "no_redact": no_redact,
-        "extra_config_dirs": extra_config_dirs,
-        "since": since,
-    })()
 
 
 def _growth_asst(*, ts: str, context: int, session_id: str | None = None) -> dict:

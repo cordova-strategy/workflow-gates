@@ -225,7 +225,7 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
         )
 
     def _buckets_observation(self, corpus_root, capsys) -> _CountObservation:
-        buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": False, "branches": _AGREEMENT_BRANCH})())
+        buckets.cmd_buckets(_branch_args(branches=_AGREEMENT_BRANCH))
         row = _table_cols(capsys.readouterr().out, header_contains="Branch", row_contains=_AGREEMENT_BRANCH, max_labels=8)
         return _CountObservation(self.MAIN_THREAD_TURNS, int(row["Total"]))
 

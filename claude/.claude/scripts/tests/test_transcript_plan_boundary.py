@@ -11,6 +11,7 @@ from transcript_analysis import handoff_nudge, plan_boundary, pricing, scope
 
 from ._handoff_nudge_helpers import _ramp_curve_from_records
 from .conftest import _asst, _exit_plan_mode, _priced, _skill_use, _user_msg, _write_cost_root, _write_jsonl
+from .conftest import _context_distribution_args as _plan_boundary_args
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module
@@ -211,23 +212,6 @@ class TestPlanBoundaryWorkInflationBreakeven:
     def test_zero_cheaper_dollars_returns_none_fields(self):
         result = plan_boundary._plan_boundary_work_inflation_breakeven(0.0, 4.0, 100, 10_000)
         assert result == {"pct": None, "extra_turns": None, "extra_output_tokens": None}
-
-
-def _plan_boundary_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    since: str | None = None,
-    no_redact: bool = False,
-    extra_config_dirs: list[str] | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "since": since,
-        "no_redact": no_redact,
-        "extra_config_dirs": extra_config_dirs,
-    })()
 
 
 def _opus_boundary_session(*, boundary_content: list | None = None) -> list[dict]:

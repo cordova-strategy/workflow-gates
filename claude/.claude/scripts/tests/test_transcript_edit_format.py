@@ -19,21 +19,7 @@ from .conftest import (
     _write_cost_root,
     _write_jsonl,
 )
-
-
-def _edit_format_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    no_redact: bool = False,
-    extra_config_dirs: list[str] | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "no_redact": no_redact,
-        "extra_config_dirs": extra_config_dirs,
-    })()
+from .conftest import _scope_no_redact_extra_dirs_args as _edit_format_args
 
 
 def _edit_tool_use(tool_id: str, *, file_path: str = "/foo.py", old_string: str = "", new_string: str = "") -> dict:

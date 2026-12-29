@@ -20,6 +20,8 @@ from transcript_analysis import (
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
     _pin_transcript_corpus_lookups,
+    _scope_no_redact_extra_dirs_args,
+    _scope_since_args,
     _stub_one_worktree_repo,
     _table_cols,
     _this_repo_args,
@@ -198,6 +200,25 @@ class TestInitRepositoryTracking:
 class TestThisRepoArgs:
     def test_seeded_slug_names_the_project_directory_the_fake_projects_fixture_creates(self, fake_projects):
         assert fake_projects.name == _this_repo_args()._this_repo_slugs[0]
+
+
+class TestScopeSinceArgs:
+    def test_each_named_option_is_filled_with_the_value_passed(self):
+        args = _scope_since_args(projects="proj-*", this_repo=True, since="7d")
+
+        assert (args.projects, args.this_repo, args.since) == ("proj-*", True, "7d")
+
+
+class TestScopeNoRedactExtraDirsArgs:
+    @pytest.mark.parametrize(("this_repo", "no_redact"), [(True, False), (False, True)])
+    def test_each_named_option_is_filled_with_the_value_passed(self, this_repo, no_redact):
+        args = _scope_no_redact_extra_dirs_args(
+            projects="proj-*", this_repo=this_repo, no_redact=no_redact, extra_config_dirs=["/extra"],
+        )
+
+        assert (args.projects, args.this_repo, args.no_redact, args.extra_config_dirs) == (
+            "proj-*", this_repo, no_redact, ["/extra"],
+        )
 
 
 class TestTableColsHelper:

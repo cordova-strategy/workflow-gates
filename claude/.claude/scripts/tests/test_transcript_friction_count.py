@@ -6,6 +6,7 @@ import re
 
 from transcript_analysis import fail_seq, friction_count, review_trace
 
+from ._session_signal_helpers import _branch_args
 from .conftest import (
     _agent_use,
     _asst,
@@ -347,7 +348,7 @@ class TestFrictionCountCrossPathEquality:
             _asst("claude-sonnet-4-6", branch="feat", content=[_bash_use("t3", "pytest")]),
             _user_msg([_tool_result("t3", "1 failed, 19 passed")], branch="feat"),
         ])
-        fail_seq_args = type("A", (), {"branches": "feat", "projects": "*", "this_repo": False})()
+        fail_seq_args = _branch_args(branches="feat")
         fail_seq.cmd_fail_seq(fail_seq_args)
         fail_seq_out = capsys.readouterr().out
         m = re.search(r"Total runs: (\d+)\s+Failing: (\d+)", fail_seq_out)
