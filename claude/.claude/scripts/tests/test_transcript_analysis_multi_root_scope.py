@@ -1,6 +1,5 @@
 """Every subcommand's resolved-scope header and roots threading, plus the SKILL.md text describing multi-root scope."""
 import json
-import os
 import subprocess
 from pathlib import Path
 
@@ -69,6 +68,7 @@ from .conftest import (
     _review_trace_args,
     _reviewer_yield_args,
     _skill_use_rec,
+    _stub_one_worktree_repo,
     _two_declared_roots,
     _write_jsonl,
 )
@@ -420,15 +420,7 @@ class TestRootsThreadingSpy:
             return real_scoped(slugs, include_subagents, roots=roots, **kwargs)
 
         monkeypatch.setattr(session_scan, "_iter_scoped_sessions", spy_scoped)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_git_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_git_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         skill_invocation.cmd_skill_invocation(_skill_inv_args(projects=None))  # unset -- the repo-scoped default branch
 
