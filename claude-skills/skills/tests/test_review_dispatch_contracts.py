@@ -20,7 +20,7 @@ from _skill_md_helpers import (
     _STEP4_HEADING,
     _SUPERSEDED_ROW_MARKER,
     _agent_body,
-    _all_skill_md_paths,
+    _all_skill_runtime_paths,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
     _plan_review_comment_discipline_spawn_text,
@@ -914,7 +914,7 @@ def test_findings_path_retired_recipe_expressions_absent_from_every_skill_body()
     dispatcher copy-pasting the retired recipe fails here rather than
     silently forking the mechanism a second time.
     """
-    for path in [*_all_skill_md_paths(), _ROUTING_MD_PATH]:
+    for path in [*_all_skill_runtime_paths(), _ROUTING_MD_PATH]:
         text = path.read_text()
         for expr in _RETIRED_FINDINGS_PATH_RECIPE_EXPRESSIONS:
             assert expr not in text, (

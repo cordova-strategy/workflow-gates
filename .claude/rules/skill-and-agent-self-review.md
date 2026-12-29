@@ -1,6 +1,7 @@
 ---
 paths:
   - "claude-skills/skills/**/SKILL.md"
+  - "claude-skills/skills/*/parts/*.md"
   - ".claude/skills/**/SKILL.md"
   - "plugins/**/skills/**/SKILL.md"
   - "claude/.claude/agents/*.md"
@@ -20,9 +21,9 @@ fixture is exactly the content the item exists to keep out of the repo.
 
 ## Skill and rule authoring conventions
 
-**No shared partials across skills — but co-located auxiliary files are distinct.** `SKILL.md` has no `includes:`/`import:`/`extends:` field and the `@path` syntax is CLAUDE.md-only — duplicate shared rule text into each skill rather than extracting a `_shared/` file. Co-located auxiliary files are a separate, permitted pattern. Add one only for content that is genuinely load-bearing and can't be shortened, never as a way to route around a file's length cap. See `docs/skills.md`'s Skill architecture notes section for the full distinction.
+**No shared partials across skills — but co-located auxiliary files are distinct:** see `docs/skills.md` § "Skill architecture notes" for both, and for when a skill may use parts.
 
-**At a length cap, delete text restated elsewhere in the same file — never flatten a parallel list into a run-on to fit.** See `docs/skills.md` § "Skill architecture notes".
+**At a length cap, delete text restated elsewhere in the same file — never flatten a parallel list into a run-on to fit.** See `docs/skills.md` § "Skill architecture notes", which also limits when text may move to a part.
 
 **`REFERENCES.md` is the edit-time co-located reference for a skill.** It holds canonical URLs/quotes/framework notes for a skill, read manually at edit time — it is never loaded at runtime and must not be embedded in `SKILL.md`.
 

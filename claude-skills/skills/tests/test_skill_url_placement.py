@@ -10,7 +10,7 @@ import pytest
 # path, where the shared auxiliary-filename constant lives.
 from _skill_auxiliary_files import SKILL_AUXILIARY_MD_NAMES
 from _skill_md_helpers import (
-    _all_skill_md_files,
+    _all_skill_runtime_files,
     _blank_code_regions,
     _blank_frontmatter,
 )
@@ -32,7 +32,7 @@ _URL_RE = re.compile(r"https?://")
 
 
 def test_skill_bodies_carry_no_citation_urls() -> None:
-    """No SKILL.md body may contain a URL outside a code fence or code span.
+    """No SKILL.md body or skill part may contain a URL outside a code fence or code span.
 
     Reports every violation at once rather than failing on the first, so a
     contributor fixes the whole set in one pass.
@@ -56,7 +56,7 @@ def test_skill_bodies_carry_no_citation_urls() -> None:
     treated as the unacceptable failure mode.
     """
     repo_root = REPO_ROOT
-    skill_files = _all_skill_md_files()
+    skill_files = _all_skill_runtime_files()
 
     violations: list[str] = []
     for path in skill_files:
@@ -64,7 +64,7 @@ def test_skill_bodies_carry_no_citation_urls() -> None:
             violations.append(f"  {path.relative_to(repo_root)}:{lineno}")
 
     assert not violations, (
-        "SKILL.md bodies must not carry citation URLs — a body is re-read on "
+        "SKILL.md bodies and skill parts must not carry citation URLs — they are re-read on "
         "every skill fire by a reader that cannot follow a link. Move the URL "
         "(and any verbatim source quote) to a REFERENCES.md beside the SKILL.md, "
         "keeping any rule-generalizing rationale in the body. A bare authority "

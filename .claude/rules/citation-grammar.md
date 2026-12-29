@@ -1,6 +1,7 @@
 ---
 paths:
   - "claude-skills/skills/**/SKILL.md"
+  - "claude-skills/skills/*/parts/*.md"
   - ".claude/skills/**/SKILL.md"
   - "plugins/**/skills/**/SKILL.md"
   - "docs/**/*.md"
@@ -16,7 +17,7 @@ paths:
 
 ## Citing another skill or doc section
 
-**`` `target` § "Heading" ``.** The backticked target file sits immediately before `§`, followed by the target's exact heading text in quotes — e.g. `` `subagent-delegation/SKILL.md` § "Heavy command output — run inline" ``.
+**`` `target` § "Heading" ``.** The backticked target file sits immediately before `§`, followed by the target's exact heading text in quotes — e.g. `` `subagent-delegation/SKILL.md` § "Heavy command output — run inline" ``. A skill part's target is written `<skill>/parts/<NAME>.md`.
 
 Keep the whole citation on one line, past the wrap width if needed. The heading capture cannot span a newline. A hard-wrap therefore matches nothing at all, rather than resolving to a wrong target. That miss has no reader-visible symptom.
 

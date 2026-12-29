@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # hook-class: gate
 # tier-threat-model: cooperative
-# Gate: block git commit when a staged SKILL.md grows past its cap.
+# Gate: block git commit when a staged SKILL.md or skill part grows past its cap.
 #
 # Policy: deny when the staged file is over its limit AND longer than the
 # previously committed version. This allows reducing an already-over-limit
 # file commit by commit without blocking the work, while still catching new
 # bloat.
 #
-# Every gated SKILL.md has one character cap, which limit_for() holds.
+# Every gated SKILL.md and skill part has one character cap, which limit_for() holds.
 # For why it counts characters and why it has that value, see:
 # `docs/design-decisions/skill-character-cap-for-compaction-reinjection.md`
 # plan-review/ROUTING.md and pr-description/DEFAULT_TEMPLATE.md keep line caps
@@ -44,6 +44,7 @@
 # allowed.
 # A staged path that git quote-escapes, such as one with non-ASCII
 # characters, is silently allowed.
+# A symlinked skill part is measured as its link text, not its target's content, and a symlinked `parts/` directory matches no gated path.
 # When a merge, rebase, cherry-pick or revert base is computed, a
 # content-conflicted path's baseline is the merge-tree blob that holds both
 # sides plus conflict-marker lines, so an over-limit resolution that keeps
@@ -153,10 +154,12 @@ limit_for() {
 #   stow consumer that adopts it, not a claude-config-internal no-op.
 #   Anchored at line start so it cannot also match claude/.claude/skills/
 #   (the stowed source tree).
+# - stowed skill parts: claude-skills/skills/<skill>/parts/*.md, at the
+#   SKILL.md character cap.
 # - runtime auxiliary files, matched by exact path in the regex below, each
 #   with its line cap in limit_for() above:
 #   - plan-review/ROUTING.md
 #   - pr-description/DEFAULT_TEMPLATE.md
-_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$' "one or more skill files grew past their limit. A SKILL.md is counted in characters over the whole file, frontmatter included, and its cap sits a margin below the length at which Claude Code cuts a skill it re-attaches after a compaction, so a skill past the cap can lose its later steps."
+_lib_staged_length_gate "$REPO_ROOT" '(claude-skills/skills/|plugins/[^/]+/skills/).+/SKILL\.md|^skills/.+/SKILL\.md$|^\.claude/skills/.+/SKILL\.md$|^claude-skills/skills/plan-review/ROUTING\.md$|^claude-skills/skills/pr-description/DEFAULT_TEMPLATE\.md$|^claude-skills/skills/[^/]+/parts/[^/]+\.md$' "one or more skill files grew past their limit. A SKILL.md or skill part is counted in characters over the whole file, frontmatter included. The cap sits a margin below the length at which Claude Code cuts a SKILL.md it re-attaches after a compaction, so a SKILL.md past the cap can lose its later steps."
 
 exit 0

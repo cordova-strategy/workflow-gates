@@ -11,10 +11,10 @@ from pathlib import Path
 import pytest
 import skill_part_probe_records as probe
 from helpers import (
-    GATED_SKILL_NAME,
     REPO_ROOT,
     SKILL_PART_REFUSED_LINK_POSITIONS,
     SKILL_PART_REFUSED_LINK_TARGETS,
+    assert_one_stderr_line,
     path_with_failing_tool_shim,
     plant_refused_skill_part_link,
     skill_part_credit_dir,
@@ -48,7 +48,6 @@ def _part(config_dir: Path, part_name: str = "ALPHA.md") -> str:
 
 
 def _record(payload: dict | str, config_dir: Path, **kwargs):
-    """Run the recorder and assert the two things every run of it keeps: exit 0 and an empty stdout."""
     result = run_skill_part_hook(SKILL_PART_RECORDER_HOOK, payload, config_dir, **kwargs)
     assert result.returncode == 0, result.stderr
     assert result.stdout == ""
@@ -61,7 +60,8 @@ def _credits(config_dir: Path) -> list[str]:
 
 
 def _credit_name(session_id: str = probe.MAIN_SESSION_ID, context: str = "main", part_name: str = "ALPHA.md") -> str:
-    return f"{session_id}/{context}/{GATED_SKILL_NAME}/{part_name}"
+    credit = skill_part_credit_dir(Path(), session_id, context) / part_name
+    return str(credit.relative_to(skill_part_credit_root(Path())))
 
 
 @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ def test_a_symlink_on_the_credit_path_is_not_written_through(config_dir, positio
 
     result = _record(probe.claude_read_payload(_part(config_dir)), config_dir)
 
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
     assert sorted(config_dir.parent.rglob("*")) == entries_before
 
 
@@ -273,7 +273,7 @@ def test_a_failed_credit_write_logs_one_line(config_dir):
 
     result = _record(probe.claude_read_payload(_part(config_dir)), config_dir)
 
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
 
 
 def test_a_recorder_that_exits_non_zero_is_logged_once(config_dir, tmp_path):
@@ -281,7 +281,7 @@ def test_a_recorder_that_exits_non_zero_is_logged_once(config_dir, tmp_path):
 
     result = _record(probe.claude_read_payload(_part(config_dir)), config_dir, extra_env={"PATH": failing_python})
 
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
     assert _credits(config_dir) == []
 
 
@@ -387,7 +387,7 @@ def test_a_refused_clear_logs_one_line_and_leaves_the_credit(config_dir):
 
     result = _record(probe.claude_session_start_payload("compact"), config_dir)
 
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
     assert _credits(config_dir) == credits_before
 
 
@@ -408,7 +408,7 @@ def test_a_failed_field_read_is_not_taken_for_an_absent_field(config_dir, tmp_pa
 
     result = _record(payload, config_dir, extra_env={"PATH": failing_jq})
 
-    assert len(result.stderr.splitlines()) == 1, result.stderr
+    assert_one_stderr_line(result)
     assert _credits(config_dir) == _SEEDED_CREDITS
 
 

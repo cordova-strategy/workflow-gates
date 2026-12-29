@@ -19,10 +19,9 @@ def test_handoff_nudge_doc_cites_handoff_warrant_check_section() -> None:
     """docs/handoff-nudge.md's cross-reference to handoff/SKILL.md's
     warrant-check section resolves to a real heading there.
 
-    `docs/*.md` sits outside `_all_skill_md_files`'s scanned corpus
-    (SKILL.md plus its SKILL_AUXILIARY_MD_NAMES siblings only), so
-    test_skill_citations_resolve_to_real_headings never sees this citation —
-    targeted narrowly here instead of widening that corpus.
+    `docs/*.md` sits outside the corpus
+    test_skill_citations_resolve_to_real_headings scans, so this citation is
+    checked here.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / "docs" / "handoff-nudge.md",
@@ -49,10 +48,9 @@ def test_tooling_measurement_citation_resolves_to_real_heading(
     § "Publishing a tooling measurement" citation resolves to a real
     heading there.
 
-    `docs/*.md` sits outside `_all_skill_md_files`'s scanned corpus (SKILL.md
-    plus its SKILL_AUXILIARY_MD_NAMES siblings only), so
-    test_skill_citations_resolve_to_real_headings never sees these citations
-    — targeted narrowly here instead of widening that corpus.
+    `docs/*.md` sits outside the corpus
+    test_skill_citations_resolve_to_real_headings scans, so these citations are
+    checked here.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -80,9 +78,8 @@ def test_threat_model_tiers_citation_resolves_to_real_heading(relative_path: str
 
     The layer and plugin entries pin that the citation is still present, since
     the citation-resolution scan only checks that existing citations resolve.
-    The two rule files are outside that scan, which covers SKILL.md files and
-    their SKILL_AUXILIARY_MD_NAMES siblings only, so this test checks
-    resolution for them.
+    The two rule files are outside that scan, so this test checks resolution
+    for them.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -96,9 +93,8 @@ def test_plan_files_rule_cites_hook_threat_model_section() -> None:
     """The plans rule's gate-tier line cites hook-conventions.md's
     '## Hook threat model' section, and that citation resolves to a real heading.
 
-    `.claude/rules/*.md` sits outside the citation-resolution scan, which
-    covers SKILL.md files and their SKILL_AUXILIARY_MD_NAMES siblings only, so
-    this test both pins the citation's presence and checks its resolution.
+    `.claude/rules/*.md` sits outside the citation-resolution scan, so this test
+    both pins the citation's presence and checks its resolution.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / ".claude" / "rules" / "plan-files.md",

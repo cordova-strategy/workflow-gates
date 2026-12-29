@@ -24,19 +24,17 @@ The other ways of delivering the text were set aside:
 What it shows about a re-attached Read result has a limited size scope:
 
 - A re-attach by path alone was seen only on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file.
-- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens.
+- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens. Re-attach of a file of 5,000 tokens or less is unmeasured.
 - No part's token size is known, so a part may come back after a compaction as a path or with its text. The gate asks for a re-Read either way.
 - What a re-Read returns after a part came back with its text is unmeasured.
 
 ## Liveness
 
-This section is the one home of the recovery text.
-
 ### Unusable ids deny
 
 A gated command whose payload has a missing or invalid `session_id`, or a non-empty invalid `agent_id`, is denied, and no Read clears that deny. Credit grants an exception to a standing deny, so an id that cannot key it earns no exception. An allow would be a silent skip, noticed only through a stderr line.
 
-Every id logged while measuring passed the validator. That sample is headless Claude Code sessions with one subagent type, and one Cursor conversation. A harness change, or a kind of session or agent outside the sample, could still trip the deny.
+Every id logged while measuring passed the validator. That sample is headless Claude Code sessions with one subagent type, and one Cursor conversation.
 
 ### Denies that no Read clears
 
@@ -44,13 +42,13 @@ Each of these surfaces through a stop-and-report instruction, in the gate's own 
 
 - A harness change, or an unsampled kind of session or agent, sends an unusable id, or stops delivering Read events to the recorder.
 - A Cursor host does not hand the adapter's entries their payloads. With no `preToolUse` payload, the shim denies every Shell call before the gate runs. With no `postToolUse` payload, the recorder never credits.
-- The recorder cannot run because `python3` is missing, or is below the floor `README.md` § "Requirements" states. The hooks are unsupported there (`docs/hooks.md` § "Python version").
+- The recorder cannot run because `python3` is missing.
 
 The gate has no kill switch, no config key and no allow after repeated denies.
 
 ### Symptom
 
-A deny names the same parts again right after whole-file Reads of them in the same context. `claude/.claude/scripts/transcript_analysis/denials.py` counts every deny of this gate under the label `skill-part-read`. Under Cursor, a `payload-malformed` deny comes from the shim, not from this gate, and points at payload delivery.
+A deny names the same parts again right after whole-file Reads of them in the same context. `claude/.claude/scripts/transcript_analysis/denials.py` counts this gate's denies in Claude Code transcripts under the label `skill-part-read`, and does not count Cursor's. Under Cursor, a `payload-malformed` deny comes from the shim, not from this gate, and points at payload delivery.
 
 ### When to re-measure
 
@@ -67,14 +65,14 @@ The human, not the agent, commits blocked work from a separate terminal, then ei
 
 ### When to reopen
 
-Revisit a bounded allow if the symptom appears in real use.
+Revisit an allow after repeated denies if the symptom appears in real use.
 
 ## Rolling back
 
 - Once `code-review` has parts, revert the change that added them first, alone. With no part file the gate allows everything, so the hooks can stay.
 - Never delete a registered hook script in the change that removes its registration. Keep a no-op script for one release, because a running session may still call a hook it registered at its start.
-- Reassembling `code-review/SKILL.md` after a part has drifted follows that file's own list of its parts.
-- Make the revert or reassembly commit from a separate terminal, or as a conflict-free plain `git revert <sha>`. In-session, the skill-length gate denies a commit that grows `code-review/SKILL.md` back over its cap. The code-review commit gate also denies, because this gate denies the marker write it needs.
+- Reassembling `code-review/SKILL.md` after a part has changed since the split follows the parts section that the split adds to that file, which names each part's sections.
+- Make the revert or reassembly commit from a separate terminal, or as a conflict-free plain `git revert <sha>`. In-session, the skill-length gate denies a commit that grows `code-review/SKILL.md` back over its cap. When no Read clears this gate's deny, the code-review commit gate also denies, because the marker write it needs is denied.
 
 ## Credit growth
 
@@ -82,14 +80,14 @@ Credit is one directory per session, one per context under it, one per skill und
 
 ## Context cost
 
-No size figure is recorded here, because `code-review` has no part file yet. The behavior marked as measured was observed on Claude Code 2.1.353, once, in `docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward".
+The behavior marked as measured was observed on Claude Code 2.1.353, once, in `docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward".
 
 With `code-review` held in one `SKILL.md`:
 
 - A context's first `/code-review` loads the whole file.
 - A later invocation with unchanged content adds only a short already-loaded note (measured).
 - An invocation with different arguments, as the cumulative and `/review-pr` passes make it, appends the whole content again (vendor docs alone, unmeasured).
-- A compaction keeps the skill within the re-attach pool or drops it (measured). The docs also cut each skill to its first 5,000 tokens under auto-compaction (vendor docs alone, unmeasured).
+- A compaction keeps the skill within the re-attach pool or drops it (measured). The vendor docs, quoted in [the cap's record](skill-character-cap-for-compaction-reinjection.md) § "Why a cap exists", also state that auto-compaction cuts each skill to its first 5,000 tokens. After a manual `/compact`, Claude Code 2.1.337 cut a skill at 20,000 UTF-16 units ([the cap's record](skill-character-cap-for-compaction-reinjection.md) § "Why 19,000"), while 2.1.353 kept a 39,983-character skill whole (`docs/skill-part-loading-behavior.md` § "Earlier measurements carried forward"). That disagreement is unresolved.
 - Re-invoking a dropped skill loads the whole body again (measured).
 
 With `code-review` split into a `SKILL.md` and parts:
@@ -97,7 +95,7 @@ With `code-review` split into a `SKILL.md` and parts:
 - A context reads `SKILL.md` and every part before its first gated action.
 - A later invocation adds the `SKILL.md` note, or `SKILL.md` again when its arguments differ. No part has to be read again until the next compaction, after which every part does.
 - The split trims a context's load only in the different-arguments case. Otherwise it moves text out of the skill re-attach pool, and each compaction a round continues past costs a re-read of the parts.
-- A compaction may also return up to five parts with their text, which the re-read then puts in context twice. This is possible and unmeasured.
+- A compaction may also return up to five parts (the vendor's limit, quoted in `docs/handoff-nudge.md` § "Why each criterion") with their text, which the re-read then puts in context twice. This is possible and unmeasured.
 
 ## What is not tested
 
