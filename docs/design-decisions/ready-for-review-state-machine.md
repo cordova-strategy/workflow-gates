@@ -66,7 +66,7 @@ Any commit moves a run at `fidelity-fix` to `verify` and keeps `fidelity: findin
 
 - **A read-only `next` that works the step out from git and the markers.** The records it needs do not exist for steps 4 and 5 and for parts of steps 6 and 8, so it would name later steps over unfinished ones.
 - **Only a line telling the agent to re-read the skill after a compaction.** It recovers the text but not the place in the run.
-- **A native driver per harness.** See [ready-for-review-native-drivers.md](ready-for-review-native-drivers.md).
+- **A native state machine per harness.** See [ready-for-review-native-drivers.md](ready-for-review-native-drivers.md).
 - **A state-machine library.** The table is small, and a dependency would have to be installed on every consumer's machine.
 - **A record in the run file of whether the branch has a PR.** See "Why the script holds no PR state".
 - **A `halted` state.** Nothing would read it. A run that ends early keeps its step until the next `start`.

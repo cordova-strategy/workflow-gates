@@ -5,7 +5,7 @@
 Add a state machine that records where a `/ready-for-review` run is and allows only the listed transitions, as the first part of a deterministic state machine for the review gates.
 Ask: "So I've been using hooks to \"hack\" a state machine (look at the code review and ready for review skills and related hooks for example), but if I can use a proper deterministic state machine that works with the harness that is MUCH better." (carried from a handoff)
 
-Series: this plan is for #1810, which has merged. Five PRs are still to merge, in this order, and each of PRs 2 to 5 gets its own plan. The list replaces two items under "Out of scope": "Enforcement, the named next PR" and "Push and PR behavior, for a follow-up PR (row 48)".
+Series: this plan is for #1810, which has merged. Six PRs are still to merge, in this order, and each of PRs 2 to 6 gets its own plan. The fourth is conditional. The list replaces two items under "Out of scope": "Enforcement, the named next PR" and "Push and PR behavior, for a follow-up PR (row 48)".
 
 1. **Evaluate native implementations (#1814).** A design record on driving the run from a Claude Code mod and from Cursor's analog. Check row 5 before proposing a mod, and say in the record what work follows from it.
    - Before PR 2, run `start`, `report preconditions passed` and `next` inside Cursor, in Allowlist mode with the sandbox off. Do this even if the research stalls, and fix a script failure before PR 2.
@@ -22,12 +22,13 @@ Series: this plan is for #1810, which has merged. Five PRs are still to merge, i
    - A run that withholds the marker gets no completion marker and no release wider than today's push-only one. Settle what it does with unpushed commits.
    - Say which step 7 bars stay, including the one for a branch with no PR and no remote tracking, and whether step 8's halt changes. Any release this PR adds is push-only and ends with the run, with deny tests for push, ready and create after a withheld run.
    - Then remove the active bypass, `.run-started` and `resume`, keeping or replacing `deactivate`'s cleanup and the run's `closed` event.
-4. **PR state.** Read an open, closed, merged, missing and unanswered PR lookup the same way at each site that decides a gate, push, diff base or PR write.
+4. **Stop-hook driver (conditional).** Build the driver that `docs/design-decisions/ready-for-review-native-drivers.md` § "The driver" specifies, only on the condition in its § "When the driver is built".
+5. **PR state.** Read an open, closed, merged, missing and unanswered PR lookup the same way at each site that decides a gate, push, diff base or PR write.
    - Each site keeps its own action: the push gate still releases on no answer, and step 7 still withholds the marker. No lookup gets looser without the engineer's approval.
    - Settle whether a run on a closed or merged PR halts and how it ends, and `/respond-pr`'s use of `pr-description` after a merge.
-5. **Port `/code-review`.**
+6. **Port `/code-review`.** Weigh a workflow per harness for its reviewer fan-out.
 
-The review detail behind PRs 3 and 4 is in git-ignored files in the `gate-state-machine` worktree (see "Out of scope"), so keep that worktree until both are planned.
+The review detail behind PRs 3 and 5 is in git-ignored files in the `gate-state-machine` worktree (see "Out of scope"), so keep that worktree until both are planned.
 
 Today the step order, re-entry rules and halt conditions of `/ready-for-review` live in skill prose, and next-step hints also appear in `marker.sh` refusals and hook deny messages. `SKILL.md` is 29,821 characters against a 19,000-character cap (`check-skill-length.sh`). Past that cap, its later steps can be lost when a session is compacted. The same hook denies a commit that makes the file longer. The outcome wanted is that code holds the run's current step and answers "what next", under Claude Code and Cursor, and that the skill text it replaces is deleted in the same change.
 
