@@ -43,7 +43,9 @@ On Claude Code 2.1.358 under `claude -p`:
 - The mod's `tool.call` hook read `next` and denied a Bash call because no run existed yet.
 - A throwaway `Stop` hook that counted its own firings continued the turn twice and then let the agent stop.
 
-Nothing was run inside Cursor, and nothing from its Agent SDK, which needs a package install and an API key.
+Inside Cursor 3.36.4, in Allowlist mode with the sandbox off, the agent ran `start`, `report preconditions passed` and `next`, and the run reached `verify`.
+
+Nothing from Cursor's Agent SDK was run, since it needs a package install and an API key.
 
 ## Why not a mod or the SDK
 

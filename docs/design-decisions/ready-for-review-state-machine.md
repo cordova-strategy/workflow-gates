@@ -78,4 +78,4 @@ Any commit moves a run at `fidelity-fix` to `verify` and keeps `fidelity: findin
 
 ## Cursor
 
-No one has yet run the script inside Cursor. `docs/cursor-adapter.md` § "Limitations" holds the item that carries that check to the change that writes the sandbox grant.
+The script has run inside Cursor with the sandbox off, as `ready-for-review-native-drivers.md` § "What was run" records. No one has yet run it under a sandboxed mode. `docs/cursor-adapter.md` § "Limitations" holds the item that carries that check to the change that writes the sandbox grant.
