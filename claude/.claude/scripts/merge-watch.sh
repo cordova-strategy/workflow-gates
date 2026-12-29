@@ -37,7 +37,7 @@ print_ending() {
 
 if [[ "$#" -ne 1 ]] || ! [[ "$1" =~ $PR_URL_PATTERN ]] \
   || ! _lib_parse_pr_identity "${BASH_REMATCH[1]}/${BASH_REMATCH[2]}#${BASH_REMATCH[3]}" >/dev/null; then
-  print_ending "The argument is not a github.com PR URL, and no watch is running. It takes one argument of the form https://github.com/<owner>/<repo>/pull/<number>."
+  print_ending "The argument is not a github.com PR URL, and no watch is running. Tell the engineer that. It takes one argument of the form https://github.com/<owner>/<repo>/pull/<number>."
   exit 2
 fi
 PR_URL="$1"

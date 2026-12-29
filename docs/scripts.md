@@ -409,7 +409,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 
 - **`merge-watch.sh`** — watches one PR and exits when it merges, closes, or the watch gives up, and that exit wakes the session. Started via `Bash` `run_in_background` by `/ready-for-review`'s "CI watch (out-of-band)" section, and by the line a handoff's §3 carries while a PR is open. Usage: `merge-watch.sh <pr-url>`.
 
-  - It looks up the PR's state every 60 seconds, caps each lookup at 10 seconds, and gives up after 60 failed lookups in a row. A lookup that keeps failing therefore takes about an hour to be reported.
+  - It looks up the PR's state every 60 seconds and gives up after 60 failed lookups in a row. A lookup that keeps failing therefore takes about an hour to be reported.
   - It runs only in a `cli` session (`CLAUDE_CODE_ENTRYPOINT`).
   - A quit followed by `--resume`, or a crash, leaves no watch that can wake the session ([a resumed session does not restore background tasks](https://code.claude.com/docs/en/sessions#what-a-resumed-session-restores)). Without one, run `/post-merge <pr-url>` after the merge.
   - A handoff does not stop the old session's watch. An old session that is still open also wakes at the merge.

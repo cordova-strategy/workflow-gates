@@ -17,6 +17,7 @@ The report opens with the merge, then names one next step or says that the sessi
 5. **Finish other work that is under way first,** after saying in one line that the PR merged.
    - A next step from the handoff this session resumed from counts as such work.
    - Work that would add commits to the merged PR's branch stops instead, because a commit there no longer reaches the base branch. Leave that work where it is, say that the merge left it out, and count it as a follow-up.
+   - Work the engineer stopped or interrupted, and has not had you resume since, is not under way, so leave it stopped. The report names it as unfinished, and says that the merge left it out when it belongs to the merged PR's branch.
 
 ## What is left of the series
 

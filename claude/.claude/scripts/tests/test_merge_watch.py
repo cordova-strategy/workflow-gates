@@ -79,7 +79,7 @@ def _run_watch(
     shim_dir = Path(env["PATH"].split(os.pathsep)[0])
     timeout_log = tmp_path / "timeout-calls.log"
     sleep_log = tmp_path / "sleep-calls.log"
-    # The first shift drops the kill-after option, which test_lib_capped_for.py covers. The second drops the seconds.
+    # The first shift drops the kill-after option.
     write_prewarmed_stub(
         shim_dir / "timeout",
         f'#!/usr/bin/env bash\nshift 2\n{_shim_call_logging_command(timeout_log)}shift\nexec "$@"\n',
