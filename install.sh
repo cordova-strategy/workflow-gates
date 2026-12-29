@@ -38,7 +38,7 @@ for cmd in stow git gh jq sha256sum claude python3; do
 done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Missing dependencies: ${missing[*]}"
-  echo "Install them via your system package manager, then re-run."
+  echo "Install them via your system package manager (\`claude\` instead from https://code.claude.com/docs/en/setup, \`gh\` as README.md § Requirements says), then re-run."
   exit 1
 fi
 # INSTALL_TEST_FIXTURE: presence-check — end

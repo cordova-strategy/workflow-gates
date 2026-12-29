@@ -1,0 +1,73 @@
+# Installs claude-config in a new Ubuntu 26.04 WSL2 distro on a Windows runner by running README.md's install blocks, then checks the result.
+# It is not a required check.
+
+name: WSL install
+
+on:
+  pull_request:
+    paths:
+      - scripts/_ci-fresh-install-lib.sh
+      - scripts/ci-fresh-install.sh
+      - .github/workflows/wsl-install.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsl-install-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wsl:
+    runs-on: windows-2025
+    # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
+    timeout-minutes: 45
+    env:
+      CLAUDE_VERSION: '2.1.295'
+      # wsl.exe's own messages are UTF-16 without it, which the log shows garbled.
+      WSL_UTF8: '1'
+    steps:
+      # The distro runs the scripts and reads README.md from this checkout, and bash fails on CRLF line endings.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The bundle below must carry the history a clone of it needs, which a shallow checkout lacks.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The bundle and its temporary branch serve the purpose fresh-install.yml gives for its own.
+      - name: Bundle the tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git branch --force ci-fresh-install HEAD
+          git bundle create repo.bundle HEAD ci-fresh-install
+
+      - name: Create the distro
+        run: wsl --install -d Ubuntu-26.04 --no-launch
+
+      # pwsh, the default shell here, takes a step's exit code from its last native command, so a step makes one wsl call, on its last line.
+      - name: Find the checkout inside the distro
+        run: |
+          "WSL_CHECKOUT=$(wsl -d Ubuntu-26.04 --user root --exec wslpath -a $env:GITHUB_WORKSPACE)" >> $env:GITHUB_ENV
+
+      - name: Create the install user
+        run: |
+          wsl -d Ubuntu-26.04 --user root --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" create-user "$env:WSL_CHECKOUT/repo.bundle"
+
+      # The restart makes the distro start as the user create-user named in /etc/wsl.conf.
+      - name: Restart the distro
+        run: wsl --terminate Ubuntu-26.04
+
+      - name: Check that the distro runs under WSL2
+        run: wsl -d Ubuntu-26.04 --exec grep WSL2 /proc/sys/kernel/osrelease
+
+      # The extra directory is on a Windows drive, so the gate check repeats on a repository there.
+      - name: Install and check
+        run: |
+          New-Item -ItemType Directory -Force C:\ci-gate | Out-Null
+          $testedSha = git rev-parse HEAD
+          wsl -d Ubuntu-26.04 --cd '~' --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" run $testedSha $env:CLAUDE_VERSION /mnt/c/ci-gate
