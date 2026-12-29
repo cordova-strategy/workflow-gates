@@ -2,7 +2,7 @@
 
 These subcommands measure spend over calendar periods: week by week, in a retained weekly ledger, and for a chosen date range.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## cost-trend
 

@@ -2,7 +2,7 @@
 
 These subcommands measure what sessions did: turns and time per branch, delegation, skill use, test-run sequences, correction signals, PR mapping, and the shape of routing and tool calls.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety. Treat the output of a command in this file as unredacted and not for publication unless its section says otherwise.
 
 ## buckets
 

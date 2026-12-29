@@ -18,7 +18,7 @@ from typing import NamedTuple
 import _config
 import _config_dir
 import pytest
-from helpers import REPO_ROOT, stub_git_worktree_listing, worktree_porcelain
+from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import corpus, pricing, review_rounds, review_trace, routing_guard
 
 from ._pr_cost_helpers import _enable_pr_cost
@@ -28,6 +28,7 @@ from ._routing_guard_helpers import (
     _COMPUTE_PROVENANCE_LINE,
     _NOISY_CONFIG_MALFORMED_TOKEN,
     _NOISY_CONFIG_UNKNOWN_KEY,
+    _ROUTING_GATE_DOC,
     _VALID_STATES,
     _assert_git_failure_diagnostic_precedes_note_refusal,
     _capture_file_text,
@@ -77,7 +78,6 @@ _LISTED_MODEL_NOT_IN_THE_SAMPLE = next(
 )
 _CAPTURES_DIR = "routing-guard-captures"
 _LOCATOR = re.compile(r"note line \d+")
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md"
 _SAMPLE_OUTPUT_HEADING = "### Sample output"
 # `routing_guard.py` names the file, not an attribute of the module.
 _CITED_MODULE_NAME = re.compile(r"routing_guard\.(?!py\b)([A-Za-z_]\w*)")
@@ -2163,14 +2163,14 @@ class TestRoutingGuardDocSection:
         assert fences == ["# a heading inside a fence never ends the sample output\nsample <n>"]
 
     def test_the_sample_output_fences_hold_no_digit(self):
-        fences = _sample_output_fences(_routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text()))
+        fences = _sample_output_fences(_routing_guard_section_lines(_ROUTING_GATE_DOC.read_text()))
 
         assert fences, "the routing-guard section has no fence under its Sample output subheading"
         assert [fence for fence in fences if re.search(r"\d", fence)] == []
 
     def test_the_out_sample_fence_opens_with_the_banner_placeholder_and_the_doc_names_the_constant_it_stands_for(self):
         placeholder = "<DO NOT PUBLISH banner>"
-        section = _routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text())
+        section = _routing_guard_section_lines(_ROUTING_GATE_DOC.read_text())
         out_fences = [fence for fence in _sample_output_fences(section) if "<figure label>" in fence]
 
         assert len(out_fences) == 1
@@ -2189,14 +2189,14 @@ class TestRoutingGuardDocSection:
         pointer_opening = 'routing-guard "'
         cited_from = unlisted_branch_refusal[unlisted_branch_refusal.index(pointer_opening) + len(pointer_opening):]
         cited_heading = cited_from.split('"')[0]
-        section = _routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text())
+        section = _routing_guard_section_lines(_ROUTING_GATE_DOC.read_text())
 
         assert f"### {cited_heading}" in section
         for message in (unlisted_branch_refusal, routing_guard._DROPPED_DENY_NOTICE):
             assert f'routing-guard "{cited_heading}"' in message
 
     def test_each_routing_guard_name_the_section_cites_exists_on_the_module(self):
-        section_text = "\n".join(_routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text()))
+        section_text = "\n".join(_routing_guard_section_lines(_ROUTING_GATE_DOC.read_text()))
 
         cited_names = set(_CITED_MODULE_NAME.findall(section_text))
 

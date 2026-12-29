@@ -2,7 +2,7 @@
 
 This file holds the rules that decide which branch a record counts toward: subagent, detached-`HEAD` and pre-branch default-branch attribution, with their effects and limits. Commands in several other files rely on them.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## Subagent attribution
 

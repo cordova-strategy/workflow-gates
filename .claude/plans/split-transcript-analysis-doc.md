@@ -71,6 +71,7 @@ All eleven files sit in `docs/`. Sections keep their present order inside each f
 18. [verified: `transcript_analysis/cost.py:1308-1349`, `docs/private-project-redaction.md:204-205`] `cost-trend` refuses no wider scope, so the redaction doc does not count it as a publication instrument at any scope. — anchors: root
 19. [verified: ran the four patterns of Verification step 3 over the doc at `d7bd0ef1`] They print about 113,000 characters across the eleven files. They reach pointers that a search for exact headings misses, such as "Scoping to this repo" at lines 407 and 451 and "(see Terms)" at lines 790 and 3176. — anchors: root
 20. [engineer-verified: "Add and fix (Recommended)"] `claude/.claude/scripts/transcript_analysis/cost.py` joins this plan's Critical files. — anchors: root
+21. [engineer-verified: "Add and fix (Recommended)"] `claude/.claude/scripts/tests/_routing_guard_helpers.py` joins this plan's Critical files. — anchors: root
 
 **Mechanisms:**
 
@@ -142,6 +143,7 @@ Tests, in `claude/.claude/scripts/tests/`:
   - `test_transcript_period_cost.py` (2506, 2896), to `-cost-over-time`
   - `test_transcript_review_cost_by_size.py` (28, 40, 51) and `test_transcript_review_rounds.py` (52, 4050, 4503, 4702, 4736, 5240), to `-review-rounds`
   - `test_transcript_routing_guard_capture.py` (112, 1076, 2120, 5374) and `test_transcript_routing_guard_compute.py` (80), to `-routing-gate`
+  - `claude/.claude/scripts/tests/_routing_guard_helpers.py`, which holds the routing-gate doc path both of those tests read
   - `test_transcript_analysis_correction_candidates_routing.py` (22, 38) and `test_transcript_analysis_correction_labels_contract.py` (87-90), to `-corrections`
 - Two tests also hold a printed pointer to the path it prints, so a wrong family file fails them:
   - `test_each_message_cites_a_real_heading` in `test_transcript_review_cost_by_size.py` (928-941) reads the doc that the message itself names, instead of a doc fixed in its parameters.

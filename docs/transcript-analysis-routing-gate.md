@@ -2,7 +2,7 @@
 
 These subcommands measure whether routing `/code-review` rounds through `review-orchestrator` pays off: the routing gate's cost guard, and the study of its effect on review rounds and PR cost.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## routing-guard
 

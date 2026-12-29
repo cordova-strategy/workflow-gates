@@ -2,7 +2,7 @@
 
 These subcommands measure when a session should hand off: continuation startup cost, spend past the handoff nudge's threshold, how far apart the nudge's repeats should be, how sessions respond to a handoff signal, and the price of continuing past a plan boundary.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## workstream-cost
 

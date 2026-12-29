@@ -2,7 +2,7 @@
 
 These subcommands measure dollar spend, overall and per PR, and the per-branch review-round and subagent-spawn counts that go beside it in a PR body.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## cost
 

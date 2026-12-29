@@ -2,7 +2,7 @@
 
 These subcommands collect the exchanges where the engineer may have corrected the agent or could not answer its question, and check and count the labels a model gives them.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## correction-candidates
 

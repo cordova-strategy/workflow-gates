@@ -2,7 +2,7 @@
 
 These subcommands measure what enters and re-enters the context: cache writes that rebuild it, whole-file `Read` results, and skills re-attached after a compaction.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## cache-efficiency
 

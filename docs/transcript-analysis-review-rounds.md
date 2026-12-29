@@ -2,7 +2,7 @@
 
 These subcommands measure the review loop: whether a skill ran before each commit, what each session's review events were, how the user answered a review, and what review rounds cost.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety. Treat the output of a command in this file as unredacted and not for publication unless its section says otherwise.
 
 ## commit-gate
 

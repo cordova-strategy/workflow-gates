@@ -2,7 +2,7 @@
 
 These subcommands measure reviewer dispatches and their results: what reviewers report and whether it is acted on, how their file reads come back, and whether an authoring agent's diff drew a must-fix finding.
 
-[`transcript-analysis.md`](transcript-analysis.md) holds the index of which file has each subcommand, and the shared rules, which include scope and publication safety.
+[`transcript-analysis.md`](transcript-analysis.md) holds the index of subcommand sections by file, and the shared rules, which include scope and publication safety.
 
 ## reviewer-yield
 

@@ -25,7 +25,7 @@ from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE, _RULE_BELOW_EVE
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis-review-rounds.md"
+_REVIEW_ROUNDS_DOC = REPO_ROOT / "docs" / "transcript-analysis-review-rounds.md"
 
 _HEADER_ACTIVE_ACCOUNT = (
     "REVIEW COST BY SIZE SOURCES (pr-cost ledger rows for this checkout's origin; active account only)"
@@ -239,7 +239,7 @@ _PER_PR_ROWS_HEADING = "Per-PR rows"
 
 def _docs_sample_lines() -> list[str]:
     """The lines of the fenced block that follows the review-cost-by-size section's "Sample output" label."""
-    text = _TRANSCRIPT_ANALYSIS_DOC.read_text(encoding="utf-8")
+    text = _REVIEW_ROUNDS_DOC.read_text(encoding="utf-8")
     section = text[text.index("\n## review-cost-by-size\n"):]
     after_label = section[section.index("**Sample output**"):]
     start = after_label.index("\n```\n") + len("\n```\n")
