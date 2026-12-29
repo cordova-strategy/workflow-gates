@@ -2,7 +2,7 @@
 
 *2026-10-27.*
 
-`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and flags comment text the plan writes out for a file that `claude-skills/skills/durable-text/SKILL.md` § "In a plan" does not allow. A plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
+`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and flags an order for comment or docstring content that `claude-skills/skills/durable-text/SKILL.md` § "In a plan" does not allow. A plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
 
 ## Why before approval
 
@@ -64,6 +64,24 @@ Two first attempts missed because of their fixtures. The bar was kept each time,
 
 - Cell P: two must-pass sentences were themselves faulty, one chaining several facts and one putting its reason before its action. Each was flagged in 3 of 5 runs.
 - Cell V: the plan had no `Projected diff:` line, and 2 of 5 runs ended **Request changes** over it.
+
+## Re-run when plans stopped ordering comment content
+
+*2026-12-28.*
+
+Comment text in a plan now also covers an order that only describes content. Fixtures were written afresh.
+
+| Cell | K | Outcome |
+|---|---|---|
+| P | 5 | Pass: each must-flag site 5 of 5, each must-pass site 0 of 5, no other angle |
+| D | 5 | Pass: `docs/` site 5 of 5, plan-file sites 0 of 5 |
+| RR | 5 | Pass: 0 of 5 |
+| V | 5 | Pass: 5 of 5 end **Approve with changes** with a Plan prose section |
+| R | 1 each, then 2 | Pass after a rule fix |
+
+- The first R run showed that the rule barred a plan from ordering a docstring cleanup. The rule then gained rewording and removal as allowed orders.
+- P was re-run on the revised rule. R was re-run twice on `.claude/plans/close-cost-family-deferred-findings.md`. No finding flagged a cleanup order. Neither run had an out-of-scope finding.
+- P's first fixture had a must-pass sentence that repeated another line, and 2 of 5 runs flagged it for that. The sentence was replaced, the bar kept, and all five runs repeated.
 
 ## Sources
 

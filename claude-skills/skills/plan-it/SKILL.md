@@ -78,7 +78,7 @@ After every dispatch, `Read` the plan file. `plan-architect` writes its sections
 
 **Check.** After every dispatch, once the Context hash and any splice with its own hash are done, run `python3 ~/.claude/scripts/plan-shape.py check '<plan path>'`, passing the path the same way. With or without a splice, the dispatch is complete only when the command exits 0 and prints `CHECK: pass`.
 
-If the returned design names an open decision it left to the user, ask it via `AskUserQuestion` per Step 4 and re-dispatch with the answer rather than settling it in the main session. The plan file's path is already on line 2, so do not re-inject the plan text inline — `plan-architect` holds `Read` and can load its own prior draft.
+If the returned design names an open decision it left to the user, ask it via `AskUserQuestion` per Step 4 and re-dispatch with the answer. Do not re-inject the plan text inline — `plan-architect` holds `Read` and can load its own prior draft.
 
 A failed `check` that exits 0 and prints a `STAGE` line re-dispatches. It prints one only when every `REASON` code is `placeholder`, `headings` or `empty-section`. Any other output goes to the engineer through `AskUserQuestion`, with every `REASON` line or the command's error if it printed none, and no further dispatch or edit of the plan file follows.
 
@@ -102,7 +102,7 @@ A near-empty return is the success shape, so never judge it truncated. A re-disp
 - Carry each engineer answer on its own prompt line, in a block that precedes every quoted finding body: the number of the finding it settles, the question it answered, and the selected label or typed text, with any option description marked as your own proposal.
 
 Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to this re-dispatch. After the dispatch, check each `[engineer-verified: "<quote>"]` quote it added or changed as the **Quote provenance.** paragraph of `plan-review/SKILL.md` § "Step 4 — Design-fitness gate" says, and ask the engineer about any you cannot find. Also keep each ledger row carrying `[engineer-verified`, from its number through its `anchors:` list and any **Superseded rows.** marker after it, as it stood before the round's first review-findings dispatch. After the round's last return, ask the engineer about any such row removed or changed since then that no answer-block line settles, and about any added `[engineer-verified` tag with no quote to check. Do not ask about a row whose only change is an added marker whose row N is numbered higher than that row and carries an `[engineer-verified: "<quote>"]` tag whose quote covers the change. On the return:
-- Relay each `decline` line to the engineer with its reason.
+- Relay each `decline` line to the engineer with its reason, and each `Mechanism` line that changes a mechanism.
 - Ask each `open` line as an open decision above.
 - Re-dispatch once more with only the findings the return gave no line, and ask any still without one as an open decision.
 
@@ -113,7 +113,7 @@ Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to t
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
 
-**No file prose in plans.** A plan states what prose in a file must say, never its wording, except as `durable-text/SKILL.md` § "In a plan" allows.
+**File prose in plans.** Follow `durable-text/SKILL.md` § "In a plan".
 
 **Name the dispatch split.** Implementation of an approved plan is
 delegated to `code-writer` per phase by default (`subagent-delegation`);
