@@ -54,6 +54,14 @@ from typing import IO
 import run_skill_evals
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
+# The import below carries `noqa: E402` because it follows the code above. This module keeps its own insert so
+# it does not rely on `run_skill_evals`'s import-time insert.
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from transcript_analysis import redaction  # noqa: E402
+
 AGENTS_DIR = REPO_ROOT / "claude" / ".claude" / "agents"
 
 # subagents/*.meta.json + sibling *.jsonl live under
@@ -65,20 +73,12 @@ SUBAGENT_SUBDIR = "subagents"
 # error or placeholder turn) rather than receives from a model.
 SYNTHETIC_MODEL_ID = "<synthetic>"
 
-# The variables `git rev-parse --local-env-vars` lists (git-rev-parse(1)).
-_GIT_LOCAL_ENV_VARS = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-)
-
 
 def environment_without_git_local_vars() -> dict[str, str]:
-    """A copy of the process environment without the `_GIT_LOCAL_ENV_VARS`
+    """A copy of the process environment without the `redaction.GIT_LOCAL_ENV_VARS`
     entries, so git's normal discovery applies to the child's working
     directory."""
-    return {name: value for name, value in os.environ.items() if name not in _GIT_LOCAL_ENV_VARS}
+    return {name: value for name, value in os.environ.items() if name not in redaction.GIT_LOCAL_ENV_VARS}
 
 
 # --- M8: per-run spend cap -------------------------------------------------

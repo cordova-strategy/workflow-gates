@@ -2,8 +2,8 @@
 prompts classified as initial, follow-up, or explicit correction, its
 prompt-classification helpers, and its subparser registration.
 
-Imports corpus, redaction, render, scope, and struggle by module (attribute access,
-not by name) -- see scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from transcript_analysis import corpus, redaction, render, scope, struggle
+from transcript_analysis import branch_attribution, corpus, redaction, render, scope, session_scan, struggle
 
 
 def _is_fresh_user_prompt_for_narrative(rec: dict) -> bool:
@@ -159,7 +159,7 @@ def cmd_user_input(args: argparse.Namespace) -> None:
     earliest_ts: float | None = None
     latest_ts: float | None = None
 
-    for jsonl, records in scope.iter_root_sessions(scope.PROJECTS_DIR, projects_glob, False):
+    for jsonl, records in session_scan.iter_root_sessions(scope.PROJECTS_DIR, projects_glob, False):
         proj_label = redaction._derive_proj_label(jsonl)
         total_projects_seen.add(redaction._project_family(jsonl.parent.name))
 
@@ -171,14 +171,14 @@ def cmd_user_input(args: argparse.Namespace) -> None:
         # Collect fresh prompts for this session, applying all filters.
         session_prompts: list[dict] = []
         is_first_in_session = True
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
 
         for idx, rec in enumerate(records):
             if not _is_fresh_user_prompt_for_narrative(rec):
                 continue
 
             # Branch filter
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch_filter and branch not in branch_filter:
                 continue
 

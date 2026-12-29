@@ -547,6 +547,7 @@ LITERAL_SHELL_SELECTING_LABELS = (
     "require-diff-size-prompt",
     "require-ready-for-review",
     "require-respond-pr",
+    "require-skill-part-read",
     "require-stow-reminder",
     "require-worktree-for-git-writes",
 )

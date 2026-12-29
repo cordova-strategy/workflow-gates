@@ -2,9 +2,9 @@
 only by them -- corpus-wide dollar-cost reporting by token class/model
 ID/thread/account/project, and per-ISO-week cost-trend accumulation.
 
-Imports scope, corpus, pricing, redaction, render, and session_pricing by
-module (attribute access, not by name) -- see scope.py's own top-of-file
-comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -16,7 +16,17 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from transcript_analysis import archived_sessions, corpus, pricing, redaction, render, scope, session_pricing
+from transcript_analysis import (
+    archived_sessions,
+    branch_attribution,
+    corpus,
+    pricing,
+    redaction,
+    render,
+    scope,
+    session_pricing,
+    session_scan,
+)
 
 # Printed as both render paths' first content line (see _cost_report).
 # The full report prints this sentence directly. --summary wraps it in
@@ -55,7 +65,7 @@ def _raw_label_part(label: redaction._RedactMapKey) -> str:
 
 
 # Full-report-only audit line under --branches: the turns and dollars the
-# pre-branch step (see scope._attribute_pre_branch) moved into the filter set
+# pre-branch step (see branch_attribution._attribute_pre_branch) moved into the filter set
 # from outside it. Never printed under --summary or --share-only.
 _PRE_BRANCH_MOVED_LINE = (
     "Pre-branch default-branch records credited to this --branches filter:"
@@ -80,14 +90,14 @@ def _new_pr_cost_agg() -> dict:
 
 def _compute_pr_cost_branch_totals(session_iter) -> tuple[dict[str, dict], dict]:
     """Single local corpus pass: every main+subagent turn's dollars/tokens,
-    grouped by scope._attributed_branch, over the whole scan -- run exactly once
+    grouped by branch_attribution._attributed_branch, over the whole scan -- run exactly once
     per invocation regardless of how many PRs end up in scope. Mirrors
     _cost_report's own dedup-then-price sequence so pr-cost's numbers are
     derived the same way cost's are.
 
     Returns (branch_totals, unbranched_totals): branch_totals is keyed by
     each session's attributed branch string (never None); a record whose
-    scope._attributed_branch resolves to None (a main-thread record with no
+    branch_attribution._attributed_branch resolves to None (a main-thread record with no
     gitBranch, or a sidechain record in a session with no branch-bearing
     main-thread record) accumulates into the single unbranched_totals
     aggregate instead of being dropped, unlike `buckets`, which silently
@@ -98,7 +108,7 @@ def _compute_pr_cost_branch_totals(session_iter) -> tuple[dict[str, dict], dict]
     by that turn's own record, not a separate "session start" concept --
     and "last_activity_ts" tracks the latest turn timestamp seen for that
     branch. A record with no parseable timestamp contributes to neither
-    field (mirrors scope._session_branch_index's own exclusion) but still counts
+    field (mirrors branch_attribution._session_branch_index's own exclusion) but still counts
     toward every other aggregate below.
 
     Each agg's "by_model" (shape: see _new_pr_cost_agg) gets one leaf update
@@ -117,7 +127,7 @@ def _compute_pr_cost_branch_totals(session_iter) -> tuple[dict[str, dict], dict]
 
     for jsonl, records in session_iter:
         records = pricing.dedup_turns_by_request_id(records)  # dedup before pricing (must run first, see pricing.py)
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         session_id = jsonl.stem
         for rec in records:
             if rec.get("type") != "assistant":
@@ -126,7 +136,7 @@ def _compute_pr_cost_branch_totals(session_iter) -> tuple[dict[str, dict], dict]
             if not usage:
                 continue
 
-            branch = scope._attributed_branch(rec, branch_context)
+            branch = branch_attribution._attributed_branch(rec, branch_context)
             agg = branch_totals[branch] if branch is not None else unbranched_totals
 
             if session_pricing._usage_is_invalid(usage):
@@ -168,11 +178,11 @@ def _compute_pr_cost_branch_totals(session_iter) -> tuple[dict[str, dict], dict]
 
 
 def _first_main_thread_turns_dollars_by_branch(
-    deduped_records: Sequence[dict], branch_context: scope._SessionBranchContext, until_first_n_turns: int,
+    deduped_records: Sequence[dict], branch_context: branch_attribution._SessionBranchContext, until_first_n_turns: int,
 ) -> dict[str, float]:
     """Per-branch summed dollars of a session's first `until_first_n_turns`
     main-thread turns with a usage block, the ingredient _compute_workstream_dollars
-    sums into "startup burn". A turn's branch is resolved via scope._attributed_branch,
+    sums into "startup burn". A turn's branch is resolved via branch_attribution._attributed_branch,
     so a branch switch mid-session never lets one branch's early turns inflate
     another's count, and a later session's leading default-branch turns count
     toward the branch the session enters. A turn whose branch resolves to None
@@ -195,7 +205,7 @@ def _first_main_thread_turns_dollars_by_branch(
         usage = (rec.get("message") or {}).get("usage")
         if not usage:
             continue
-        branch = scope._attributed_branch(rec, branch_context)
+        branch = branch_attribution._attributed_branch(rec, branch_context)
         if branch is None or counted_by_branch[branch] >= until_first_n_turns:
             continue
         if not session_pricing._usage_is_invalid(usage):
@@ -239,7 +249,7 @@ def _compute_workstream_dollars(session_iter, until_first_n_turns: int = 5) -> d
     "invalid_usage_records" (this branch's agg["invalid_usage_records"] from
     _compute_pr_cost_branch_totals, passed through unchanged). A branch whose every
     turn carries an unparseable timestamp reports session_count 0 despite
-    having corpus activity (mirrors scope._session_branch_index's own exclusion).
+    having corpus activity (mirrors branch_attribution._session_branch_index's own exclusion).
     This session_count is derived from session_starts (timestamp-gated),
     unlike pr-cost's own session_count field (derived from the sessions set
     of every session contributing a priced turn, regardless of timestamp) --
@@ -258,7 +268,7 @@ def _compute_workstream_dollars(session_iter, until_first_n_turns: int = 5) -> d
             # _compute_pr_cost_branch_totals's own branch context (computed
             # from its already-deduped records), so the same rec resolves to
             # the same branch in both places.
-            branch_context = scope._session_branch_context(deduped)
+            branch_context = branch_attribution._session_branch_context(deduped)
             session_startup_dollars_by_branch[jsonl.stem] = _first_main_thread_turns_dollars_by_branch(
                 deduped, branch_context, until_first_n_turns
             )
@@ -535,7 +545,7 @@ def _print_branch_exclusion_diagnostic(
     *,
     redact: bool,
 ) -> None:
-    """Surface --branches's record-drop path (see scope._attributed_branch) instead of
+    """Surface --branches's record-drop path (see branch_attribution._attributed_branch) instead of
     leaving an excluded branch silently invisible in the report.
 
     No-op when nothing was excluded. Never called under --summary (see
@@ -548,7 +558,7 @@ def _print_branch_exclusion_diagnostic(
     if not excluded_turns_by_branch:
         return
 
-    named_branches = excluded_turns_by_branch.keys() - {"?", scope._DETACHED_HEAD_BRANCH}
+    named_branches = excluded_turns_by_branch.keys() - {"?", branch_attribution._DETACHED_HEAD_BRANCH}
     sequential_labels = (
         {branch: f"branch-{i}" for i, branch in enumerate(sorted(named_branches), start=1)} if redact else {}
     )
@@ -576,7 +586,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     --share-only takes an early return before the first dollar-emitting print
     site and renders four dimensionless share tables instead; see
     share_only branches and _print_share_only_tables.
-    --branches filters on each record's attributed branch (scope._attributed_branch), not its literal gitBranch:
+    --branches filters on each record's attributed branch (branch_attribution._attributed_branch), not its literal gitBranch:
     a sidechain record takes its dispatching main thread's branch at its timestamp, and a session's leading
     default-branch records count toward the first branch it enters. The full report prints the turns and
     dollars that second step moved into the filter set (_PRE_BRANCH_MOVED_LINE).
@@ -707,7 +717,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     # single-element list. root_by_ordinal is its inverse -- used for the
     # (unreachable when multi_root, since --no-redact is refused above)
     # non-redact display path, and for the corpus-coverage warning below.
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
     root_by_ordinal: dict[int, Path] = {redact_ordinals[root.resolve()]: root for root in scan_roots}
     # A single explicit root's ordinal never varies across sessions, so it's
     # resolved once here rather than per-session like resolved_scan_roots'
@@ -736,7 +746,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             # the report below, regardless of which order scan_roots iterates in.
             root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
             try:
-                scanned, skipped = scope._scan_root_transcripts(
+                scanned, skipped = session_scan._scan_root_transcripts(
                     root, glob, slugs=this_repo_slugs, ancestor_scope=ancestor_scope,
                 )
             except PermissionError as exc:
@@ -828,7 +838,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
     total_sidechain_turns = 0
     # The cwd filter can drop a session's subagent turns and keep its spawns, which is the drift signature, so a
     # session read under it feeds neither counter.
-    cwd_filtered_names = scope._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
+    cwd_filtered_names = session_scan._ancestor_filtered_names(ancestor_scope, this_repo_slugs or ())
     # Keyed on (root_index_or_None, project_family) — see _project_family.
     project_totals: dict[tuple[int | None, str], float] = defaultdict(float)
     # One representative raw scoped_label per project_totals key, for redact
@@ -855,7 +865,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
         # regardless of --by-project.
         account_ordinal: int | None = None
         if multi_root:
-            root_position = scope._root_index_for_path(jsonl, resolved_scan_roots)
+            root_position = session_scan._root_index_for_path(jsonl, resolved_scan_roots)
             account_ordinal = redact_ordinals[resolved_scan_roots[root_position]]
         elif single_root_ordinal is not None:
             account_ordinal = single_root_ordinal
@@ -864,7 +874,7 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
         # Only needed when --branches is active. Built from the session's full records,
         # before the --since window, so a window never changes which entry is first.
         branch_context = (
-            scope._session_branch_context(records, ancestor_scope, jsonl) if branch_filter is not None else None
+            branch_attribution._session_branch_context(records, ancestor_scope, jsonl) if branch_filter is not None else None
         )
 
         for rec in records:
@@ -893,15 +903,15 @@ def _cost_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | 
             moved_into_filter = False
             if branch_filter is not None:
                 assert branch_context is not None
-                attributed_branch = scope._attributed_branch(rec, branch_context)
+                attributed_branch = branch_attribution._attributed_branch(rec, branch_context)
                 if attributed_branch is None or attributed_branch not in branch_filter:
                     excluded_turns_by_branch[attributed_branch or "?"] += 1
-                    if attributed_branch == scope._DETACHED_HEAD_BRANCH:
+                    if attributed_branch == branch_attribution._DETACHED_HEAD_BRANCH:
                         session_has_head_exclusion = True
                     continue
                 # The attributed branch is in the filter here, so a timeline branch outside it
                 # means the pre-branch step moved the record in.
-                moved_into_filter = scope._timeline_entry(rec, branch_context)[0] not in branch_filter
+                moved_into_filter = branch_attribution._timeline_entry(rec, branch_context)[0] not in branch_filter
                 if moved_into_filter:
                     pre_branch_moved_turns += 1
 
@@ -1317,11 +1327,11 @@ def _cost_trend_report(args: argparse.Namespace, today: date) -> None:
     # contributes nothing to the weekly trend with no signal.
     glob = scope._projects_glob(args)
     this_repo_slugs = getattr(args, "_this_repo_slugs", None) if args.this_repo else None
-    redact_ordinals: dict[Path, int] = scope._redaction_ordinals(roots)
+    redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(roots)
     for root in roots:
         root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
         try:
-            scanned, skipped = scope._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
+            scanned, skipped = session_scan._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
         except PermissionError as exc:
             # str(exc) on a PermissionError typically embeds the offending
             # path — suppressed under default redaction so a permission

@@ -24,7 +24,8 @@ mid-word `#` (`Fix#12`) stays part of its word.
 The splitter diverges from `xargs -n1` on purpose:
   - A backslash-newline joins the lines (xargs yields two words).
   - `\\"` inside double quotes is honored (xargs fails on it).
-  - `-e`, `-n`, and `-E` words are kept (xargs's echo swallows them).
+  - `-e`, `-n`, and `-E` words are kept. xargs's echo swallows `-n`, and GNU's
+    also swallows `-e` and `-E`.
   - A `\\\\` pair inside double quotes yields one backslash (xargs keeps both).
 
 Residual over-denies, where valid bash still makes the splitter exit 3:

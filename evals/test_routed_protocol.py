@@ -7,13 +7,13 @@ import json
 import re
 
 import pytest
+from cpu_time_bounds import run_within
 from review_bench import adjudicate, routed_protocol, routed_reviewers
 from review_bench.routed_protocol import Dispatch, Finding, Refusal
 from review_bench_test_helpers import (
     ROUTED_REVIEWER_NAMES,
     ROUTER_DISPATCH_LIMIT,
     ROUTER_QUESTION_CHAR_LIMIT,
-    run_within,
 )
 
 CHANGED_PATHS = ("app/orders.py", "app/users.py")

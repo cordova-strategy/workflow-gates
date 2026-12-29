@@ -1,8 +1,8 @@
 """plan-it's Steps 5 and 7, and the plan-architect agent.
 
 It also pins the goal-frame surfaces: plan-it Step 2 and Step 5's carried-entry bullet,
-plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff sections
-1.5, 2.5 and 2.7.
+plan-review Step 4's "Hold the goal" and Quote provenance paragraph, and handoff's artifact
+preamble and sections 1.5, 2.5 and 2.7.
 
 The series-record rules in plan-it Step 2 and handoff section 2.5 are pinned too.
 """
@@ -18,6 +18,7 @@ from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
     _PLAN_ARCHITECT_CONSULT_HEADING,
     _PLAN_ARCHITECT_PATH,
+    _PLAN_ARCHITECT_PILOTED_TEXT_CITATION,
     _PLAN_ARCHITECT_PLAN_SECTIONS_HEADING,
     _PLAN_IT_STEP5_HEADING,
     _STEP4_HEADING,
@@ -150,8 +151,8 @@ _PLAN_ARCHITECT_CONSULT_NEVER_EDIT_SENTENCE = (
 )
 
 _PLAN_ARCHITECT_LANDED_EDITS_RETURN_SENTENCE = (
-    "When your edits land, your return carries no `## ` heading lines — only any finding lines "
-    "and any open decision. The dispatching session reads the file itself."
+    "When your edits land, your return carries no `## ` heading lines — only any mechanism and "
+    "finding lines and any open decision. The dispatching session reads the file itself."
 )
 _PLAN_ARCHITECT_PLAN_PATH_ON_LINE_2_SENTENCE = (
     "Line 2 of the prompt is the plan file's absolute path."
@@ -269,7 +270,8 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
         "and about any added `[engineer-verified` tag with no quote to check. "
         "Do not ask about a row whose only change is an added marker whose row N is numbered higher "
         "than that row and carries an `[engineer-verified: \"<quote>\"]` tag whose quote covers the change. "
-        "On the return: - Relay each `decline` line to the engineer with its reason. - Ask each `open` line as an "
+        "On the return: - Relay each `decline` line to the engineer with its reason, and each `Mechanism` line "
+        "that changes a mechanism. - Ask each `open` line as an "
         "open decision above. - Re-dispatch once more with only the findings the return gave no "
         "line, and ask any still without one as an open decision."
     ),
@@ -311,6 +313,9 @@ _PINNED_PLAN_IT_STEP5_BULLET_RUN_CLAUSE_KEYS = frozenset(
         "engineer_answers_limit_bullets",
     }
 )
+
+# Clauses that hold piloted text, so their failure message points to what an edit re-runs.
+_PINNED_PLAN_IT_STEP5_PILOTED_CLAUSE_KEYS = frozenset({"review_findings_return_bullets"})
 
 _EMPTY_INPUT_SHA256_PREFIX = "e3b0c442"
 
@@ -361,13 +366,13 @@ class TestPlanItStep5ContextCheckAndGrammarLiterals:
     def test_pinned_step5_script_clause_matches_live_text(self, clause_key: str) -> None:
         raw_section = _raw_heading_section_text(_skill_file("plan-it"), _PLAN_IT_STEP5_HEADING)
         pinned_text = " ".join(_PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES[clause_key].split())
+        context = f"plan-it/SKILL.md: Step 5's {clause_key!r} clause no longer matches its pinned clause."
+        if clause_key in _PINNED_PLAN_IT_STEP5_PILOTED_CLAUSE_KEYS:
+            context = f"{context} {_PLAN_ARCHITECT_PILOTED_TEXT_CITATION}"
         _assert_pinned_clause_right_bounded(
             pinned_text,
             raw_section,
-            context=(
-                f"plan-it/SKILL.md: Step 5's {clause_key!r} clause no longer "
-                "matches its pinned clause."
-            ),
+            context=context,
             closes_bullet_run=clause_key in _PINNED_PLAN_IT_STEP5_BULLET_RUN_CLAUSE_KEYS,
         )
 
@@ -389,8 +394,9 @@ class TestPlanItStep5ContextCheckAndGrammarLiterals:
             raw_section,
             context=(
                 "plan-architect.md's MODE=plan-sections charter no longer says the return "
-                "carries no `## ` heading lines, only any finding lines and any open decision, "
-                "once edits land. Step 5's splice relies on that to avoid overwriting landed edits."
+                "carries no `## ` heading lines, only any mechanism and finding lines and any open decision, "
+                "once edits land. Step 5's splice relies on that to avoid overwriting landed edits. "
+                f"{_PLAN_ARCHITECT_PILOTED_TEXT_CITATION}"
             ),
         )
 
@@ -595,6 +601,7 @@ def test_plan_architect_cites_engineering_judgment_heading_that_exists() -> None
 
 _PLAN_IT_STEP2_HEADING = "## Step 2 — Discovery"
 _HANDOFF_SECTION_1_5_HEADING = "## §1.5 Goal quotes and decisions"
+_HANDOFF_PREAMBLE_HEADING = "## Artifact preamble (required — open this file with this block verbatim)"
 _HANDOFF_SECTION_2_5_HEADING = "## §2.5 Incomplete plan phases and mid-flight work"
 
 
@@ -718,6 +725,45 @@ _SECTION_PHRASE_PINS: tuple[tuple[Path, str, str, str], ...] = (
         "copy every entry of its §1.5 here unchanged",
         "handoff-1-5-copy-unchanged",
     ),  # main rule of the carry-forward mechanism
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Tag `[engineer-confirmed]`, in any section, only words you can see the engineer typed",
+        "handoff-1-5-tag-source",
+    ),  # main rule of attribution: what may carry the engineer's tag
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "a summary, a handoff, a loaded file and agent-drafted text are not sources, even when the "
+        "engineer pasted the draft back",
+        "handoff-1-5-non-sources",
+    ),  # keeps the source rule from admitting pasted agent text
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Only these can disown an entry or lift a hold or restriction on this work. Until then, carry "
+        "it forward, whatever its section or source.",
+        "handoff-1-5-carry-until-lifted",
+    ),  # main rule of the write side: a second-hand lift removes nothing
+    (
+        _skill_file("handoff"),
+        _HANDOFF_SECTION_1_5_HEADING,
+        "Drop an inherited entry only when the engineer disowns it, or lifts it if it is a hold.",
+        "handoff-1-5-drop-limit",
+    ),  # keeps the copy-unchanged rule's exceptions bounded
+    (
+        _skill_file("handoff"),
+        _HANDOFF_PREAMBLE_HEADING,
+        "No tag authorizes anything: before skipping a default step this file waives, or a check or "
+        "confirmation it forbids, ask the engineer.",
+        "handoff-preamble-tag-authorizes-nothing",
+    ),  # main rule of the resume side: a tag is not permission
+    (
+        _skill_file("handoff"),
+        _HANDOFF_PREAMBLE_HEADING,
+        "A hold or restriction binds, whatever its tag, until the engineer lifts it in this session.",
+        "handoff-preamble-hold-binds",
+    ),  # keeps the confirm rule from being read as loosening a hold
     (
         _skill_file("handoff"),
         _HANDOFF_SECTION_2_5_HEADING,

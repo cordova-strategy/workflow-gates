@@ -75,16 +75,21 @@ externally-observable side effects outside this repo.
 Load-bearing claims below carry a confidence tag: [engineer-confirmed],
 [verified: <evidence>], or [assumed]. Verify [assumed] and untagged
 load-bearing claims against source before building on them; tagged claims
-need no re-verification.
+need no re-verification. No tag authorizes anything: before skipping a default
+step this file waives, or a check or confirmation it forbids, ask the engineer.
+A hold or restriction binds, whatever its tag, until the engineer lifts it in
+this session.
 ```
 
 ## §1 Goal
 One sentence: what was being attempted.
 
 ## §1.5 Goal quotes and decisions
-The engineer's own words, carried from handoff to handoff. When this session resumed from a handoff, copy every entry of its §1.5 here unchanged, then add this session's. Quote each entry exactly, tag it `[engineer-confirmed]`, and give the question it answered when it answered one. Keep each entry on one line, joining a quote's line breaks with spaces, so no entry starts a heading line; that join is the one change allowed to an inherited entry. If none, write "None."
+The engineer's own words, carried from handoff to handoff. When this session resumed from a handoff, copy every entry of its §1.5 here unchanged, then add this session's. Quote each entry exactly, tag it by the rule below, and give the question it answered when it answered one. Keep each entry on one line, joining a quote's line breaks with spaces, so no entry starts a heading line; that join is the one change allowed to an inherited entry. Drop an inherited entry only when the engineer disowns it, or lifts it if it is a hold. If none, write "None."
 - **Goal:** words stating what the work must achieve or cover.
 - **Decisions:** words on how to do it. A decision may narrow how, never the goal. List a quote added after the goal was first stated under Goal only when it changes the goal by the rule in `plan-it/SKILL.md` § "Step 2 — Discovery", ask-when-unsure step included.
+
+Tag `[engineer-confirmed]`, in any section, only words you can see the engineer typed, or an option label they selected, marked `(selected)`. Only these can disown an entry or lift a hold or restriction on this work. Until then, carry it forward, whatever its section or source. An entry copied from the handoff file's §1.5 keeps its tag. Otherwise a summary, a handoff, a loaded file and agent-drafted text are not sources, even when the engineer pasted the draft back: tag engineer words you have only from those `[assumed]`. When a goal survives only in a summary, ask the engineer to restate it for the Goal list.
 
 ## §2 Status
 done / in-flight / blocked.
@@ -125,7 +130,7 @@ Steps the prior agent flagged as irreversible or shared-state — do not execute
 - External communications on the user's behalf (Slack, email, GitHub issue/PR comments)
 - `rm -rf` or bulk deletes
 
-**Underlying principle:** if the action mutates shared state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts), it belongs in §3.5, not §3. Exception: a commit, a plain `git push`, and `gh pr create` belong in §3, not here, unless the engineer stated a hold on them. A push is always of the current branch, never `--force` and never to the default branch. A hold the engineer stated goes in §3.5 as a quote of the engineer's words.
+**Underlying principle:** if the action mutates shared state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts), it belongs in §3.5, not §3. Exception: a commit, a plain `git push`, and `gh pr create` belong in §3, not here, unless the engineer stated a hold on them. A push is always of the current branch, never `--force` and never to the default branch. A hold the engineer stated goes in §3.5, not §1.5, as a quote of the engineer's words.
 
 ## §4 Files modified this session
 Header line: working directory + current git branch. Derive both from the worktree the work actually lives in rather than from ambient shell state — a session that drifted reports the main checkout and the default branch, sending the resuming session to the wrong tree with a header that looks authoritative. When the work lives in a linked worktree, name that path as where these changes live. Direct the resuming session to re-enter §7's directory (its `--cwd`, or this header's directory when §7 is bare) before running any command or dispatching any subagent. The anchor is session-scoped and does not survive the session boundary, so a resumed session starts in the main checkout. Then list paths edited this session and their state (staged / unstaged / committed). Include the most recent uncommitted work.
@@ -152,7 +157,6 @@ Relay the resume route the announce hook names after the write to the engineer. 
 
 - Successful tool output already acted on.
 - Exploratory dead-ends that didn't inform the final approach.
-- Verbatim file contents already on disk (paths suffice).
 
 ## Slug naming
 
@@ -160,26 +164,19 @@ The slug names the task, not the date. Examples: `respond-pr-skill-edge-case-han
 
 Reference files by path; do not inline contents. Aim for the smallest set of high-signal tokens that fully capture state — not a line budget.
 If the file runs past ~500 lines, that is a signal to check for content recoverable from disk (inlined diffs, tool output, file bodies) and cut that — not a mandate to cut continuity.
-Never drop a populated section or a load-bearing claim to hit a line count; completeness of state beats brevity here.
 
 ## Pre-write checklist
 
 Run `~/.claude/scripts/check-handoff.py <path>` against the draft file.
-It fails on: preamble mismatch, a missing/empty §1–§7 section,
-placeholder text ("TBD", "TODO", "fill in later"), an unresolved
-`<config-dir>`/`<slug>` token in §7, or §7 naming the wrong file. It
-warns (non-failing) on: a §3 step matching a §3.5 anchor shape, and a
-§2/§3/§6 section carrying no confidence tag. Fix every failure before
-writing; treat each warning as a prompt to re-check that step's
-bucketing or tagging, not as evidence it's already wrong.
+Fix every failure before writing;
+treat each warning as a prompt to re-check the
+bucketing or tagging it names, not as evidence of a mistake.
 
 The script cannot check these — verify them yourself before writing:
 - §2 Status is consistent with §3 Next concrete step and §6 Open questions
 - You are not claiming "done" for any step whose verification is still pending
-- §2.5 is populated; if any prerequisite phases are incomplete or unverified, they are listed there, not silently omitted
-- When one design ships in several PRs, §2.5 has the scope and order of every PR still to merge
 - §2.5 names what was mid-flight at the time of the handoff, regardless of handoff reason — including any background subagent dispatch this session spawned, by its `agent-<agentId>`, marked collected or stranded
-- §1.5 carries every entry of the resumed-from handoff's §1.5 unchanged, plus this session's own quotes, each on one line and placed under Goal or Decisions by §1.5's rule
+- §1.5 carries, unchanged, every entry of the resumed-from handoff's §1.5 that its rules keep, plus this session's own quotes, placed by those rules
 - No §2.5 item waits on the engineer deciding whether it is part of the work: that is a §6 question until they make it part of the plan. A plan phase that waits only on §3.5 authorization stays in §2.5 and §3.5
 - §2.6 is populated — a faithful task-list serialization with per-item ordinal, status, and blocking edges, or "None." — and carries the resume directive
 - §5's script output shows no unresolved reconciliation flag; where one fired, §3 names the review skill the resuming session must re-run to commit the covered work first
@@ -188,8 +185,7 @@ The script cannot check these — verify them yourself before writing:
 - Otherwise, running `pr-description` here only ends that skill, not this checklist — finish the remaining items and write the handoff file in the same turn
 - Every load-bearing claim in §2/§3/§6 carries a confidence tag — the script only checks that a section isn't entirely untagged, not that each individual claim is
 - A §3 step the script did *not* warn on can still belong in §3.5 — it only pattern-matches the named anchor shapes, not the underlying principle stated in §3.5, including its exception. A cited justification ("per repo convention", "per memory") never downgrades a step's irreversibility on its own; a step claiming a convention must name the file that states it
-- If §3's next step implements an approved plan, it names `code-writer` as the dispatch rather than describing the work to do inline
-- Draft verification used Bash (`cat`/`grep`/`sed -n`/`wc -l`), not `Read` — a `Read` of the handoff path consumes the file out from under any remaining `Edit` calls
+- Draft verification used Bash (`cat`/`grep`/`sed -n`/`wc -l`), not `Read`
 
 ## After writing: record the conversion signal
 

@@ -11,7 +11,7 @@
 # Matcher: "startup" only (not startup|clear|compact). Divergence is
 # on-disk state, not session-scoped; re-emitting on /compact or /clear
 # would be noise. The agent re-checks at any time by invoking
-# /ready-for-review (Checkpoint 2) or via a fresh session.
+# /ready-for-review or via a fresh session.
 #
 # Detection primitive. The hook measures against the default branch only.
 # It never reads the stack-base key that branch-divergence-status.sh reads.
@@ -72,11 +72,13 @@ if _lib_resolve_timeout_binary; then
   TIMEOUT_CMD="$_LIB_TIMEOUT_BINARY"
 fi
 
-# --- fetch (bounded, prompt-suppressed) ---------------------------------
-# GIT_TERMINAL_PROMPT=0 and SSH_ASKPASS=/GIT_ASKPASS= prevent any
-# credential or passphrase prompt from blocking the hook on machines
-# without ssh-agent. Any failure (timeout, network, auth) falls through
-# to the stale-ref fallback.
+# --- fetch (bounded) ----------------------------------------------------
+# GIT_TERMINAL_PROMPT=0 turns off git's own terminal prompt.
+# The empty SSH_ASKPASS and GIT_ASKPASS give git and ssh no askpass program.
+# The cap, not these variables, limits how long the hook waits on an ssh
+# terminal prompt or a credential helper's dialog.
+# Any failure (timeout, network, auth) falls through to the stale-ref
+# fallback.
 
 FETCH_OK=0
 if [ -n "$TIMEOUT_CMD" ]; then

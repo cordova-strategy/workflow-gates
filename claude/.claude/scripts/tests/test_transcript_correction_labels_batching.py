@@ -99,6 +99,7 @@ class TestUnitsOfLine:
     def test_a_question_entry_with_no_answer_or_notes_is_one_unit_with_an_empty_reply_and_its_question_kept(self):
         record = {
             "kind": "question",
+            "preceding_assistant_text": "asking",
             "questions": [{"question": "Which?", "answer": None, "answer_is_free_text": None, "notes": None}],
         }
         line = correction_labels._CandidateLine(3, "q" * 10, record)

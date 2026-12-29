@@ -2,9 +2,9 @@
 only by it -- --deny-summary's grouped denial/friction accumulation and
 report, and the per-session event-timeline detector shared by both.
 
-Imports corpus, denials, pricing, render, review_rounds, reviewer_yield,
-scope, and skill_invocation by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own
+top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from transcript_analysis import (
+    branch_attribution,
     corpus,
     denials,
     pricing,
@@ -246,9 +247,9 @@ def _review_trace_session_events(
     # filter below, so the branch/model attributed to an event is whatever a
     # prior main-thread record last set, including one outside the
     # --since/--until window. The carried branch then takes the pre-branch step
-    # (scope._attribute_carried_branch) at emission, from a context built over
+    # (branch_attribution._attribute_carried_branch) at emission, from a context built over
     # every record so the window never changes which entry is first.
-    branch_context = scope._session_branch_context(records)
+    branch_context = branch_attribution._session_branch_context(records)
     last_branch = ""
     last_model = ""
     pre_regime_tool_result_count = 0
@@ -275,7 +276,7 @@ def _review_trace_session_events(
         thread = "sidechain" if bool(rec.get("isSidechain")) else "main"
 
         if not bool(rec.get("isSidechain")):
-            b = scope._main_thread_branch(rec, branch_context)
+            b = branch_attribution._main_thread_branch(rec, branch_context)
             if b is not None:
                 last_branch = b
             if rec.get("type") == "assistant":
@@ -305,7 +306,9 @@ def _review_trace_session_events(
                 continue
 
         rec_type = rec.get("type", "")
-        evt_branch = scope._attribute_carried_branch(last_branch, rec, branch_context) or corpus.UNTAGGED_BRANCH_LABEL
+        evt_branch = (
+            branch_attribution._attribute_carried_branch(last_branch, rec, branch_context) or corpus.UNTAGGED_BRANCH_LABEL
+        )
         evt_model = render._fam(last_model) if last_model else "?"
 
         # --- Signals 1 + 3: skill invocations and reviewer-agent spawns ---
@@ -770,7 +773,7 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
     (or model) to another attributes each event correctly instead of labelling
     every event with whatever the session started on. A carried default-branch
     value recorded before the session's first real branch is credited to that
-    branch (scope._attribute_carried_branch). An event whose branch or
+    branch (branch_attribution._attribute_carried_branch). An event whose branch or
     model cannot be resolved renders '?'. --branches filters the emitted event
     list by this per-event value, not by a single session-wide branch. A
     sidechain event's thread field prints as `thread=sidechain` in the

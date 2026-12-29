@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from helpers import REPO_ROOT, heading_texts, normalize_heading
-from transcript_analysis import corpus, pricing, render, review_rounds, scope, subagent_mix
+from transcript_analysis import corpus, pricing, render, review_rounds, scope, session_scan, subagent_mix
 
 from ._ancestor_session_helpers import with_cwd
 from ._review_round_corpus_helpers import (
@@ -552,7 +552,7 @@ class TestComputeReviewRoundCosts:
         """An isSidechain record's own gitBranch can be an isolation:"worktree"
         subagent dispatch's ephemeral worktree-agent-* branch, not this
         session's real one -- it must never become last_branch for
-        branch_totals purposes, mirroring scope._session_branch_index's
+        branch_totals purposes, mirroring branch_attribution._session_branch_index's
         main-thread-only timeline. The sidechain record's own dollars
         (it is itself a priced assistant record) must land on the real
         branch ("feat"), never a phantom worktree-agent-* bucket."""
@@ -3984,7 +3984,7 @@ class TestPooledPricingTrustLines:
         [
             pytest.param({"branches": "feat-a2"}, 2, Counter(), id="scope-narrowing"),
             pytest.param({}, 1, Counter(), id="single-root"),
-            pytest.param({}, 2, Counter({scope._SCAN_GAP_PROJECT_DIR: 1}), id="nonempty-scan-gap"),
+            pytest.param({}, 2, Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1}), id="nonempty-scan-gap"),
         ],
     )
     def test_a_refusal_through_a_direct_render_prints_neither_line(
@@ -5071,7 +5071,7 @@ class TestCmdReviewRoundCostPooled:
         args = _review_round_cost_args(pooled=True)
         with pytest.raises(SystemExit) as exc:
             review_rounds._render_pooled_block(
-                args, roots, "*", [], {}, scan_gaps=Counter({scope._SCAN_GAP_PROJECT_DIR: 1}), today=_PRE_EXPIRY_TODAY,
+                args, roots, "*", [], {}, scan_gaps=Counter({session_scan._SCAN_GAP_PROJECT_DIR: 1}), today=_PRE_EXPIRY_TODAY,
             )
         assert exc.value.code == 2
 
@@ -6360,7 +6360,7 @@ class TestCmdReviewRoundCostPooled:
     def test_pooled_run_prints_no_root_count_diagnostic_to_stderr(self, tmp_path, monkeypatch, capsys):
         """A successful two-root --pooled run prints no digit on stderr.
 
-        scope's own multi-root diagnostic prints "scanning root N/M..." on
+        session_scan's own multi-root diagnostic prints "scanning root N/M..." on
         stderr whenever more than one root is scanned, which would disclose
         the resolved root count on the one output stream
         _pooled_resolved_scope_header doesn't reach.

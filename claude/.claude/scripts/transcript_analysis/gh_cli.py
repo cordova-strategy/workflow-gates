@@ -1,6 +1,6 @@
 """gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size: origin
-host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight, effective-repo pinning, the PR
-lookup by branch name or number, and period-cost's PR list.
+host/owner/repo parsing, gh stderr classification, the gh call, auth preflight, effective-repo pinning, the PR lookup by
+branch name or number, and period-cost's PR list.
 
 Imports pr_cost_ledger and redaction by module (attribute access, not by name) -- see scope.py's own top-of-file comment for
 why."""
@@ -89,8 +89,7 @@ _GH_AUTH_ERROR_RE = re.compile(r"not logged into|gh auth login|authentication fa
 # Matches gh's own stderr for an ambient GH_HOST that doesn't match any
 # configured git remote (verified against gh 2.97.0: "none of the git
 # remotes configured for this repository correspond to the GH_HOST
-# environment variable") -- a local shell-config mismatch, so it is its own
-# kind rather than a network failure.
+# environment variable") -- a local shell-config mismatch.
 _GH_HOST_MISMATCH_ERROR_RE = re.compile(r"GH_HOST environment variable", re.IGNORECASE)
 _GH_RATE_LIMIT_ERROR_RE = re.compile(r"rate limit|http\s?429|http\s?403", re.IGNORECASE)
 # Matches the missing-PR text only: "Could not resolve host" is a network failure.
@@ -148,16 +147,6 @@ def _vetted_origin_identity_from_url(url: str) -> tuple[str, str] | None:
     return m.group("host").lower(), owner_repo.lower()
 
 
-# The list `git rev-parse --local-env-vars` prints. Left in the environment they would point `git -C <directory>`
-# at the exporter's repository instead of the one under <directory>.
-_GIT_REPOSITORY_LOCAL_ENV_VARS = (
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-    "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
-    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
-    "GIT_COMMON_DIR",
-)
-
-
 def _origin_identity_at(directory: object) -> tuple[str, str] | None:
     """Case-folded (host, owner/name) of the `origin` remote of the repository containing `directory`, or None
     when `directory` is not an absolute path, is in no repository, the repository has no origin, git fails or times
@@ -177,7 +166,7 @@ def _origin_identity_at(directory: object) -> tuple[str, str] | None:
         return None
     env = {
         name: value for name, value in os.environ.items()
-        if name not in _GIT_REPOSITORY_LOCAL_ENV_VARS and name not in _GH_TOKEN_ENV_VARS
+        if name not in redaction.GIT_LOCAL_ENV_VARS and name not in _GH_TOKEN_ENV_VARS
     }
     home = os.environ.get("HOME", "")
     if home and ":" not in home and os.path.isabs(home):
@@ -310,13 +299,12 @@ def _gh_call(
     )
 
 
-def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost", *, doc_pointer: str = "") -> None:
+def _pr_cost_abort_on_gh_failure(label: str, command_name: str = "pr-cost") -> None:
     """Names no failure kind, because _gh_call has just printed it.
     Never echoes gh's own raw stderr text (the underlying diagnostic gh emits,
     which can itself echo the queried repo verbatim).
     """
-    pointer_suffix = f"; {doc_pointer}" if doc_pointer else ""
-    print(f"{command_name}: {label} failed -- the run stopped{pointer_suffix}", file=sys.stderr)
+    print(f"{command_name}: {label} failed -- the run stopped", file=sys.stderr)
     sys.exit(1)
 
 
@@ -413,10 +401,9 @@ def _gh_host_qualified_repo(corpus_host: str, pinned_repo: str) -> str:
     """`HOST/OWNER/REPO` form for a gh `--repo` argument -- gh's bare
     `OWNER/REPO` form resolves against whichever host the ambient `GH_HOST`
     environment variable names (api.github.com when unset), regardless of
-    the invoking directory's own git remote, so every gh call this
-    subcommand makes must host-qualify `--repo` to actually reach the
-    intended host instead of silently querying the wrong one under the
-    same owner/repo.
+    the invoking directory's own git remote, so a gh call that passes
+    `--repo` must host-qualify it to reach the intended host instead of
+    silently querying the wrong one under the same owner/repo.
     """
     return f"{corpus_host}/{pinned_repo}"
 

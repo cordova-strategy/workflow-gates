@@ -23,6 +23,30 @@
       "Bash(~/.claude/scripts/marker.sh status)",
       "Bash(~/.claude/scripts/marker.sh check code-review)",
       "Bash(~/.claude/scripts/marker.sh check verification)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py start)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py next)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report preconditions passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify cache-hit)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify no-executable-code)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify no-commands)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report review clean)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report review cache-hit)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity no-skills)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity clean)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity findings)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity-fix resolved)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe edited)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe in-sync)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe drafted)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report hygiene passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report hygiene conflict)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report record written)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report record withheld)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report open-pr created)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report open-pr skipped)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report publish published)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report finish closed)",
       "Bash(~/.claude/scripts/review-pr-findings-path.sh)",
       "Bash(~/.claude/scripts/review-pr-finish.sh)",
       "Bash(~/.claude/scripts/review-pr-reviewer-findings-dir.sh)",
@@ -206,6 +230,15 @@
             "type": "command",
             "command": "~/.claude/hooks/restore-session-state-on-compact.sh",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
           }
         ]
       },
@@ -457,6 +490,12 @@
             "command": "~/.claude/hooks/deny-network-installs.sh",
             "onFailure": "block",
             "statusMessage": "Checking network-install guard..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-skill-part-read.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking skill-part read gate..."
           }
         ]
       },
@@ -606,6 +645,10 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/consume-durable-continuity-file-on-read.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
           }
         ]
       },

@@ -16,8 +16,8 @@ Three rules:
   it. BSD `chmod` stops option parsing at the mode, so `chmod 600 -- file`
   treats `--` as a file operand and fails on macOS. GNU `chmod` accepts both
   orders unless `POSIXLY_CORRECT` is set, so default Linux CI does not catch the
-  failure. This rule is the only guard for a chmod that no test runs through a
-  BSD-parsing stub.
+  failure. This rule is the only guard for a chmod that no test runs on macOS or
+  through a BSD-parsing stub.
 
 Limits of the rules:
 

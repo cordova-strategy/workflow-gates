@@ -66,6 +66,8 @@
 # pathspec separator, or a bare pathspec argument, the added lines of
 # `git diff HEAD` are scanned too — those forms commit working-tree
 # content that is not in the index when this hook fires.
+# Mid-merge, both diffs read against git's merge result instead of HEAD when the
+# conditions listed above `_lib_published_merge_diff_base` (`_lib.sh`) hold.
 #
 # Commit-message-source files: `-F <path>` / `--file <path>` are read and
 # scanned. `-F -` / `/dev/stdin` / `/dev/fd/*` / `/proc/*/fd/*` pseudo-files are rejected
@@ -95,6 +97,8 @@
 #   party even if the developer named the file after an identifier.
 #
 # Known gaps (documented, not closed):
+#  - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
+#  - Text staged mid-merge over a file that is binary in git's merge result is not scanned when the scan reads against that result.
 #  - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #    path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
 #  - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s
@@ -137,9 +141,6 @@
 #      SCAN_TARGET_BOTH, never the masked SSN_CC_SCAN_TARGET.
 #    - This is by design: a user-defined pattern belongs to the user who
 #      wrote it, not to this hook.
-#  - mask_thousands_numerals's sed -E expression is exercised only against
-#    GNU sed (this repo's CI and most dev machines). BSD/macOS sed's
-#    behavior on this expression is not independently checked.
 #  - `git -C <path> commit` aimed at a different work tree is still detected as
 #    a commit, but the staged-diff scan reads the session's own work tree.
 #    - A different work tree is another repository or another linked worktree
@@ -458,13 +459,16 @@ added_lines_of() {
 # test_deny_pii_in_commits.py match `git -c diff.relative=false diff --cached`
 # and `git -c diff.relative=false diff HEAD` by argument position.
 DIFF_PLAIN_FLAGS=(--no-color --no-ext-diff --no-textconv)
+# An inherited GIT_LITERAL_PATHSPECS reads `:(top,exclude)` pathspecs as literal names and empties both diffs at exit 0.
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+MERGE_DIFF_BASE=$(_lib_published_merge_diff_base .) || MERGE_DIFF_BASE=""
 
 # Both diff calls run unconditionally (the credential-value scan needs their
 # output regardless of arming), so each is wrapped in _lib_capped's 5s timeout
 # backstop -- and, per _lib_capped's own calling contract, its exit status is
 # checked and failed closed on. A silent truncated/empty diff on timeout would
 # scan less than the real diff and could let credential content past the gate.
-STAGED_DIFF=$(_lib_capped git -c diff.relative=false diff --cached "${DIFF_PLAIN_FLAGS[@]}" -- "${PATHSPEC_EXCLUDES[@]}" 2>/dev/null)
+STAGED_DIFF=$(_lib_capped git -c diff.relative=false diff --cached "${DIFF_PLAIN_FLAGS[@]}" ${MERGE_DIFF_BASE:+"$MERGE_DIFF_BASE"} -- "${PATHSPEC_EXCLUDES[@]}" 2>/dev/null)
 STAGED_DIFF_STATUS=$?
 if _lib_status_consistent_with_cap_kill "$STAGED_DIFF_STATUS"; then
   emit_deny "Commit — could not compute the staged diff: git diff --cached was killed (exit ${STAGED_DIFF_STATUS}), by the scan cap or a signal. Fail-closed — the guard cannot verify staged content is free of PII/credentials without it."
@@ -487,7 +491,7 @@ if [ "$HEAD_SCAN_NEEDED" -eq 1 ]; then
   # skipped. Accepted residual: worktree-vs-index content of an unborn-HEAD
   # commit is not scanned here.
   if [ "$HEAD_REV_STATUS" -eq 0 ]; then
-    HEAD_DIFF=$(_lib_capped git -c diff.relative=false diff HEAD "${DIFF_PLAIN_FLAGS[@]}" -- "${PATHSPEC_EXCLUDES[@]}" 2>/dev/null)
+    HEAD_DIFF=$(_lib_capped git -c diff.relative=false diff "${MERGE_DIFF_BASE:-HEAD}" "${DIFF_PLAIN_FLAGS[@]}" -- "${PATHSPEC_EXCLUDES[@]}" 2>/dev/null)
     HEAD_DIFF_STATUS=$?
     if _lib_status_consistent_with_cap_kill "$HEAD_DIFF_STATUS"; then
       emit_deny "Commit — could not compute the HEAD diff: git diff HEAD was killed (exit ${HEAD_DIFF_STATUS}), by the scan cap or a signal. Fail-closed — the guard cannot verify HEAD-relative content is free of PII/credentials without it."

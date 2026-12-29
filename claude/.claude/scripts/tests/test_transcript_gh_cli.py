@@ -1,14 +1,14 @@
-"""Tests for transcript_analysis/gh_cli.py (gh stderr classification, the single-try gh call, auth
-preflight, effective-repo pinning, the PR lookup by branch or number, and the PR list)."""
+"""Tests for transcript_analysis/gh_cli.py (gh stderr classification, the gh call, auth preflight,
+effective-repo pinning, the PR lookup by branch or number, and the PR list)."""
 import json
 import os
 import shutil
 import subprocess
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from cpu_time_bounds import run_within
 from helpers import HOOKS_DIR
 from transcript_analysis import (
     gh_cli,
@@ -812,8 +812,6 @@ class TestGhLookupFailedCall:
 
 
 class TestGhCallStderrMessages:
-    """Exact stderr text on success and on the two failures whose line says why there is no retry."""
-
     def test_success_prints_nothing(self, monkeypatch, capsys):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(stdout="ok"))
 
@@ -823,7 +821,7 @@ class TestGhCallStderrMessages:
         assert proc.stdout == "ok"
         assert capsys.readouterr().err == ""
 
-    def test_auth_failure_prints_not_retrying_message(self, monkeypatch, capsys):
+    def test_auth_failure_line_gives_the_failure_kind_and_nothing_more(self, monkeypatch, capsys):
         monkeypatch.setattr(subprocess, "run", lambda cmd, *a, **kw: _gh_result(1, stderr=_AUTH_FAILURE_STDERR))
 
         gh_cli._gh_call(["gh", "repo", "view"], label="repo view")
@@ -1070,7 +1068,6 @@ _SINGLE_TRY_CALLS = [pytest.param(_shared_gh_call, id="shared-call"), pytest.par
 
 
 def _stub_failing_gh(monkeypatch, outcome: str | Exception) -> list[list[str]]:
-    """`outcome` is gh's stderr at exit 1, or the exception subprocess.run raises."""
     call_log: list[list[str]] = []
 
     def fake_run(cmd, *a, **kw):
@@ -1309,11 +1306,7 @@ class TestIsPlainOwnerRepo:
     ])
     @pytest.mark.timing
     def test_rejects_a_very_long_failing_input_within_a_generous_bound(self, owner_repo):
-        started = time.perf_counter()
-
-        assert gh_cli._is_plain_owner_repo(owner_repo) is False
-
-        assert time.perf_counter() - started < _LINEAR_TIME_BOUND_S
+        assert run_within(lambda: gh_cli._is_plain_owner_repo(owner_repo), _LINEAR_TIME_BOUND_S) is False
 
 
 # Reads hex-encoded owner/repo arguments so control characters survive argv; prints one 1 or 0 verdict per line.
@@ -1470,11 +1463,7 @@ class TestVettedOriginIdentityFromUrl:
     ])
     @pytest.mark.timing
     def test_rejects_a_very_long_failing_input_within_a_generous_bound(self, url):
-        started = time.perf_counter()
-
-        assert gh_cli._vetted_origin_identity_from_url(url) is None
-
-        assert time.perf_counter() - started < _LINEAR_TIME_BOUND_S
+        assert run_within(lambda: gh_cli._vetted_origin_identity_from_url(url), _LINEAR_TIME_BOUND_S) is None
 
 
 _GIT_REPOSITORY_LOCAL_NAMES_UNDER_TEST = (
@@ -1877,12 +1866,3 @@ class TestOriginIdentityAtRealGit:
 
         assert self._identity_at_silently(capfd, clone) is None
         assert not self.sentinel_log.exists()
-
-    def test_repository_local_variable_list_names_only_scrubbed_variables(self):
-        plain = self.home / "plain"
-        plain.mkdir()
-
-        printed = _git(plain, "rev-parse", "--local-env-vars")
-
-        assert printed.returncode == 0
-        assert set(printed.stdout.split()) <= set(gh_cli._GIT_REPOSITORY_LOCAL_ENV_VARS)

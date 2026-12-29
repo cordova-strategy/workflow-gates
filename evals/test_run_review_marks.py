@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import stat
-import sys
 from pathlib import Path
 
 import pytest
@@ -16,12 +15,15 @@ from replay_bench import account
 from review_marks_test_helpers import (
     PATCH_NEAR_AND_FAR,
     case_dir,
+    hook_blocked_event,
     key_path,
+    reply_events,
     result_path,
     results_root,
     use_two_roots,
     write_case,
     write_key,
+    write_program,
 )
 
 RULE_TEXT = "SYNTHETIC-RULE: fix what matters.\n"
@@ -76,23 +78,6 @@ for event in plan["events"]:
     print(json.dumps(event).replace("@STDIN-SHA@", hashlib.sha256(stdin.encode()).hexdigest()))
 sys.exit(plan["exit"])
 """
-
-
-def reply_events(text: str, *, tools: tuple[str, ...] = (), used_tool: str | None = None) -> list[dict]:
-    """The stream-json shapes the Agent SDK reference documents for `system`/`init`, assistant and `result`."""
-    content = [{"type": "text", "text": text}]
-    if used_tool is not None:
-        content.append({"type": "tool_use", "name": used_tool, "input": {}})
-    return [
-        {"type": "system", "subtype": "init", "tools": list(tools), "mcp_servers": [], "model": "model-resolved"},
-        {"type": "assistant", "message": {"content": content}},
-        {"type": "result", "subtype": "success", "is_error": False, "result": text},
-    ]
-
-
-def write_program(path: Path, script: str) -> None:
-    path.write_text(f"#!{sys.executable} -I\n{script}")
-    path.chmod(0o755)
 
 
 class Bench:
@@ -841,7 +826,7 @@ class TestRefusals:
 
     def test_a_hook_blocked_prompt_stops_the_run_and_names_the_case(self, bench, capsys):
         bench.add_case()
-        bench.respond([{"type": "system", "prompt_submit_outcome": {"kind": "blocked_by_hook", "reason": "no"}}])
+        bench.respond([hook_blocked_event("no")])
 
         assert bench.run("--execute") == 2
 

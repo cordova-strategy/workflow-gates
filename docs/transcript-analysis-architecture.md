@@ -9,8 +9,7 @@ unchanged. Its body imports `build_parser()` and `main()` from `transcript_analy
 both, and calls `main()`. Everything else lives in the `transcript_analysis/` package
 (`claude/.claude/scripts/transcript_analysis/`).
 
-`cli.py` imports the command-group modules, and no package module imports `cli.py`, so no circular
-import is possible.
+`cli.py` imports the command-group modules, and no package module imports `cli.py`.
 A command-group module may import another by module (attribute access). In the current import graph
 among the review modules, `review_rounds.py` imports no other command-group module, and `reviewer_yield.py`
 imports only `orchestrator_spawns.py` and `review_rounds.py`. `review_trace.py` imports `reviewer_yield.py` (for
@@ -53,14 +52,7 @@ opens the same bytes.
 Scan-root and project-scope resolution: `PROJECTS_DIR`, `resolve_scan_roots`,
 `print_resolved_scope`, the `--this-repo` project-slug machinery, and the multi-root
 `--config-dir` resolution cost-family subcommands share (`_resolve_cost_roots`,
-`_SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`). Also owns `_redaction_ordinals` — kept here instead of
-`redaction.py` so `redaction.py`'s dependency on it stays one-directional, not circular. Also owns the
-per-record branch attribution that the consumers listed under "Pre-branch default-branch attribution" in `docs/transcript-analysis.md` share: `_session_branch_context` (built once
-per session), `_main_thread_branch` (a main-thread record's branch after the detached-`HEAD` step, which positional
-consumers carry forward), `_attributed_branch` (the timeline step for sidechain records, then the pre-branch step) and
-`_attribute_carried_branch` (the pre-branch step alone, for positional consumers).
-The rules themselves are documented in `docs/transcript-analysis.md` under "Subagent attribution",
-"Detached-`HEAD` attribution" and "Pre-branch default-branch attribution".
+`_SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`).
 
 `scope.py` also owns `_add_project_scope_args`, which registers the mutually exclusive
 `--projects`/`--this-repo` flags on a subparser. `_resolve_project_scope` reads the `this_repo`
@@ -76,14 +68,23 @@ call `_refuse_no_redact_above_one_root` on the roots they return.
 `scope.py` also owns `_iso_date`, the argparse `type=` validator for every YYYY-MM-DD flag, which
 `_parse_absolute_window_args` relies on.
 
-`scope.py` also owns the live-then-archived merge. `iter_root_sessions` is the one enumeration of a single root,
+Read reassignable module globals (`scope.PROJECTS_DIR`, `scope.config_dir`,
+`pricing._usage_drift_warned`) via attribute access, never `from module import NAME` — the latter
+binds at import time and misses later reassignment or monkeypatching.
+
+### `session_scan.py`
+
+The `--this-repo` admission rule, session iteration over scan roots and their transcript archives with its scan-gap
+record, and transcript counting and root attribution. `scope.py` and `redaction.py` import it, not the reverse. Its
+callers pass the scan roots.
+
+`session_scan.py` also owns the live-then-archived merge. `iter_root_sessions` is the one enumeration of a single root,
 and the multi-root iterators merge each root's archived sessions after its live ones through
 `_iter_archived_root_sessions`. `resolve_transcript_archives` and `classify_transcript_archives` are the HOME seam
 (`_archive_home`) over `archived_sessions.py`.
 
-Read reassignable module globals (`scope.PROJECTS_DIR`, `scope.config_dir`,
-`pricing._usage_drift_warned`) via attribute access, never `from module import NAME` — the latter
-binds at import time and misses later reassignment or monkeypatching.
+Also owns `_redaction_ordinals` — kept here instead of `redaction.py` because the iterators here call it and
+`redaction.py` imports this module, so defining it there would close an import cycle.
 
 ### `archived_sessions.py`
 
@@ -100,18 +101,29 @@ The refusal constants and `ARCHIVE_GAP_NOTE`, which both scan-gap refusals carry
 
 The `--this-repo` arm for sessions filed above this repo's worktrees. `ancestor_cwd_scope` returns the project-dir
 names of the ancestor directories and the per-record `cwd` containment filter. The same result keeps each filtered
-session's branches with their homes, which `scope.py`'s reader reads from all the session's records before the filter
-drops any.
+session's branches with their homes, which `session_scan.py`'s reader reads from all the session's records before the
+filter drops any.
 `cwd_scope.py` also owns the path tests of
 detached-`HEAD` attribution (`head_turn_ran_in_branch_checkout`), the `.claude/worktrees/` path helper that test shares
-with `period_cost.py`, and the `cwd` helper that `scope.py` and `period_cost.py` call. It imports no other package
-module, and `scope.py` passes it the slug rule.
+with `period_cost.py`, and the `cwd` helper that `branch_attribution.py` and `period_cost.py` call. It imports no other
+package module, and `scope.py` passes it the slug rule.
+
+### `branch_attribution.py`
+
+The per-record branch attribution that the consumers listed under "Pre-branch default-branch attribution" in
+`docs/transcript-analysis.md` share: `_session_branch_context` (built once per session), `_main_thread_branch` (a
+main-thread record's branch after the detached-`HEAD` step, which positional consumers carry forward),
+`_attributed_branch` (the timeline step for sidechain records, then the pre-branch step) and
+`_attribute_carried_branch` (the pre-branch step alone, for positional consumers).
+The rules themselves are documented in `docs/transcript-analysis.md` under "Subagent attribution",
+"Detached-`HEAD` attribution" and "Pre-branch default-branch attribution".
+`session_scan.py` imports it, not the reverse.
 
 ### `redaction.py`
 
 Project-label pseudonymization: the redact map (`_build_redact_map`), the corpus fingerprint,
-and session/branch/subagent-type label assignment. Reads `scope.PROJECTS_DIR` and
-`scope._redaction_ordinals` by attribute access, per the discipline above. Also imports
+and session/branch/subagent-type label assignment. Reads `scope` and `session_scan` by attribute access, per the
+discipline above. Also imports
 `render._sanitize_table_cell` directly (not by attribute access, since it's a pure function with
 no reassignable state) to strip control characters from a `--this-repo`-disclosed raw label
 before it reaches a table row. No cycle: `render.py` stays a leaf with no dependency back on
@@ -276,7 +288,7 @@ The cost command family: `cmd_cost`, `cmd_cost_trend`, and every helper used onl
 corpus-wide dollar-cost reporting by token class/model ID/thread/account/project
 (`_cost_report`), and per-ISO-week cost-trend accumulation (`compute_cost_trend_data`,
 `_cost_trend_report`). The first command-group module in the package, not a leaf: it imports
-`archived_sessions`, `corpus`, `scope`, `redaction`, `pricing`, `render`, and `session_pricing` all by module (attribute access), matching
+its package dependencies by module (attribute access), matching
 the cross-module discipline every other package module already follows. `compute_cost_trend_data`
 is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'s own
 `_cost_ledger_report` as `cost.compute_cost_trend_data` — a normal cross-module package read.
@@ -317,11 +329,11 @@ per-branch review-round-window detection across three invocation shapes (the `Sk
 subagent dollar attribution via `corpus._index_subagent_dispatches`' toolUseId join (`compute_review_round_costs`). Also exports `compute_review_round_counts`, a
 count-only sibling reusing the same detection helpers to produce per-skill round counts with no
 pricing, no dispatch index, and no recursion — `subagent_mix.py`'s `cmd_cost_counts` calls it as
-`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports `archived_sessions`, `corpus`, `cwd_scope`, `denials`, `pricing`, `redaction`, `render`,
-`scope`, and `session_pricing` all by module (attribute access), matching `cost.py`'s convention — deliberately no
-`cost.py` import: a round's own branch is its opening record's `scope._main_thread_branch`, carried forward
-when absent and passed through `scope._attribute_carried_branch`, and every record inside that round's
-window is attributed to it, never `scope._attributed_branch`'s sidechain timeline step, which a
+`review_rounds.compute_review_round_counts` for the `### Review rounds` half of its output. Imports its package
+dependencies by module (attribute access), matching `cost.py`'s convention — deliberately no
+`cost.py` import: a round's own branch is its opening record's `branch_attribution._main_thread_branch`, carried forward
+when absent and passed through `branch_attribution._attribute_carried_branch`, and every record inside that round's
+window is attributed to it, never `branch_attribution._attributed_branch`'s sidechain timeline step, which a
 main-thread round-opening record never needs. `REVIEW_SKILLS`, `REVIEW_ROUND_RULE`, `COMPARABLE_ROUND_RULES` (the rules whose cells `ledger_rounds.py`, `pr_cost.py` and their consumers read together), `compute_review_round_costs`, `compute_review_round_counts`, `detect_round_windows`,
 `spawn_round_skill`, and `round_opened_by_spawn` are the public names here. `compute_review_round_costs`
 is read by `pr_cost.py`. `spawn_round_skill` maps a spawn block to the
@@ -393,8 +405,8 @@ shape, and documented scope gaps.
 
 ### `review_ledger.py`
 
-Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports `archived_sessions`
-and `scope` by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
+Reads the review-narrative-ledger files under a config-dir root and attributes their rows to sessions. It imports its
+package dependencies by module and, outside the package, `_branch_records`, which locates the archive directory. `_LedgerIndex` holds one
 config-dir root's parsed ledger files, refreshed on
 every session lookup, and attributes each row to a session by its `session_id` field or, for a row without one, by its
 filename. `_read_ledger_row_entries_for_session` returns one session's rows sorted by `event_time`.
@@ -423,8 +435,7 @@ The review-trace command family: `cmd_review_trace` and every helper used only b
 `--deny-summary`'s grouped denial/friction accumulation and report (`compute_deny_summary_data`,
 promoted from a shim-private `_compute_deny_summary_data`), and the per-session event-timeline
 detector both the default output and `--deny-summary` share (`_review_trace_session_events`).
-Imports `corpus`, `denials`, `pricing`, `render`, `reviewer_yield`, `review_rounds`, `scope`, and
-`skill_invocation` all by module (attribute access), matching `cost.py`'s convention; calls
+Imports its package dependencies by module (attribute access), matching `cost.py`'s convention; calls
 `reviewer_yield._is_reviewer_subagent_type` for its own reviewer-spawn detection and `review_rounds._round_skill_name`/
 `review_rounds._SLASH_COMMAND_RE` for its `/slash`-invocation skill matching — see the intro for the
 cross-command-group import rule. It also calls `pricing.dedup_turns_by_request_id` and
@@ -443,7 +454,7 @@ label's directory-only strip.
 
 The read-scope command family: `cmd_read_scope` and every helper used only by it — the Read-call
 census by cohort and scope (`_scan_read_scope_session`), repeat-whole-file-read detection, and
-per-file-and-sessionId prompt-token growth. Imports `corpus`, `pricing`, `render`, and `scope` all
+per-file-and-sessionId prompt-token growth. Imports its package dependencies
 by module (attribute access), matching `cost.py`'s convention. `_add_read_scope_subparser` is the one
 name `build_parser()` reaches bare. `context_composition.py` reads `_READ_SCOPE_CHARS_PER_TOKEN` as
 `read_scope._READ_SCOPE_CHARS_PER_TOKEN`.
@@ -451,8 +462,8 @@ name `build_parser()` reaches bare. `context_composition.py` reads `_READ_SCOPE_
 ### `read_cost.py`
 
 The read-cost command: `cmd_read_cost`, its `_add_read_cost_subparser` registration, and every helper
-used only by it. Imports `corpus`, `input_checks`, `pricing`, `publication_scope`, `redaction`, `render`, `scope`, `session_pricing`,
-and `subagent_mix` all by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module
+used only by it. Imports its package dependencies
+by module (attribute access). `cli.py` reads `_add_read_cost_subparser` bare. Cross-module
 private reads include `session_pricing._usage_is_invalid`, `redaction._repo_tracked_agent_type_names`,
 `subagent_mix._WITHHELD_AGENT_TYPE_LABEL`, and the single-account root, scope refusal and scope header from
 `publication_scope`, called with the `read-cost` label.
@@ -469,10 +480,10 @@ and the skipped-input line are separate functions, so another command can print 
 
 The skill-reinjection command: `cmd_skill_reinjection`, its `_add_skill_reinjection_subparser` registration, and every
 helper used only by it. Every skill name this repo does not track folds into one withheld row before anything prints,
-and the print function takes only that fold's output. Imports `corpus`, `publication_scope`,
-`redaction` and `scope` all by module (attribute access). `cli.py` reads `_add_skill_reinjection_subparser` bare.
+and the print function takes only that fold's output. Imports its package dependencies
+by module (attribute access). `cli.py` reads `_add_skill_reinjection_subparser` bare.
 Cross-module private reads include `corpus._parse_iso_datetime`, `redaction._repo_tracked_skill_names`,
-`scope._resolve_project_scope` and `scope`'s scan-gap tags, plus the single-account root, scope refusal and scope header
+`scope._resolve_project_scope` and `session_scan`'s scan-gap tags, plus the single-account root, scope refusal and scope header
 from `publication_scope`, called with the `skill-reinjection` label.
 
 ### `publication_scope.py`
@@ -482,9 +493,9 @@ The scope a command's figures may be published under: one account, the working d
 refusals and titles the header. `_this_repo_ledger_files` selects the review-ledger files named for one of the
 checkout's worktree paths, hashing each path as printed and as resolved with `_ledger_repo_hash`, which repeats the
 formula of `_marker_lib_repo_hash` in `hooks/_lib.sh`. It lists the directory through
-`scope._list_dir_recording_gaps` into the caller's counter and opens no file. Imports `scope` by module (attribute
-access). Cross-module reads are `scope.config_dir`, `scope.TRANSCRIPT_CONFIG_DIRS_LABEL` and the private
-`scope._list_dir_recording_gaps`.
+`session_scan._list_dir_recording_gaps` into the caller's counter and opens no file. Imports its package dependencies
+by module (attribute access). Cross-module reads are `scope.config_dir`, `scope.TRANSCRIPT_CONFIG_DIRS_LABEL` and the
+private `session_scan._list_dir_recording_gaps`.
 
 ### `ledger_dispositions.py`
 
@@ -554,7 +565,7 @@ through this one binding. `cost_ledger.py` reads the other six names by attribut
 ### `gh_cli.py`
 
 gh and git-remote access shared by pr-link, pr-cost, workstream-cost, period-cost, and review-cost-by-size:
-origin host/owner/repo parsing, gh stderr classification, the single-try gh call, auth preflight,
+origin host/owner/repo parsing, gh stderr classification, the gh call, auth preflight,
 effective-repo pinning, and PR lookup by branch name or number. Imports `pr_cost_ledger` and `redaction` by
 module — `pr_cost_ledger` for the two degraded-status constants `_gh_call` returns
 (`_PR_COST_STATUS_DEGRADED_RATE_LIMIT`/`_PR_COST_STATUS_DEGRADED_NETWORK`), keeping the ledger's own
@@ -605,10 +616,9 @@ It delegates to `_ledger_path_override`, the one rule that a non-empty `PR_COST_
 ### `pr_cost.py`
 
 The pr-cost command family: `cmd_pr_cost` and every helper used only by it — the branch-to-merged-PR
-join, per-PR gh enrichment, mechanical review-surface proxies, and the read/`--record` report. Every
+join, and the read/`--record` report. Every
 stdout/stderr path routes branch and repo values through `redaction._assign_root_scoped_redact_label`,
-never raw. Imports `archived_sessions`, `corpus`, `cost`, `gh_cli`, `input_checks`, `ledger_common`, `ledger_rounds`, `pr_cost_ledger`, `pricing`,
-`redaction`, `render`, `review_rounds`, and `scope` all by module. The `cost` import reaches `cost.py`'s own
+never raw. Imports its package dependencies by module. The `cost` import reaches `cost.py`'s own
 `_compute_pr_cost_branch_totals` and `_new_pr_cost_agg` — the pr-cost command group depending on the
 cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `build_parser()` reaches bare.
 
@@ -616,16 +626,16 @@ cost command group, not the reverse. `_add_pr_cost_subparser` is the one name `b
 
 The pr-cost-export command family: `cmd_pr_cost_export` and every helper used only by it —
 collapsing every declared account's pr-cost ledger to current rows, redacting them, and publishing
-one TSV. Makes no gh call and scans no transcript corpus. Imports `ledger_common`, `pr_cost`,
-`pr_cost_ledger`, `pricing`, `redaction`, `review_rounds`, and `scope` all by module. `_add_pr_cost_export_subparser` is the one name `build_parser()` reaches
+one TSV. Makes no gh call and scans no transcript corpus. Imports its package dependencies
+by module. `_add_pr_cost_export_subparser` is the one name `build_parser()` reaches
 bare.
 
 ### `ledger_rounds.py`
 
 The reader for the pr-cost ledger's `review_rounds` cells: `read_ledger_prs` reads each account's ledger and
 `select_ledger_prs` applies the selection policy to parsed rows, so the policy is testable without a ledger file.
-Makes no gh call and scans no transcript corpus. Imports `pr_cost_ledger`, `pricing`, `review_rounds`, and
-`scope` all by module. The `scope` import exists so an error names an account by an `account-N` ordinal.
+Makes no gh call and scans no transcript corpus. Imports its package dependencies
+by module. The `session_scan` import exists so an error names an account by an `account-N` ordinal.
 `pr_cost.py` reads `_round_is_after_merge`, so read mode's per-skill round counts and the reader apply one
 after-merge rule.
 
@@ -639,8 +649,8 @@ is reached bare from `cli.py`.
 
 ### `cache_rebuild.py`
 
-The cache-rebuild command family: `cmd_cache_rebuild` and its report. Imports `corpus`, `pricing`,
-`redaction`, `render`, and `scope` all by module (attribute access), matching `cost.py`'s
+The cache-rebuild command family: `cmd_cache_rebuild` and its report. Imports its other package dependencies
+by module (attribute access), matching `cost.py`'s
 convention. Unlike every other command-group module, it also imports `cache_rebuild_rules.py`'s 31
 constants and pure functions by name, since none is reassigned at runtime. A test that
 monkeypatches one of those 31 names must patch both `cache_rebuild_rules`'s own binding and this
@@ -651,7 +661,7 @@ module's separate imported binding to take effect. `_add_cache_rebuild_subparser
 
 The audit-routing command family: the three `cmd_*` functions (`cmd_audit_routing`,
 `cmd_audit_routing_shape`, `cmd_audit_routing_samples`) and every helper only they use. Imports
-`corpus`, `pricing`, `redaction`, `render`, and `scope` all by module (attribute access), matching
+its package dependencies by module (attribute access), matching
 `cost.py`'s convention. Its three registrars, `_add_audit_routing_subparser`,
 `_add_audit_routing_shape_subparser`, and `_add_audit_routing_samples_subparser`, are the only names
 `build_parser()` reaches bare.
@@ -674,8 +684,8 @@ Binds `config_dir` by name from `_config_dir`, the same pattern
 The workstream-cost command: `cmd_workstream_cost` and `_print_workstream_session_stats` —
 per-branch session count and continuation "startup burn" dollars, via `cost._compute_workstream_dollars`
 (the cost command group's own bare-caller-retained helper), plus an optional `--check-pr-status` gh
-classification pass reusing pr-cost's own repo-pinning machinery. Imports `cost`, `gh_cli`, `render`,
-and `scope` all by module (attribute access), matching `cost.py`'s convention.
+classification pass reusing pr-cost's own repo-pinning machinery. Imports its package dependencies
+by module (attribute access), matching `cost.py`'s convention.
 `_add_workstream_cost_subparser` is the one name `build_parser()` reaches bare.
 
 ### `subagents.py`
@@ -683,7 +693,7 @@ and `scope` all by module (attribute access), matching `cost.py`'s convention.
 The subagents command: `cmd_subagents` and `_MCP_TOOL_BUCKET_LABEL` — per-branch `isSidechain` turn
 counts by model family, plus tool-result text bytes per thread and per producing tool, with every
 `mcp__<server>__<tool>` name collapsed into the one bucket label (an MCP server name is a per-account
-integration identifier). Imports `corpus`, `pricing`, `redaction`, `render`, and `scope` all by
+integration identifier). Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention. `_add_subagents_subparser` is the one name
 `build_parser()` reaches bare. `context_composition.py` reads
 `_MCP_TOOL_BUCKET_LABEL` as `subagents._MCP_TOOL_BUCKET_LABEL`.
@@ -694,8 +704,8 @@ The subagent-mix and cost-counts commands: `cmd_subagent_mix` and `cmd_cost_coun
 only they use — `_dispatch_usage_summary` (one dispatch's modal observed model and priced dollar
 totals), the `--this-repo` disclosure partition (`_partition_spawn_counts_by_disclosure`), and
 `_UNKNOWN_SUBAGENT_TYPE`, which both commands' spawn counting reads so the two never disagree on the
-fallback `subagent_type`. Imports `corpus`, `cwd_scope`, `pricing`, `redaction`, `render`, `review_rounds`, and
-`scope` all by module (attribute access), matching `cost.py`'s convention.
+fallback `subagent_type`. Imports its package dependencies by module (attribute access), matching `cost.py`'s
+convention.
 `cmd_cost_counts` reads its one root, `config_dir() / "projects"`, as `scope.config_dir()` by
 attribute access, per the rule under `scope.py` above, so `fake_projects`' existing
 `scope.config_dir` patch isolates it with no further patch. `_add_subagent_mix_subparser` and
@@ -723,7 +733,7 @@ The rearm-backtest command: `cmd_rearm_backtest` and `_rearm_backtest_report`, p
 they use — hook-observable boundary detection (`_hook_observable_boundaries`), per-spacing replay
 (`_simulate_rearm_spacing`), `--spacings` parsing (`_parse_rearm_spacings_arg`), the
 nudge-to-handoff conversion classifier (`_nudge_conversion_from_log`), and the per-root log-size
-disclosure line (`_rearm_backtest_log_size_lines`). Imports `handoff_nudge`, `render`, and `scope` all
+disclosure line (`_rearm_backtest_log_size_lines`). Imports its package dependencies
 by module (attribute access), matching `cost.py`'s convention. `_rearm_backtest_report` reads its
 `--no-redact` decision through `scope.resolve_redaction`, ahead of any output, which refuses more than
 one root. `_add_rearm_backtest_subparser` is the one name
@@ -767,7 +777,7 @@ existing `scope.config_dir` patch isolates it. `_add_handoff_signal_response_sub
 
 The judgment-pair command: `cmd_judgment_pair`, which pairs each review skill's last main-thread
 assistant output with the user's next fresh prompt, and the `_add_judgment_pair_subparser`
-registration. Imports `corpus`, `redaction`, `render`, `review_rounds`, and `scope` all by module
+registration. Imports its package dependencies by module
 (attribute access), matching `cost.py`'s convention; `review_rounds.REVIEW_SKILLS` is the default
 for its `--skills` flag. `_add_judgment_pair_subparser` is the one name `build_parser()` reaches
 bare.
@@ -789,18 +799,27 @@ convention. The record schema and the typed-prompt rule live in `docs/transcript
 
 The correction-labels command: `cmd_correction_labels`, which checks the correction-candidates files it is given,
 splits their lines into batches for read-only `Explore` labelers, and runs one of three nested actions
-(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent
-parser binds `cmd_correction_labels`, which dispatches on the action and exits 2 when none is given. The command
+(`plan`, `report`, `sample`) over them, and the `_add_correction_labels_subparser` registration. The parent parser
+binds `cmd_correction_labels`, which dispatches on those actions and exits 2 when no action is given. The command
 joins `scope._SUBCOMMANDS_REFUSING_TOP_LEVEL_CONFIG_DIR`, since it reads the active config directory for labeler
 transcripts and the read-guard entry.
 The batch plan (`_plan_batches`) is a function of the checked files alone. Each labeler's return is read from its own
 subagent transcript by `correction_labels_returns.find_labeler_returns`, so `_outcome_of` decides each batch's status
-from the returns for that batch's dispatch sentence. `plan` reads two passes over the one batch plan, the second
-pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch by batch.
+from the returns for that batch's dispatch sentence. `plan` and `compare` read two passes over the one batch plan, the
+second pass's batches being copies with `pass_name` set. `_model_lines` compares the two passes' model families batch
+by batch.
 Imports `correction_candidates`, `correction_labels_returns`, `input_checks`, `ledger_common` and `period_cost` by module
 (attribute access), matching `cost.py`'s convention, and `config_dir` from `_config_dir`.
 The label format and the statuses live in `docs/transcript-analysis.md`.
 `_add_correction_labels_subparser` is the one name `build_parser()` reaches bare.
+
+### `correction_labels_compare.py`
+
+The correction-labels command's `compare` action: the comparison of the two passes' labels, the count, summary and
+disputed lines, and `_add_compare_action`. `build_parser()` passes it the action object that
+`_add_correction_labels_subparser` returns, and `compare`'s own `func` default replaces `cmd_correction_labels`.
+Imports `correction_labels` and `correction_labels_returns` by module (attribute access). `correction_labels` does not
+import it, so the package keeps no import cycle. `_add_compare_action` is the one name `build_parser()` reaches bare.
 
 ### `correction_labels_returns.py`
 
@@ -826,7 +845,7 @@ given and exits (2 unless the caller says otherwise), and the not-bool integer t
 The skill-invocation command: `cmd_skill_invocation`, the per-skill tally of top-level, routed, and
 `/slash` invocations, `_normalize_skill_name`, the display-label helper that strips a directory
 qualifier from a skill name, and the `_add_skill_invocation_subparser` registration. Imports
-`render`, `review_rounds`, and `scope` all by module (attribute access), matching
+its package dependencies by module (attribute access), matching
 `cost.py`'s convention. `_normalize_skill_name` has its one definition here, and `review_trace.py` and
 `correction_candidates.py` read it. The `/slash` pattern is `review_rounds._SLASH_COMMAND_RE`.
 `_add_skill_invocation_subparser` is the one name `build_parser()` reaches bare.
@@ -835,7 +854,7 @@ qualifier from a skill name, and the `_add_skill_invocation_subparser` registrat
 
 The skill-pair command: `cmd_skill_pair`, the ISO-week rate at which a follower skill fires in
 sessions where a leader skill fired on the main thread, and the `_add_skill_pair_subparser`
-registration. Imports `corpus`, `pricing`, and `scope` all by module (attribute access), matching
+registration. Imports its package dependencies by module (attribute access), matching
 `cost.py`'s convention. `_add_skill_pair_subparser` is the one name `build_parser()` reaches bare.
 
 ### `period_cost.py`
@@ -844,9 +863,8 @@ The period-cost command: `cmd_period_cost` and every helper used only by it — 
 window refusals, the per-session stream assignment, the anchor directories, the review windows, the
 repository resolver, the per-repository PR join, the Slack report renderer, and the stderr notices.
 The stream assignment runs the PR-cost attribution and pricing primitives per record
-(`pricing.dedup_turns_by_request_id`, `scope._attributed_branch`, `pricing._price_turn`) instead of
-calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports `archived_sessions`, `corpus`, `cost`,
-`gh_cli`, `input_checks`, `pr_cost_ledger`, `pricing`, `render`, `review_rounds`, `scope`, and `session_pricing` all by module (attribute
+(`pricing.dedup_turns_by_request_id`, `branch_attribution._attributed_branch`, `pricing._price_turn`) instead of
+calling `cost._compute_pr_cost_branch_totals`, which takes no time window. Imports its package dependencies by module (attribute
 access), matching `cost.py`'s convention; the `cost` import reaches only `_LIST_PRICE_CAVEAT` and
 `_CORPUS_COVERAGE_WARNING_THRESHOLD_SECONDS`. It reads its one root, `scope.config_dir() / "projects"`,
 as `scope.config_dir` by attribute access, per the rule under `scope.py` above, and registers no
@@ -858,14 +876,14 @@ as `scope.config_dir` by attribute access, per the rule under `scope.py` above, 
 
 The buckets command: `cmd_buckets`, the per-branch count of main-thread assistant turns by model
 family with project and session counts and the date range, and the `_add_buckets_subparser`
-registration. Imports `corpus`, `redaction`, `render`, and `scope` all by module (attribute access),
-matching `cost.py`'s convention. `_add_buckets_subparser` is the one name `build_parser()` reaches bare.
+registration. Imports its package dependencies by module (attribute
+access), matching `cost.py`'s convention. `_add_buckets_subparser` is the one name `build_parser()` reaches bare.
 
 ### `fail_seq.py`
 
 The fail-seq command: `cmd_fail_seq`, each branch's ordered test-run failed-count sequence with its
 failing rate and longest failing streak (`_longest_fail_streak`), and the `_add_fail_seq_subparser`
-registration. Imports `render` and `scope` both by module (attribute access), matching `cost.py`'s
+registration. Imports its package dependencies by module (attribute access), matching `cost.py`'s
 convention. It is the one home of `TEST_RUNNER_RE` and `FAILED_RE`, which `friction_count.py` reads as
 `fail_seq.TEST_RUNNER_RE` and `fail_seq.FAILED_RE`. `_add_fail_seq_subparser` is the one name
 `build_parser()` reaches bare.
@@ -873,8 +891,8 @@ convention. It is the one home of `TEST_RUNNER_RE` and `FAILED_RE`, which `frict
 ### `struggle.py`
 
 The struggle command: `cmd_struggle`, each branch's count of user turns matching `STRUGGLE_PHRASES` by
-the preceding model family, and the `_add_struggle_subparser` registration. Imports `render` and
-`scope` both by module (attribute access), matching `cost.py`'s convention. It is the one home of
+the preceding model family, and the `_add_struggle_subparser` registration. Imports its package dependencies by
+module (attribute access), matching `cost.py`'s convention. It is the one home of
 `STRUGGLE_PHRASES`, which `user_input.py` and `friction_count.py` read as `struggle.STRUGGLE_PHRASES`.
 `_add_struggle_subparser` is the one name `build_parser()` reaches bare.
 
@@ -886,7 +904,7 @@ initial, follow-up, or explicit correction, the prompt-classification helpers
 `_attribute_model_to_prompt`, `_truncate_prompt_text`), and the `_add_user_input_subparser`
 registration. Of those helpers, only `_is_fresh_user_prompt_for_narrative` and `_truncate_prompt_text` have a
 production caller outside the module: `correction_candidates.py` reads both, and `compaction-context.py` reads
-the first (see "Sibling scripts"). Imports `corpus`, `redaction`, `render`, `scope`, and `struggle` all by
+the first (see "Sibling scripts"). Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention; `_classify_prompt` reads
 `struggle.STRUGGLE_PHRASES`. It scans `scope.PROJECTS_DIR` only, ignoring declared roots. Its
 `--redact` map comes from `redaction._build_redact_map`'s default root. `_add_user_input_subparser`
@@ -895,7 +913,7 @@ is the one name `build_parser()` reaches bare.
 ### `duration.py`
 
 The duration command: `cmd_duration`, each branch's span, active, and idle minutes and activity-burst
-count, and the `_add_duration_subparser` registration. Imports `corpus` and `scope` both by module
+count, and the `_add_duration_subparser` registration. Imports its package dependencies by module
 (attribute access), matching `cost.py`'s convention. `_add_duration_subparser` is the one name
 `build_parser()` reaches bare.
 
@@ -935,8 +953,8 @@ reaches bare.
 
 The pr-link command: `cmd_pr_link`, each named branch's GitHub PR number, main-thread model split, and
 per-PR comment counts from gh, with its two failure-reporting helpers (`_pr_link_gh_failure_kind`,
-`_pr_link_report_gh_failure`) and the `_add_pr_link_subparser` registration. Imports `gh_cli`, `render`,
-and `scope` all by module (attribute access), matching `cost.py`'s convention. `_add_pr_link_subparser`
+`_pr_link_report_gh_failure`) and the `_add_pr_link_subparser` registration. Imports its package dependencies by
+module (attribute access), matching `cost.py`'s convention. `_add_pr_link_subparser`
 is the one name `build_parser()` reaches bare.
 
 ### `sessions.py`
@@ -950,8 +968,8 @@ subagent files under `--include-subagents`, and the `_add_sessions_subparser` re
 
 The context-distribution command: `cmd_context_distribution`, each session's peak main-thread
 context-at-turn bucketed at candidate percentage and absolute-token thresholds with each threshold's
-session and dollar shares, and the `_add_context_distribution_subparser` registration. Imports `corpus`,
-`pricing`, `render`, and `scope` all by module (attribute access), matching `cost.py`'s convention. The
+session and dollar shares, and the `_add_context_distribution_subparser` registration. Imports its package
+dependencies by module (attribute access), matching `cost.py`'s convention. The
 threshold tuples and `_session_peak_context` live in `pricing.py`, and `_context_distribution_rows` lives
 in `render.py`. `_add_context_distribution_subparser` is the one name `build_parser()` reaches bare.
 
@@ -959,8 +977,8 @@ in `render.py`. `_add_context_distribution_subparser` is the one name `build_par
 
 The context-composition command: `cmd_context_composition`, rate-weighted token-turns by content-item
 category over each context sequence, gated by the static-prefix reconciliation residual's per-sequence
-instability, and the `_add_context_composition_subparser` registration. Imports `corpus`, `pricing`,
-`read_scope`, `render`, `scope`, and `subagents` all by module (attribute access), matching `cost.py`'s
+instability, and the `_add_context_composition_subparser` registration. Imports its package dependencies
+by module (attribute access), matching `cost.py`'s
 convention. It makes two cross-command reads, `read_scope._READ_SCOPE_CHARS_PER_TOKEN` and
 `subagents._MCP_TOOL_BUCKET_LABEL`. `_add_context_composition_subparser` is the one name `build_parser()`
 reaches bare.
@@ -969,7 +987,7 @@ reaches bare.
 
 The cache-efficiency command: `cmd_cache_efficiency`, the per-thread cold-cache read-collapse census of
 cache read and write tokens, with a per-account breakdown above one root, and the
-`_add_cache_efficiency_subparser` registration. Imports `corpus`, `pricing`, `render`, and `scope` all by
+`_add_cache_efficiency_subparser` registration. Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention. `_add_cache_efficiency_subparser` is the one
 name `build_parser()` reaches bare.
 
@@ -978,7 +996,7 @@ name `build_parser()` reaches bare.
 The edit-format command: `cmd_edit_format`, the Edit/Write/MultiEdit call census with per-tool failure
 classification, governance-hook re-bucketing, not_found cause attribution, and
 old_string/new_string/Write token overhead, with a per-account breakdown above one root, and the
-`_add_edit_format_subparser` registration. Imports `corpus`, `pricing`, `render`, and `scope` all by module
+`_add_edit_format_subparser` registration. Imports its package dependencies by module
 (attribute access), matching `cost.py`'s convention. `_add_edit_format_subparser` is the one name
 `build_parser()` reaches bare.
 
@@ -994,16 +1012,14 @@ bare.
 ### `routing_guard.py`
 
 The routing-guard command: `cmd_routing_guard` and the `_add_routing_guard_subparser` registration.
-`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports `archived_sessions`, `author_outcome`, `corpus`, `denials`, `input_checks`, `ledger_common`, `pricing`, `render`, `review_rounds`,
-`scope`, and `session_pricing` all by module (attribute access), and `_config` for the opt-in read.
+`docs/transcript-analysis.md` § "routing-guard" states what each mode reads and writes. Imports its package dependencies by module (attribute access), and `_config` for the opt-in read.
 `_add_routing_guard_subparser` is the one name `build_parser()` reaches bare.
 
 ### `routing_study.py`
 
 The routing-study command: `cmd_routing_study` and the `_add_routing_study_subparser` registration.
-`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports `corpus`, `gh_cli`, `input_checks`, `ledger_common`,
-`ledger_rounds`, `pr_cost_ledger`, `pricing`, `review_cost_by_size`, `review_rounds`, `routing_guard`, and `scope` all by
-module (attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
+`docs/design-decisions/review-orchestrator-routing-gate.md` § "Dogfood" states the study's rule. Imports its package
+dependencies by module (attribute access). It reuses `ledger_rounds.select_ledger_prs` for the ledger exclusions and `routing_guard`'s opt-in
 and session config-keys log readers. The logged label, look read, closed-look figures, readout, stdout line and
 `--pool` reader are plain functions, so tests can feed each one literals. `_add_routing_study_subparser` is the one
 name `build_parser()` reaches bare.
@@ -1023,14 +1039,14 @@ scope`, etc.) instead of loading the entire `transcript-analysis.py` CLI via
 `importlib.util.spec_from_file_location` to reach a handful of helpers. Both also import
 `render.py`'s `_fam`/`_content_text` rather than maintaining their own copies.
 
-`compaction-context.py` imports `render`, `review_rounds`, `scope`, and `user_input` by module and reads
+`compaction-context.py` imports `branch_attribution`, `render`, `review_rounds`, and `user_input` by module and reads
 these underscore-prefixed names:
 
 - `user_input._is_fresh_user_prompt_for_narrative` and `user_input._fence_for_text`.
 - `render._content_text` and `render._is_fresh_user_prompt`.
 - `render._has_human_origin`, `render._has_headless_markers`, `render._is_interrupt_marker`,
   `render._is_interpretable`, and `render._first_command_args`.
-- `scope._branch_tag` and `scope._DETACHED_HEAD_BRANCH`.
+- `branch_attribution._branch_tag` and `branch_attribution._DETACHED_HEAD_BRANCH`.
 - `review_rounds._SLASH_COMMAND_RE`.
 
 A rename of any of them breaks that script when it runs, so grep `compaction-context.py` before
@@ -1044,22 +1060,37 @@ the existing tests live.
 
 `corpus.py`'s, `pricing.py`'s, `redaction.py`'s, and `render.py`'s tests live in
 `tests/test_transcript_corpus.py`, `tests/test_transcript_pricing.py`,
-`tests/test_transcript_redaction.py`, and `tests/test_transcript_render.py`. `scope.py`'s
-scan-traversal, scan-gap, glob-selection, and branch-prefilter-gap classes are tested in
-`tests/test_transcript_scope_scan.py`. Its `--this-repo` worktree-prefix admission and the resolved-scope header's
-live/unlisted counts are tested in `tests/test_transcript_scope_worktree_admission.py`, its absolute `--projects`
-value class in `tests/test_transcript_scope_absolute_projects.py`, its active-account narrowing helpers in
-`tests/test_transcript_scope_active_account.py`, its shared `--no-redact` refusal in
-`tests/test_transcript_scope_no_redact.py`, the `--projects` keywords of `_add_project_scope_args` and the
-`_branch_never_joins_a_pr` predicate in `tests/test_transcript_scope_repo_scope.py`, its archive merge, attribution and
-per-root scan count in `tests/test_transcript_scope_archive.py`, its detached-`HEAD` attribution in
-`tests/test_transcript_scope_head_attribution.py`, and the rest of `scope.py` in
-`tests/test_transcript_scope.py`. `archived_sessions.py`'s tests live in `tests/test_transcript_archived_sessions.py`.
+`tests/test_transcript_redaction.py`, and `tests/test_transcript_render.py`.
+
+`session_scan.py`'s tests live in:
+
+- `tests/test_transcript_session_scan.py`: the scan-traversal, scan-gap, glob-selection, branch-prefilter-gap and
+  redaction-ordinal classes.
+- `tests/test_transcript_session_scan_admission.py`: the `--this-repo` admission rule and the live/unlisted counts.
+- `tests/test_transcript_session_scan_archive.py`: the archive merge, attribution and the per-root scan count.
+- `tests/test_transcript_session_scan_ancestor_sessions.py`: the ancestor-directory arm.
+
+`scope.py`'s tests live in:
+
+- `tests/test_transcript_scope_project_scope.py`: what `_resolve_project_scope` decides on scan gaps, transcript
+  archives and ancestor directories.
+- `tests/test_transcript_scope_worktree_admission.py`: what `_resolve_project_scope` caches, passes on or refuses
+  under `--this-repo`.
+- `tests/test_transcript_scope_absolute_projects.py`: the absolute `--projects` value class.
+- `tests/test_transcript_scope_active_account.py`: the active-account narrowing helpers.
+- `tests/test_transcript_scope_no_redact.py`: the shared `--no-redact` refusal.
+- `tests/test_transcript_scope_repo_scope.py`: the `--projects` keywords of `_add_project_scope_args`.
+- `tests/test_transcript_scope.py`: the rest of `scope.py`.
+
+`branch_attribution.py`'s tests live in
+`tests/test_transcript_branch_attribution.py`, and those of its detached-`HEAD` step in
+`tests/test_transcript_branch_attribution_detached_head.py`.
+`archived_sessions.py`'s tests live in `tests/test_transcript_archived_sessions.py`.
 The archive refusal of every enumeration entry point is tested in `tests/test_transcript_analysis_archive_wiring.py`,
 `pr_cost.py`'s archive skip in `tests/test_transcript_pr_cost_archive.py`, `cost.py`'s coverage warnings in
 `tests/test_transcript_cost_archive.py`, and `period_cost.py`'s in `tests/test_transcript_period_cost_archive.py`.
 `tests/test_transcript_analysis_pr_cost_block_corpus.py` pins the sessions the two `transcript-analysis.py` calls in `pr-cost-section.sh` parse.
-`tests/test_transcript_analysis_iter_sessions_callers.py` pins `scope.iter_root_sessions` as the one `iter_sessions` caller.
+`tests/test_transcript_analysis_iter_sessions_callers.py` pins `session_scan.iter_root_sessions` as the one `iter_sessions` caller.
 `tests/_transcript_archive_helpers.py` holds the archive builders and the spelled-out refusal and warning text. `reviewer_yield.py`'s `AgentType` label map, both the `--redact` relabelling and the raw path's control-character strip, is tested in
 `tests/test_transcript_reviewer_yield_redaction.py`. Its orchestrated-reviewer population, Orch column, share footer and
 edit threshold are tested in `tests/test_transcript_reviewer_yield_orchestrator.py`, and its orchestrator coverage counts
@@ -1093,12 +1124,18 @@ round-count columns) in `tests/test_transcript_pr_cost_read_mode.py`, its repo-s
 `earliest_surviving_activity_at` and `review_rounds_absence` columns in
 `tests/test_transcript_pr_cost_export_capture_scope.py`; and its remaining coverage (redaction,
 timestamps, refusals) lives in `tests/test_transcript_pr_cost_export.py`.
-`tests/test_transcript_pr_cost_enrichment_order.py` covers which PRs a `--record` run calls `gh pr view` for. Every
+The integer and boolean columns whose cell may be empty have their own test files:
+`tests/test_transcript_pr_cost_ledger_uncollected_columns.py` for the ledger and
+`tests/test_transcript_pr_cost_export_uncollected_columns.py` for the export.
+`tests/test_transcript_pr_cost_pr_selection.py` covers which PR a `--record` run gives the row, which it skips and the
+shared-head-name rules.
+`tests/test_transcript_pr_cost_uncollected_columns.py` covers what a `--record` run copies or leaves empty.
+Every
 pr-cost-family test file named above, plus `tests/_pr_cost_helpers.py` (a plain module, not a test file
 itself — see `.claude/rules/test-tree-packaging.md` for why its own consumers import it as
 `from ._pr_cost_helpers import ...`), share the family-only fixtures the legacy pr-cost tests used:
 `_enable_pr_cost`, `_pr_cost_args`, `_pr_cost_export_args`, `_fake_pr_cost_subprocess_run`,
-`_argv_carries_repo_pin`, `_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
+`_sample_pr_cost_row`, and `_legacy_row_line`. `tests/_pr_cost_record_helpers.py`
 holds more `--record` helpers that several of those files share.
 `tests/_pr_cost_round_rule_helpers.py`, also a plain module, holds the older-`rule` literals and seeds a ledger row
 under an older rule, for the pr-cost tests and the reports that read its ledger. A test file that reads
@@ -1292,6 +1329,8 @@ The correction-labels command's tests split at the labeler-transcript seam and b
   folder listing and the labels a return gives.
 - `tests/test_transcript_correction_labels_passes.py` covers, through the command, the two labeling passes, the stops
   across them and the model check.
+- `tests/test_transcript_correction_labels_compare.py` covers, through the command, the `compare` action of
+  `correction_labels_compare.py`.
 - `tests/test_transcript_correction_labels_returns_labels.py` covers the validation of label lines over in-memory
   returns.
 - `tests/test_transcript_analysis_correction_labels_contract.py` covers the agreement of the SKILL.md,

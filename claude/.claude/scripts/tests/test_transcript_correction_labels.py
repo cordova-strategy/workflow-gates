@@ -225,6 +225,22 @@ class TestFileChecks:
 
         assert_refused(result, str(path), "line 3 has a questions[0].question of the wrong type")
 
+    def test_a_prompt_line_whose_agent_text_is_not_a_string_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", prompt_records(1))
+        rewrite_line(path, 2, lambda record: record.update(preceding_assistant_text=7))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 2 has a preceding_assistant_text that is not a string")
+
+    def test_a_question_line_without_its_agent_text_is_refused(self, monkeypatch, capsys, make_candidate_file):
+        path = make_candidate_file("a.jsonl", question_session())
+        rewrite_line(path, 3, lambda record: record.pop("preceding_assistant_text"))
+
+        result = run_plan(monkeypatch, capsys, path)
+
+        assert_refused(result, str(path), "line 3 has a preceding_assistant_text that is not a string")
+
     def test_a_file_that_passes_every_check_is_planned(self, monkeypatch, capsys, make_candidate_file):
         path = make_candidate_file("a.jsonl", question_session())
 
@@ -307,7 +323,7 @@ class TestCliWiring:
 
         assert status == 2
         assert stdout == ""
-        assert stderr.startswith(f"{REFUSAL_PREFIX}pass one action: plan")
+        assert stderr == f"{REFUSAL_PREFIX}pass one action: plan, report, sample, compare\n"
 
     def test_plan_defaults_and_bound_function(self):
         args = cli.build_parser().parse_args(["correction-labels", "plan", "/a.jsonl", "/b.jsonl"])
@@ -521,6 +537,7 @@ class TestReadGuard:
         if location == "home-claude-dir":
             monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other-config"))
         label_whole_file(path, label_line(2, 0))
+        label_whole_file(path, label_line(2, 0), pass_name=labels_helpers.SECOND_PASS_NAME)
         guard_dir = config_dir() if location == "active-config-dir" else isolated_home / ".claude"
         guard = arm_read_guard(guard_dir) if armed else guard_dir / READ_GUARD_ENTRY_NAME
 
@@ -553,6 +570,7 @@ class TestWritesNothing:
     ):
         path = make_candidate_file("a.jsonl", prompt_records(1))
         label_whole_file(path, label_line(2, 0, "correction", ("wrong",), "ask 1"))
+        label_whole_file(path, label_line(2, 0), pass_name=labels_helpers.SECOND_PASS_NAME)
         watched_roots = [out_dir, config_dir(), isolated_home]
         trees_before = [file_tree(root) for root in watched_roots]
 
@@ -744,18 +762,23 @@ class TestStopLinePrintedFields:
 class TestExitWiring:
     @staticmethod
     def _prepare(path: Path, state: str) -> None:
-        if state == "complete":
-            label_whole_file(path, label_line(2, 0), label_line(3, 0))
-        elif state == "incomplete":
-            label_whole_file(path, label_line(2, 0))
+        for pass_name in (None, labels_helpers.SECOND_PASS_NAME):
+            if state == "complete":
+                label_whole_file(path, label_line(2, 0), label_line(3, 0), pass_name=pass_name)
+            elif state == "incomplete":
+                label_whole_file(path, label_line(2, 0), pass_name=pass_name)
 
     @pytest.mark.parametrize(
-        ("state", "expected_status"),
-        [("missing", 3), ("incomplete", 3), ("complete", 0)],
-        ids=["missing", "incomplete", "complete"],
+        ("action", "state", "expected_status"),
+        [
+            pytest.param(action, state, expected_status, id=f"{state}-{action}")
+            for state, expected_status in [("missing", 3), ("incomplete", 3), ("complete", 0)]
+            for action in ACTIONS
+            # `compare` exits 0 on an unfinished pass.
+            if expected_status == 0 or action != "compare"
+        ],
     )
-    @pytest.mark.parametrize("action", ACTIONS)
-    def test_every_action_exits_by_the_batch_statuses_and_still_prints(
+    def test_an_action_exits_by_the_batch_statuses_and_still_prints(
         self, monkeypatch, capsys, make_candidate_file, action, state, expected_status,
     ):
         path = make_candidate_file("a.jsonl", prompt_records(2))

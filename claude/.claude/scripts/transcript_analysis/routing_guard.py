@@ -45,6 +45,7 @@ import _config
 from transcript_analysis import (
     archived_sessions,
     author_outcome,
+    branch_attribution,
     corpus,
     denials,
     input_checks,
@@ -54,6 +55,7 @@ from transcript_analysis import (
     review_rounds,
     scope,
     session_pricing,
+    session_scan,
 )
 
 _COMMAND = "routing-guard"
@@ -507,7 +509,7 @@ def _parse_note(text: str) -> list[_NoteRow]:
             raise _NoteRefusal(line_no, "unknown branch value")
         if status not in _NOTE_STATUSES:
             raise _NoteRefusal(line_no, _UNKNOWN_STATUS_REASON)
-        if branch in scope._DEFAULT_BRANCH_CANDIDATES:
+        if branch in branch_attribution._DEFAULT_BRANCH_CANDIDATES:
             raise _NoteRefusal(line_no, "the branch is a default-branch name")
         if branch in seen_branches:
             raise _NoteRefusal(line_no, "the branch is listed twice")
@@ -935,7 +937,7 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
     that repo's transcripts.
 
     A removed worktree's project dir, on disk or in the account's transcript archive, is read by name through
-    `scope._RepoProjectDirMatcher`.
+    `session_scan._RepoProjectDirMatcher`.
     """
     worktree_paths = scope._repo_worktree_paths(_COMMAND)
     if _CHECKOUT_ROOT not in {Path(path).resolve() for path in worktree_paths}:
@@ -945,11 +947,11 @@ def _capture_scope(root: Path, scan_gaps: Counter[str]) -> _CaptureScope:
             1,
         )
     slugs = [scope._path_to_project_slug(path) for path in worktree_paths]
-    archives = scope.resolve_transcript_archives([root])
+    archives = session_scan.resolve_transcript_archives([root])
     # Recording an unreadable root here is what refuses a root under an unsearchable parent.
-    # `_scan_sessions` lists the root again through `scope._iter_scoped_sessions` and records it a second time.
+    # `_scan_sessions` lists the root again through `session_scan._iter_scoped_sessions` and records it a second time.
     # The scan-gap counter is read only for truthiness, so that double count is harmless.
-    counts = scope._repo_project_dir_counts(slugs, [root], archives, scan_gaps=scan_gaps)
+    counts = session_scan._repo_project_dir_counts(slugs, [root], archives, scan_gaps=scan_gaps)
     return _CaptureScope(slugs, counts.live + counts.unlisted)
 
 
@@ -1135,7 +1137,7 @@ def _scan_sessions(root: Path, capture_scope: _CaptureScope, scan_gaps: Counter[
     announced_project_dirs: set[Path] = set()
     # include_subagents is False because subagent transcripts reach overhead_tokens through each round's dispatch
     # index, and are never scanned as sessions of their own.
-    for jsonl, raw_records in scope._iter_scoped_sessions(capture_scope.slugs, False, [root], scan_gaps=scan_gaps):
+    for jsonl, raw_records in session_scan._iter_scoped_sessions(capture_scope.slugs, False, [root], scan_gaps=scan_gaps):
         if jsonl.parent not in announced_project_dirs:
             announced_project_dirs.add(jsonl.parent)
             total = max(capture_scope.project_dir_count, len(announced_project_dirs))
@@ -1288,7 +1290,7 @@ def _reconcile_denies(
         and row.line_no in built_line_nos
     }
     denied_branches = {deny.branch for deny in denies}
-    if any(not deny.branch or deny.branch in scope._DEFAULT_BRANCH_CANDIDATES for deny in denies):
+    if any(not deny.branch or deny.branch in branch_attribution._DEFAULT_BRANCH_CANDIDATES for deny in denies):
         notices.append(f"{_COMMAND}: a routing deny on an empty or default-branch name cannot belong to a sampled branch")
 
     unlisted_branches: dict[str, float | None] = {}
@@ -1297,7 +1299,11 @@ def _reconcile_denies(
     for deny, deny_state in zip(denies, deny_routing_states, strict=True):
         row = rows_by_branch.get(deny.branch)
         if row is None:
-            if deny.branch and deny.branch not in scope._DEFAULT_BRANCH_CANDIDATES and deny.branch not in unlisted_branches:
+            if (
+                deny.branch
+                and deny.branch not in branch_attribution._DEFAULT_BRANCH_CANDIDATES
+                and deny.branch not in unlisted_branches
+            ):
                 unlisted_branches[deny.branch] = _earliest_ts(d.ts for d in denies if d.branch == deny.branch)
             continue
         if row.resolved_config_dir != account_config_dir or row.status != _STATUS_MERGED:

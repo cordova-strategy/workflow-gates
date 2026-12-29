@@ -24,7 +24,7 @@ from datetime import UTC, date
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, publication_scope, redaction, scope
+from transcript_analysis import corpus, publication_scope, redaction, scope, session_scan
 
 _COMMAND_LABEL = "skill-reinjection"
 
@@ -194,7 +194,7 @@ def count_session(records: Sequence[object], counted_uuids: set[str], totals: Re
             continue
         if record.get("isSidechain"):
             continue
-        if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(record):
             window_open = True
             window_paired = False
             window_counted = _count_boundary(record, counted_uuids, totals)
@@ -268,7 +268,7 @@ def _fold_report(totals: ReinjectionTotals, tracked_skill_names: frozenset[str])
 
 
 def _all_gap_kinds() -> list[str]:
-    return [scope._SCAN_GAP_ROOT, scope._SCAN_GAP_PROJECT_DIR, scope._SCAN_GAP_SESSION_FILE] + [
+    return [session_scan._SCAN_GAP_ROOT, session_scan._SCAN_GAP_PROJECT_DIR, session_scan._SCAN_GAP_SESSION_FILE] + [
         kind for _label, kind in _PRINTED_GAPS
     ]
 
@@ -301,9 +301,9 @@ def _print_report(report: _Report) -> None:
         print(f"truncated copy of a tracked skill, longest:  {_fmt_cut_lengths(report.tracked_cut_range.longest)}")
     print(
         "skipped input:"
-        f" unreadable_roots={report.gaps[scope._SCAN_GAP_ROOT]:,}"
-        f" unreadable_project_dirs={report.gaps[scope._SCAN_GAP_PROJECT_DIR]:,}"
-        f" unreadable_main_files={report.gaps[scope._SCAN_GAP_SESSION_FILE]:,}"
+        f" unreadable_roots={report.gaps[session_scan._SCAN_GAP_ROOT]:,}"
+        f" unreadable_project_dirs={report.gaps[session_scan._SCAN_GAP_PROJECT_DIR]:,}"
+        f" unreadable_main_files={report.gaps[session_scan._SCAN_GAP_SESSION_FILE]:,}"
     )
     print("scan gaps: " + " ".join(f"{label}={report.gaps[kind]:,}" for label, kind in _PRINTED_GAPS))
     print(
