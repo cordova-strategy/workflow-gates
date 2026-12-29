@@ -772,7 +772,7 @@ Same terminal-outside-Claude-Code fallback applies.
 
 ### Gates with no clean escape
 
-Three skill gates have no safe condition-removal path — the gate's intent is to force the skill:
+Three skill gates have no safe condition-removal path — the gate's intent is to force the skill, though `require-respond-pr.sh` also releases one attributed issue comment form without it (its header's "Released form" has the command and limits):
 
 - **`require-ready-for-review.sh`**: escape paths (close the PR, force-push, hard-reset) are destructive. If the skill cannot run in the current session, spawn a subagent.
 - **`require-respond-pr.sh`**: there is no condition to remove.
