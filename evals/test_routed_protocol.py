@@ -222,6 +222,7 @@ class TestParseFindingsRejects:
         pytest.param("", id="empty"),
         pytest.param("The change looks right.", id="prose-only"),
         pytest.param("There are no findings in this change.", id="no-findings-inside-a-sentence"),
+        pytest.param("No findings in the parser, but the retry charges twice.", id="no-findings-then-a-defect"),
         pytest.param("## Findings\n\nNone.", id="section-heading-only"),
     ])
     def test_an_output_with_neither_a_finding_nor_no_findings(self, answer: str) -> None:
