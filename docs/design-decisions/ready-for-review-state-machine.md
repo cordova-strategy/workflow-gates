@@ -66,7 +66,7 @@ Any commit moves a run at `fidelity-fix` to `verify` and keeps `fidelity: findin
 
 - **A read-only `next` that works the step out from git and the markers.** The records it needs do not exist for steps 4 and 5 and for parts of steps 6 and 8, so it would name later steps over unfinished ones.
 - **Only a line telling the agent to re-read the skill after a compaction.** It recovers the text but not the place in the run.
-- **A Claude Code mod.** It could advance the steps itself, but nothing shows that Cursor loads a mod. It would still need this table, and can call the script later.
+- **A native state machine per harness.** See [ready-for-review-native-drivers.md](ready-for-review-native-drivers.md).
 - **A state-machine library.** The table is small, and a dependency would have to be installed on every consumer's machine.
 - **A record in the run file of whether the branch has a PR.** See "Why the script holds no PR state".
 - **A `halted` state.** Nothing would read it. A run that ends early keeps its step until the next `start`.
@@ -78,4 +78,4 @@ Any commit moves a run at `fidelity-fix` to `verify` and keeps `fidelity: findin
 
 ## Cursor
 
-No one has yet run the script inside Cursor. `docs/cursor-adapter.md` § "Limitations" holds the item that carries that check to the change that writes the sandbox grant.
+The script has run inside Cursor with the sandbox off, as `ready-for-review-native-drivers.md` § "What was run" records. No one has yet run it under a sandboxed mode. `docs/cursor-adapter.md` § "Limitations" holds the item that carries that check to the change that writes the sandbox grant.
