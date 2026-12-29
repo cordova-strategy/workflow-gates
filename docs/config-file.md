@@ -99,16 +99,18 @@ resolved config dir — through three tiers, stopping at the first that
 applies:
 
 1. A conforming row for that key in `claude-config.toml` is authoritative.
-2. Only when the key is entirely absent from that file is its legacy
+2. Only when that file has no conforming row for the key is its legacy
    sentinel file consulted, interpreted per the key's `legacy-polarity`
-   (`presence-enables`, `presence-disables`, or `content-matches`).
+   (`presence-enables`, `presence-disables`, or `content-matches`). A row
+   whose value has the wrong type does not conform.
 3. Only when that legacy file is also absent does the schema `default`
    apply.
 
 A legacy file re-created or hand-edited after the key already has a
-state-file row never wins — once a key has any row, whether from a
-hand-edit, a migration import, or a scaffold default, that row is
-authoritative until it is itself changed.
+conforming state-file row never wins — that row, whether from a
+hand-edit, a migration import, or a scaffold default, is
+authoritative until it is itself changed. The legacy import does not
+rewrite a row whose value has the wrong type.
 
 A `config-dir-or-home` key ORs the resolved config dir's own three-tier
 value with `$HOME/.claude`'s, and no current row uses it. When the config

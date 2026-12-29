@@ -19,7 +19,7 @@ from config_rows import append_config_rows
 from helpers import HOOKS_DIR, SCRIPTS_DIR
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from _config import config_enabled, config_value, schema  # noqa: E402
+from _config import config_enabled, config_value, opt_in_unusable, schema  # noqa: E402
 
 _CONFIG_GET_SH = SCRIPTS_DIR / "config-get.sh"
 _CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
@@ -485,6 +485,65 @@ class TestUnrecognizedLegacyPolarityFallback:
 
         assert _location_value(key, row, directory, frozenset(all_keys)) == schema_default
         assert capsys.readouterr().err == ""
+
+
+# ---------------------------------------------------------------------------
+# opt_in_unusable()
+# ---------------------------------------------------------------------------
+
+
+class TestOptInUnusable:
+    @pytest.mark.parametrize("obstruction", ["dangling-link", "directory"])
+    def test_reports_a_state_file_that_exists_but_cannot_be_read(self, tmp_path, obstruction):
+        state_file = tmp_path / "claude-config.toml"
+        if obstruction == "dangling-link":
+            state_file.symlink_to(tmp_path / "gone.toml")
+        else:
+            state_file.mkdir()
+
+        assert opt_in_unusable("pr_cost_recording", tmp_path) is True
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            'pr_cost_recording = "false"\n',
+            "pr_cost_recording = false  # off\n",
+            "pr_cost_recording false\n",
+            '# note\n\nworktree_required = true\npr_cost_recording = "dollars"\npr_cost_recording = true\n',
+            'pr_cost_recording = true\npr_cost_recording = "false"\n',
+            'worktree_required = truepr_cost_recording = false\n',
+            'pr_cost_recording = "false"\npr_cost_recording = true\n',
+        ],
+        ids=[
+            "quoted-false", "trailing-comment", "no-equals-sign", "wrong-type", "bad-line-after-a-valid-one",
+            "joined-rows", "bad-line-before-a-valid-one",
+        ],
+    )
+    def test_reports_a_line_for_the_key_that_the_reader_cannot_apply(self, tmp_path, rows):
+        append_config_rows(tmp_path, rows)
+
+        assert opt_in_unusable("pr_cost_recording", tmp_path) is True
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            None,
+            "pr_cost_recording = false\n",
+            "\ufeffpr_cost_recording = true\n",
+            '# pr_cost_recording = "false"\n',
+            'worktree_required = "false"\n',
+            'pr_cost_recording = true\npr_cost_disclosure = "dollars"\n',
+        ],
+        ids=[
+            "absent-file", "valid-line", "byte-order-mark", "comment-naming-the-key", "bad-line-for-another-key",
+            "valid-row-for-another-key",
+        ],
+    )
+    def test_reports_nothing_when_no_line_for_the_key_is_rejected(self, tmp_path, rows):
+        if rows is not None:
+            append_config_rows(tmp_path, rows)
+
+        assert opt_in_unusable("pr_cost_recording", tmp_path) is False
 
 
 # ---------------------------------------------------------------------------
