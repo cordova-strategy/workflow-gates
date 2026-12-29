@@ -15,7 +15,7 @@ from transcript_analysis import branch_attribution, corpus, scope
 def cmd_duration(args: argparse.Namespace) -> None:
     """Per-branch span/active/idle time split and activity-burst count.
 
-    The "Bursts" column is len(idle_gaps) + 1. docs/transcript-analysis.md
+    The "Bursts" column is len(idle_gaps) + 1. docs/transcript-analysis-activity.md
     explains what it counts.
     """
     branch_filter = scope._branch_filter(args)

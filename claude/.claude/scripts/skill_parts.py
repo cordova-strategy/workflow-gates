@@ -31,7 +31,7 @@ _PART_FILE_NAME = re.compile(r"[A-Z][A-Z0-9_]*\.md")
 
 
 class RefusedCredit(Exception):
-    """A credit path this script will not write or remove through."""
+    pass
 
 
 def is_safe_component(value: str) -> bool:
@@ -39,10 +39,7 @@ def is_safe_component(value: str) -> bool:
 
 
 def skill_part_of(file_path: str) -> tuple[str, str] | None:
-    """The skill and file name of a skill part's path, `skills/<skill>/parts/<NAME>.md`, or None for any other path.
-
-    The split is lexical, so a path through a symlinked directory still counts.
-    """
+    """The split is lexical, so a path through a symlinked directory still counts."""
     components = file_path.split("/")[-4:]
     if len(components) < 4:
         return None
@@ -55,7 +52,7 @@ def skill_part_of(file_path: str) -> tuple[str, str] | None:
 
 
 def _line_count(file_path: str) -> int | None:
-    """Newline count plus one, which is the Read tool's `totalLines`. None when the file cannot be read."""
+    """The Read tool's `totalLines`."""
     try:
         return Path(file_path).read_bytes().count(b"\n") + 1
     except (OSError, ValueError):
@@ -63,7 +60,6 @@ def _line_count(file_path: str) -> int | None:
 
 
 def covers_whole_file(tool_input: dict, file_path: str) -> bool:
-    """Whether the Read's `offset` and `limit` values span the file. A key's presence alone decides nothing."""
     offset = tool_input.get("offset")
     limit = tool_input.get("limit")
     if offset is not None and not (isinstance(offset, int) and offset <= 1):
@@ -82,7 +78,6 @@ def _refuse_symlink(path: Path) -> None:
 
 
 def record(config_dir: Path, session_id: str, context: str, payload_bytes: bytes) -> None:
-    """Credit `context` with the part a Read payload names, when the Read returned the whole file."""
     # json.loads decodes the bytes itself, so the locale never decodes the file text a payload carries.
     payload = json.loads(payload_bytes)
     tool_input = payload.get("tool_input") if isinstance(payload, dict) else None
@@ -105,7 +100,6 @@ def record(config_dir: Path, session_id: str, context: str, payload_bytes: bytes
 
 
 def clear(config_dir: Path, session_id: str, context: str) -> None:
-    """Remove `context`'s credit. Removes nothing when a symlink sits on or under its directory."""
     context_dir = config_dir
     for component in (CREDIT_ROOT_NAME, session_id, context):
         context_dir = context_dir / component

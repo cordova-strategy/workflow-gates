@@ -4,7 +4,7 @@ used only by it.
 For each `--agent`-typed dispatch (default `code-writer`), answers whether
 the `code-review` round that judged its diff recorded a must-fix
 (`ADDRESS`) finding -- the numerator GitHub issue #800 asks for. See
-docs/transcript-analysis.md's author-outcome section for the full failure
+docs/transcript-analysis-reviewers.md's author-outcome section for the full failure
 definition and every bucket/counter this module reports.
 
 Imports its package dependencies by module (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
@@ -209,7 +209,7 @@ def _round_has_marker_write(
     hook-allowlisted `marker.sh write code-review`.
 
     With `succeeded_tool_use_ids` None the signal is "attempted": a write
-    counts whether or not it succeeded, and docs/transcript-analysis.md's
+    counts whether or not it succeeded, and docs/transcript-analysis-reviewers.md's
     author-outcome "Orchestrator rounds" section lists what it counts besides
     a successful write. With a collection the signal is "confirmed": a
     main-thread write counts only when its tool_use id is in the collection
@@ -306,7 +306,7 @@ def _round_number_mismatch(row_entries: list[tuple[int, dict]], round_open_count
 
     A round with no rows makes the block count short, so it counts as a
     mismatch. A stray extra block that makes up for a missing round still
-    matches by count and order; docs/transcript-analysis.md records that
+    matches by count and order; docs/transcript-analysis-reviewers.md records that
     residual.
 
     Returns _MISMATCH_FEWER_BLOCKS when the session has fewer blocks than
@@ -344,7 +344,7 @@ def _ledger_possibly_swept(
     including when that record has no parseable timestamp to compare.
 
     Keyed on the earliest round-open, not the newest record, to never
-    miss a truly-swept file -- see docs/transcript-analysis.md's
+    miss a truly-swept file -- see docs/transcript-analysis-reviewers.md's
     "Ledger-possibly-swept check" section for why.
 
     This checks only the earliest round-open's own record for a
@@ -374,7 +374,7 @@ def _classify_round(
     data_quality: Counter,
 ) -> tuple[str, list[dict]]:
     """(classification, that round's own ledger rows) for one round, per the
-    three-test failure definition in docs/transcript-analysis.md's
+    three-test failure definition in docs/transcript-analysis-reviewers.md's
     author-outcome section.
 
     round_rows is the round's own block (see _round_blocks), matched to the
@@ -572,7 +572,7 @@ def compute_author_outcomes(
     place.
 
     Returns {"outcomes": Counter over _OUTCOME_KEYS, "data_quality": Counter
-    over _DATA_QUALITY_KEYS}. See docs/transcript-analysis.md's
+    over _DATA_QUALITY_KEYS}. See docs/transcript-analysis-reviewers.md's
     author-outcome section for the UNRESOLVED/FAILURE/PASS/UNATTRIBUTED
     classification this implements, and the precondition (a dispatch with
     no paired tool_result is UNDECIDABLE, counted only under data_quality,
@@ -721,7 +721,7 @@ def cmd_author_outcome(args: argparse.Namespace) -> None:
     `gh` calls. Reads the transcript for round/dispatch structure and each
     session's own rows in the review-narrative-ledger for disposition.
 
-    See docs/transcript-analysis.md's author-outcome section for the full
+    See docs/transcript-analysis-reviewers.md's author-outcome section for the full
     output shape, every named bias/counter, and this subcommand's
     documented scope gaps (e.g. a cross-session handoff split).
     """

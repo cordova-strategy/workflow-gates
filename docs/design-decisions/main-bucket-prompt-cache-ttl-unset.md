@@ -22,6 +22,6 @@ Both are fixed in this repo's own history (see Sources). A run against the same 
 ## Sources
 
 - [main-bucket-prompt-cache-ttl-5m.md](main-bucket-prompt-cache-ttl-5m.md) — the superseded entry; its lever/two-bucket-structure, billing-regime, recourse, version-floor, and rollout-timing sections are unaffected by this reversal and not restated here.
-- `docs/transcript-analysis.md`'s "TTL-verdict per-root analysis" section — the corrected accounting this entry's verdict rests on.
+- `docs/transcript-analysis-context.md`'s "TTL-verdict per-root analysis" section — the corrected accounting this entry's verdict rests on.
 - `.claude/plans/ttl-verdict-z-pure-1h-write-fix.md` — the plan and commit that fixed both accounting biases.
 - `claude/.claude/settings.json` — the `promptCacheTtl` removal itself.

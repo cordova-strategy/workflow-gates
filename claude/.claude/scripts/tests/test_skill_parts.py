@@ -16,6 +16,7 @@ from helpers import (
     SCRIPTS_DIR,
     SKILL_PART_REFUSED_LINK_POSITIONS,
     SKILL_PART_REFUSED_LINK_TARGETS,
+    assert_one_stderr_line,
     plant_refused_skill_part_link,
     skill_part_credit_dir,
     skill_part_credit_root,
@@ -26,7 +27,7 @@ _SCRIPT = SCRIPTS_DIR / "skill_parts.py"
 
 
 def _run(*args: str, stdin: bytes = b"") -> subprocess.CompletedProcess:
-    """Run the script as the hook does. Every subcommand exits 0 and prints nothing to stdout."""
+    """Run the script as the hook does."""
     result = subprocess.run([sys.executable, "-I", str(_SCRIPT), *args], input=stdin, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
     assert result.stdout == b""
@@ -55,10 +56,6 @@ def config_dir(tmp_path: Path) -> Path:
     return directory
 
 
-def _assert_one_line(result: subprocess.CompletedProcess) -> None:
-    assert len(result.stderr.splitlines()) == 1, result.stderr
-
-
 @pytest.mark.parametrize("context_argument", ["main", None], ids=["named", "omitted"])
 def test_clear_removes_one_contexts_credit_and_no_other(config_dir, context_argument):
     main_credit = write_skill_part_credit(config_dir, probe.MAIN_SESSION_ID)
@@ -83,7 +80,7 @@ def test_clear_refuses_an_id_that_would_reach_outside_the_session(config_dir, se
 
     result = _clear(config_dir, session_id=session_id, context=context)
 
-    _assert_one_line(result)
+    assert_one_stderr_line(result)
     assert credit.exists()
 
 
@@ -102,7 +99,7 @@ def test_a_clear_a_refused_layout_blocks_removes_nothing(config_dir, position, t
 
     result = _clear(config_dir)
 
-    _assert_one_line(result)
+    assert_one_stderr_line(result)
     assert sorted(config_dir.parent.rglob("*")) == entries_before
 
 
@@ -113,7 +110,7 @@ def test_a_clear_whose_removal_fails_logs_one_line(config_dir):
     try:
         result = _clear(config_dir)
 
-        _assert_one_line(result)
+        assert_one_stderr_line(result)
         assert credit.exists()
     finally:
         credit.parent.chmod(0o700)
@@ -132,7 +129,7 @@ def test_an_id_starting_with_a_dash_is_not_read_as_a_flag(config_dir):
 def test_record_with_an_unsafe_id_logs_one_line_and_writes_nothing(config_dir, session_id, context):
     result = _record(config_dir, probe.claude_read_payload(), session_id=session_id, context=context)
 
-    _assert_one_line(result)
+    assert_one_stderr_line(result)
     assert not skill_part_credit_root(config_dir).exists()
 
 
@@ -146,7 +143,7 @@ def test_record_of_an_unreadable_payload_logs_one_line(config_dir, stdin):
         stdin=stdin,
     )
 
-    _assert_one_line(result)
+    assert_one_stderr_line(result)
     assert not skill_part_credit_root(config_dir).exists()
 
 
@@ -159,8 +156,12 @@ def test_record_of_a_payload_with_no_file_path_writes_nothing(config_dir, payloa
 
 
 @pytest.mark.parametrize(("key", "value"), [("offset", "1"), ("limit", "100")])
-def test_a_range_that_is_not_a_number_is_not_a_whole_read(config_dir, key, value):
-    payload = probe.claude_read_payload()
+def test_a_range_that_is_not_a_number_is_not_a_whole_read(config_dir, tmp_path, key, value):
+    # The part must exist: a `limit` on an unreadable path is never credited.
+    part_file = tmp_path / "skills" / "code-review" / "parts" / "ALPHA.md"
+    part_file.parent.mkdir(parents=True)
+    part_file.write_text("# Alpha\n")
+    payload = probe.claude_read_payload(str(part_file))
     payload["tool_input"][key] = value
 
     _record(config_dir, payload)

@@ -11,7 +11,7 @@ Every command below repeats the same file list, and `--include-held` when it app
 ## Step 0 — Files and folder
 
 - A run starts only from an engineer request that names the candidate files.
-- The engineer extracts on each machine by `docs/transcript-analysis.md` § "Running on each machine". An engineer with no files yet follows that runbook first, and this skill stops here.
+- The engineer extracts on each machine by `docs/transcript-analysis-corrections.md` § "Running on each machine". An engineer with no files yet follows that runbook first, and this skill stops here.
 - The engineer copies each machine's files into one folder on this machine by a direct local route they control. Never mail, a chat attachment or a cloud drive, which keep copies elsewhere that no check here can undo. Each machine's copies need distinct names, since the runbook names a file by repo and date only.
 - The folder must lie outside any git work tree. Nothing may track, sync or back it up either. Do not ask the engineer about that. The folder notice names each folder that holds the files, and says that this run neither asked nor checked whether a cloud-sync client, a local or cloud backup agent or a dotfile manager tracks, syncs or backs up that folder, or `$HOME` when the folder is inside it.
 - Take each file's absolute path from the engineer.
@@ -107,7 +107,7 @@ Every action uses these. Branch on the code alone. An action that prints output 
     - a credential that call returned may sit in this session's transcript, through the labeler's return, as well as in the transcript the line names;
     - they open that transcript in their own terminal, since the session does not Read it, and rotate any credential the call returned;
     - they check the other labelers' transcripts for those batches in their own terminal too. The line names only the earliest transcript among its `n` batches. The others sit in the same `subagents` folder when one session dispatched them, and may hold barred calls and credentials the same way.
-- 1: a stop, an uncaught failure while reading a labeler transcript, shown as a Python traceback. Show it, make no copy, rename or retry, and never Read a transcript. An unparsed line may sit beside a barred call and a credential it returned. Tell the engineer to open the labelers' transcripts in their own terminal and rotate any such credential before renaming a candidate file. `docs/transcript-analysis.md` § "correction-labels" says where to find them.
+- 1: a stop, an uncaught failure while reading a labeler transcript, shown as a Python traceback. Show it, make no copy, rename or retry, and never Read a transcript. An unparsed line may sit beside a barred call and a credential it returned. Tell the engineer to open the labelers' transcripts in their own terminal and rotate any such credential before renaming a candidate file. `docs/transcript-analysis-corrections.md` § "correction-labels" says where to find them.
 - 2: a refusal. Relay stderr verbatim and stop. A refusal reading `the data-file read guard is armed by <entry path>, which denies the labeler's Read` means the skill cannot run on this machine. Never move, edit or delete that entry, and never route around a Read denial.
 - Any other code: a stop the session reports.
 

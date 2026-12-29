@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import _config
 import pytest
 from config_rows import append_config_rows
+from helpers import REPO_ROOT
 from transcript_analysis import denials
 
 from ._review_round_helpers import _SONNET
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 _ROUTING_DENY_LABEL_TEXT = "review-orchestrator routing"
 _ROUTING_GUARD_HEADING = "## routing-guard"
 _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL = "must run from a worktree of the checkout holding this script"
+_ROUTING_GATE_DOC = REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md"
 
 
 def _routing_deny_record(

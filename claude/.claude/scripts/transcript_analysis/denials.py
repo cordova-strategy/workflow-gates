@@ -156,7 +156,7 @@ def hook_denied_tool_use_ids(records: list[dict]) -> frozenset[str]:
     """The ids of the main-thread `Skill` and Agent/Task tool_use blocks one of this repository's gates denied.
 
     Which attachments and results count is stated under "A call one of this repository's gates denied opens no
-    round" in docs/transcript-analysis.md.
+    round" in docs/transcript-analysis-review-rounds.md.
     A record of an unreadable shape contributes no id, which counts the round.
     """
     candidate_ids = _round_open_candidate_ids(records)

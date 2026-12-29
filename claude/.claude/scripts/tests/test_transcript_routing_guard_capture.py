@@ -47,6 +47,7 @@ from ._routing_guard_helpers import (
     _NOISY_CONFIG_MALFORMED_TOKEN,
     _NOISY_CONFIG_UNKNOWN_KEY,
     _RECORDER_HOOK_FILE,
+    _ROUTING_GATE_DOC,
     _VALID_STATES,
     _append_log_rows,
     _assert_git_failure_diagnostic_precedes_note_refusal,
@@ -109,7 +110,6 @@ _DIGIT_SCAN_EXEMPT_PREFIXES = ("routing-guard: git-tracked check",)
 _CAPTURED_FILE_MODE = 0o600
 _CAPTURES_DIR_MODE = 0o700
 _WORKTREE_INFIX = "--claude-worktrees-"
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
 _SESSION_CONFIG_KEYS_LOG_DOC = REPO_ROOT / "docs" / "session-config-keys-log.md"
 
 
@@ -1073,7 +1073,7 @@ class TestLoops:
     def test_a_write_whose_ok_result_reports_nothing_to_review_still_ends_its_loop_characterization(
         self, world, capsys, assembled_loops,
     ):
-        # Pins the behavior docs/transcript-analysis.md § "routing-guard" states in its Purpose paragraph.
+        # Pins the behavior docs/transcript-analysis-routing-gate.md § "routing-guard" states in its Purpose paragraph.
         nothing_to_review = "marker.sh: staged diff is empty -- nothing to review. Exiting without writing a marker."
         records = _round(_BRANCH, "a", 0, marker=False)
         records += [
@@ -2117,7 +2117,7 @@ class TestReconcileDenies:
         assert "2026-08-01 10:31 UTC" in outcome.err
         for load_bearing_token in (
             "falls on a branch the note does not list", "review-trace", "--config-dir", "--deny-only", "--this-repo",
-            "docs/transcript-analysis.md",
+            "docs/transcript-analysis-routing-gate.md",
         ):
             assert load_bearing_token in outcome.err
         assert "--projects" not in outcome.err
@@ -5371,7 +5371,7 @@ def _message_citations() -> set[tuple[str, str]]:
 
 
 # Messages cite the routing-guard doc section as `<path> routing-guard "<heading>"`, a form `_MESSAGE_CITATION_RE` misses.
-_ROUTING_GUARD_CITATION_RE = re.compile(r'docs/transcript-analysis\.md routing-guard "(?P<heading>[^"\n]+)"')
+_ROUTING_GUARD_CITATION_RE = re.compile(r'docs/transcript-analysis-routing-gate\.md routing-guard "(?P<heading>[^"\n]+)"')
 
 # The banner cites its doc as `<path>` section "<heading>", a form `_MESSAGE_CITATION_RE` does not match.
 _BANNER_CITATION_RE = re.compile(r'`(?P<doc_path>[\w./-]+\.md)` section "(?P<heading>[^"\n]+)"')
@@ -5421,7 +5421,7 @@ class TestMessageCitations:
 
     def test_the_routing_guard_section_holds_every_heading_a_printed_message_cites(self):
         cited_headings = _routing_guard_section_citation_headings()
-        section_headings = heading_texts("\n".join(_routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text())))
+        section_headings = heading_texts("\n".join(_routing_guard_section_lines(_ROUTING_GATE_DOC.read_text())))
 
         assert {"The captures directory", "Deny reconciliation"} <= cited_headings
         assert [heading for heading in sorted(cited_headings) if normalize_heading(heading) not in section_headings] == []
@@ -5450,7 +5450,7 @@ def _documented_capture_loop(note: Path) -> str:
     """The `bash` fence under the doc's run order that prints `capture exit:` lines, with its note path filled in."""
     fence_lines: list[str] = []
     in_fence = False
-    for line in _routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text()):
+    for line in _routing_guard_section_lines(_ROUTING_GATE_DOC.read_text()):
         if line.lstrip().startswith("```"):
             if in_fence and any("capture exit:" in fence_line for fence_line in fence_lines):
                 break
@@ -5466,7 +5466,7 @@ def _documented_capture_grep_command() -> str:
     """The `grep` line in the routing-guard section's fence that lists the captures holding a Haiku 5.5 group."""
     fence_lines: list[str] = []
     in_fence = False
-    for line in _routing_guard_section_lines(_TRANSCRIPT_ANALYSIS_DOC.read_text()):
+    for line in _routing_guard_section_lines(_ROUTING_GATE_DOC.read_text()):
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
         elif in_fence:

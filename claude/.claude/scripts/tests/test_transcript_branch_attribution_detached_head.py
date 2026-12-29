@@ -1,5 +1,5 @@
 """branch_attribution.py's detached-HEAD step: which main-thread `HEAD` records count toward a branch
-(docs/transcript-analysis.md, "Detached-HEAD attribution").
+(docs/transcript-analysis-attribution.md, "Detached-HEAD attribution").
 
 Every record carries an absolute `cwd` unless its case is about a missing one. Paths are synthetic text, so no
 directory has to exist.

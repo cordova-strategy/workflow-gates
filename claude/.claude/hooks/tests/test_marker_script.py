@@ -75,6 +75,7 @@ from ._lib_sh_helpers import (
     write_dead_pid_active_bypass_marker,
     write_fake_gh_pr_exists,
 )
+from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
 from .conftest import _dead_pid, _seed_session, _write_repo_optout
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
@@ -1299,6 +1300,24 @@ class TestMarkerScriptEmptyStagedGuard:
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"guard should not write a marker: {stray}"
 
+    def test_skill_review_unstaged_skill_part_exits_2(self, isolated_home, git_repo):
+        _seed_session(isolated_home, self.SID)
+        part = git_repo / "claude-skills" / "skills" / "code-review" / "parts" / "ALPHA.md"
+        part.parent.mkdir(parents=True)
+        part.write_text("# Alpha\n")
+        subprocess.run(["git", "add", str(part)], cwd=git_repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "add part"], cwd=git_repo, check=True)
+        part.write_text("# Alpha\nmodified\n")
+
+        result = _run(["write", "skill-review"], cwd=git_repo, home=isolated_home)
+
+        assert result.returncode == 2
+        assert "git add" in result.stderr
+        assert "/skill-review" in result.stderr
+        marker_dir = isolated_home / ".claude" / "skill-review-markers"
+        stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
+        assert stray == [], f"guard should not write a marker: {stray}"
+
     def test_git_external_diff_noop_misclassifies_staged_skill_content_as_empty(
         self, isolated_home, git_repo, tmp_path
     ):
@@ -1399,7 +1418,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, git_repo, tmp_path
     ):
         """Same as the code-review case above, retargeted at the
-        skill-review arm's pathspec-scoped (10-arg, 5 pathspecs) hash call.
+        skill-review arm's pathspec-scoped (11-arg, 6 pathspecs) hash call.
         Also proves a failed write does not truncate a pre-existing marker
         (see the code-review case's docstring for why)."""
         skill_dir = git_repo / "claude-skills" / "skills" / "test-skill"
@@ -1420,7 +1439,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         stub = stub_dir / "git"
         stub.write_text(
             '#!/bin/bash\n'
-            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 10 ]; then\n'
+            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 11 ]; then\n'
             '  exit 1\n'
             'fi\n'
             f'exec {real_git} "$@"\n'
@@ -1445,12 +1464,12 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, tmp_path
     ):
         """Mid-merge arm of the test above: BASE is non-empty, so the hash
-        call's argv gains the base-tree argument (11 args, not 10) -- the
+        call's argv gains the base-tree argument (12 args, not 11) -- the
         stub must intercept that base-bearing shape specifically, proving
         the failure path is reached with a base threaded through, not just
         in the no-state case. The `$5 != --quiet` guard excludes
         _guard_staged_vs_unstaged's own HEAD-relative `--quiet` probe,
-        which coincidentally also lands at 11 tokens for this pathspec
+        which coincidentally also lands at 12 tokens for this pathspec
         count -- without it this stub would fail closed for the wrong
         reason and never prove the base-bearing call itself is reached.
         Also proves a failed write does not truncate a pre-existing marker
@@ -1472,7 +1491,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         stub = stub_dir / "git"
         stub.write_text(
             '#!/bin/bash\n'
-            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 11 ] '
+            'if [ "$3" = "diff" ] && [ "$4" = "--cached" ] && [ "$#" -eq 12 ] '
             '&& [ "$5" != "--quiet" ]; then\n'
             '  exit 1\n'
             'fi\n'
@@ -1563,7 +1582,7 @@ class TestMarkerScriptStagedDiffStateClassification:
         self, isolated_home, git_repo, tmp_path, gh_timeout_shim
     ):
         """Same as the code-review case above, but matches the
-        skill-review line's 5-pathspec (10-arg) hash call shape
+        skill-review line's 6-pathspec (11-arg) hash call shape
         specifically, so it doesn't also fail the code-review line's own
         hash call. A gated SKILL.md is staged and its HEAD-relative marker
         seeded, so a non-live reading can only come from the failed hash."""
@@ -1575,34 +1594,34 @@ class TestMarkerScriptStagedDiffStateClassification:
         marker = skill_review_marker_path(isolated_home, git_repo, session_id=self.SID)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(git_repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(git_repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         self._assert_status_line_live_then_historical_under_failing_diff(
-            git_repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 10
+            git_repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 11
         )
 
     def test_status_skill_review_falls_through_to_historical_when_diff_state_is_unknown_mid_merge(
         self, isolated_home, tmp_path, gh_timeout_shim
     ):
         """Mid-merge arm of the test above: SKILL_REVIEW_BASE is non-empty,
-        so the hash call's argv gains the base-tree argument (11 args, not
-        10). Uses the resolved-conflict fixture, whose base-relative gated
+        so the hash call's argv gains the base-tree argument (12 args, not
+        11). Uses the resolved-conflict fixture, whose base-relative gated
         diff is non-empty, and seeds the base-relative oracle marker, so
         a non-live reading can only come from the failed hash. status never calls
         _guard_staged_vs_unstaged, so no `--quiet` collision guard is needed
         here the way the write-arm mid-merge test needs one."""
         repo = _build_conflicted_merge_via_origin_with_resolved_skill_conflict(tmp_path)
         base = _merge_tree_base(repo)
-        base_relative_digest = staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS)
+        base_relative_digest = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         assert base_relative_digest != staged_diff_hash_at_base(
-            repo, "", *_SKILL_REVIEW_PATHSPECS
+            repo, "", *SKILL_REVIEW_PATHSPECS
         ), "fixture is not armed: HEAD-relative and base-relative preimages are identical"
         _seed_session(isolated_home, self.SID)
         marker = skill_review_marker_path(isolated_home, repo, session_id=self.SID)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(base_relative_digest + "\n")
         self._assert_status_line_live_then_historical_under_failing_diff(
-            repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 11
+            repo, isolated_home, tmp_path, gh_timeout_shim, "skill-review", 12
         )
 
     # ── a stray empty-digest marker must not read live ──────────────────
@@ -2746,15 +2765,6 @@ class TestMarkerScriptMergeAwareBase:
         assert "code-review: historical" in result.stdout
 
 
-_SKILL_REVIEW_PATHSPECS = (
-    "claude-skills/skills/**/SKILL.md",
-    "plugins/*/skills/**/SKILL.md",
-    "skills/**/SKILL.md",
-    ".claude/skills/**/SKILL.md",
-    "claude-skills/skills/plan-review/ROUTING.md",
-)
-
-
 def _build_conflicted_merge_via_origin_with_resolved_skill_conflict(tmp_path):
     """Merge fixture where the conflict IS the gated SKILL.md itself: local
     and origin each edit it differently, and the resolution supplies a
@@ -2871,8 +2881,8 @@ def _assert_revert_fixture_preimages_differ(repo):
     _lib_skill_review_diff_base produces a different marker value."""
     subtraction_base = revert_subtraction_base(repo)
     assert staged_diff_hash_at_base(
-        repo, "", *_SKILL_REVIEW_PATHSPECS
-    ) != staged_diff_hash_at_base(repo, subtraction_base, *_SKILL_REVIEW_PATHSPECS), (
+        repo, "", *SKILL_REVIEW_PATHSPECS
+    ) != staged_diff_hash_at_base(repo, subtraction_base, *SKILL_REVIEW_PATHSPECS), (
         "revert fixture is not discriminating: HEAD-relative and "
         "subtraction-relative preimages are identical"
     )
@@ -2901,7 +2911,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         files = list(marker_dir.iterdir())
         assert len(files) == 1
         base = _merge_tree_base(repo)
-        expected = staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS)
+        expected = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         assert files[0].read_text().strip() == expected
 
     @pytest.mark.parametrize("fixture_kind", ["plain_clone", "linked_worktree"])
@@ -2958,7 +2968,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, base, *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -2978,7 +2988,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
@@ -3011,7 +3021,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         )
         files = list(marker_dir.iterdir())
         assert len(files) == 1
-        expected = staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS)
+        expected = staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS)
         assert files[0].read_text().strip() == expected
 
     def test_status_reports_live_mid_revert_for_head_relative_marker(
@@ -3025,7 +3035,7 @@ class TestMarkerScriptMergeAwareSkillReviewBase:
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(
-            staged_diff_hash_at_base(repo, "", *_SKILL_REVIEW_PATHSPECS) + "\n"
+            staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n"
         )
         result = _run(["status"], cwd=repo, home=isolated_home)
         assert result.returncode == 0, result.stderr

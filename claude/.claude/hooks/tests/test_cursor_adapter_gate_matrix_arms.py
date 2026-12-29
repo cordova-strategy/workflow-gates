@@ -296,6 +296,8 @@ NO_WRITE_TRIGGER_YET = {
 # Writes a shim arm lists, as regular expressions on the snapshot key. An arm lists nothing unless it appears here.
 LISTED_WRITES: dict[str, tuple[str, ...]] = {
     "require-code-review.sh": (r"config:config/\.review-ledger-compliance\.log",),
+    # The gate creates the context's credit directory before it denies.
+    "require-skill-part-read.sh": (rf"config:config/{re.escape(SKILL_PART_CREDIT_DIR_NAME)}(/[^/]+){{0,3}}",),
     **{script: trigger.writes for script, trigger in INFORMATIONAL_WRITE_TRIGGERS.items()},
 }
 # The two session writers whose registrations the adapter declines, each with an empty write allowance. The import arm runs a

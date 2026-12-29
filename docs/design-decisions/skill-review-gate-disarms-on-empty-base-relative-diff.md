@@ -2,7 +2,7 @@
 
 *2026-09-23.*
 
-`require-skill-review.sh` and `scripts/marker.sh`'s `write skill-review`/`status` arms all resolve `_lib_skill_review_diff_base` once and thread it through the trigger, the structural validator's path list, and the marker hash. Mid-merge/cherry-pick/rebase, a `SKILL.md` or `claude-skills/skills/plan-review/ROUTING.md` an already-reviewed upstream commit brought in unchanged reads as already-reviewed rather than newly staged, so the gate disarms instead of demanding a `/skill-review` pass over content the committer did not author.
+`require-skill-review.sh` and `scripts/marker.sh`'s `write skill-review`/`status` arms all resolve `_lib_skill_review_diff_base` once and thread it through the trigger, the structural validator's path list, and the marker hash. Mid-merge/cherry-pick/rebase, a `SKILL.md`, `claude-skills/skills/plan-review/ROUTING.md`, or skill part (`claude-skills/skills/<skill>/parts/*.md`) that an already-reviewed upstream commit brought in unchanged reads as already-reviewed rather than newly staged, so the gate disarms instead of demanding a `/skill-review` pass over content the committer did not author.
 
 ## The symptom this removes
 
@@ -14,7 +14,7 @@ Markers live under `<config-dir>/skill-review-markers/`, where `<config-dir>` re
 
 `_lib_code_review_marker_value` binds an empty base-relative diff to `sha256("code-review-empty-base:$base")` rather than falling through to `sha256("")`. `require-code-review.sh` still consults a marker on that empty result, so without the binding a marker earned during one operation's degenerate empty-diff case would validate a different, forged base landing on the same empty result.
 
-The skill-review path does not have this exposure, because it does not fall through to a marker comparison on an empty base-relative diff. `require-skill-review.sh`'s trigger disarms one exit earlier, on a name-only listing scoped to exactly the pathspec set the marker hash uses (`SKILL_CONTENT_PATHSPECS` + `ROUTING_PATHSPEC` = `MARKER_PATHSPECS`).
+The skill-review path does not have this exposure, because it does not fall through to a marker comparison on an empty base-relative diff. `require-skill-review.sh`'s trigger disarms one exit earlier, on a name-only listing scoped to exactly the pathspec set the marker hash uses (`SKILL_CONTENT_PATHSPECS` + `ROUTING_PATHSPEC` + `PARTS_PATHSPEC` = `MARKER_PATHSPECS`).
 
 "No gated path in the base-relative diff" and "the base-relative marker diff is empty" are the same condition by construction. The degenerate case is therefore unreachable at the hash: `_lib_staged_diff_hash` is never called with an empty-but-non-disarming base-relative diff for the gated pathspecs, and a plain `sha256("")` comparison is correct in every state.
 

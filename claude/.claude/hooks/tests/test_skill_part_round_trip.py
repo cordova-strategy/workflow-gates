@@ -50,7 +50,12 @@ def _assert_names_spine_then_parts(reason: str, config_dir: Path) -> None:
 
 
 def _claude_gate_reason(config_dir: Path, agent_id: str | None) -> str | None:
-    return skill_part_deny_reason(run_skill_part_gate(SKILL_PART_GATED_COMMAND, config_dir, agent_id=agent_id))
+    result = run_skill_part_gate(SKILL_PART_GATED_COMMAND, config_dir, agent_id=agent_id)
+    reason = skill_part_deny_reason(result)
+    assert result.stderr == "", result.stderr
+    if reason is None:
+        assert result.stdout == ""
+    return reason
 
 
 def _claude_read_named_parts(config_dir: Path, reason: str, agent_id: str | None) -> None:
@@ -89,7 +94,6 @@ def shim_env(request, tmp_path: Path):
 
 
 def _cursor_shell_call(context: str, root: Path) -> dict:
-    """The gated Shell call of the main conversation, or of a marked call running under it."""
     if context == "main":
         return {**shell_pre_payload(root, SKILL_PART_GATED_COMMAND), "conversation_id": PARENT_CONVERSATION_ID}
     marked = build_spec("shell_pre_child", root).cursor
@@ -111,7 +115,7 @@ def _cursor_gate_reason(env, payload: dict) -> str | None:
     args = hook_args("PreToolUse", script=SKILL_PART_GATE_HOOK, matcher="Bash", label="skill-part-read")
     result = run_shim(env, payload, args)
     assert result.returncode == 0, result.stderr
-    output = json.loads(result.stdout or b"{}")
+    output = json.loads(result.stdout)
     return output["agent_message"] if output.get("permission") == "deny" else None
 
 

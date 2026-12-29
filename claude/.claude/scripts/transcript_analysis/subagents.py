@@ -43,7 +43,7 @@ def cmd_subagents(args: argparse.Namespace) -> None:
     slug from a foreign account would otherwise be printed.
     _DO_NOT_PUBLISH_BANNER is stamped on stdout and stderr under multi-root.
     A record's branch is its attributed branch (branch_attribution._attributed_branch); the
-    rule is docs/transcript-analysis.md "Subagent attribution" and
+    rule is docs/transcript-analysis-attribution.md "Subagent attribution" and
     "Pre-branch default-branch attribution".
     Under --this-repo, a branch prints raw (account-<K>/<branch>) only when
     a main-thread assistant or user record carried that same (root, branch)

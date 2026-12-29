@@ -30,6 +30,7 @@ from ._cursor_payloads import (
     settings_registrations,
     without_git_environment,
 )
+from ._skill_part_helpers import MARKER_SCRIPT_COMMAND, SKILL_PART_GATED_COMMAND, write_gated_skill
 
 GATE_CLASSES = ("gate", "turn-gate", "batch-gate")
 # A project choice, the same bound as run_shim's default: a hook blocked on a child fails as a TimeoutExpired.
@@ -255,6 +256,10 @@ def _existing_file_in_the_main_checkout(world: World) -> None:
     (world.repo / "src" / "existing.txt").write_text("old text\n")
 
 
+def _plant_a_skill_part(world: World) -> None:
+    write_gated_skill(world.config / "skills", ("PROBE.md",))
+
+
 @dataclass(frozen=True)
 class Trigger:
     """A deny trigger modeled on the gate's own tests, and a near miss the gate must let through.
@@ -459,6 +464,17 @@ TRIGGERS: dict[str, tuple[Trigger, ...]] = {
             raw_class="denies",
         ),
     ),
+    "require-skill-part-read.sh": (
+        Trigger(
+            "closing-write-before-the-parts-are-read",
+            "Shell",
+            _const(_bash(SKILL_PART_GATED_COMMAND)),
+            _const(_bash(f"{MARKER_SCRIPT_COMMAND} write skill-review")),
+            inert=False,
+            drawn=False,
+            setup=_plant_a_skill_part,
+        ),
+    ),
 }
 
 
@@ -486,8 +502,6 @@ NO_TRIGGER_YET = {
     "its parent's active set. This matrix plants no plan-writer entry. TestAgentKeyedTwinRuns runs the per-type denies, and "
     "the name outcomes run through the real gate with an injected agent_type in TestPlanWriterGateNameOutcomes",
     "require-routing-read.sh": "denies only during an active plan-review session, which needs session marker state",
-    "require-skill-part-read.sh": "denies only while the config dir's code-review skill has a part file, which this "
-    "matrix plants none of. test_skill_part_round_trip.py runs its deny through the shim",
     "require-architect-consult.sh": "denies a reviewer-persona dispatch only on a branch with plan state",
     "deny-data-file-reads.sh": "denies only a data-shaped file read, which needs a data file on disk",
 }

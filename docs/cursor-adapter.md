@@ -229,6 +229,8 @@ A write that newly takes a worktree lock prints no "run `git worktree unlock <wo
 
 After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when.
 
+In a multi-root workspace under Cursor, the `gh issue comment` form that `require-respond-pr.sh` releases can post only to the first root's `origin`, because the form refuses `cd`.
+
 `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as `pending-phase 5b`, so the adapter carries neither. Whether Cursor loads `~/.claude/CLAUDE.md`, which carries the shipping instruction, is not established in this repo.
 
 The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track-skill-part-reads.sh`, differ in these ways:
@@ -236,7 +238,7 @@ The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track
 - Credit is keyed by session id alone, so a call that carries `parent_agent_id` shares its parent's credit.
 - The recorder's compact arm is `pending-phase 5b`, so credit survives a compaction.
 - A ranged Read credits as whole, because the payload carries neither `offset` nor `limit`. This gap is accepted.
-- Once `code-review` has parts, a command of several hundred lines that mentions `marker.sh` or `review-ledger.sh` can run past the gate's deadline and be denied (Limitations, "The deadline"). Claude Code only delays it. Splitting the command, or writing the file with the file tool, gets past it. This limit is accepted.
+- Once `code-review` has parts, a long command that mentions `marker.sh` or `review-ledger.sh` can run past the gate's deadline and be denied (Limitations, "The deadline"). Claude Code only delays it. Splitting the command gets past it. This limit is accepted.
 - The recorder has not been seen to receive a payload in a live host.
 - The import's copy of the gate allows every call, because it receives the tool name `Shell`. Cursor IDE 3.27.22 was observed sending that name, and the live code-review gate, which filters on `Bash` the same way, did not block there or under one Cursor CLI build. The payload an imported gate receives was not checked on 3.36.4. With no adapter installed, this gate therefore enforces nothing under Cursor.
 - The import's copy of the recorder writes credit under the payload's own `session_id`, in `~/.claude` unless `CLAUDE_CONFIG_DIR` says otherwise. A later Cursor build that translates the payload would make the gate's copy a second enforcing gate.
@@ -486,7 +488,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   1. Run the review skill in that CLI conversation.
   2. Where the CLI cannot run the skill, end the CLI session, then run the same review in an IDE conversation on the same tree and state. If the CLI's lock still denies a write there, follow Recovery's live-holder entry.
   3. While the CLI session is open, make the gated operation from your own terminal.
-- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: run the skill in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass.
+- An active-bypass gate's deny, from `require-respond-pr` or `require-memory-skill`: take the route the deny names. When that is the skill, run it in that CLI conversation. Where the CLI cannot run it, make the gated operation from your own terminal, where no hook runs, or have an IDE conversation make it under its own bypass.
 - In no case write a marker for the CLI conversation's session id from anywhere else.
 - A deny no IDE call would get, such as `pin-check` or `dir-input-refused` on every CLI call: run `uninstall` and report the finding.
 

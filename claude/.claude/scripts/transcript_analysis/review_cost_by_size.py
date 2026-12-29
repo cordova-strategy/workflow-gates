@@ -40,14 +40,14 @@ _NOT_AVAILABLE = "n/a"
 _SCOPE_UNVERIFIED_NOTICE = (
     "Scope unverified -- this report selects pr-cost ledger rows by this checkout's origin repository and does not"
     " filter on the capture scope a row records. A PR's rounds can include another repository's session on a"
-    " same-named branch; see docs/transcript-analysis.md § \"review-cost-by-size\"."
+    " same-named branch; see docs/transcript-analysis-review-rounds.md § \"review-cost-by-size\"."
 )
 _LEDGER_PUBLICATION_POINTER = (
     "LEDGER VIEW -- publishable only under docs/private-project-redaction.md § \"The owner can authorize one figure,"
     " case by case\". Quote the scope-unverified notice above in the proposal."
 )
 _NO_PR_REPORTED_MESSAGE = (
-    "No PR reported. The ledger diagnostics below count the PRs left out; see docs/transcript-analysis.md"
+    "No PR reported. The ledger diagnostics below count the PRs left out; see docs/transcript-analysis-review-rounds.md"
     " § \"review-cost-by-size\"."
 )
 _NO_PR_RECORDED_MESSAGE = (
@@ -280,8 +280,8 @@ def _record_from_ledger_pr(pr: ledger_rounds.LedgerPr) -> _PrRecord:
 def cmd_review_cost_by_size(args: argparse.Namespace) -> None:
     """How code-review round count and round cost vary with recorded-PR size.
 
-    See docs/transcript-analysis.md's `review-cost-by-size` section for the flags, row-selection rules, aggregates and
-    publication scope.
+    See docs/transcript-analysis-review-rounds.md's `review-cost-by-size` section for the flags, row-selection rules,
+    aggregates and publication scope.
     """
     this_repo = bool(getattr(args, "this_repo", False))
     projects_arg = getattr(args, "projects", None)

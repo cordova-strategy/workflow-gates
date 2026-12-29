@@ -2,7 +2,7 @@
 
 *2026-09-25.*
 
-**What changed.** [main-bucket-prompt-cache-ttl-unset.md](main-bucket-prompt-cache-ttl-unset.md)'s Revisit clause fired. A 30-day `cache-rebuild --ttl-verdict` run on the accounting that entry corrected returns `decline` for `main`. Every consistent root in that run favors the tier it already runs — the form of `decline` that `docs/transcript-analysis.md`'s "TTL-verdict per-root analysis" paragraph describes as no switch to make, not a switch whose evidence fell short. A _consistent_ root is one whose dominant tier clears that section's own dominance-share gate; a root close to an even split between the one-hour and five-minute tiers falls below that gate and is excluded from the verdict entirely, while a root that leans toward one tier still counts, scored under that tier.
+**What changed.** [main-bucket-prompt-cache-ttl-unset.md](main-bucket-prompt-cache-ttl-unset.md)'s Revisit clause fired. A 30-day `cache-rebuild --ttl-verdict` run on the accounting that entry corrected returns `decline` for `main`. Every consistent root in that run favors the tier it already runs — the form of `decline` that `docs/transcript-analysis-context.md`'s "TTL-verdict per-root analysis" paragraph describes as no switch to make, not a switch whose evidence fell short. A _consistent_ root is one whose dominant tier clears that section's own dominance-share gate; a root close to an even split between the one-hour and five-minute tiers falls below that gate and is excluded from the verdict entirely, while a root that leans toward one tier still counts, scored under that tier.
 
 **Action.** None. `promptCacheTtl` stays unset because the verdict above names no switch to make — see `.claude/plans/cache-ttl-tuning-analysis.md`'s "Per-root reporting and the ship rule" paragraph for what a committed value requires. `subagentPromptCacheTtl` also stays unset; that bucket still returns `decline`, favoring the five-minute tier.
 
@@ -21,7 +21,7 @@
 
 - [main-bucket-prompt-cache-ttl-unset.md](main-bucket-prompt-cache-ttl-unset.md) — the superseded entry.
 - [main-bucket-prompt-cache-ttl-5m.md](main-bucket-prompt-cache-ttl-5m.md) — the lever, precedence chain, and consumer recourse.
-- `docs/transcript-analysis.md`'s "TTL-verdict per-root analysis" section — the verdict definitions.
+- `docs/transcript-analysis-context.md`'s "TTL-verdict per-root analysis" section — the verdict definitions.
 - `.claude/plans/cache-ttl-tuning-analysis.md` — the per-root ship rule.
 - [Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching) — the per-bucket defaults, the usage-credits drop to five minutes, the API-key advice, and `CLAUDE_CODE_PROMPT_CACHE_TTL`'s main-bucket-only scope.
 - [Claude platform prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) — the published 1.25x/2x/0.1x price multipliers.

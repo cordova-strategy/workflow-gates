@@ -2,27 +2,28 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from _skill_md_helpers import (
     _assert_citation_resolves_to_heading,
+    _closed_fence_line_indices,
     _section_between,
     _skill_file,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT
+from helpers import REPO_ROOT, markdown_table_rows, normalize_heading
 
 
 def test_handoff_nudge_doc_cites_handoff_warrant_check_section() -> None:
     """docs/handoff-nudge.md's cross-reference to handoff/SKILL.md's
     warrant-check section resolves to a real heading there.
 
-    `docs/*.md` sits outside `_all_skill_md_files`'s scanned corpus
-    (SKILL.md plus its SKILL_AUXILIARY_MD_NAMES siblings only), so
-    test_skill_citations_resolve_to_real_headings never sees this citation —
-    targeted narrowly here instead of widening that corpus.
+    `docs/*.md` sits outside the corpus
+    test_skill_citations_resolve_to_real_headings scans, so this citation is
+    checked here.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / "docs" / "handoff-nudge.md",
@@ -49,10 +50,9 @@ def test_tooling_measurement_citation_resolves_to_real_heading(
     § "Publishing a tooling measurement" citation resolves to a real
     heading there.
 
-    `docs/*.md` sits outside `_all_skill_md_files`'s scanned corpus (SKILL.md
-    plus its SKILL_AUXILIARY_MD_NAMES siblings only), so
-    test_skill_citations_resolve_to_real_headings never sees these citations
-    — targeted narrowly here instead of widening that corpus.
+    `docs/*.md` sits outside the corpus
+    test_skill_citations_resolve_to_real_headings scans, so these citations are
+    checked here.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -80,9 +80,8 @@ def test_threat_model_tiers_citation_resolves_to_real_heading(relative_path: str
 
     The layer and plugin entries pin that the citation is still present, since
     the citation-resolution scan only checks that existing citations resolve.
-    The two rule files are outside that scan, which covers SKILL.md files and
-    their SKILL_AUXILIARY_MD_NAMES siblings only, so this test checks
-    resolution for them.
+    The two rule files are outside that scan, so this test checks resolution
+    for them.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / relative_path,
@@ -96,9 +95,8 @@ def test_plan_files_rule_cites_hook_threat_model_section() -> None:
     """The plans rule's gate-tier line cites hook-conventions.md's
     '## Hook threat model' section, and that citation resolves to a real heading.
 
-    `.claude/rules/*.md` sits outside the citation-resolution scan, which
-    covers SKILL.md files and their SKILL_AUXILIARY_MD_NAMES siblings only, so
-    this test both pins the citation's presence and checks its resolution.
+    `.claude/rules/*.md` sits outside the citation-resolution scan, so this test
+    both pins the citation's presence and checks its resolution.
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / ".claude" / "rules" / "plan-files.md",
@@ -336,21 +334,23 @@ def test_tier_token_shaped_backtick_spans_ignores_multiword_and_finds_near_misse
     }
 
 
-def test_cost_trend_share_only_citation_resolves_to_real_heading() -> None:
-    """docs/transcript-analysis.md's `cost-trend`/`--share-only` exclusion
-    cites `docs/private-project-redaction.md` § "A wider corpus goes to
-    the owner, never into a public artifact" for why a calendar-anchored
-    series is barred outright — resolves to a real heading there.
-
-    A prior wording of this same citation named the wrong section ("What it
-    permits", a requirement `cost-trend` already satisfies) and shipped
-    without any test catching it — this test exists so a future rename or
-    mis-citation on this line fails here instead of requiring manual review.
+@pytest.mark.parametrize(
+    ("relative_path", "heading"),
+    [
+        ("docs/transcript-analysis-cost.md", "A wider corpus goes to the owner, never into a public artifact"),
+        ("docs/transcript-analysis-cost-over-time.md", "A wider corpus goes to the owner, never into a public artifact"),
+        ("docs/transcript-analysis-cost-over-time.md", "This repository, one account"),
+    ],
+)
+def test_cost_trend_share_only_citation_resolves_to_real_heading(relative_path: str, heading: str) -> None:
+    """The `cost` section's `cost-trend`/`--share-only` exclusion and the
+    `cost-trend` section's publication limits cite
+    `docs/private-project-redaction.md` headings that exist.
     """
     _assert_citation_resolves_to_heading(
-        REPO_ROOT / "docs" / "transcript-analysis.md",
+        REPO_ROOT / relative_path,
         "docs/private-project-redaction.md",
-        "A wider corpus goes to the owner, never into a public artifact",
+        heading,
         repo_root=REPO_ROOT,
     )
 
@@ -420,7 +420,7 @@ def test_pr_cost_export_aggregate_citation_resolves_to_real_heading() -> None:
 
 def test_review_round_cost_citation_resolves_to_real_heading() -> None:
     """docs/private-project-redaction.md points to
-    `docs/transcript-analysis.md` § "review-round-cost" for
+    `docs/transcript-analysis-review-rounds.md` § "review-round-cost" for
     `review-round-cost --pooled`'s refusal list, withholding floors, and
     sample output.
 
@@ -432,7 +432,7 @@ def test_review_round_cost_citation_resolves_to_real_heading() -> None:
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / "docs" / "private-project-redaction.md",
-        "docs/transcript-analysis.md",
+        "docs/transcript-analysis-review-rounds.md",
         "review-round-cost",
         repo_root=REPO_ROOT,
     )
@@ -440,7 +440,7 @@ def test_review_round_cost_citation_resolves_to_real_heading() -> None:
 
 def test_routing_gate_design_record_cites_routing_guard_section() -> None:
     """The routing-gate design record points to
-    `docs/transcript-analysis.md` § "routing-guard" for how to run the
+    `docs/transcript-analysis-routing-gate.md` § "routing-guard" for how to run the
     subcommand.
 
     The record defers to that section instead of restating how to run it,
@@ -450,7 +450,7 @@ def test_routing_gate_design_record_cites_routing_guard_section() -> None:
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / "docs" / "design-decisions" / "review-orchestrator-routing-gate.md",
-        "docs/transcript-analysis.md",
+        "docs/transcript-analysis-routing-gate.md",
         "routing-guard",
         repo_root=REPO_ROOT,
     )
@@ -458,7 +458,7 @@ def test_routing_gate_design_record_cites_routing_guard_section() -> None:
 
 def test_routing_gate_design_record_cites_routing_study_section() -> None:
     """The routing-gate design record's routing-study entry points to
-    `docs/transcript-analysis.md` § "routing-study" for how to run, pool and
+    `docs/transcript-analysis-routing-gate.md` § "routing-study" for how to run, pool and
     read the study.
 
     The record defers to that section instead of restating the procedure,
@@ -467,25 +467,29 @@ def test_routing_gate_design_record_cites_routing_study_section() -> None:
     """
     _assert_citation_resolves_to_heading(
         REPO_ROOT / "docs" / "design-decisions" / "review-orchestrator-routing-gate.md",
-        "docs/transcript-analysis.md",
+        "docs/transcript-analysis-routing-gate.md",
         "routing-study",
         repo_root=REPO_ROOT,
     )
 
 
-def test_transcript_analysis_doc_cites_data_file_read_hook_heading() -> None:
-    """docs/transcript-analysis.md cites `docs/security-hardening.md`
-    § "Arming the data-file read hook" somewhere — it resolves to a real
-    heading there.
+@pytest.mark.parametrize(
+    "relative_path",
+    ["docs/transcript-analysis-corrections.md", "docs/transcript-analysis-routing-gate.md"],
+)
+def test_transcript_analysis_doc_cites_data_file_read_hook_heading(relative_path: str) -> None:
+    """The `correction-candidates` and `routing-study` sections each cite
+    `docs/security-hardening.md` § "Arming the data-file read hook" — it
+    resolves to a real heading there.
 
-    The `correction-candidates` and `routing-study` sections point there for
-    the hook whose extension rule covers `correction-candidates`' `--out`
-    files and `routing-study`'s run files. docs/*.md sits outside the generic
-    skill-citation sweep, so a heading rename there would otherwise orphan
-    the pointer with no reader-visible symptom.
+    They point there for the hook whose extension rule covers
+    `correction-candidates`' `--out` files and `routing-study`'s run files.
+    docs/*.md sits outside the generic skill-citation sweep, so a heading
+    rename there would otherwise orphan the pointer with no reader-visible
+    symptom.
     """
     _assert_citation_resolves_to_heading(
-        REPO_ROOT / "docs" / "transcript-analysis.md",
+        REPO_ROOT / relative_path,
         "docs/security-hardening.md",
         "Arming the data-file read hook",
         repo_root=REPO_ROOT,
@@ -497,7 +501,7 @@ def test_transcript_analysis_doc_cites_data_file_read_hook_heading() -> None:
     ["Data", "Residual replication paths the git-tree check doesn't close", "Combining exports"],
 )
 def test_transcript_analysis_doc_cites_real_pr_cost_headings(pr_cost_heading: str) -> None:
-    """docs/transcript-analysis.md cites `docs/pr-cost.md` § "Data",
+    """docs/transcript-analysis-routing-gate.md cites `docs/pr-cost.md` § "Data",
     § "Residual replication paths the git-tree check doesn't close" and
     § "Combining exports" somewhere — each resolves to a real heading there.
 
@@ -507,7 +511,7 @@ def test_transcript_analysis_doc_cites_real_pr_cost_headings(pr_cost_heading: st
     reader-visible symptom.
     """
     _assert_citation_resolves_to_heading(
-        REPO_ROOT / "docs" / "transcript-analysis.md",
+        REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md",
         "docs/pr-cost.md",
         pr_cost_heading,
         repo_root=REPO_ROOT,
@@ -523,7 +527,7 @@ def test_transcript_analysis_doc_cites_real_pr_cost_headings(pr_cost_heading: st
     ],
 )
 def test_routing_guard_section_cites_real_key_state_headings(target: str, heading: str) -> None:
-    """docs/transcript-analysis.md's `routing-guard` section cites the session
+    """docs/transcript-analysis-routing-gate.md's `routing-guard` section cites the session
     config-keys log's reader rules and `README.md` § "Updating after git pull"
     for its key-state rules and next steps — each resolves to a real heading.
 
@@ -533,11 +537,48 @@ def test_routing_guard_section_cites_real_key_state_headings(target: str, headin
     symptom.
     """
     _assert_citation_resolves_to_heading(
-        REPO_ROOT / "docs" / "transcript-analysis.md",
+        REPO_ROOT / "docs" / "transcript-analysis-routing-gate.md",
         target,
         heading,
         repo_root=REPO_ROOT,
     )
+
+
+def _level_two_headings(markdown_path: Path) -> list[str]:
+    lines = markdown_path.read_text().splitlines()
+    fenced_lines = _closed_fence_line_indices(lines)
+    return [
+        normalize_heading(line)
+        for index, line in enumerate(lines)
+        if line.startswith("## ") and index not in fenced_lines
+    ]
+
+
+def test_transcript_analysis_index_matches_the_family_files() -> None:
+    """A subcommand name is all lower-case letters, digits and hyphens, a shape
+    no shared heading of docs/transcript-analysis.md has.
+    """
+    docs_dir = REPO_ROOT / "docs"
+    shared_doc = docs_dir / "transcript-analysis.md"
+
+    indexed_sections = []
+    for row in markdown_table_rows(shared_doc, "| File | Sections |"):
+        file_cell, sections_cell = (cell.strip() for cell in row.strip("|").split("|"))
+        link = re.fullmatch(r"\[`([^`]+)`\]\(\1\)", file_cell)
+        assert link, f"index row does not link one file by its own name: {row!r}"
+        indexed_sections.append((link.group(1), sorted(map(normalize_heading, sections_cell.split(", ")))))
+
+    family_sections = [
+        (path.name, sorted(_level_two_headings(path)))
+        for path in docs_dir.glob("transcript-analysis-*.md")
+        if path.name != "transcript-analysis-architecture.md"
+    ]
+    assert sorted(indexed_sections) == sorted(family_sections)
+
+    misplaced_sections = [
+        heading for heading in _level_two_headings(shared_doc) if re.fullmatch(r"[a-z0-9-]+", heading)
+    ]
+    assert not misplaced_sections, f"{shared_doc.name} holds subcommand sections: {misplaced_sections}"
 
 
 _SHOW_WITHHELD_BARRED_LIST_FILES = (

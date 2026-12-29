@@ -36,11 +36,9 @@ REVIEW_PR_AUDIT_PATHS_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/review-pr-check-aud
 # `status` for its one-PID `--pid-alive` probe.
 CLEAR_STALE_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/marker-clear-stale.py"
 
-# The pathspecs are load-bearing: scope the hash to SKILL.md diffs (stowed,
-# plugin, plugin-root-equals-repo-root, and this repo's own project-layer
-# locations) plus plan-review/ROUTING.md, matching what require-skill-review.sh
-# checks at commit time.
-SKILL_REVIEW_PATHSPECS=('claude-skills/skills/**/SKILL.md' 'plugins/*/skills/**/SKILL.md' 'skills/**/SKILL.md' '.claude/skills/**/SKILL.md' 'claude-skills/skills/plan-review/ROUTING.md')
+# The pathspecs are load-bearing: they must match what require-skill-review.sh checks at commit time.
+# `skills/**/SKILL.md` is the plugin-root-equals-repo-root layout.
+SKILL_REVIEW_PATHSPECS=('claude-skills/skills/**/SKILL.md' 'plugins/*/skills/**/SKILL.md' 'skills/**/SKILL.md' '.claude/skills/**/SKILL.md' 'claude-skills/skills/plan-review/ROUTING.md' 'claude-skills/skills/*/parts/*.md')
 
 # Single registry for every `write <skill>` target: usage()'s two enum lines
 # (the "status" description and the "Valid combinations" write line) and the
@@ -599,10 +597,6 @@ case "$SUBCOMMAND" in
         SESSION_ID=$(_resolve_session_id) || exit 2
         REPO_ROOT=$(_resolve_repo_root) || exit 2
         REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT")
-        # The pathspecs are load-bearing: scope the hash to SKILL.md diffs (both stowed
-        # and plugin locations) plus plan-review/ROUTING.md, matching what
-        # require-skill-review.sh checks at commit time. SKILL_REVIEW_PATHSPECS is
-        # the module-level constant defined near the top of this file.
         _guard_staged_vs_unstaged "$REPO_ROOT" skill-review "${SKILL_REVIEW_PATHSPECS[@]}"
         # Resolved once and threaded into _lib_staged_diff_hash below, so the
         # marker records the same novel-content preimage require-skill-review.sh
@@ -621,12 +615,12 @@ case "$SUBCOMMAND" in
           # and an ordinary git failure into the same empty-stdout result, so
           # this message can't distinguish "timed out, retry" from "git
           # failed, investigate" (see that function's docstring in _lib.sh).
-          printf 'marker.sh: could not hash the staged SKILL.md diff. Abort without writing a marker.\n' >&2
+          printf 'marker.sh: could not hash the staged diff of the skill files. Abort without writing a marker.\n' >&2
           exit 2
         fi
         # No empty-base sentinel here; see docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md, "Why no empty-base sentinel exists here".
         if [ "$MARKER_VALUE" = "$_STAGED_DIFF_EMPTY_DIGEST" ]; then
-          printf 'marker.sh: staged SKILL.md diff is empty -- nothing to review. Exiting without writing a marker.\n' >&2
+          printf 'marker.sh: staged diff of the skill files is empty -- nothing to review. Exiting without writing a marker.\n' >&2
           exit 0
         fi
         mkdir -p "$CONFIG_DIR/skill-review-markers"
@@ -1100,8 +1094,8 @@ case "$SUBCOMMAND" in
       _status_reconciliation_flag code-review "$REPO_ROOT"
     fi
 
-    # skill-review: same recipe as the `write skill-review` arm above,
-    # scoped to the SKILL.md/ROUTING.md pathspecs. No empty-base sentinel; see docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md, "Why no empty-base sentinel exists here".
+    # skill-review: same recipe as the `write skill-review` arm above.
+    # No empty-base sentinel; see docs/design-decisions/skill-review-gate-disarms-on-empty-base-relative-diff.md, "Why no empty-base sentinel exists here".
     SKILL_REVIEW_BASE=$(_lib_skill_review_diff_base "$REPO_ROOT")
     SKILL_REVIEW_VALUE=$(_lib_staged_diff_hash "$REPO_ROOT" "$SKILL_REVIEW_BASE" "${SKILL_REVIEW_PATHSPECS[@]}")
     [ "$SKILL_REVIEW_VALUE" = "$_STAGED_DIFF_EMPTY_DIGEST" ] && SKILL_REVIEW_VALUE=""

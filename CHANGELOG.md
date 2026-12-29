@@ -66,6 +66,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The change is live on `git pull`. A running session loads each changed skill's new text on its next invocation of that skill, and may need a restart to read the new agent text.
   - Rolling the change back means reverting all of it.
 - **A plan no longer orders comment or docstring content.** It may still order it to correct, reword or remove existing text, to carry the engineer's quoted words, or to satisfy an existing tool or test that parses or pins the string.
+- **Skill review and the skill-length gate now cover a stowed skill's part files, `claude-skills/skills/<skill>/parts/*.md`.** Plugin bumped: `skill-management` 6.0.1 → 6.1.0.
+  - Update the installed plugin after pulling, by the steps in `docs/hooks.md` § "Gate deadlock recovery". A plugin older than 6.1.0 hashes no part, while the pulled `marker.sh` does. A commit that stages a part beside a `SKILL.md` then keeps denying after a fresh review, and a commit that stages only a part passes unreviewed.
 - **The `pr-cost` ledger accepts an empty cell in seven columns, meaning the value was not collected.** The columns are `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag`. This change makes no command write an empty cell.
   - **Migration:** update every machine before a pooled `routing-study` run, because run files written with and without this change refuse each other.
 - **`pr-cost --record` no longer calls `gh pr view`, so a new row leaves `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag` empty.** A re-record copies them from the PR's latest row when that row is `ok`, and otherwise leaves them empty.
@@ -75,6 +77,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - On a head name that several same-repository merged PRs share, the most recently merged one now gets the row, graded `low`. If that PR merged too recently, the name gets no row, a warning prints and the run exits 1.
   - The first run can add a permanent row for a shared name whose earlier row went to another PR, holding spend that the earlier row already counted.
   - **Removed flags:** `--plan-file-glob` and `--risk-surface-glob`. Passing either exits 2.
+- **`require-respond-pr.sh` now lets one comment write through without `/respond-pr`: `gh issue comment <number> -R <host>/<owner>/<repo> --body-file <absolute path>` on the `origin` repo, with a body file that carries the `[Claude Code]` prefix and trailer and no GitHub token, AWS access key ID or PEM private-key header.**
+  - The hook newly denies a comment flag (`--comment`, `-c`) on `gh issue|pr close|reopen`, and every `gh discussion comment`. Post the comment first, then close without one.
+  - The `/respond-pr` description no longer claims new issue comments. `issue-triage` 1.0.1 (patch) names `gh issue comment` as its follow-up. The plugin must update to 1.0.1 to carry that.
+  - The hook loads a new library, `_origin-url-lib.sh`. While it is unlinked on the unsupported legacy per-file layout, a gated write denies unless `/respond-pr` is live. The user runs `./install.sh` there.
 - **`check-handoff.py` now ends with a pointer to `handoff/SKILL.md` § "Pre-write checklist" instead of its own partial copy of that list (#1796).** The fence check now fails, naming the line, on:
   - a fence that is never closed;
   - a line inside a fence that does not close it but holds a run of the opening character at least as long as the opening run;

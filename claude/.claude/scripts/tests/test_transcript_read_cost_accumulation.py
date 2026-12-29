@@ -208,7 +208,7 @@ class TestAgentTypeRow:
         ("/repo/CLAUDE.md", read_cost._KIND_INSTRUCTION),
         ("/repo/.claude/skills/x/run.py", read_cost._KIND_INSTRUCTION),
         # Kind is read from path fragments, so a code file under any rules/ directory reads as instruction (the
-        # kind definition in docs/transcript-analysis.md's read-cost Output bullet).
+        # kind definition in docs/transcript-analysis-context.md's read-cost Output bullet).
         ("/repo/src/rules/engine.py", read_cost._KIND_INSTRUCTION),
         ("/repo/docs/myclaude.md", read_cost._KIND_OTHER_PROSE),
         ("/repo/docs/guide.md", read_cost._KIND_OTHER_PROSE),
@@ -568,7 +568,7 @@ class TestAccumulateSession:
 
     def test_subagent_read_of_a_path_the_main_thread_edits_reads_as_unedited(self):
         # Edited-later is per window, so an edit in another window is invisible; this is the documented limit in
-        # docs/transcript-analysis.md's read-cost Known limits.
+        # docs/transcript-analysis-context.md's read-cost Known limits.
         totals = read_cost._ReadCostTotals()
         read_cost._accumulate_session(
             totals, read_cost._SeenIds(),

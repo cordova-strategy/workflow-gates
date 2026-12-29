@@ -19,7 +19,7 @@ from ._correction_candidates_helpers import ask_record, question_spec, run_main,
 from .conftest import _two_declared_roots
 
 SKILL_TEXT = (SKILLS_DIR / "transcript-analysis" / "SKILL.md").read_text()
-RUNBOOK_TEXT = (REPO_ROOT / "docs" / "transcript-analysis.md").read_text()
+RUNBOOK_TEXT = (REPO_ROOT / "docs" / "transcript-analysis-corrections.md").read_text()
 LABELS_TEXT = (SKILLS_DIR / "correction-labels" / "SKILL.md").read_text()
 SKILL_LINES = SKILL_TEXT.splitlines()
 RUNBOOK_LINES = RUNBOOK_TEXT.splitlines()
@@ -35,7 +35,7 @@ LABELS_ROUTING_ROW = (
 )
 CAVEAT_LINES = [
     "- `correction-candidates` writes raw text to a file and classifies nothing."
-    ' Run it only by following every step of `docs/transcript-analysis.md` § "Running on each machine" in order.'
+    ' Run it only by following every step of `docs/transcript-analysis-corrections.md` § "Running on each machine" in order.'
     " A general go-ahead waives none.",
     "  - Never put the file's contents, or those of a hidden `.correction-candidates-*` temp file,"
     " in a session by Read, Grep, Bash or script beyond the runbook's own checks and `/correction-labels`'s steps."

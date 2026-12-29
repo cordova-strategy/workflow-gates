@@ -1,6 +1,6 @@
 ---
 name: respond-pr
-description: "Respond to PR review comments on the current branch's PR. Enforces required attribution prefix. The gate matches command shape, so it fires on any branch and with no unread comments. TRIGGER when: reading or posting any PR/issue comment or review in this repo. DO NOT TRIGGER when: no comment read or post is attempted, or it only reads another repo."
+description: "Respond to PR review comments on the current branch's PR. Enforces required attribution prefix. The gate matches command shape, so it fires on any branch and with no unread comments. TRIGGER when: reading PR comments or reviews, or replying to or editing them, in this repo. DO NOT TRIGGER when: no comment read or post is attempted, it only reads another repo, or it only reads an issue's comments or posts a new one."
 argument-hint: "[PR number]"
 ---
 

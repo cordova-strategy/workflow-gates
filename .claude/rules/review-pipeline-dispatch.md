@@ -1,6 +1,7 @@
 ---
 paths:
   - "claude-skills/skills/**/SKILL.md"
+  - "claude-skills/skills/*/parts/*.md"
   - ".claude/skills/**/SKILL.md"
   - "claude/.claude/agents/*.md"
   - "plugins/**/*"
@@ -14,7 +15,7 @@ paths:
 `/code-review` dispatches per file type when staged changes include skill,
 agent, or plugin files:
 
-- **SKILL.md** → `/skill-review` is also required and **hook-enforced**
+- **SKILL.md or a skill part** (`claude-skills/skills/<skill>/parts/*.md`) → `/skill-review` is also required and **hook-enforced**
   (`require-skill-review.sh` blocks `git commit` until the behavioral-equivalence
   marker is written).
 - **agent file** (`claude/.claude/agents/*.md` or `plugins/*/agents/*.md`) →

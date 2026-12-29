@@ -25,8 +25,7 @@ from ._pr_cost_round_rule_helpers import _OLDER_COMPARABLE_RULE, _RULE_BELOW_EVE
 from .conftest import _option_help, _priced, _skill_block, _two_declared_roots, _user_msg, _write_jsonl
 
 _PRIVATE_PROJECT_REDACTION_DOC = REPO_ROOT / "docs" / "private-project-redaction.md"
-_TRANSCRIPT_ANALYSIS_DOC = REPO_ROOT / "docs" / "transcript-analysis.md"
-_PR_COST_DOC = REPO_ROOT / "docs" / "pr-cost.md"
+_REVIEW_ROUNDS_DOC = REPO_ROOT / "docs" / "transcript-analysis-review-rounds.md"
 
 _HEADER_ACTIVE_ACCOUNT = (
     "REVIEW COST BY SIZE SOURCES (pr-cost ledger rows for this checkout's origin; active account only)"
@@ -37,7 +36,7 @@ _HEADER_EVERY_ACCOUNT = (
 _NOTICE_TEXT = (
     "Scope unverified -- this report selects pr-cost ledger rows by this checkout's origin repository and does not"
     " filter on the capture scope a row records. A PR's rounds can include another repository's session on a"
-    " same-named branch; see docs/transcript-analysis.md § \"review-cost-by-size\"."
+    " same-named branch; see docs/transcript-analysis-review-rounds.md § \"review-cost-by-size\"."
 )
 _POINTER_TEXT = (
     "LEDGER VIEW -- publishable only under docs/private-project-redaction.md § \"The owner can authorize one figure,"
@@ -48,7 +47,7 @@ _HEADER_LEDGER_PATH_OVERRIDE = (
     " account scope unverified)"
 )
 _NO_PR_REPORTED_TEXT = (
-    "No PR reported. The ledger diagnostics below count the PRs left out; see docs/transcript-analysis.md"
+    "No PR reported. The ledger diagnostics below count the PRs left out; see docs/transcript-analysis-review-rounds.md"
     " § \"review-cost-by-size\"."
 )
 _NO_PR_RECORDED_TEXT = (
@@ -240,7 +239,7 @@ _PER_PR_ROWS_HEADING = "Per-PR rows"
 
 def _docs_sample_lines() -> list[str]:
     """The lines of the fenced block that follows the review-cost-by-size section's "Sample output" label."""
-    text = _TRANSCRIPT_ANALYSIS_DOC.read_text(encoding="utf-8")
+    text = _REVIEW_ROUNDS_DOC.read_text(encoding="utf-8")
     section = text[text.index("\n## review-cost-by-size\n"):]
     after_label = section[section.index("**Sample output**"):]
     start = after_label.index("\n```\n") + len("\n```\n")
@@ -926,19 +925,19 @@ class TestWording:
         assert read.excluded == dict.fromkeys(ledger_rounds.EXCLUSION_REASONS, 0)
 
     @pytest.mark.parametrize(
-        ("message_name", "cited_doc"),
+        "message_name",
         [
-            pytest.param("_SCOPE_UNVERIFIED_NOTICE", _TRANSCRIPT_ANALYSIS_DOC, id="scope-unverified-notice"),
-            pytest.param("_NO_PR_REPORTED_MESSAGE", _TRANSCRIPT_ANALYSIS_DOC, id="no-pr-reported"),
-            pytest.param("_NO_PR_RECORDED_MESSAGE", _PR_COST_DOC, id="no-pr-recorded"),
-            pytest.param("_LEDGER_PUBLICATION_POINTER", _PRIVATE_PROJECT_REDACTION_DOC, id="publication-pointer"),
+            pytest.param("_SCOPE_UNVERIFIED_NOTICE", id="scope-unverified-notice"),
+            pytest.param("_NO_PR_REPORTED_MESSAGE", id="no-pr-reported"),
+            pytest.param("_NO_PR_RECORDED_MESSAGE", id="no-pr-recorded"),
+            pytest.param("_LEDGER_PUBLICATION_POINTER", id="publication-pointer"),
         ],
     )
-    def test_each_message_cites_a_real_heading(self, message_name, cited_doc):
+    def test_each_message_cites_a_real_heading(self, message_name):
         message = getattr(review_cost_by_size, message_name)
-        cited = re.search(r'§\s+"([^"\n]+)"', message)
-        assert cited, f"{message_name} does not cite a heading in the § \"...\" form"
-        assert normalize_heading(cited.group(1)) in heading_texts(cited_doc.read_text())
+        cited = re.search(r'(docs/[\w-]+\.md)\s+§\s+"([^"\n]+)"', message)
+        assert cited, f"{message_name} does not cite a heading in the <doc> § \"...\" form"
+        assert normalize_heading(cited.group(2)) in heading_texts((REPO_ROOT / cited.group(1)).read_text())
 
     def test_private_view_banner_cites_a_real_heading(self):
         banner = review_cost_by_size._PRIVATE_VIEW_BANNER
