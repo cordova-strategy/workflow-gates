@@ -302,8 +302,10 @@ def _write_legacy_file(directory: Path, key: str, content: str | None = None) ->
     content=None touches an empty file (presence-enables/presence-disables
     polarity, where only presence matters); a content-matches key
     (pr_cost_disclosure) passes its intended raw content instead."""
+    legacy_filename = _SCHEMA[key].legacy_filename
+    assert legacy_filename, f"{key} declares no legacy file, so there is nothing to write"
     directory.mkdir(parents=True, exist_ok=True)
-    legacy_path = directory / _SCHEMA[key].legacy_filename
+    legacy_path = directory / legacy_filename
     if content is None:
         legacy_path.touch()
     else:
@@ -313,14 +315,14 @@ def _write_legacy_file(directory: Path, key: str, content: str | None = None) ->
 class TestLegacyFileFixtureParity:
     def test_presence_enables_legacy_file_present(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
-        _write_legacy_file(home / ".claude", "worktree_required")
+        _write_legacy_file(home / ".claude", "permission_prompt_tracking")
         values = _assert_parity()
-        assert values["worktree_required"] == "true"
+        assert values["permission_prompt_tracking"] == "true"
 
     def test_presence_enables_legacy_file_absent(self, tmp_path, monkeypatch):
         _make_home(tmp_path, monkeypatch)
         values = _assert_parity()
-        assert values["worktree_required"] == "false"
+        assert values["permission_prompt_tracking"] == "false"
 
     def test_presence_disables_legacy_file_present(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
@@ -348,32 +350,24 @@ class TestLegacyFileFixtureParity:
         values = _assert_parity()
         assert values["pr_cost_disclosure"] == expected
 
-    def test_config_dir_or_home_union_disagreeing_locations(self, tmp_path, monkeypatch):
-        """A config-dir-or-home key's legacy file present ONLY at
-        $HOME/.claude, with an explicit `false` row at the (different)
-        resolved config dir's own state file, must still resolve true in
-        both readers -- the union is OR'd across both locations'
-        independently-resolved effective value, not first-location-wins."""
+    def test_worktree_required_resolves_from_the_config_dir_alone(self, tmp_path, monkeypatch):
+        """worktree_required defaults to true, and the resolved config dir decides alone, in both readers.
+        With no row there it stays `true` even beside a `false` row at $HOME/.claude. A `false` row there is
+        not defeated by a `true` row or the legacy worktree-required file at $HOME/.claude. The legacy file
+        is spelled as a literal because the schema's legacy-filename for this key is empty."""
         home = _make_home(tmp_path, monkeypatch)
         config_dir = tmp_path / "altconfig"
         config_dir.mkdir()
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
-        _write_legacy_file(home / ".claude", "worktree_required")
-        values = _assert_parity()
-        assert values["worktree_required"] == "true"
+        assert _assert_parity()["worktree_required"] == "true"
 
-    def test_legacy_probe_on_resolution_failure(self, tmp_path, monkeypatch):
-        """worktree_required is the sole key whose schema row carries
-        legacy-probe-on-resolution-failure: true -- with an unresolvable
-        primary config dir (a relative CLAUDE_CONFIG_DIR) and its own legacy
-        file present at the literal $HOME/.claude, both readers must still
-        resolve true rather than propagating the resolution failure."""
-        home = _make_home(tmp_path, monkeypatch)
-        _write_legacy_file(home / ".claude", "worktree_required")
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        values = _assert_parity()
-        assert values["worktree_required"] == "true"
+        (home / ".claude" / "claude-config.toml").write_text("worktree_required = false\n")
+        assert _assert_parity()["worktree_required"] == "true"
+
+        (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
+        (home / ".claude" / "claude-config.toml").write_text("worktree_required = true\n")
+        (home / ".claude" / "worktree-required").touch()
+        assert _assert_parity()["worktree_required"] == "false"
 
 
 # ---------------------------------------------------------------------------
@@ -653,11 +647,10 @@ class TestSchemaRowTruncatedMidRow:
         """Security regression: a row truncated one column later than the
         case above -- key/type/default/resolution all intact, only
         legacy-probe-on-resolution-failure and beyond missing -- must still
-        raise ConfigSchemaRowTruncatedError. worktree_required is the key
-        this matters most for: its row is the one real row whose
-        legacy-probe-on-resolution-failure column is `true`, so a naive bool
-        coercion of the truncated (empty) column is indistinguishable from a
-        legitimate `false` unless the raw string is checked instead. Bash-side
+        raise ConfigSchemaRowTruncatedError. A naive bool coercion of the
+        truncated (empty) legacy-probe-on-resolution-failure column is
+        indistinguishable from a legitimate `false` unless the raw string is
+        checked instead. Bash-side
         counterpart: test_config_lib.py's
         test_truncation_after_resolution_column_still_returns_exit_4."""
         _make_home(tmp_path, monkeypatch)

@@ -3869,46 +3869,48 @@ _lib_chains_marker_write_before_commit() {
   [[ "$chain_writes" =~ $target_write_re ]]
 }
 
-# Shared parenthetical explaining worktree_required's config-dir-or-home
-# union, quoted verbatim into every worktree-enforcement deny message in
-# require-worktree-for-file-writes.sh and require-worktree-for-git-writes.sh.
-# A single string, not a copy per call site, so the two legacy/config-dir
-# names it cites can't drift out of sync with each other.
-_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION="(repo-level .claude/worktree-required committed, or your machine-level worktree_required setting (claude-config.toml — see config-get.sh worktree_required; the legacy ~/.claude/worktree-required file still works too))"
+# Sentence that every worktree-enforcement deny firing once enforcement is
+# active carries, in require-worktree-for-file-writes.sh and
+# require-worktree-for-git-writes.sh. A single string, not a copy per call
+# site, so the sites can't drift out of sync with each other.
+_LIB_WORKTREE_ENFORCEMENT_EXPLANATION="This is a repo where worktree discipline is active (the worktree_required config key, which is on by default, or a committed .claude/worktree-required; ~/.claude/scripts/config-get.sh worktree_required prints the key's resolved value, or why it cannot resolve one, and any malformed-line warning, and the engineer turns enforcement off as claude-config README 'Worktree enforcement' describes)."
+
+# Exemption sentence shared by every worktree-enforcement deny that names the
+# per-repo opt-out.
+_LIB_WORKTREE_OPTOUT_DEFER_TO_ENGINEER="To exempt this repo, the engineer creates .claude/worktree-optout, which has no effect while .claude/worktree-required exists. An opt-out counts only at the root of the session's working tree for a git write, and of the target file's working tree for a file write. Do not create it yourself."
+
+# Text every post-gate worktree-enforcement deny carries, except the two
+# lock-collision denies, which carry the explanation without the opt-out sentence.
+_LIB_WORKTREE_ENFORCEMENT_POINTER="${_LIB_WORKTREE_ENFORCEMENT_EXPLANATION} ${_LIB_WORKTREE_OPTOUT_DEFER_TO_ENGINEER}"
+
+# How to reach the task's worktree, found or created, as the tail of a sentence.
+# The SENTINEL deny omits it, because a parse failure is not cleared by entering a worktree.
+_LIB_WORKTREE_CREATE_STEP="run ~/.claude/scripts/worktree-ensure.sh '<branch>' as the whole Bash command, with the Bash tool call's timeout parameter set to its maximum, typing the branch name in place of <branch> inside the quotes, and make the step it prints your next call. Branch names use only ASCII letters, digits, ., _, / and -; rewrite a name outside that set instead of quoting around it. If that script does not exist, tell the engineer to re-run ./install.sh."
 
 # _lib_worktree_enforcement_active REPO_ROOT
 # Returns 0 (true) when worktree discipline is active for the given repo root.
-# Three-marker logic:
-#   1. Committed repo sentinel (.claude/worktree-required at repo root): hard requirement,
-#      travels via git pull. Opt-out cannot defeat it.
-#   2. Machine sentinel (~/.claude/worktree-required): personal default-on for all repos
-#      on this machine. Defeated by the per-repo opt-out.
+# Three markers decide it:
+#   1. Committed repo sentinel (.claude/worktree-required at repo root): always
+#      enforces, travels via git pull, and no opt-out defeats it.
+#   2. The worktree_required config key: on by default, so only an explicit
+#      `false` turns it off.
 #   3. Per-repo opt-out (.claude/worktree-optout at repo root): exempts this repo from
-#      the machine sentinel only — has no effect when the repo sentinel is present.
-# On filesystem error (EACCES, ESTALE, NFS timeout), [ -f ] returns false — the machine
-# sentinel silently deactivates for that invocation, the same outcome as an absent sentinel.
-# Empty REPO_ROOT returns 1 (no-enforce): the machine sentinel must never fire when
+#      the key only — has no effect when the repo sentinel is present.
+# On filesystem error (EACCES, ESTALE, NFS timeout), [ -f ] returns false for the
+# two repo-level checks, the same outcome as an absent file.
+# Empty REPO_ROOT returns 1 (no-enforce): enforcement must never fire when
 # the session is outside a git repo.
 _lib_worktree_enforcement_active() {
   local repo_root="$1"
   [ -n "$repo_root" ] || return 1                                     # degenerate: no repo, never enforce
   [ -f "$repo_root/.claude/worktree-required" ] && return 0           # committed requirement (opt-out has no effect)
-  # Machine default, minus per-repo opt-out. Union/legacy-probe logic lives
-  # in _config_enabled itself, via worktree_required's own schema row — an
-  # unresolvable config dir propagates as exit 2, which this function treats
-  # the same as "not enforced" per the `*)` arm below (an accepted,
-  # pre-existing tradeoff, unlike exit 3/4 immediately below).
+  # Only an explicit `false` (exit 1) disarms the key. Every other status
+  # (enabled, unresolvable config dir, unreadable or torn schema file) falls
+  # through to the opt-out check, because worktree_required's safe direction is
+  # enforced and a transient read failure must not silently disable it.
   _config_enabled worktree_required
   case "$?" in
-    0) ;;
-    # config-keys.psv itself unreadable (3), or readable but missing
-    # worktree_required's own row (4): either way, worktree_required's safe
-    # direction is enforced, not disarmed, so this falls through to the
-    # same opt-out check as the enabled arm above rather than "not
-    # enforced" — a transiently unreadable or torn schema file must not
-    # silently disable worktree enforcement.
-    3|4) ;;
-    *) return 1 ;;
+    1) return 1 ;;
   esac
   [ ! -f "$repo_root/.claude/worktree-optout" ] && return 0
   return 1
@@ -4074,12 +4076,8 @@ _lib_active_bypass_marker_live() {
   [ "$#" -eq 2 ] || return 1
   local marker_dir_name="$1" session_id="$2"
   _lib_valid_session_id_component "$session_id" || return 1
-  # No empty-$HOME guard here, unlike _lib_worktree_enforcement_active above.
-  # That one probes a path whose mere presence force-enables enforcement for
-  # every repo on the machine, so an empty $HOME there fails toward more
-  # enforcement from a root-writable path. This function's sinks fail the other
-  # way: an unresolvable config dir just makes the marker read miss and the
-  # bypass is withheld, leaving the gate enforcing.
+  # An unresolvable config dir just makes the marker read miss, so the bypass
+  # is withheld and the gate keeps enforcing.
   local config_dir
   config_dir=$(_lib_config_dir) || return 1
   local marker="$config_dir/$marker_dir_name/$session_id"
@@ -4214,7 +4212,7 @@ _lib_first_live_linked_worktree() {
 # why: the deny messages that consume this hint already state the
 # tracked/committed case, so an untracked marker producing the same deny
 # reads as unexplained. Returns empty when the marker is absent, or present
-# and tracked (the normal opted-in case) — no noise on the common path.
+# and tracked (the normal committed case) — no noise on the common path.
 # Deny-path only: callers interpolate this into an already-decided deny
 # message, so the `git ls-files` call here never runs on the allow path.
 # _lib_capped's 5s timeout backstop: a stalled `git ls-files` (e.g.
@@ -4225,7 +4223,7 @@ _lib_stray_marker_hint() {
   [ -f "$repo_root/.claude/worktree-required" ] || return 0
   _lib_capped git -C "$repo_root" ls-files --error-unmatch .claude/worktree-required \
     >/dev/null 2>&1 && return 0
-  printf '%s' " Note: .claude/worktree-required is present but untracked — an accidental stray copy activates enforcement exactly like a committed one. Commit it if intentional, or remove it if it was created by accident."
+  printf '%s' " Note: .claude/worktree-required is present but untracked, and while it exists no opt-out can exempt this repo. The engineer should commit it if intentional, or remove it if it was created by accident, which returns the repo to the worktree_required key, on by default."
 }
 
 # _lib_hook_claude_pid

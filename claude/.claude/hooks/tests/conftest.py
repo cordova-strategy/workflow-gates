@@ -21,7 +21,9 @@ from pathlib import Path
 import pytest
 from config_rows import append_config_rows
 from helpers import (
+    WORKTREE_OPTOUT_RELPATH,
     absolute_git_dir,
+    add_linked_worktree,
     build_path_without,
     git_toplevel,
     init_git_repo_with_commit,
@@ -274,7 +276,37 @@ def _locked_file_bytes(worktree: Path) -> bytes:
 
 # Fixed text the worktree guard and hooks emit, spelled out rather than read from _lib.sh or the hooks.
 _DEFER_TO_ENGINEER_TEXT = "ask the engineer in chat, and do not unlock it or edit or remove its lock file yourself"
+_OPTOUT_DEFER_TO_ENGINEER_TEXT = (
+    f"To exempt this repo, the engineer creates {WORKTREE_OPTOUT_RELPATH}, "
+    "which has no effect while .claude/worktree-required exists. "
+    "An opt-out counts only at the root of the session's working tree for a git write, "
+    "and of the target file's working tree for a file write. Do not create it yourself."
+)
+# The sentence that tells the agent why enforcement is active, where the key's resolved value prints and where the
+# engineer turns it off.
+_ENFORCEMENT_EXPLANATION_TEXT = (
+    "This is a repo where worktree discipline is active "
+    "(the worktree_required config key, which is on by default, or a committed .claude/worktree-required; "
+    "~/.claude/scripts/config-get.sh worktree_required prints the key's resolved value, "
+    "or why it cannot resolve one, and any malformed-line warning, "
+    "and the engineer turns enforcement off as claude-config README 'Worktree enforcement' describes)."
+)
+# The clause of the stray-marker hint that hands the commit-or-remove decision to the engineer rather than the agent.
+_STRAY_MARKER_ENGINEER_DECISION_TEXT = "The engineer should commit it if intentional, or remove it if it was created by accident"
+# The fragment of the stray-marker hint that says the marker is untracked.
+_STRAY_MARKER_UNTRACKED_TEXT = "present but untracked"
+# The shapes the SENTINEL deny names as ones the command parser cannot judge.
+_SENTINEL_UNPARSEABLE_SHAPES_TEXT = (
+    "process substitution (<(...) or >(...)), case patterns, and a ) written directly before an operator such as ; or &&"
+)
+# The sentence that sends a write to a git-ignored or untracked file back to the engineer instead of a worktree copy.
+_LOCAL_ONLY_FILE_TEXT = (
+    "A file that exists only in this checkout, because it is git-ignored or untracked, "
+    "has no copy in a worktree, so ask the engineer instead of writing one there."
+)
 _GIT_WORKTREE_UNLOCK_TEXT = "git worktree unlock"
+_WORKTREE_CREATE_CALL_TEXT = "~/.claude/scripts/worktree-ensure.sh '<branch>'"
+_NO_SESSION_IDENTITY_TEXT = "could not resolve this session's own process identity to check the worktree lock"
 
 
 def _quoted_unlock_command(worktree_root: Path) -> str:
@@ -305,6 +337,13 @@ def _names_unlock_outside_the_deferral(text: str, worktree_path: Path) -> bool:
     without_lock_file = text.replace(str(_worktree_lock_file(worktree_path)), "")
     without_path = without_lock_file.replace(str(worktree_path), "")
     return "unlock" in without_path.replace(_DEFER_TO_ENGINEER_TEXT, "").lower()
+
+
+def _names_optout_outside_the_deferral(text: str, repo_path: Path) -> bool:
+    """Whether `text` mentions the opt-out file name anywhere but the deferral
+    sentence, after removing `repo_path`."""
+    without_path = text.replace(str(repo_path), "")
+    return Path(WORKTREE_OPTOUT_RELPATH).name in without_path.replace(_OPTOUT_DEFER_TO_ENGINEER_TEXT, "")
 
 
 def _build_harness_lock_reason(
@@ -489,6 +528,33 @@ def git_timeout_shim(tmp_path):
             tmp_path, "git", real_git, match_condition, fake_output, sleep_seconds, sigterm_immune, exit_status
         )
         return {"PATH": f"{tmp_path}:{os.environ['PATH']}"}
+
+    return install
+
+
+@pytest.fixture
+def git_absolute_git_dir_failure_stub(tmp_path):
+    """`install()` writes a `git` stub that fails any call carrying `--absolute-git-dir`, execs the real
+    binary otherwise, and returns a PATH-override dict. It reaches the worktree gates' git-state denies, which
+    no real repo does. Skips when `git` is absent.
+    """
+    real_git = shutil.which("git")
+    if not real_git:
+        pytest.skip("git not found in PATH")
+
+    def install() -> dict[str, str]:
+        stub_dir = tmp_path / "git-absolute-git-dir-failure-stub"
+        stub_dir.mkdir()
+        stub_git = stub_dir / "git"
+        stub_git.write_text(
+            "#!/bin/bash\n"
+            'for argument in "$@"; do\n'
+            '  if [ "$argument" = "--absolute-git-dir" ]; then exit 1; fi\n'
+            "done\n"
+            f'exec {shlex.quote(real_git)} "$@"\n'
+        )
+        stub_git.chmod(0o755)
+        return {"PATH": f"{stub_dir}{os.pathsep}{os.environ['PATH']}"}
 
     return install
 
@@ -734,29 +800,61 @@ def staged_marker_repo(tmp_path):
 
 @pytest.fixture
 def non_opted_repo(tmp_path):
-    """Git repo without the sentinel — enforcement should be a no-op."""
+    """Git repo with no repo-level marker — enforced by the worktree_required default."""
     return init_git_repo_with_commit(tmp_path / "non-opted")
 
 
-def _enable_worktree_required(config_dir: Path) -> None:
-    append_config_rows(config_dir, "worktree_required = true\n")
+def _set_worktree_required(config_dir: Path, value: str) -> None:
+    append_config_rows(config_dir, f"worktree_required = {value}\n")
 
 
 @pytest.fixture
 def user_marker_home(isolated_home):
     """Sandboxed $HOME whose ~/.claude/claude-config.toml sets worktree_required = true."""
-    _enable_worktree_required(isolated_home / ".claude")
+    _set_worktree_required(isolated_home / ".claude", "true")
     return isolated_home
+
+
+@pytest.fixture
+def machine_optout_home(isolated_home):
+    """Sandboxed $HOME whose ~/.claude/claude-config.toml sets worktree_required = false.
+    It turns enforcement off only while CLAUDE_CONFIG_DIR is unset, which isolated_home ensures."""
+    _set_worktree_required(isolated_home / ".claude", "false")
+    return isolated_home
+
+
+def _write_repo_optout(repo: Path) -> None:
+    """Write the per-repo opt-out, whose content nothing reads."""
+    optout_path = repo / WORKTREE_OPTOUT_RELPATH
+    optout_path.parent.mkdir(exist_ok=True)
+    optout_path.write_text("")
 
 
 @pytest.fixture
 def repo_with_optout(tmp_path):
     """Git repo with .claude/worktree-optout present (but no .claude/worktree-required).
-    Used to verify opt-out is an inert modulator, not a trigger."""
+    The opt-out exempts the repo from the machine-level worktree_required key."""
     repo = init_git_repo_with_commit(tmp_path / "optout-repo")
-    (repo / ".claude").mkdir()
-    (repo / ".claude" / "worktree-optout").write_text("# opt-out\n")
+    _write_repo_optout(repo)
     return repo
+
+
+@pytest.fixture
+def repo_with_optout_and_worktree(repo_with_optout, tmp_path):
+    """Opted-out repo with a live linked worktree, so a test of the inactive-enforcement branch
+    cannot pass through the no-linked-worktree branch instead. Returns (repo, worktree_path)."""
+    wt_path = add_linked_worktree(repo_with_optout, tmp_path / "optout-tree")
+    return repo_with_optout, wt_path
+
+
+@pytest.fixture
+def repo_with_committed_optout_and_worktree(repo_with_optout, tmp_path):
+    """Repo whose .claude/worktree-optout is tracked and committed, with a linked worktree that checks it out.
+    Returns (repo, worktree_path)."""
+    subprocess.run(["git", "add", "--", WORKTREE_OPTOUT_RELPATH], cwd=repo_with_optout, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "track the opt-out"], cwd=repo_with_optout, check=True)
+    wt_path = add_linked_worktree(repo_with_optout, tmp_path / "optout-tracked-tree")
+    return repo_with_optout, wt_path
 
 
 _OPTED_IN_WORKTREE_SESSION_ID = "opted-in-with-worktree-session"

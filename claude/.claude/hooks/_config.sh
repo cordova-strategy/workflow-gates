@@ -408,10 +408,10 @@ _config_file_lines() {
 #
 # KNOWN_KEYS/KEY_TYPE are optional (both or neither, detected via `$# -eq 4`)
 # and let a caller that already resolved both skip re-deriving them --
-# today only _config_resolve's config-dir-or-home union, which calls this
-# function once per location for the same KEY. Every existing 2-arg caller
-# (install.sh, migrate-legacy-config.sh, this file's own tests) is
-# unaffected.
+# today _config_location_value's 6-arg form, which _config_resolve calls on
+# every branch (the union's two locations and each single-location read).
+# Every existing 2-arg caller (install.sh, migrate-legacy-config.sh, this
+# file's own tests) is unaffected.
 _config_read_key_from_file() {
   [ "$#" -eq 2 ] || [ "$#" -eq 4 ] || {
     echo "_config_read_key_from_file: expected 2 or 4 args, got $#" >&2
@@ -791,12 +791,7 @@ _config_location_value() {
       # is config-keys.psv corruption, since this git-tracked,
       # code-reviewed file has no other writer.
       # Warn loudly rather than silently trusting the schema default below.
-      # worktree_required's own default ("false") is the permissive
-      # direction for this enforcement-critical key, so this case fails
-      # closed to "true" instead.
-      # The other three enforcement-critical keys' schema defaults are
-      # already their own fail-closed direction, so they fall through
-      # unchanged.
+      # worktree_required fails closed to "true" here.
       printf '_config.sh: warning: unrecognized legacy-polarity value for %s: %s -- falling back to schema default\n' \
         "$key" "$legacy_polarity" >&2
       if [ "$key" = "worktree_required" ]; then
@@ -869,13 +864,9 @@ _config_memo_reset() {
 # _config_resolve's internal-failure paths below (the union fold and both
 # single-location calls) so they can't drift from each other on which key
 # gets which direction.
-# worktree_required is the only key whose own schema DEFAULT ("false") is
-# not already its fail-closed direction.
-# LEGACY_PROBE overrides to "true" in that case -- it's "true" only for
-# worktree_required, per config-keys.psv's own column comment.
-# Every other key's DEFAULT is already its own fail-closed direction -- the
-# same invariant _config_location_value's own unrecognized-legacy-polarity
-# case states for a different failure path.
+# A "true" LEGACY_PROBE forces "true" whatever DEFAULT says, and no current
+# row sets one.
+# Each enforcement-critical key's DEFAULT equals its _config_enforcement_critical_safe_value.
 _config_resolve_fail_safe() {
   local legacy_probe="$1" default="$2"
   _CONFIG_RESOLVED_MEMOIZABLE=""
@@ -922,8 +913,7 @@ _config_resolve_fail_safe() {
 # going through its own state-file-then-legacy-then-default chain via
 # _config_location_value) — not "first location found wins." An explicit
 # `false` row in the config dir's state file must not defeat a `true`
-# produced by $HOME/.claude's legacy file, the same invariant
-# _lib_worktree_enforcement_active already preserves today. Only run when
+# produced by $HOME/.claude's legacy file. Only run when
 # CONFIG_DIR_OVERRIDE is unset: an override caller has already opted out of
 # the union (see above).
 _config_resolve() {
@@ -1181,8 +1171,7 @@ _CONFIG_ENFORCEMENT_CRITICAL_KEYS=" worktree_required round_consult_gate commit_
 # Sets _CONFIG_SAFE_VALUE to KEY's fail-closed value and returns 0, or
 # empties it and returns 1 for a key outside _CONFIG_ENFORCEMENT_CRITICAL_KEYS.
 # Deliberately not config-keys.psv's legacy-probe-on-resolution-failure
-# column, which answers a different question and equals the safe value only
-# for worktree_required.
+# column, which answers a different question.
 _config_enforcement_critical_safe_value() {
   _CONFIG_SAFE_VALUE=""
   case "$1" in

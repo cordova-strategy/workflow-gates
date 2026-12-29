@@ -702,7 +702,7 @@ def without_git_environment(environment: dict) -> dict:
 def make_linked_worktree(tmp_path: Path, *, opted_in: bool = False) -> tuple[Path, str]:
     """A linked worktree of a fresh repo, and the repo's absolute git common dir.
 
-    `opted_in` commits `.claude/worktree-required`, which switches worktree enforcement on for the repo.
+    `opted_in` commits `.claude/worktree-required`, which keeps worktree enforcement on whatever any opt-out says.
     The main checkout is the common dir's parent.
     """
     sentinel = {"file_name": ".claude/worktree-required", "content": "# sentinel\n"} if opted_in else {}

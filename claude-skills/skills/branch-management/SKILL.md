@@ -45,7 +45,10 @@ REFERENCES.md).
 ## Branch from a fresh default
 
 Create feature branches from the current tip of the default branch,
-not from whatever happens to be checked out:
+not from whatever happens to be checked out. Where worktree enforcement
+is on, as it is by default, `worktree-ensure.sh` (below) creates the
+branch in a linked worktree from the default tip, so start there. In any
+other repo, the flow is:
 
     git checkout main && git pull --ff-only
     git checkout -b <new-branch>
@@ -53,10 +56,7 @@ not from whatever happens to be checked out:
 Branching off a stale or unrelated branch carries baggage (extra
 commits, dirty state) that doesn't belong in the PR. Repos that route
 branch creation through a worktree helper (`EnterWorktree`, custom
-scripts) usually handle this automatically — verify once, then trust. A
-branch for a linked worktree skips the `checkout`/`pull` commands above,
-because `worktree-ensure.sh` (below) fetches and starts from the default
-tip itself.
+scripts) usually handle this automatically — verify once, then trust.
 
 If the repo's default branch is `master`, `trunk`, `develop`, or
 anything other than `main`, substitute accordingly.
@@ -148,7 +148,7 @@ command or dispatching subagents — a read-only lookup counts too, since it's t
 ## Crossing to a different branch mid-session
 
 Worktree enforcement, where armed, denies `checkout`/`switch`/`stash`
-against the main tree. It's opt-in, and it doesn't stop those same
+against the main tree. It doesn't stop those same
 commands inside a worktree you're already anchored in. Apply the
 discipline either way: when the next task is on another branch and the
 current tree holds uncommitted work, add a worktree instead of
