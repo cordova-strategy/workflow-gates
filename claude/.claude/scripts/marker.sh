@@ -225,12 +225,12 @@ _refuse_main_tree_under_enforcement() {
   # correctly describes the only tree there is. Refusing here would wedge a
   # repo whose staged state was produced outside Claude Code's gated tool
   # calls — a hand-staged edit in a terminal or editor, a CI checkout, or work
-  # staged before the repo opted in. The worktree hooks gate tool calls, not
+  # staged before enforcement reached the repo. The worktree hooks gate tool calls, not
   # ambient git state, so that condition is reachable and legitimate.
   worktree=$(_lib_first_live_linked_worktree "$root") || return 0
-  printf 'marker.sh: refusing to write a marker from the main working tree (%s) while worktree enforcement is active and a linked worktree exists (%s).\n' "$root" "$worktree" >&2
+  printf 'marker.sh: refusing to write a marker from the main working tree (%s) while worktree enforcement is active and a linked worktree exists (e.g. %s).\n' "$root" "$worktree" >&2
   printf 'Markers are keyed to the tree they are written from, so this would record the review against the wrong tree.\n' >&2
-  printf 'Re-enter the branch worktree — EnterWorktree{path: "%s"} — and re-run the review skill there.\n' "$worktree" >&2
+  printf 'Re-enter the worktree the task belongs to — EnterWorktree{path: "<worktree path>"} — and re-run the review skill there.\n' >&2
   return 2
 }
 

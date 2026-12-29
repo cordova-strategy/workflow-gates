@@ -104,15 +104,19 @@ class TestMarkerScriptRefusesMainTreeUnderEnforcement:
         """This check fires after the review has already been done, and a
         dead-end denial is what pushes a session toward disabling enforcement
         outright. The message has to say how to get unstuck."""
-        repo, _wt = opted_in_with_worktree
+        repo, wt = opted_in_with_worktree
         _seed_session(isolated_home)
         _stage_a_change(repo)
 
         result = _run_marker(["write", "code-review"], cwd=repo, home=isolated_home)
 
-        assert "EnterWorktree" in result.stderr, (
-            f"denial must name the re-anchoring action, got: {result.stderr!r}"
+        assert 'EnterWorktree{path: "<worktree path>"}' in result.stderr, (
+            f"denial must name the re-anchoring action with a placeholder path, got: {result.stderr!r}"
         )
+        assert f'EnterWorktree{{path: "{wt}"}}' not in result.stderr, (
+            f"the EnterWorktree argument must stay a placeholder, not the found worktree, got: {result.stderr!r}"
+        )
+        assert str(wt) in result.stderr, f"denial must give the found worktree as an example, got: {result.stderr!r}"
 
     def test_allows_from_the_linked_worktree(self, isolated_home, opted_in_with_worktree):
         _repo, wt = opted_in_with_worktree
@@ -141,7 +145,7 @@ class TestMarkerScriptRefusesMainTreeUnderEnforcement:
         outside Claude Code's gated tool calls. The worktree hooks gate tool
         calls (PreToolUse on Edit/Write and on Bash-invoked git), not ambient
         git state — a hand-staged edit in a terminal or editor, a CI checkout,
-        or work staged before the repo opted in all reach main-tree staged
+        or work staged before enforcement reached the repo all reach main-tree staged
         content untouched by any hook.
         """
         sid = _seed_session(isolated_home)
@@ -182,16 +186,18 @@ class TestMarkerScriptRefusesMainTreeUnderEnforcement:
             f"stderr: {result.stderr!r}"
         )
 
-    def test_allows_when_enforcement_inactive(self, isolated_home, non_opted_repo):
+    def test_allows_when_enforcement_inactive(self, isolated_home, repo_with_optout_and_worktree):
+        """A live linked worktree exists, so only the inactive-enforcement branch can allow the write."""
+        optout_repo, _wt = repo_with_optout_and_worktree
         sid = _seed_session(isolated_home)
-        _stage_a_change(non_opted_repo)
+        _stage_a_change(optout_repo)
 
-        result = _run_marker(["write", "code-review"], cwd=non_opted_repo, home=isolated_home)
+        result = _run_marker(["write", "code-review"], cwd=optout_repo, home=isolated_home)
 
         assert result.returncode == 0, result.stderr
         marker = (
             isolated_home / ".claude" / "code-review-markers"
-            / f"{_repo_hash(non_opted_repo)}.{sid}"
+            / f"{_repo_hash(optout_repo)}.{sid}"
         )
         assert marker.exists()
 
