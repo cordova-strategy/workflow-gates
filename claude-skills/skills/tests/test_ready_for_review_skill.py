@@ -5,7 +5,6 @@ import re
 
 import pytest
 from _skill_md_helpers import (
-    _READY_FOR_REVIEW_COMPLETION_HEADING,
     _agent_body,
     _assert_pinned_clause_right_bounded,
     _heading_section_text,
@@ -864,6 +863,9 @@ class TestReadyForReviewCompletionMarkerHaltStepList:
             raw_section,
             context="ready-for-review/SKILL.md: a step 7 do-not-write bullet does not match its pinned clause.",
         )
+
+
+_READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
 
 
 def test_completion_signals_ready_only_after_a_written_record() -> None:

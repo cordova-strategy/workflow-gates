@@ -6,7 +6,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
-- **A session now reports its PR's merge and recommends one next step, or says that it is done.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads, and it waits for you.
+- **A session now reports its PR's merge and gives one recommendation.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch, and a handoff restarts it while a PR is open. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads. The session then waits for you, or goes on with a turn that the merge interrupted.
+  - The report quotes the plan's `Series:` line without checking the status of the PRs in it.
   - The watch runs only in a `cli` session.
   - A PR on a host other than `github.com` gets no watch and no report.
   - A running session may need a restart to read the new files.

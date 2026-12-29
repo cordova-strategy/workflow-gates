@@ -1434,10 +1434,8 @@ READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
 DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
 # Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
 DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
-# The installed path merge-watch.sh's ending lines, ready-for-review/SKILL.md and handoff/SKILL.md give for running it.
+# The installed path merge-watch.sh's ending lines and the ready-for-review, handoff and post-merge SKILL.md files give.
 MERGE_WATCH_INSTALLED_PATH = "~/.claude/scripts/merge-watch.sh"
-# merge-watch.sh and post-merge/SKILL.md must accept the same form, because the script sends the URL to the skill.
-MERGE_WATCH_PR_URL_FORM = "https://github.com/<owner>/<repo>/pull/<number>"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:

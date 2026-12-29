@@ -477,7 +477,6 @@ def _scope_exempt_change_type_row_text(skill_md_path: Path) -> str:
 
 _STEP4_HEADING = "## Step 4 — Design-fitness gate"
 _PLAN_IT_STEP5_HEADING = "## Step 5 — Architecture design"
-_READY_FOR_REVIEW_COMPLETION_HEADING = "## Completion"
 
 
 def _section_between(
