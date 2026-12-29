@@ -112,9 +112,10 @@ authoritative until it is itself changed.
 
 A `config-dir-or-home` key ORs the resolved config dir's own three-tier
 value with `$HOME/.claude`'s, and no current row uses it. When the config
-dir cannot be resolved (a relative `CLAUDE_CONFIG_DIR`, or an empty `$HOME`
-with none set), every key reports "unresolvable" and its caller picks the
-fail direction; see `claude/.claude/hooks/tests/config-schema-audit.md`.
+dir cannot be resolved (a relative `CLAUDE_CONFIG_DIR`, or `CLAUDE_CONFIG_DIR`
+unset or empty with `$HOME` unset or empty), every key reports "unresolvable"
+and its caller picks the fail direction; see
+`claude/.claude/hooks/tests/config-schema-audit.md`.
 
 ## Migration
 

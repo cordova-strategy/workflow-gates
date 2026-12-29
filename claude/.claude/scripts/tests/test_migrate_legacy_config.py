@@ -857,7 +857,7 @@ class TestPerKeyFailureIsolation:
         assert "commit_stall_block" not in state
         assert state["worktree_required"] == "true"
         # The line below documents the net resolved value; the two lines
-        # above already pin scaffold's own exclusion logic.
+        # above already pin scaffold's behavior for each key.
         assert config_value("commit_stall_block", config_dir_override=config_dir) == "true"
 
     @SKIP_UNDER_ROOT

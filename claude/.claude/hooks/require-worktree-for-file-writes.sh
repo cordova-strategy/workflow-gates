@@ -59,6 +59,8 @@
 #     - It does not scrub GIT_COMMON_DIR, so an inherited value changes which repository the
 #       gate judges and the gate can allow or deny the wrong write.
 #     - Any other inherited git variable can change what `git rev-parse` reports.
+#   - The `$HOME/.claude` exemption also covers stow-linked scripts, hooks and `settings.json`,
+#     which this gate does not judge.
 #
 # Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
 # exemption block below states.
