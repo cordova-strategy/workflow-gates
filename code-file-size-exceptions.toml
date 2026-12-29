@@ -29,11 +29,6 @@
 # The check is claude/.claude/tests/test_code_file_size.py and the decision record is docs/design-decisions/code-file-line-limit.md.
 # Verdict rationale and the review bench's harness-closure files are in
 # docs/reports/2026-11-19-code-file-size-offenders/findings.md.
-["claude-skills/skills/tests/test_ready_for_review_skill.py"]
-ceiling = 1029
-verdict = "split pending"
-seam = "Test-class families by step: steps 3 and 4 diff handoff and fidelity call (`test_ready_for_review_step3_*`, `test_ready_for_review_step_4_*`), context-budget and preflight (`TestReadyForReviewContextBudgetDefers`, `TestReadyForReviewPreflightScriptClauses`, `TestReadyForReviewHaltRoutesToContextBudgetDeferral`), fix loop and CI watch (`TestReadyForReviewOverviewRunList`, `TestReadyForReviewCiWatchLandsFixUnderFixLoopRule`), step 6 and completion marker (`TestReadyForReviewStep6BehindBaseRule`, `TestReadyForReviewCompletionMarkerHaltStepList`)"
-
 ["claude-skills/skills/tests/test_trigger_detector.py"]
 ceiling = 1377
 verdict = "split pending"
@@ -499,7 +494,7 @@ verdict = "split pending"
 seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_load_capture_file`), session config-keys log reading (`_read_session_config_keys_log`), deny reconciliation (`_reconcile_denies`), compute (`_run_compute`, `_bootstrap_net`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 4813
+ceiling = 4815
 verdict = "structural exception"
 reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
 

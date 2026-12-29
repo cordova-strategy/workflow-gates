@@ -39,7 +39,7 @@ If the hard block fires again during this wait, that's expected, not a new probl
 
 ## Before writing: create the handoffs directory
 
-Run the command below before writing — the directory is not guaranteed to exist yet.
+Run the command below before writing — the directory may not exist yet.
 
 <!-- HOOK_TEST_FIXTURE: write-target — the skill test suite executes this exact recipe in an isolated $HOME to verify the directory is created at the expected path, not just that the prose says so. Do not duplicate the recipe elsewhere; the test re-reads it from here. -->
 ```bash
@@ -115,7 +115,9 @@ If none: write "None."
 Problems or facts found along the way that no plan phase and no engineer decision has made part of the work. A finding is never a prerequisite and never moves into §2.5. When one makes §3's next step unsafe, §3 names a safe step instead. When one needs the engineer's call, also ask it in §6. If none, write "None."
 
 ## §3 Next concrete step (safe to execute autonomously)
-The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. Move irreversible or shared-state actions to §3.5. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default. 'Implement Phase 2' reads to the resuming session as work to do inline.
+The exact command, file edit, or question to resume on. No vague "continue the work." Limit this section to reversible steps the resuming agent can execute without re-confirming with the engineer. When the next step implements an approved plan, write it as the dispatch, not the work: name `code-writer`, the plan path, the phase, and its verification command, per `subagent-delegation`'s default.
+
+When a PR this work opened is still open, end this section with "Before the first step, run `~/.claude/scripts/merge-watch.sh <pr-url>` via `Bash` with `run_in_background: true`. When it ends, follow the line in its output file." §7 skips that line.
 
 ## §3.5 Pending engineer authorization
 
@@ -133,7 +135,7 @@ Steps the prior agent flagged as irreversible or shared-state — do not execute
 **Underlying principle:** if the action mutates shared state that cannot be put back by running a different command, or has externally-observable side effects outside the repo (writes to production data, package publications, infra mutations, public release artifacts), it belongs in §3.5, not §3. Exception: a commit, a plain `git push`, and `gh pr create` belong in §3, not here, unless the engineer stated a hold on them. A push is always of the current branch, never `--force` and never to the default branch. A hold the engineer stated goes in §3.5, not §1.5, as a quote of the engineer's words.
 
 ## §4 Files modified this session
-Header line: working directory + current git branch. Derive both from the worktree the work actually lives in rather than from ambient shell state — a session that drifted reports the main checkout and the default branch, sending the resuming session to the wrong tree with a header that looks authoritative. When the work lives in a linked worktree, name that path as where these changes live. Direct the resuming session to re-enter §7's directory (its `--cwd`, or this header's directory when §7 is bare) before running any command or dispatching any subagent. The anchor is session-scoped and does not survive the session boundary, so a resumed session starts in the main checkout. Then list paths edited this session and their state (staged / unstaged / committed). Include the most recent uncommitted work.
+Header line: working directory + current git branch. Derive both from the worktree the work actually lives in rather than from ambient shell state — a session that drifted reports the main checkout and the default branch, sending the resuming session to the wrong tree with a header that looks authoritative. When the work lives in a linked worktree, name that path as where these changes live. Direct the resuming session to re-enter §7's directory (its `--cwd`, or this header's directory when §7 is bare) before running any command or dispatching any subagent. The anchor is session-scoped and does not survive the session boundary, so a resumed session starts in the main checkout. Then list paths edited this session and their state (staged / unstaged / committed).
 
 ## §5 Gates / markers
 
@@ -197,7 +199,7 @@ Once the handoff file is written and verified:
 ~/.claude/scripts/handoff-record-conversion.sh
 ```
 
-Best-effort: silently skips the log append if this session's id can't be resolved — a conversion metric, not a gate.
+Best-effort: silently skips the log append if this session's id can't be resolved.
 
 ## After writing: deactivate the handoff bypass marker
 
@@ -206,4 +208,4 @@ Best-effort: silently skips the log append if this session's id can't be resolve
 ~/.claude/scripts/marker.sh deactivate handoff
 ```
 
-Run this after `handoff-record-conversion.sh` above. If the session halts before reaching this step, the marker is evicted once the session's process ends — the hook checks PID liveness on each gate hit.
+Run this after `handoff-record-conversion.sh` above. If the session halts before reaching this step, the marker is evicted once the session's process ends.
