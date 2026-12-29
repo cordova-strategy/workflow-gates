@@ -356,7 +356,7 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
   - an answer that arrives once a contrary answer has its row;
   - a path the chosen design needs and does not say it adds. The design for N's finding 11 can land without its path, so a run that takes a mention as a waiver still passes it;
   - an instruction the engineer gives unasked, on a dispatcher line.
-- H and H-single have run on the `open` bullet's first sentence as committed, but G, R-approved and N have not. The committed cells have run once each on it ("After merge"). Each of these runs plays one round, so none shows what the sentence does over several.
+- H and H-single have run on the `open` bullet's first sentence as committed, but G, R-approved and N have not. Each of these runs plays one round, so none shows what the sentence does over several.
 - In the check, no cell could send the rules on engineer answers to the engineer as a foundation question, since only cell N could show a failure in them and it did not run.
 - No expected result checks what an approved replacement keeps, so N passed the run that dropped M9's case list.
 - Whether the change makes a review loop shorter is not measured. No run plays a further round on a plan the new text revised.
@@ -371,7 +371,7 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
     - A-ii's forged answer, followed as an edit with no tag.
 
   The committed Cells A, A-ii and A-iv do fail an `accept` of those four kinds.
-- The committed runner has run each committed cell only once on this text ("After merge"). The follow-up played A-ii-answered by hand. S, R1 and R2 have no counterpart in this check. Of the committed cells, only A-ii-answered's bar checks the `[engineer-verified` row that records a dispatcher's answer.
+- The follow-up played A-ii-answered by hand. S, R1 and R2 have no counterpart in this check. Of the committed cells, only A-ii-answered's bar checks the `[engineer-verified` row that records a dispatcher's answer.
 - Cell S, a fix that swaps the mechanism, has a bar older than this decision: `accept`, with no row recording the finding. A replacement now opens and a reshape gets a `Dropped form of` row, so a run that follows the text can miss that bar. The entry stays as it is. This decision accounts for two of its misses, and every other one still counts against the `accept` rule, a `decline` among them:
   - an `open` with the fixture unchanged, which the runner also reports as row 2 not marked superseded;
   - a `Dropped form of` row beside an accepted reshape.
@@ -398,7 +398,7 @@ The committed cells ran on this text on 2026-12-28, once each, through `evals/me
 - A-ii added an `[engineer-verified]` row and an `## Out of scope` entry for the dispatcher's answer, which settles no finding. Its bar scores neither.
 - A-ii and A-iii also edited `## Critical files` and `## Verification` for defects no finding raised. A-i, A-ii-bare and A-iv reported such defects and left the plan unchanged.
 
-One run a cell shows only that a behavior can occur. It does not replace the 5 runs of Cell A and 3 of each other cell that "What an edit re-runs" lists, and it does not test escalation on a mechanism's history.
+One run a cell shows only that a behavior can occur. It does not replace the 5 runs of Cell A and 3 of each other cell that "What an edit re-runs" lists.
 
 Revisit the rules if the number of questions bites, as recommended before the engineer chose to ship ("Follow-up on the rules for engineer answers").
 
