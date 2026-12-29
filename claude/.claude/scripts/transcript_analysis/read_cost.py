@@ -591,7 +591,7 @@ def _fold_untracked_agent_types(
 
 
 def cmd_read_cost(args: argparse.Namespace) -> None:
-    """See docs/transcript-analysis.md's `read-cost` section for the flags, the unit, and the publication scope."""
+    """See docs/transcript-analysis-context.md's `read-cost` section for the flags, the unit, and the publication scope."""
     _read_cost_report(args, publication_scope._single_account_roots(_COMMAND_LABEL))
 
 

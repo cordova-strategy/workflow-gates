@@ -443,7 +443,7 @@ Not every opt-in or opt-out config key gates a hook. `pr_cost_disclosure` and `p
 
 Unlike a plain bool key, `pr_cost_disclosure`'s value is a **mode**, not just a boolean: exactly `dollars` enables the PR body's cost block; `false` or absent disables it. It is also scoped to the Claude account rather than to the repo — cost is an organizational fact, and each account is its own billing entity — so it resolves through exactly one config dir (`$CLAUDE_CONFIG_DIR` when set and absolute, else `$HOME/.claude`), never a union of both. Resolving only one path is what keeps one account's opt-in from activating disclosure under another.
 
-The fields it discloses are not neutral even in aggregate form — see `docs/transcript-analysis.md`'s `cost` section, "The disclosed fields are not neutral."
+The fields it discloses are not neutral even in aggregate form — see `docs/transcript-analysis-cost.md`'s `cost` section, "The disclosed fields are not neutral."
 
 Account scoping has one residual travel path, accepted rather than closed: bootstrapping a new Claude account by copying an existing `$CLAUDE_CONFIG_DIR` tree carries `claude-config.toml`'s `pr_cost_disclosure` row (or its legacy file) forward into the new account with no prompt. `install.sh`'s account row reports the resolved value and source at every run, so an operator inspecting a freshly bootstrapped account sees an inherited value rather than having to suspect one.
 

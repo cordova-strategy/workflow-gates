@@ -84,10 +84,12 @@ def test_the_quote_rule_states_the_modules_quote_length_cap():
 
 
 def docs_section() -> str:
-    """The text of docs/transcript-analysis.md under `## correction-labels`, up to the next `## ` heading or the end."""
-    docs_text = (REPO_ROOT / "docs" / "transcript-analysis.md").read_text()
+    """The `## correction-labels` text of docs/transcript-analysis-corrections.md, up to the next `## ` heading or the end."""
+    docs_text = (REPO_ROOT / "docs" / "transcript-analysis-corrections.md").read_text()
     sections = re.findall(r"^## correction-labels\n(.*?)(?=^## |\Z)", docs_text, re.DOTALL | re.MULTILINE)
-    assert len(sections) == 1, f"docs/transcript-analysis.md needs one `## correction-labels` section, found {len(sections)}"
+    assert len(sections) == 1, (
+        f"docs/transcript-analysis-corrections.md needs one `## correction-labels` section, found {len(sections)}"
+    )
     return sections[0]
 
 

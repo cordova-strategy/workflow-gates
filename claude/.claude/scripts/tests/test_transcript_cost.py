@@ -1887,7 +1887,7 @@ class TestSummaryScopeBranchClause:
 
 
 class TestBranchFilterParsing:
-    """Pins the --branches string -> filter-set mapping docs/transcript-analysis.md documents."""
+    """Pins the --branches string -> filter-set mapping docs/transcript-analysis-cost.md documents."""
 
     @pytest.mark.parametrize(("raw", "expected"), [
         ("", None),
@@ -2542,7 +2542,7 @@ class TestCostSummary:
         toolkit -- this fixture omits --branches, so the caption must also
         read "all branches" rather than silently dropping the clause. No
         separate disclosure sentence follows the scan-coverage table. See
-        docs/transcript-analysis.md's --summary flag entry for the full
+        docs/transcript-analysis-cost.md's --summary flag entry for the full
         narrowing contract."""
         projects = tmp_path / "projects"
         mine = projects / "-repo-main"

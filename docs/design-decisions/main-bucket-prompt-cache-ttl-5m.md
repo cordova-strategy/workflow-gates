@@ -44,7 +44,7 @@ A project the gate holds back as a near-tie or as carrying no data contributes t
 
 ## Sources
 
-- `docs/transcript-analysis.md`'s "TTL-verdict per-root analysis" section — the canonical definitions of the dominance-share gate, the two idle-band boundary points, and the zero-price raw-token tiebreaker this entry's "Why 5m for main" section names.
+- `docs/transcript-analysis-context.md`'s "TTL-verdict per-root analysis" section — the canonical definitions of the dominance-share gate, the two idle-band boundary points, and the zero-price raw-token tiebreaker this entry's "Why 5m for main" section names.
 - [Claude Code settings reference](https://code.claude.com/docs/en/settings-reference) — the `promptCacheTtl`/`subagentPromptCacheTtl` schema, their `"5m"`/`"1h"` value domain, and the v2.1.242 version floor.
 - [Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching) — the verbatim six-rung TTL-selection precedence chain, and the main bucket's billing-regime-conditional default.
 - [Claude platform prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) — the published 1.25x/2x/0.1x price multipliers.

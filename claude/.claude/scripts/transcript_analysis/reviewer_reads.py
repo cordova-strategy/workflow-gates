@@ -936,7 +936,9 @@ def _window_bounds(args: argparse.Namespace) -> tuple[float, float]:
 
 
 def cmd_reviewer_reads(args: argparse.Namespace) -> None:
-    """See docs/transcript-analysis.md's `reviewer-reads` section for the flags, the outcome classes and the publication scope."""
+    """See docs/transcript-analysis-reviewers.md's `reviewer-reads` section for the flags, the outcome classes and the
+    publication scope.
+    """
     _reviewer_reads_report(args, publication_scope._single_account_roots(_COMMAND_LABEL))
 
 

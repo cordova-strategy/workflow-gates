@@ -510,7 +510,7 @@ def cmd_cost_counts(args: argparse.Namespace) -> None:
     Requires --this-repo and --branches; always resolves to a single root,
     `[config_dir() / "projects"]`, the active account alone. Prints exactly
     two GFM subsections, `### Review rounds` and `### Subagent spawns`, and
-    nothing else. See docs/transcript-analysis.md's `cost-counts` section
+    nothing else. See docs/transcript-analysis-cost.md's `cost-counts` section
     for the branch-attribution-model distinction, the rounds/spawns
     zero-count rendering asymmetry, and the disclosure-allowlist assertion
     backstop.

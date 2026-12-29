@@ -2,7 +2,7 @@
 cut, plus its subparser registration.
 
 Reads only records the harness writes: `compact_boundary` system records and `invoked_skills` attachments on the main
-thread. The docs section for this command states what the counts do and do not cover.
+thread. `docs/transcript-analysis-context.md` § "skill-reinjection" states what the counts do and do not cover.
 
 Every printed figure is an aggregate: nothing printed carries a path, session identifier, project name, skill content
 or skill name this repository does not track. The printed cut-length range spans only copies under names this
@@ -320,7 +320,9 @@ def _print_report(report: _Report) -> None:
 
 
 def cmd_skill_reinjection(args: argparse.Namespace) -> None:
-    """See docs/transcript-analysis.md's `skill-reinjection` section for the flags, the counts, and the publication scope."""
+    """See docs/transcript-analysis-context.md's `skill-reinjection` section for the flags, the counts, and the
+    publication scope.
+    """
     _skill_reinjection_report(args, publication_scope._single_account_roots(_COMMAND_LABEL))
 
 

@@ -89,4 +89,4 @@ Comment text in a plan now also covers an order that only describes content. Fix
 - `claude-skills/skills/plan-review/ROUTING.md` § "Reviewer roles".
 - `claude/.claude/agents/comment-discipline-reviewer.md` § "Scope".
 - `claude-skills/skills/plan-review/SKILL.md` § "Record review completion + deactivate".
-- `docs/transcript-analysis.md` § "review-trace".
+- `docs/transcript-analysis-review-rounds.md` § "review-trace".

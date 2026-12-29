@@ -82,11 +82,11 @@ def cmd_skill_invocation(args: argparse.Namespace) -> None:
     # scopes the read to this repo's own project dirs (session_scan._RepoProjectDirMatcher,
     # which docs/transcript-analysis.md "Scoping to this repo" describes).
     # No run of this command is a publication instrument
-    # (docs/transcript-analysis.md, Limits). An explicit --projects is an escape
+    # (docs/transcript-analysis-attribution.md, Limits). An explicit --projects is an escape
     # hatch for corpus analysis; the caller then owns the output's scope.
     #
     # Skill names from --include-subagents can come from a cross-repo subagent,
-    # so treat that output as local-only (docs/transcript-analysis.md, Limits).
+    # so treat that output as local-only (docs/transcript-analysis-attribution.md, Limits).
     #
     # Supporting rules: only input["skill"] is extracted (never input["args"],
     # which holds absolute paths even for in-scope sessions); and
@@ -279,7 +279,7 @@ def _add_skill_invocation_subparser(subparsers: argparse._SubParsersAction) -> N
         "--projects", default=None, metavar="GLOB",
         help=f"Project-dir glob. Default: {scope._THIS_REPO_SCOPE_HELP}, read across every declared account "
              "unless a top-level --config-dir names one. "
-             "No run of this command is a publication instrument (docs/transcript-analysis.md, Limits). "
+             "No run of this command is a publication instrument (docs/transcript-analysis-attribution.md, Limits). "
              "Passing an explicit glob is an escape hatch — output is then not scoped to this repo. "
              "An explicit glob reads one account unless --all-accounts is passed.",
     )
@@ -295,6 +295,6 @@ def _add_skill_invocation_subparser(subparsers: argparse._SubParsersAction) -> N
     p_skill_inv.add_argument(
         "--include-subagents", action="store_true",
         help="Count skill invocations inside spawned subagents too, split by a thread column. "
-             "Output can carry another project's skill names (docs/transcript-analysis.md, Limits).",
+             "Output can carry another project's skill names (docs/transcript-analysis-attribution.md, Limits).",
     )
     p_skill_inv.set_defaults(func=cmd_skill_invocation)

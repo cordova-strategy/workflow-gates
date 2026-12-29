@@ -405,7 +405,7 @@ def _resolve_project_scope(
     `gitBranch` field of its files holds one of them.
     The glob arms ignore it, so they only run slower.
     A caller passes it only when a skip changes no figure it prints, except that `cost --summary`'s
-    `PRICING INTEGRITY` banner can print less (`docs/transcript-analysis.md` § "cost").
+    `PRICING INTEGRITY` banner can print less (`docs/transcript-analysis-cost.md` § "cost").
 
     `include_ancestor_sessions` adds the --this-repo arm for sessions filed above a worktree
     (see cwd_scope.py). Only cost and cost-counts pass it, so every other caller misses such a session.

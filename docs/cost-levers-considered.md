@@ -113,7 +113,7 @@ Full empirical record: [`case-studies/hashline-edit-format.md`](case-studies/has
 | Extending `read-scope` to cover non-tool categories | Rejected | Its cohort model is `Read`-call-specific; every non-tool category (conversation-history replay, assistant text/thinking, the static system prefix) falls outside its frame. |
 | `context-distribution` as the host subcommand | Rejected | Buckets sessions by peak context without decomposing what filled it — a different question. Its redaction pattern (no redact map, no per-project label) was adopted anyway; see `docs/transcript-analysis.md`'s "Corpus scope" section. |
 
-The `read-scope` figures in the table above predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis.md` § "read-cost").
+The `read-scope` figures in the table above predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis-context.md` § "read-cost").
 
 ## From `pin-explore-to-sonnet.md` (this plan) — Step 1's superseded earlier draft
 
@@ -284,7 +284,7 @@ before citing them forward.
 | Code-dense repositories as a proxy for code-dense reading | Refuted | The account with by far the most statically-analyzable source still read 42.6% Markdown against 40.8% code. Portfolio composition does not predict read composition; measure the transcripts, not the tree. |
 | Enabling the native code-intelligence plugins | Adopted for diagnostics, not for tokens | Post-edit type errors without a compiler or linter run (vendor-documented, unmeasured here). Installed at user scope per account, so `claude/.claude/settings.json` is untouched and adoption is deliberately unrecorded in-repo. Carries a documented memory cost on large projects and false-positive import diagnostics in misconfigured monorepos. |
 
-The read-volume figures in the symbol-navigation rows above (11.7%, 32.6%, 40.8%, 42.6%) predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis.md` § "read-cost").
+The read-volume figures in the symbol-navigation rows above (11.7%, 32.6%, 40.8%, 42.6%) predate the `api-request-blob` filter, so a fresh run is not directly comparable (see the Known limits in `docs/transcript-analysis-context.md` § "read-cost").
 
 ## From `background-slow-bash-calls.md` — "Default slow/network-bound Bash calls to `run_in_background`"
 
@@ -603,7 +603,7 @@ Pre-registered gate, fixed before the measurement ran (`.claude/plans/subagent-i
 
 **Free pre-gate (`cache-efficiency`, zero code):** confirmed the premise before any instrument change. Sidechain `Write1h` is ≈0 in this repo's corpus, consistent with the vendor's stated default that subagents get the 5-minute tier "even on a subscription until you choose a longer one." The absolute-ceiling check found enough sidechain `Write5m` volume to clear the $50 floor at the impossible `X = W5m` extreme. The plan proceeded to the instrument change on that basis, rather than declining on the pre-gate alone.
 
-**Live measurement** (`cache-rebuild --this-repo`, run 2026-09-06, last 30 days, N roots — root count elided per `docs/transcript-analysis.md`'s sample-output convention):
+**Live measurement** (`cache-rebuild --this-repo`, run 2026-09-06, last 30 days, N roots — root count elided per `docs/transcript-analysis-context.md`'s sample-output convention):
 
 | Origin | W5m | X | Ratio | Net$ |
 |---|---|---|---|---|
@@ -626,7 +626,7 @@ The sleep-poll measurement's real consumer is narrower than a `cacheTtl` cost le
 
 Follow-up (1)'s "cutting the stall" is therefore narrowed by this correction, not eliminated: the sub-5-minute-check-in-cadence candidate this entry's own measurement separately surfaced remains open, tracked in GH-926.
 
-As with §49's own precedent, the sub-pattern's exact share from the earlier, much larger hand-sampled corpus is withheld here. That corpus mixes private-project and public transcripts, so publishing a figure from it is barred by `docs/private-project-redaction.md` § "Publishing a tooling measurement". The `--this-repo`-scoped ratio above is not subject to that withholding — it is content derived only from this repo's own history. That withholding costs nothing going forward, as `:489` already establishes for this section's prior deliverable: `cache-rebuild --this-repo`'s `Own-Bash wait shape` block (`docs/transcript-analysis.md`) now reports the sleep-poll-versus-other split as a permanent, rerunnable measurement, so a reader who wants the sub-split for their own corpus is one command away from it, not a new plan. Follow-up (2) above, per-agent-type attribution, is untouched by this entry.
+As with §49's own precedent, the sub-pattern's exact share from the earlier, much larger hand-sampled corpus is withheld here. That corpus mixes private-project and public transcripts, so publishing a figure from it is barred by `docs/private-project-redaction.md` § "Publishing a tooling measurement". The `--this-repo`-scoped ratio above is not subject to that withholding — it is content derived only from this repo's own history. That withholding costs nothing going forward, as `:489` already establishes for this section's prior deliverable: `cache-rebuild --this-repo`'s `Own-Bash wait shape` block (`docs/transcript-analysis-context.md`) now reports the sleep-poll-versus-other split as a permanent, rerunnable measurement, so a reader who wants the sub-split for their own corpus is one command away from it, not a new plan. Follow-up (2) above, per-agent-type attribution, is untouched by this entry.
 
 **2026-09-13 follow-up, the machine-wide figure `.claude/plans/background-wait-phase2-measurement.md` set out to measure, published under `docs/private-project-redaction.md` § "The owner can authorize one figure, case by case".** A machine-wide, all-accounts run (`cache-rebuild --threshold 0 --since 30d`, no `--this-repo`) found that of 309 Bash tool calls that preceded a subagent-origin wait of five minutes or longer, 166 carried a literal `sleep` in command position (≈53.7%), 143 did not, and 0 gap-closing calls recorded no command at all. A quoted or heredoc-embedded `sleep` counts as a match, over-counting the figure for text that only mentions `sleep` without waiting on it. `sleep $VAR` (no literal leading digit) does not match, under-counting it by missing a real sleep-poll wait. This figure is not directly comparable to the `--this-repo`, threshold-100,000 figure above — the differing `--threshold` is deliberate, and keeps the two from composing into an exact remainder for either scope, rather than a gap to reconcile. The owner authorized this exact figure, command, and destination in a live, in-session answer on the `background-wait-phase2-measurement` branch, confirmed 2026-09-15T08:43:00Z.
 
