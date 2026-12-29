@@ -26,6 +26,7 @@ from typing import Any, NamedTuple, NoReturn
 
 from transcript_analysis import (
     archived_sessions,
+    branch_attribution,
     corpus,
     cost,
     cwd_scope,
@@ -338,13 +339,15 @@ class _Anchor(NamedTuple):
     successor: str | None
 
 
-def _session_anchor_index(records: Sequence[dict], ctx: scope._SessionBranchContext) -> dict[tuple[float | None, str], str]:
+def _session_anchor_index(
+    records: Sequence[dict], ctx: branch_attribution._SessionBranchContext,
+) -> dict[tuple[float | None, str], str]:
     """Map each (timestamp, branch) timeline entry to the `cwd` of the first main-thread record there with a valid `cwd`."""
     index: dict[tuple[float | None, str], str] = {}
     for rec in records:
         if bool(rec.get("isSidechain")):
             continue
-        branch, timestamp = scope._timeline_entry(rec, ctx)
+        branch, timestamp = branch_attribution._timeline_entry(rec, ctx)
         cwd = cwd_scope._valid_cwd(rec)
         if branch is not None and cwd is not None:
             index.setdefault((timestamp, branch), cwd)
@@ -352,17 +355,17 @@ def _session_anchor_index(records: Sequence[dict], ctx: scope._SessionBranchCont
 
 
 def _anchor_directories(
-    rec: dict, ctx: scope._SessionBranchContext, anchor_index: Mapping[tuple[float | None, str], str],
+    rec: dict, ctx: branch_attribution._SessionBranchContext, anchor_index: Mapping[tuple[float | None, str], str],
 ) -> _Anchor:
     """A main-thread record's own anchor is its own `cwd`; a sidechain record's is its dispatching main-thread record's
     `cwd` at its timeline entry, never its own."""
-    timeline_branch, timeline_ts = scope._timeline_entry(rec, ctx)
+    timeline_branch, timeline_ts = branch_attribution._timeline_entry(rec, ctx)
     if bool(rec.get("isSidechain")):
         own = anchor_index.get((timeline_ts, timeline_branch)) if timeline_branch is not None else None
     else:
         own = cwd_scope._valid_cwd(rec)
     run = ctx.pre_branch_run
-    remapped = scope._attribute_pre_branch(timeline_branch, timeline_ts, run) != timeline_branch
+    remapped = branch_attribution._attribute_pre_branch(timeline_branch, timeline_ts, run) != timeline_branch
     successor = anchor_index.get((run.boundary_ts, run.successor_branch)) if remapped and run is not None else None
     return _Anchor(own=own, successor=successor)
 
@@ -474,17 +477,17 @@ def _review_window_target(window: _ReviewWindow) -> _Target:
 
 
 def _branch_target(
-    rec: dict, ctx: scope._SessionBranchContext, anchor_index: Mapping[tuple[float | None, str], str],
+    rec: dict, ctx: branch_attribution._SessionBranchContext, anchor_index: Mapping[tuple[float | None, str], str],
 ) -> _Target:
     anchor = _anchor_directories(rec, ctx, anchor_index)
     if anchor.own is None:
         return _Target(_Destination.NO_ANCHOR, None)
-    branch = scope._attributed_branch(rec, ctx)
-    timeline_branch = scope._timeline_entry(rec, ctx)[0]
+    branch = branch_attribution._attributed_branch(rec, ctx)
+    timeline_branch = branch_attribution._timeline_entry(rec, ctx)[0]
     if branch != timeline_branch and anchor.successor is None:
         # A moved record whose successor entry has no usable directory keeps its recorded branch.
         branch = timeline_branch
-    if branch is None or scope._branch_never_joins_a_pr(branch):
+    if branch is None or branch_attribution._branch_never_joins_a_pr(branch):
         return _Target(_Destination.DEFAULT_BRANCH, anchor.own)
     return _Target(_Destination.BRANCH, _BranchKey(anchor.own, anchor.successor, branch))
 
@@ -515,7 +518,7 @@ def _credit_target(totals: _StreamTotals, target: _Target, dollars: float, *, in
 def _accumulate_session(
     totals: _StreamTotals, records: Sequence[dict], *, since_ts: float, until_epoch: float, archived: bool,
 ) -> None:
-    ctx = scope._session_branch_context(records)
+    ctx = branch_attribution._session_branch_context(records)
     anchor_index = _session_anchor_index(records, ctx)
     windows = _review_pr_windows(records)
     for index, rec in enumerate(records):
@@ -780,7 +783,7 @@ def _validated_pr_list(payload: object, status: str) -> _PrListResult:
 def _pr_for_branch(pull_requests: Iterable[_ListedPullRequest], branch: str) -> _ListedPullRequest | None:
     """The highest-numbered same-repository PR whose head is exactly `branch`. A default branch, a detached head, and a
     harness worktree-agent branch never join; a cross-repository PR never joins."""
-    if scope._branch_never_joins_a_pr(branch):
+    if branch_attribution._branch_never_joins_a_pr(branch):
         return None
     matches = [pr for pr in pull_requests if not pr.is_cross_repository and pr.head_ref_name == branch]
     return max(matches, key=lambda pr: pr.number) if matches else None

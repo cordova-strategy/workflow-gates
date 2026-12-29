@@ -6,7 +6,7 @@ import os
 from collections import Counter
 
 import pytest
-from transcript_analysis import corpus, scope
+from transcript_analysis import branch_attribution, corpus, scope
 
 from ._ancestor_session_helpers import (
     FOREIGN_PATH,
@@ -122,9 +122,9 @@ def _filtered_head_branches(projects) -> dict[str, str | None]:
     sessions = scope._iter_scoped_sessions([WORKTREE_SLUG], False, [projects], ancestor_scope=ancestor_scope)
     branches: dict[str, str | None] = {}
     for jsonl, records in sessions:
-        context = scope._session_branch_context(records, ancestor_scope, jsonl)
+        context = branch_attribution._session_branch_context(records, ancestor_scope, jsonl)
         branches.update({
-            _texts([rec])[0]: scope._attributed_branch(rec, context)
+            _texts([rec])[0]: branch_attribution._attributed_branch(rec, context)
             for rec in records if rec["gitBranch"] == "HEAD"
         })
     return branches
@@ -169,9 +169,9 @@ class TestAncestorDirectoryDetachedHeadTurns:
         whole_read: dict[str, str | None] = {}
         for jsonl in sorted(directory.glob("*.jsonl")):
             records = corpus.read_session_file(jsonl, False)
-            context = scope._session_branch_context(records)
+            context = branch_attribution._session_branch_context(records)
             whole_read.update({
-                _texts([rec])[0]: scope._attributed_branch(rec, context)
+                _texts([rec])[0]: branch_attribution._attributed_branch(rec, context)
                 for rec in records if rec["gitBranch"] == "HEAD" and rec["cwd"] == WORKTREE_PATH
             })
 

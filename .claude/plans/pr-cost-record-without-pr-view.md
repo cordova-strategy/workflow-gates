@@ -127,6 +127,9 @@ Rows:
 25. A `routing-study` run file also carries the seven cells, and another machine reads them back with the ledger parser. A row that does not parse is refused with advice to copy the file again. A different study revision is refused with advice to run every machine at the same commit. `[verified: routing_study.py _run_file_text, _parse_pool_row, _parse_pool_bytes, _POOL_FORMAT_REFUSAL]` anchors: row8
 26. Per ledger and machine, a head name gets a row above `low` for at most one PR: the one recorded while no other merged PR had used the name. A row written from a PR list cut at 1,000 can break this. `[verified: pr_cost.py _pr_cost_report, the grade set when several PRs match; docs/pr-cost.md § "Upgrading an existing ledger"]` anchors: row2
 27. `claude/.claude/scripts/tests/test_transcript_pr_cost_capture_scope.py` joins this plan's Critical files, in PR 2b-A, to share the not-found kind text. `[engineer-verified: "Add it (Recommended)"]` anchors: root
+28. PR 2b-C also fixes what PR 2b-A's review left open: text that still describes the removed retry code or restates the code, and a missing test for a failed cell and a too-recent shared name in one run. `period_cost.py` and `test_transcript_gh_cli.py` join PR 2b-C's Critical files for the text edits. A handoff from an earlier session carries the engineer's two answers, each the label "Yes, fix in 2b-C (Recommended)". One covers the stale test name, its class docstring and the "retry-exhaustion" docstring, and the other covers the rest. What each answer covers comes from its question, not from the engineer's words. `[unverified]` anchors: root
+29. The text cleanups and the missing test of row 28, with the two files they add, stay in this plan's scope. `[engineer-verified: "Keep both (Recommended)"]` anchors: root
+30. `claude/.claude/scripts/tests/_pr_cost_helpers.py` joins this plan's Critical files, in PR 2b-B, to hold the seven column names that the tests spell out. `[engineer-verified: "Add it and move (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -158,6 +161,7 @@ Code paths are under `claude/.claude/scripts/transcript_analysis/`, and test pat
   - `test_transcript_pr_cost_ledger_uncollected_columns.py`, new: the parser, the formatter and a rewrite of the file.
   - `test_transcript_pr_cost_export_uncollected_columns.py`, new: exporting an empty cell. `test_transcript_pr_cost_export.py` is 34 lines below the limit.
   - `_routing_study_helpers.py`: the revision that the tests spell out.
+  - `_pr_cost_helpers.py`: the seven column names that the tests spell out (row 30).
   - `test_transcript_routing_study.py`: a run file whose row has the seven cells empty.
   - `test_transcript_package_module_prefixes.py`: `TEST_FILES` gains the two new files.
 - Docs:
@@ -177,11 +181,19 @@ Code paths are under `claude/.claude/scripts/transcript_analysis/`, and test pat
   - `pr_cost_ledger.py`: only these comments, which then say what new rows hold and what only older rows hold:
     - the status and join-confidence comments;
     - the two comments in the frozen column tuple above `additions` and `distinct_top_level_dirs`. The second no longer calls the proxies configurable. The column order stays.
-  - `gh_cli.py`: `_pr_cost_abort_on_gh_failure` loses `doc_pointer`, which only the removed call passes. The `_gh_host_qualified_repo` docstring no longer speaks for `pr-cost`, which stops using it.
+  - `gh_cli.py`: `_pr_cost_abort_on_gh_failure` loses `doc_pointer`, which only the removed call passes. The `_gh_host_qualified_repo` docstring no longer speaks for `pr-cost`, which stops using it. Two more sites change for row 28:
+    - The module docstring loses "single-try", which contrasts the call with retry code that is gone.
+    - The comment on `_GH_HOST_MISMATCH_ERROR_RE` loses "so it is its own kind rather than a network failure", which restates `_classify_gh_error`. It still says that the mismatch is in the local shell configuration.
+  - `period_cost.py`: only the comment above the `_gh_pr_list` call in `_fetch_pr_lists` (row 28). Its first sentence, "A failed list call is reported, not retried.", goes. The comment still says why the call is not retried.
   - `ledger_rounds.py`: the `select_ledger_prs` docstring explains a degraded status by the call. The behavior stays.
 - Tests:
-  - `_pr_cost_helpers.py`: the test double and the two glob arguments of `_pr_cost_args`.
-  - `_pr_cost_record_helpers.py`: the two `gh pr view` helpers go, and the shared-name lines' expected text goes in.
+  - `_pr_cost_helpers.py`: the test double and the two glob arguments of `_pr_cost_args`. The docstring of the double, `_fake_pr_cost_subprocess_run`, loses "retry-exhaustion", because no `gh` call retries (row 28).
+  - `test_transcript_gh_cli.py`: only these comment, docstring and name edits (row 28). No assertion changes.
+    - The module docstring loses "single-try".
+    - The `_stub_failing_gh` docstring goes, because it restates the stub's code.
+    - The `TestGhCallStderrMessages` docstring no longer says that a failure line explains why there is no retry.
+    - `test_auth_failure_prints_not_retrying_message` gets a name for what it asserts: the line gives the failure kind and nothing more.
+  - `_pr_cost_record_helpers.py`: the two `gh pr view` helpers go, and the shared-name lines' expected text goes in. `_fail_check_on_calls` moves here from `test_transcript_pr_cost.py`, so that file and `test_transcript_pr_cost_pr_selection.py` get a failed cell from one definition.
   - `test_transcript_pr_cost_gh.py`: `TestPrCostFailedGhPrViewStopsTheRun` goes, and the two pinning classes keep only their other calls.
   - `test_transcript_pr_cost_enrichment_order.py` is renamed `test_transcript_pr_cost_pr_selection.py`: which PR gets the row, which are skipped, and shared names.
   - `test_transcript_pr_cost_uncollected_columns.py`, new: what `--record` copies or leaves empty.
@@ -229,8 +241,8 @@ Code paths are under `claude/.claude/scripts/transcript_analysis/`, and test pat
       - It says how many PRs had a value and how many had none.
     - Where GitHub keeps the commit, review and file data, that no command here fetches it, and the limits in rows 20 to 22.
     - The accepted costs above, and every remaining passage that describes the call or its flags.
-  - `docs/transcript-analysis.md`: the `pr-cost` purpose, exit-1 list and flags, and the `review-cost-by-size` line on degraded status.
-  - `docs/transcript-analysis-architecture.md`: the `pr_cost.py` entry and the test-file list.
+  - `docs/transcript-analysis.md`: the `pr-cost` purpose, exit-1 list and flags, and the `review-cost-by-size` line on degraded status. The `period-cost` line on its one attempt loses "and never sleeps" (row 28).
+  - `docs/transcript-analysis-architecture.md`: the `pr_cost.py` entry and the test-file list. The `gh_cli.py` entry loses "single-try" (row 28).
   - `CHANGELOG.md`, under `[Unreleased]`:
     - An entry covers:
       - the cells that new rows leave empty, and the message an older checkout then prints;
@@ -256,6 +268,7 @@ Reuse instead of rewriting:
   - `_assert_nothing_distinctive_printed` for the redaction test.
   - `_arrange_record_run`, `_run_record`, `_stub_merged_prs` and `_sample_pr_cost_row` for test setup.
   - `_write_ledger_row_on_lock_acquire` for the row that lands between the two reads.
+  - `_fail_check_on_calls` and `_COUNT_LINE_STEM` for the failed-cell run under test 13.
 
 Dispatch: one `code-writer` per PR, on that PR's own branch. In PR 2b-C, the session edits the two skills itself and runs `/skill-review` on them.
 
@@ -328,6 +341,7 @@ Tests:
     - Single-account `--pr N` exits 1 at once.
     - Under `--all-accounts`, with the affected account first, a later account still records its row. The run then prints its summary and exits 1.
     - Under `--all-accounts --pr N`, an account with no activity on the branch prints no warning.
+    - A run without `--pr` also records another branch's row with a failed cell. The closing line and the count line both print, the count line is last, and the run exits 1. This run stays separate from test 12, because a failed cell exits 1 by itself and would hide a shared name that does not.
 14. A sole joinable PR that is too recent, both alone on its name and sharing it with a merged cross-repository PR:
     - A run without `--pr` prints the plain skip line, no warning and no closing line, and exits 0.
     - A single-account `--pr N` run prints the plain refusal line and exits 1.
@@ -344,6 +358,7 @@ Break it:
 - Leave the shared-name case out of the final exit condition (test 12).
 - Stop the branch loop at the warning (test 12).
 - Reset the shared-name exit flag for each account (test 13).
+- Exit at the closing line, before the count line (test 13).
 - Count cross-repository PRs toward the warning (test 14).
 - Put the branch name in the warning (test 15).
 
@@ -353,6 +368,8 @@ Search check: `gh pr view`, `plan-file-glob`, `risk-surface-glob`, `enrichment`,
 - where the data can be fetched
 - that the flags were removed
 - that a branch with no matching merged PR needs a manual audit
+
+`single-try` and `and never sleeps` appear nowhere in `gh_cli.py`, `test_transcript_gh_cli.py`, `docs/transcript-analysis.md` or `docs/transcript-analysis-architecture.md`, with no exception.
 
 Live check before the PR opens, run by the session on an opted-in account:
 

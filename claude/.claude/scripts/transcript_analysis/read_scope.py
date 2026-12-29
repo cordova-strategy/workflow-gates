@@ -162,7 +162,7 @@ def _read_scope_growth_for_group(group: list[dict], since_ts: float | None) -> t
 
     for rec in group:
         rec_type = rec.get("type")
-        if rec_type == "system" and rec.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(rec):
             # Resets every session's chain, not just the compacted one: a
             # compact_boundary record carries no sessionId, so which session it
             # belongs to is not recoverable from the data. Costs one real delta

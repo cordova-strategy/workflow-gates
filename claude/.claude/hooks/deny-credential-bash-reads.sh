@@ -17,10 +17,6 @@
 # - The exemption is inert argv padding to anything that doesn't parse the
 #   flag, so `bash -c 'cat "$2"' _ --env-file <path>/.env` still reads the
 #   file through the gate.
-# - The strip's sed-failure fallback (BSD sed on an invalid UTF-8 byte) is
-#   pinned by a unit test that's skipped whenever GNU sed is detected, so CI
-#   (ubuntu-24.04, GNU sed) never exercises that regression test directly --
-#   only a contributor's local BSD/macOS sed runs it.
 # - COMMAND_UNQUOTED's sed/tr strip failure fails closed: its exit status is
 #   checked immediately and denies rather than falling through to this
 #   hook's normal allow path with the credential-path scan silently

@@ -84,7 +84,7 @@ def _split_context_sequences(records: list[dict]) -> list[list[dict]]:
     current: list[dict] = []
     current_sidechain: bool | None = None
     for rec in records:
-        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(rec):
             if current:
                 sequences.append(current)
             current = []

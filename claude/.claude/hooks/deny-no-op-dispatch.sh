@@ -30,6 +30,10 @@
 #     substitution that builds COLLAPSED_PROMPT fails and yields an empty
 #     string. An empty COLLAPSED_PROMPT no-matches both grep arms below,
 #     reaching the same fail-open outcome by a different mechanism.
+#   - Observed on macOS under en_US.UTF-8: with `/usr/bin/tr` (BSD), U+00A0
+#     becomes a space, so NBSP-padded or NBSP-separated no-op prompts are
+#     denied. With GNU `tr`, a padded stub token or a separated phrase stays
+#     allowed.
 #   - `tr` and `grep` are wrapped in _lib_capped (5s timeout), matching
 #     this file's other external-process calls and the repo's established
 #     pattern for guarding against an environmental hang (stale mount,
@@ -117,12 +121,11 @@ COLLAPSED_PROMPT=$(printf '%s' "$PROMPT" | _lib_capped tr -s '[:space:]' ' ')
 COLLAPSED_PROMPT="${COLLAPSED_PROMPT# }"
 COLLAPSED_PROMPT="${COLLAPSED_PROMPT% }"
 
-# `tr -s '[:space:]'` and the trim above operate on ASCII whitespace only.
-# A stub token or phrase padded or separated with non-ASCII whitespace
-# (e.g. U+00A0 NBSP) passes through both untouched, an accepted scope
-# limit rather than a bug to fix -- see
-# docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps section
-# for the platform-dependence of this claim.
+# With GNU `tr` on glibc, `tr -s '[:space:]'` and the trim above operate on
+# ASCII whitespace only. A stub token or phrase padded or separated with
+# non-ASCII whitespace (e.g. U+00A0 NBSP) passes through both untouched there,
+# an accepted scope limit rather than a bug to fix -- see
+# docs/design-decisions/no-op-dispatch-hook-gate.md's Known gaps section.
 
 if _lib_capped grep -qiE "$NOOP_STUB_TOKEN_RE" <<< "$COLLAPSED_PROMPT" || _lib_capped grep -qiE "$NOOP_PHRASE_RE" <<< "$COLLAPSED_PROMPT"; then
   emit_deny "this dispatch's prompt is short and instructs the agent to do no work. CLAUDE.md §Agent Briefing bars dispatching an agent — of any type — whose instructions are to report back immediately, occupy the turn, or hold while other dispatches finish. A no-op agent returns at once, so it waits for nothing, and still pays a full agent's context cost for an empty return. When pending dispatches are all that remain, end the turn without a tool call and let their completion drive the next one. If this dispatch does have real work to do, state that work in the prompt and retry — a prompt long enough to specify a task does not trip this gate. If you are a subagent, report this denial to your dispatcher rather than attempting to resolve it yourself."

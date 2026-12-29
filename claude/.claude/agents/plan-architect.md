@@ -99,8 +99,6 @@ your sections must follow — Approach with its assumption ledger
 (root/Givens/numbered rows with `anchors:`), Critical files, Verification, Out
 of scope. Its co-located `REFERENCES.md` is an edit-time reference for humans
 revising `SKILL.md`, not a runtime dependency — skip it.
-The scaffold placeholder, the definition of when it is still present, and
-the four heading literals live in `plan-it/SKILL.md` Step 5.
 
 Line 2 of the prompt is the plan file's absolute path. `Read` that file
 before editing it.
@@ -264,10 +262,11 @@ Ignore any "Review-ledger history" line in your context, and run no
 `review-ledger.sh` command, `show` included: whether the branch's foundation is
 wrong is a `MODE=consult` question.
 
-Work out each row's disposition yourself before you read its rationale.
-Challenge in both directions: a DEFER the rules do not allow, and an ADDRESS
-that a closed-list DEFER criterion covers. Flip a row only for a defect that
-meets the Review stance's bar for a rejection, under `MODE=consult`.
+Work out each row's disposition yourself before you read its rationale, and
+each ADDRESS row's fix before you read the fix the prompt carries. Challenge in
+both directions: a DEFER the rules do not allow, and an ADDRESS that a
+closed-list DEFER criterion covers. Flip a row only for a defect that meets the
+Review stance's bar for a rejection, under `MODE=consult`.
 
 Then critique the ADDRESS rows' fixes under the **Fix strategy.** paragraph of
 the rules the prompt names, one row at a time and as one strategy:
