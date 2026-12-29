@@ -75,7 +75,7 @@ from ._lib_sh_helpers import (
     write_dead_pid_active_bypass_marker,
     write_fake_gh_pr_exists,
 )
-from .conftest import _dead_pid, _seed_session
+from .conftest import _dead_pid, _seed_session, _write_repo_optout
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -5384,7 +5384,12 @@ class TestMarkerScriptStatusDiffBaseInvocationCount:
         on this no-in-progress-state fixture, the pre-sample's no-state
         early-out returns before _lib_skill_review_diff_base ever calls
         _lib_gate_diff_base internally, so that internal call's own
-        rev-parse never fires."""
+        rev-parse never fires.
+
+        The repo opts out of worktree enforcement, which is on by default.
+        Otherwise marker.sh's main-tree check would add a third
+        `--absolute-git-dir` call that this test does not measure."""
+        _write_repo_optout(git_repo)
         _seed_session(isolated_home, self.SID)
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"

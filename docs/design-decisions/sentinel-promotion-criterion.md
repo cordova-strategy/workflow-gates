@@ -2,6 +2,8 @@
 
 *2026-08-11. Formerly `docs/design-decisions.md` §23.*
 
+**Superseded in part by [README § "Worktree enforcement"](../../README.md#worktree-enforcement) (2026-12-25):** `worktree_required` defaults to `true` and keeps its install prompt, so it fails leg 2, and the closing paragraph's statement that `worktree-required` satisfies both legs no longer holds. The prompt stays because it is the key's only interactive off switch, and `TestRealPtyTTYSpoofCanary` needs a promptable enforcement-critical key. Everything else in this record stands.
+
 `install.sh`'s `SENTINEL_INVENTORY` array classifies each machine-level opt-in sentinel as either `machine` (report-only — mentioned in docs, never offered interactively) or `machine-promptable` (offered as a `[y/N]` prompt on every `./install.sh` run). Two rows, `.error-mode-nudge-enabled` and `.cost-ledger-enabled`, were reclassified from `machine` to `machine-promptable` after auditing all six `machine`-scope rows against an explicit criterion, both legs of which must hold:
 
 1. **State is `type=bool` in the schema, not `enum:`.** A key whose meaning depends on a non-boolean value (e.g. `pr_cost_disclosure`'s `enum:dollars`) has no natural mapping onto a `[y/N]` prompt and stays report-only (account scope) instead. (`type`/`enum:` are `config-keys.psv`'s own column and type-string convention — see [Fifteen sentinel files consolidated into one schema-driven config file](sentinel-config-consolidation.md) and [`docs/config-file.md`](../config-file.md).)

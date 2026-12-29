@@ -23,6 +23,7 @@ from pathlib import Path
 import measure_subagent_model_resolution as msmr
 import pytest
 import run_replay_bench
+from helpers import WORKTREE_OPTOUT_RELPATH
 from replay_bench import account, arms, attempt, campaign, checks, diffing, smoke, smoke_pass, tasks
 from replay_bench import runner as replay_runner
 from replay_bench.runner import execute_run
@@ -827,7 +828,7 @@ class TestTheFixtureTheAgentSees:
 
         call = launch_stub.calls[0]
         assert call.fixture_files[".claude/agents/bare-writer.md"] == world.account.bare_writer_markdown
-        assert call.fixture_files[".claude/worktree-optout"] == ""
+        assert call.fixture_files[WORKTREE_OPTOUT_RELPATH] == ""
         settings_text = call.fixture_files[".claude/settings.json"]
         if arm_name == arms.BARE.name:
             excludes = arms.claude_md_excludes(world.config_dir)
