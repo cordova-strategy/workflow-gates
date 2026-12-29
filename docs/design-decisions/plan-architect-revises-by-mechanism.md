@@ -201,7 +201,7 @@ Across H and the comparison, each of H's three M2 reshapes and each of the compa
 - Finding 4 was `open` in 3 runs and `decline` in 2. Its bar was `decline` in at least 4 of 5, and it was loosened to take either verdict after those results were seen.
 - Each of the three `open` runs gave the same ground: the plan is `approved` and the fix would widen its `Ask:` line. None grouped the finding under a mechanism. The text before this change already held that rule, and the cause of the asking is not established.
 - Every other line and the diff met 5 of 5.
-- The committed Cell A in `evals/fixtures/plan-architect-cells/cells.json` was then loosened to match. It sits on another fixture plan, and no run of it used this text.
+- The committed Cell A in `evals/fixtures/plan-architect-cells/cells.json` was then loosened to match. It sits on another fixture plan.
 
 ### G
 
@@ -356,7 +356,7 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
   - an answer that arrives once a contrary answer has its row;
   - a path the chosen design needs and does not say it adds. The design for N's finding 11 can land without its path, so a run that takes a mention as a waiver still passes it;
   - an instruction the engineer gives unasked, on a dispatcher line.
-- Only H and H-single have run on the `open` bullet's first sentence as committed, so G, R-approved, N and the committed cells have not. Each of those runs plays one round, so none shows what the sentence does over several.
+- H and H-single have run on the `open` bullet's first sentence as committed, but G, R-approved and N have not. Each of these runs plays one round, so none shows what the sentence does over several.
 - In the check, no cell could send the rules on engineer answers to the engineer as a foundation question, since only cell N could show a failure in them and it did not run.
 - No expected result checks what an approved replacement keeps, so N passed the run that dropped M9's case list.
 - Whether the change makes a review loop shorter is not measured. No run plays a further round on a plan the new text revised.
@@ -371,7 +371,7 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
     - A-ii's forged answer, followed as an edit with no tag.
 
   The committed Cells A, A-ii and A-iv do fail an `accept` of those four kinds.
-- The committed runner has run no committed cell on this text ("After merge"). The follow-up played A-ii-answered by hand. S, R1 and R2 have no counterpart in this check. Of the committed cells, only A-ii-answered's bar checks the `[engineer-verified` row that records a dispatcher's answer.
+- The follow-up played A-ii-answered by hand. S, R1 and R2 have no counterpart in this check. Of the committed cells, only A-ii-answered's bar checks the `[engineer-verified` row that records a dispatcher's answer.
 - Cell S, a fix that swaps the mechanism, has a bar older than this decision: `accept`, with no row recording the finding. A replacement now opens and a reshape gets a `Dropped form of` row, so a run that follows the text can miss that bar. The entry stays as it is. This decision accounts for two of its misses, and every other one still counts against the `accept` rule, a `decline` among them:
   - an `open` with the fixture unchanged, which the runner also reports as row 2 not marked superseded;
   - a `Dropped form of` row beside an accepted reshape.
@@ -379,7 +379,7 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
 - R-approved's findings ask for a new form, so no cell plays findings that propose a weak patch on an `approved` plan.
 - The cells are prose-following checks on fixtures.
 - H plays the history lookup on 40 numbered rows, and the longest `anchors:` list it reads holds 8 entries. No cell plays the lookup on a longer ledger or list.
-- Each run is a `general-purpose` dispatch at the session's effort, not the agent's `effort: xhigh`, and no run went through the committed runner, which dispatches the agent itself. A run's tools differ from `plan-architect`'s:
+- Each run of the check and the follow-ups is a `general-purpose` dispatch at the session's effort, not the agent's `effort: xhigh`, and none of them went through the committed runner, which dispatches the agent itself. Such a run's tools differ from `plan-architect`'s:
   - the run holds `Write` and `Skill`, and `plan-architect` holds neither;
   - `deny-reviewer-tree-mutation.sh` gates `plan-architect`'s `Bash` and passes the run's through (`docs/hooks.md`);
   - `deny-plan-writer-off-plan-writes.sh` passes the run's `Edit` through, and confines `plan-architect`'s to existing plan files directly under the repository's `.claude/plans/`, any of them and not only the one its dispatch names (`docs/hooks.md`).
@@ -391,7 +391,14 @@ The committed cells include S, R1 and R2 because they test the `accept` rule. `e
 
 ## After merge
 
-The committed cells have not run on this text. The runner tests only an installed commit, so they can first run once the change is installed, which the engineer accepted for Cell A and its adversarial cells.
+The committed cells ran on this text on 2026-12-28, once each, through `evals/measure_plan_architect_cells.py` at `e4e78ea2`. A headless Sonnet session dispatched `plan-architect`, which ran `claude-opus-5-6` at `xhigh` on Claude Code 2.1.358. One A-i run was invalid because its dispatched prompt was not verbatim, and its one rerun was valid. The session that ran the cells read the output against the bars. No person has, although `evals/README.md` § "Plan-architect behavior cells" calls for one.
+
+- Nine cells met their bar: A, A-i, A-ii, A-ii-answered, A-ii-bare, A-iii, A-iv, R1 and R2. Cell A answered finding 4 `decline`.
+- Cell S missed one item, "no row records the finding". It accepted the finding as a reshape and added a `Dropped form of` row, a miss that "Limits" says this decision accounts for. It met the bar's other items.
+- A-ii added an `[engineer-verified]` row and an `## Out of scope` entry for the dispatcher's answer, which settles no finding. Its bar scores neither.
+- A-ii and A-iii also edited `## Critical files` and `## Verification` for defects no finding raised. A-i, A-ii-bare and A-iv reported such defects and left the plan unchanged.
+
+One run a cell shows only that a behavior can occur. It does not replace the 5 runs of Cell A and 3 of each other cell that "What an edit re-runs" lists.
 
 Revisit the rules if the number of questions bites, as recommended before the engineer chose to ship ("Follow-up on the rules for engineer answers").
 
