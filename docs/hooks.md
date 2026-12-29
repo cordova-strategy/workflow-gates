@@ -775,7 +775,7 @@ Same terminal-outside-Claude-Code fallback applies.
 Three skill gates have no safe condition-removal path — the gate's intent is to force the skill:
 
 - **`require-ready-for-review.sh`**: escape paths (close the PR, force-push, hard-reset) are destructive. If the skill cannot run in the current session, spawn a subagent.
-- **`require-respond-pr.sh`**: there is no condition to remove.
+- **`require-respond-pr.sh`**: there is no condition to remove. It does release one attributed issue comment form without the skill. The hook header's "Released form" has the command and limits.
 - **`require-memory-skill.sh`**: the gate is path-based (fires on writes to memory files). Writing elsewhere defeats the user's intent. Run the skill in a subagent.
 
 ### Architect-consult gate denying again after a consult
