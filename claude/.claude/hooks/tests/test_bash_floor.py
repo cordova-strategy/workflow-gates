@@ -13,6 +13,7 @@ Sections:
   - the top of `_config.sh`, through the `return 1` that closes the floor check;
   - the top of each plugin `_lib.sh` copy, through the same `return 1`;
   - the top of `install.sh`, through its `_config.sh` source line;
+  - the top of core `_lib.sh`, through the `case` that sources `_config.sh`, which `_LIB_SH_BOOTSTRAP_LINES` pins;
 - the documentation headings the floor messages and floor docs cite;
 - sourcing `_config.sh` below, at and above the floor;
 - the scripts that source `_config.sh` and stop when it fails;
@@ -48,6 +49,13 @@ _FLOOR_COPY_PARAMS = [pytest.param(path, id=str(path.relative_to(REPO_ROOT))) fo
 _EXPECTED_PLUGINS_WITH_A_FLOOR_COPY = frozenset({"skill-management", "npm-semver", "plugin-semver", "lovable-cloud"})
 
 _CALL_LINE = 'if ! _bash_version_meets_floor "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"; then'
+
+_LIB_SH_BOOTSTRAP_LINES = (
+    "case ${BASH_SOURCE[0]} in",
+    '*/*) . "${BASH_SOURCE[0]%/*}/_config.sh" ;;',
+    "*) . ./_config.sh ;;",
+    "esac || return 1",
+)
 
 
 class Citation(NamedTuple):
@@ -117,12 +125,17 @@ def _normalized(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+def _command_lines(path: Path) -> list[str]:
+    """The file's lines after line 1, stripped, with comment and blank lines skipped."""
+    stripped_lines = (line.strip() for line in path.read_text().splitlines()[1:])
+    return [line for line in stripped_lines if line and not line.startswith("#")]
+
+
 def _first_command_line(path: Path) -> str:
-    for line in path.read_text().splitlines()[1:]:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            return stripped
-    raise AssertionError(f"{path} has no command line")
+    command_lines = _command_lines(path)
+    if not command_lines:
+        raise AssertionError(f"{path} has no command line")
+    return command_lines[0]
 
 
 _FLOOR_DEFINITION_PATTERNS = (
@@ -249,9 +262,11 @@ class TestPlacement:
             f"{copy.name}: the floor check must precede every other command"
         )
 
-    def test_lib_sh_first_command_sources_config_sh(self) -> None:
-        first_command = _first_command_line(HOOKS_DIR / "_lib.sh")
-        assert first_command.startswith("if ! . ") and first_command.endswith('/_config.sh"; then'), first_command
+    def test_lib_sh_opens_with_the_pinned_config_sh_bootstrap_that_the_3_2_tripwire_passes(self) -> None:
+        """`_lib.sh` runs this guard before any floor check, so only these lines may precede its other code."""
+        opening_lines = _command_lines(HOOKS_DIR / "_lib.sh")[: len(_LIB_SH_BOOTSTRAP_LINES)]
+        assert tuple(opening_lines) == _LIB_SH_BOOTSTRAP_LINES
+        assert banned_pre_floor_constructs("\n".join(_LIB_SH_BOOTSTRAP_LINES)) == []
 
     @pytest.mark.parametrize(
         ("text", "expected"),

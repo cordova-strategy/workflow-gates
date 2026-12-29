@@ -29,18 +29,10 @@ def test_lib_capped_for_enforces_cap_when_timeout_present(tmp_path: Path) -> Non
     sleep_path = shutil.which("sleep")
     if not sleep_path:
         pytest.skip("sleep not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "timeout").symlink_to(timeout_path)
     (tmp_path / "bash").symlink_to(bash_path)
     (tmp_path / "sleep").symlink_to(sleep_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     start = time.monotonic()
@@ -66,20 +58,12 @@ def test_lib_capped_for_enforces_cap_via_gtimeout_when_timeout_absent(tmp_path: 
     sleep_path = shutil.which("sleep")
     if not sleep_path:
         pytest.skip("sleep not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     # Alias the real timeout binary under the gtimeout name and omit timeout
     # from PATH entirely, simulating a Homebrew-coreutils-only machine.
     (tmp_path / "gtimeout").symlink_to(timeout_path)
     (tmp_path / "bash").symlink_to(bash_path)
     (tmp_path / "sleep").symlink_to(sleep_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     start = time.monotonic()
@@ -103,17 +87,9 @@ def test_lib_capped_for_runs_uncapped_when_neither_timeout_nor_gtimeout_present(
     sleep_path = shutil.which("sleep")
     if not sleep_path:
         pytest.skip("sleep not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "bash").symlink_to(bash_path)
     (tmp_path / "sleep").symlink_to(sleep_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     start = time.monotonic()
@@ -135,12 +111,8 @@ def test_lib_capped_for_uncapped_fallback_emits_stderr_note(tmp_path: Path) -> N
     bash_path = shutil.which("bash")
     if not bash_path:
         pytest.skip("bash not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "bash").symlink_to(bash_path)
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     # `true` is a bash builtin, so it needs no PATH entry of its own.
@@ -159,12 +131,8 @@ def test_lib_capped_for_uncapped_fallback_note_fires_every_call(tmp_path: Path) 
     bash_path = shutil.which("bash")
     if not bash_path:
         pytest.skip("bash not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "bash").symlink_to(bash_path)
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     result = _run_lib_call(
@@ -194,18 +162,10 @@ def test_lib_capped_for_prefers_timeout_over_gtimeout_when_both_present(tmp_path
     printf_path = shutil.which("printf")
     if not printf_path:
         pytest.skip("printf not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "timeout").symlink_to(timeout_path)
     (tmp_path / "bash").symlink_to(bash_path)
     (tmp_path / "printf").symlink_to(printf_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     fake_gtimeout = tmp_path / "gtimeout"
     fake_gtimeout.write_text("#!/bin/bash\nprintf 'GTIMEOUT_WAS_USED'\nexit 99\n")
@@ -232,9 +192,6 @@ def test_lib_capped_for_passes_kill_after_flag_before_the_duration(
     bash_path = shutil.which("bash")
     if not bash_path:
         pytest.skip("bash not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     argv_log = tmp_path / "argv.log"
     fake_timeout = tmp_path / binary_name
@@ -245,7 +202,6 @@ def test_lib_capped_for_passes_kill_after_flag_before_the_duration(
     )
     fake_timeout.chmod(0o755)
     (tmp_path / "bash").symlink_to(bash_path)
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     result = subprocess.run(
@@ -280,18 +236,10 @@ def test_lib_capped_for_kills_a_sigterm_immune_child_via_the_grace(tmp_path: Pat
     sleep_path = shutil.which("sleep")
     if not sleep_path:
         pytest.skip("sleep not found in PATH")
-    dirname_path = shutil.which("dirname")
-    if not dirname_path:
-        pytest.skip("dirname not found in PATH")
 
     (tmp_path / "timeout").symlink_to(timeout_path)
     (tmp_path / "bash").symlink_to(bash_path)
     (tmp_path / "sleep").symlink_to(sleep_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    (tmp_path / "dirname").symlink_to(dirname_path)
 
     env = {"PATH": str(tmp_path), "HOME": str(tmp_path)}
     start = time.monotonic()
@@ -337,7 +285,7 @@ def test_status_consistent_with_cap_kill_rejects_absent_empty_and_non_numeric_un
 
 def _cap_fire_path_env(tmp_path: Path) -> dict:
     """A PATH holding only the real timeout(1) and the tools _lib.sh and the composition cases need."""
-    for name in ("timeout", "bash", "sleep", "dirname"):
+    for name in ("timeout", "bash", "sleep"):
         real_path = which_tool(name)
         if not real_path:
             pytest.skip(f"{name} not found in PATH")

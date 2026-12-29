@@ -22,9 +22,10 @@
 # _config.sh would let sourcing continue silently instead of tripping every
 # hook's own `if ! . ".../_lib.sh"; then exit 0/deny; fi` guard the same way
 # a syntax-broken _lib.sh itself already does.
-if ! . "$(dirname "${BASH_SOURCE[0]}")/_config.sh"; then
-  return 1
-fi
+case ${BASH_SOURCE[0]} in
+  */*) . "${BASH_SOURCE[0]%/*}/_config.sh" ;;
+  *) . ./_config.sh ;;
+esac || return 1
 
 # Backstop against a hung jq (5s, plus the 2s SIGKILL grace; not a per-fire
 # latency budget).
