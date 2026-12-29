@@ -170,7 +170,7 @@ def _is_literal_git_version_query(tokens):
     """True for a segment whose tokens are exactly `git --version`.
     Matches shlex tokens, not command text, so it accepts different spellings than
     `_lib_fragment_is_git_version_query` in `_lib.sh`, which matches a text regex.
-    TestGitVersionLiteral in tests/test_parse_git_command.py pins the spellings that match.
+    TestGitVersionLiteral in tests/test_shell_syntax_tree_git_records.py pins the spellings that match.
     The substitution-supplied command word this admits is recorded under Known gaps in
     require-worktree-for-git-writes.sh."""
     return tokens == ["git", "--version"]
