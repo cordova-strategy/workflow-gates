@@ -435,7 +435,7 @@ UNREADABLE_ENTRY_BYTES = {
     "number-id": json.dumps({ENTRY_ID_KEY: 5, ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
     # A planted file meets the grammar a publish does.
     "type-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "plan\N{RIGHT-TO-LEFT OVERRIDE}writer"}).encode(),
-    "id-with-bidi-override": json.dumps({ENTRY_ID_KEY: "x\N{RIGHT-TO-LEFT OVERRIDE}", ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
+    "id-over-the-cap": json.dumps({ENTRY_ID_KEY: "a" * (ENTRY_FIELD_MAX_CHARS + 1), ENTRY_TYPE_KEY: PERMISSIVE_TYPE}).encode(),
     "type-over-the-cap": json.dumps({ENTRY_ID_KEY: "x", ENTRY_TYPE_KEY: "a" * (ENTRY_FIELD_MAX_CHARS + 1)}).encode(),
 }
 # The entry-file inputs the beside-permissive rows run, one per reader branch: the bytes branch by its name and the open

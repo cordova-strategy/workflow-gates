@@ -417,6 +417,31 @@ class TestShimCommandBytes:
         received = json.loads(record.read_text())
         assert received["tool_input"]["command"] == BYTE_FOR_BYTE_COMMAND
         if marked_call:
-            assert (received["agent_type"], received["agent_id"]) == (PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
+            assert (received["agent_type"], received["agent_id"]) == (PERMISSIVE_TYPE, entry_file_name(LONG_SUBAGENT_ID))
         else:
             assert "agent_type" not in received
+
+    @pytest.mark.parametrize(
+        "subagent_id",
+        ["call-" + "0" * 36 + "-2\nfc_" + "1" * 36 + "_0", "\n", "\x00", "\x1f", "a\x1fb"],
+        ids=["joined-newline", "lf-only", "nul-only", "unit-separator", "embedded-unit-separator"],
+    )
+    def test_an_agent_keyed_hook_receives_the_digest_of_an_id_that_the_hook_library_cannot_parse(
+        self, tmp_path: Path, subagent_id: str
+    ) -> None:
+        """The hook library's 0x1f-delimited parse drops an LF-only or NUL-only id and shifts fields on a 0x1f, so the hook
+        gets the digest."""
+        env = gates_env(tmp_path)
+        root = _workspace(tmp_path)
+        record = tmp_path / "received.json"
+        (tmp_path / "stand-in").mkdir()
+        stand_in = recording_probe_script(tmp_path / "stand-in" / "deny-reviewer-tree-mutation.sh", record)
+        plant_entry(env, PERMISSIVE_TYPE, subagent_id)
+        call = Call(stand_in.name, "Bash", lambda r: shell_pre_payload(r, BYTE_FOR_BYTE_COMMAND), "Bash", SED_CLAUDE, frozenset())
+
+        assert twin_verdict(env, tmp_path, root, call, marked_call=True, script=stand_in) == {}
+
+        received = json.loads(record.read_text())
+        assert received["agent_type"] == PERMISSIVE_TYPE
+        assert received["agent_id"] != ""
+        assert received["agent_id"] == entry_file_name(subagent_id)
