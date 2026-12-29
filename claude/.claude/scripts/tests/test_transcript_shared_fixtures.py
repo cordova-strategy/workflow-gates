@@ -6,11 +6,21 @@ from pathlib import Path
 
 import pytest
 from helpers import ARCHIVE_FREE_HOME, stub_git_worktree_listing, worktree_porcelain
-from transcript_analysis import archived_sessions, corpus, cost_ledger, ledger_common, pr_cost_ledger, redaction, scope
+from transcript_analysis import (
+    archived_sessions,
+    corpus,
+    cost_ledger,
+    ledger_common,
+    pr_cost_ledger,
+    redaction,
+    scope,
+    session_scan,
+)
 
 from .conftest import (
     OTHER_REPOSITORY_CANARY_SKILL,
     _pin_transcript_corpus_lookups,
+    _stub_one_worktree_repo,
     _table_cols,
     _this_repo_args,
     archive_free_env,
@@ -66,7 +76,7 @@ class TestAutouseIsolationPinsTheTranscriptArchive:
     def test_both_are_empty_and_the_archive_home_is_archive_free_in_the_test_body(self):
         assert archived_sessions._KEPT_ARCHIVES == {}
         assert corpus._ARCHIVED_GENERATIONS == {}
-        assert scope._archive_home() == ARCHIVE_FREE_HOME
+        assert session_scan._archive_home() == ARCHIVE_FREE_HOME
 
 
 @pytest.mark.parametrize("form", ["no-home", "inherited-home", "default-form", "home-the-caller-chose"])
@@ -126,6 +136,20 @@ class TestStubGitWorktreeListingHelper:
 
         with pytest.raises(AssertionError):
             scope.subprocess.run(unstubbed_git_argv)
+
+
+class TestStubOneWorktreeRepoHelper:
+    def test_git_and_cwd_answer_for_the_given_worktree_and_another_git_call_fails(self, monkeypatch):
+        _stub_one_worktree_repo(monkeypatch, "/repo/solo")
+
+        listing = scope.subprocess.run(["git", "worktree", "list", "--porcelain"])
+        toplevel = scope.subprocess.run(["git", "rev-parse", "--show-toplevel"])
+
+        assert [line for line in listing.stdout.splitlines() if line.startswith("worktree ")] == ["worktree /repo/solo"]
+        assert toplevel.stdout == "/repo/solo\n"
+        assert os.getcwd() == "/repo/solo"
+        with pytest.raises(AssertionError):
+            scope.subprocess.run(["git", "status"])
 
 
 class TestScrubbedGitEnvironment:

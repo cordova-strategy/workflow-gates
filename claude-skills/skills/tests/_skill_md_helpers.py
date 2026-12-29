@@ -663,9 +663,17 @@ _PLAN_ARCHITECT_FINDING_LINE_VERBS = (
     _PLAN_ARCHITECT_FINDING_LINE_DECLINE,
     _PLAN_ARCHITECT_FINDING_LINE_OPEN,
 )
+# The word that opens each per-mechanism line `plan-architect` returns.
+_PLAN_ARCHITECT_MECHANISM_LINE_LEAD = "Mechanism"
 _PLAN_ARCHITECT_BLOCKING_MARK = "blocking"
 _PLAN_ARCHITECT_APPROVED_MARK = "approved"
 _PLAN_ARCHITECT_MARKS = (_PLAN_ARCHITECT_BLOCKING_MARK, _PLAN_ARCHITECT_APPROVED_MARK)
+
+# Ends the failure message of each pin that holds piloted plan-architect or plan-it text verbatim.
+_PLAN_ARCHITECT_PILOTED_TEXT_CITATION = (
+    "This text was piloted. What an edit to it re-runs is in "
+    '`docs/design-decisions/plan-architect-revises-by-mechanism.md` § "Measurement note".'
+)
 
 # The ledger-row ending plan-it tells a plan author to write and plan-review's ROUTING.md triggers on.
 _SUPERSEDED_ROW_MARKER = " — superseded by row<N>: "

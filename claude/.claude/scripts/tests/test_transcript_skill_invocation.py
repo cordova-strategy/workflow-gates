@@ -22,6 +22,7 @@ from .conftest import (
     _attr_ts,
     _bash_use,
     _skill_use,
+    _stub_one_worktree_repo,
     _table_cols,
     _two_declared_roots,
     _user_msg,
@@ -520,14 +521,7 @@ class TestSkillInvocationRepoScope:
         # cwd "/repo/main" maps via the real _path_to_project_slug to "-repo-main";
         # git lists that one worktree. Let the real function run — a hand-copied lambda
         # would freeze it against future drift.
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
         out = capsys.readouterr().out
@@ -585,14 +579,7 @@ class TestSkillInvocationRepoScope:
             _asst("claude-sonnet-4-6", branch="main", content=[_skill_use("y3", "kept-star-skill")]),
         ])
         # The real _path_to_project_slug runs, so no monkeypatch stands in for the rule under test.
-        monkeypatch.setattr(os, "getcwd", lambda: "/r*/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/r*/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/r*/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/r*/main")
 
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
         out = capsys.readouterr().out
@@ -617,17 +604,10 @@ class TestSkillInvocationRepoScope:
             _asst("claude-sonnet-4-6", branch="feat", content=[_skill_use("l1", "handoff")]),
         ])
         # cwd is the linked worktree (the second git entry), not the main one.
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/.claude/worktrees/feat")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(
-                    cmd, 0,
-                    worktree_porcelain("/repo", "/repo/.claude/worktrees/feat"), "",
-                )
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/.claude/worktrees/feat\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(
+            monkeypatch, worktree_porcelain("/repo", "/repo/.claude/worktrees/feat"),
+            "/repo/.claude/worktrees/feat", "/repo/.claude/worktrees/feat",
+        )
 
         skill_invocation.cmd_skill_invocation(argparse.Namespace(projects=None, branches=None, include_subagents=False))
         out = capsys.readouterr().out

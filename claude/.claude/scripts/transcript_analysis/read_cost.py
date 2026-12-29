@@ -29,6 +29,7 @@ from transcript_analysis import (
     render,
     scope,
     session_pricing,
+    session_scan,
     subagent_mix,
 )
 
@@ -47,7 +48,7 @@ _SIZE_BUCKETS: tuple[tuple[int, str], ...] = (
 _SIZE_OVERFLOW_LABEL = "5000+"
 
 # Scan-gap level tags for the subagent directories, files, and sidecars this module reads itself. The
-# project-directory and main-file tags come from scope.
+# project-directory and main-file tags come from session_scan.
 _GAP_SUBAGENT_DIR = "subagent-dir"
 _GAP_SUBAGENT_FILE = "subagent-file"
 _GAP_SUBAGENT_META = "subagent-meta"
@@ -563,7 +564,7 @@ def _agent_type_for(agent_file: Path, scan_gaps: Counter | None = None) -> str:
 
 def _read_subagent_windows(main_jsonl: Path, scan_gaps: Counter) -> Iterator[tuple[str, list[dict]]]:
     subagent_dir = main_jsonl.parent / main_jsonl.stem / corpus.SUBAGENT_SUBDIR
-    for agent_file in scope._list_dir_recording_gaps(subagent_dir, scan_gaps, _GAP_SUBAGENT_DIR):
+    for agent_file in session_scan._list_dir_recording_gaps(subagent_dir, scan_gaps, _GAP_SUBAGENT_DIR):
         if agent_file.suffix != ".jsonl":
             continue
         # Each transcript is parsed before its agent type is read, so a caller that discards a type still pays the parse.
@@ -759,9 +760,9 @@ def _print_read_cost_report(
 def _skipped_input_line(gaps: Counter, invalid_usage_turns: int) -> str:
     return (
         "skipped input:"
-        f" unreadable_roots={gaps[scope._SCAN_GAP_ROOT]:,}"
-        f" unreadable_project_dirs={gaps[scope._SCAN_GAP_PROJECT_DIR]:,}"
-        f" unreadable_main_files={gaps[scope._SCAN_GAP_SESSION_FILE]:,}"
+        f" unreadable_roots={gaps[session_scan._SCAN_GAP_ROOT]:,}"
+        f" unreadable_project_dirs={gaps[session_scan._SCAN_GAP_PROJECT_DIR]:,}"
+        f" unreadable_main_files={gaps[session_scan._SCAN_GAP_SESSION_FILE]:,}"
         f" unreadable_subagent_dirs={gaps[_GAP_SUBAGENT_DIR]:,}"
         f" unreadable_subagent_files={gaps[_GAP_SUBAGENT_FILE]:,}"
         f" unreadable_subagent_meta={gaps[_GAP_SUBAGENT_META]:,}"

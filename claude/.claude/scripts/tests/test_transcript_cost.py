@@ -3,7 +3,6 @@ import argparse
 import importlib.util
 import os
 import re
-import subprocess
 import sys
 import time
 from collections.abc import Sequence
@@ -11,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from transcript_analysis import audit_routing, cost, pricing, redaction, scope
+from transcript_analysis import audit_routing, cost, pricing, redaction, scope, session_scan
 
 from ._ancestor_session_helpers import with_cwd
 from ._cost_report_helpers import (
@@ -40,6 +39,7 @@ from .conftest import (
     _opus,
     _priced,
     _scan_counts,
+    _stub_one_worktree_repo,
     _stub_worktree_paths,
     _table_cols,
     _usage_drift_records,
@@ -175,15 +175,7 @@ def _two_declared_roots_with_this_repo_sessions(tmp_path, monkeypatch) -> tuple[
     proj_other.mkdir(parents=True)
     _write_jsonl(proj_other / "sess-other.jsonl", [_priced("claude-sonnet-5", input=5_000_000)])  # $10.00
 
-    monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-    def fake_run(cmd, *a, **k):
-        if cmd[:3] == ["git", "worktree", "list"]:
-            porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/main\n"
-            return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-        assert cmd == ["git", "rev-parse", "--show-toplevel"]
-        return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
     return active / "projects", other / "projects"
 
@@ -431,15 +423,7 @@ class TestCost:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         usage = {"input_tokens": 1_000_000, "output_tokens": 0, "cache_read_input_tokens": 0}
         recs = [
@@ -605,15 +589,7 @@ class TestCost:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
@@ -629,15 +605,7 @@ class TestCost:
         _build_redact_map. "aardvark" sorts before "main" (this repo's derived
         label), so its mere presence on disk — outside --this-repo scope and
         never printed — bumps "main" from private-project-1 to private-project-2."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         # Run 1: only this repo's own project dir exists on disk.
         solo_projects = tmp_path / "solo" / "projects"
@@ -674,15 +642,7 @@ class TestCost:
         project's ordinal unchanged, since _build_redact_map assigns ordinals
         in alphabetical order. "zzz-other" sorts after "main", so it must not
         bump "main" off private-project-1."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         shared_projects = tmp_path / "shared" / "projects"
         mine_shared = shared_projects / "-repo-main"
@@ -1162,7 +1122,7 @@ class TestCostMultiRootRedaction:
                                [_priced("claude-sonnet-5", input=1_000_000)])
         root_b = _write_cost_root(tmp_path, "acct-bob-clientwork", "-home-user-repo-b", "sess-b",
                                    [_priced("claude-sonnet-5", input=1_000_000)])
-        ordinal_a = scope._redaction_ordinals([root_a, root_b])[root_a.resolve()]
+        ordinal_a = session_scan._redaction_ordinals([root_a, root_b])[root_a.resolve()]
         cost._cost_report(_cost_args(), date(2026, 8, 2), roots=[root_a, root_b])
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Session", row_contains="session-1")
@@ -1335,15 +1295,7 @@ class TestCostByProject:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(this_repo=True, by_project=True), date(2026, 8, 2))
         out = capsys.readouterr().out
@@ -2124,15 +2076,7 @@ class TestCostBranchFilter:
         _write_jsonl(mine / "sess-a.jsonl", [_priced("claude-sonnet-5", input=1_000_000, branch="feature-a")])
         _write_jsonl(mine / "sess-b.jsonl", [_priced("claude-sonnet-5", input=500_000, branch="feature-b")])
         _write_jsonl(mine / "sess-main.jsonl", [_priced("claude-sonnet-5", input=250_000, branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, branches="main"), date(2026, 8, 2), roots=[projects],
@@ -2154,15 +2098,7 @@ class TestCostBranchFilter:
         _write_jsonl(mine / "sess-a.jsonl", [_priced("claude-sonnet-5", input=1_000_000, branch="feature-a")])
         _write_jsonl(mine / "sess-b.jsonl", [_priced("claude-sonnet-5", input=500_000, branch="feature-b")])
         _write_jsonl(mine / "sess-main.jsonl", [_priced("claude-sonnet-5", input=250_000, branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, branches="main"), date(2026, 8, 2), roots=[projects],
@@ -2182,15 +2118,7 @@ class TestCostBranchFilter:
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess-a.jsonl", [_priced("claude-sonnet-5", input=1_000_000, branch="main")])
         _write_jsonl(mine / "sess-b.jsonl", [_priced("claude-sonnet-5", input=500_000, branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         # --since counts back from wall-clock now (scope._parse_since_nd_arg), not the injected `today`.
         # _priced's fixed default timestamp (2026-05-19) predates any 5-day window ending at wall-clock now.
@@ -2211,15 +2139,7 @@ class TestCostBranchFilter:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess-a.jsonl", [_priced("claude-sonnet-5", input=1_000_000, branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, since="5d"), date(2026, 8, 2), roots=[projects],
@@ -2460,15 +2380,7 @@ class TestCostSummary:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         with pytest.raises(SystemExit):
             cost._cost_report(_cost_args(summary=True, this_repo=True, by_project=True), date(2026, 8, 2))
@@ -2477,15 +2389,7 @@ class TestCostSummary:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         with pytest.raises(SystemExit):
             cost._cost_report(_cost_args(summary=True, this_repo=True, no_redact=True), date(2026, 8, 2))
@@ -2494,15 +2398,7 @@ class TestCostSummary:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         with pytest.raises(SystemExit):
             cost._cost_report(
@@ -2528,15 +2424,7 @@ class TestCostSummary:
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "sess-mine.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])    # $2.00
         _write_jsonl(other / "sess-other.jsonl", [_priced("claude-sonnet-5", input=5_000_000)])  # $10.00
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         def _must_not_be_called(*a, **k):
             raise AssertionError("must not be called under --summary")
@@ -2559,15 +2447,7 @@ class TestCostSummary:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
@@ -2591,15 +2471,7 @@ class TestCostSummary:
             _priced("<synthetic>", input=1_000_000, output=500_000),  # unpriced
             _priced("claude-sonnet-5", input=100_000),                 # priced
         ])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
@@ -2615,15 +2487,7 @@ class TestCostSummary:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         out = capsys.readouterr().out
@@ -2635,15 +2499,7 @@ class TestCostSummary:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2))
         out = capsys.readouterr().out
@@ -2692,15 +2548,7 @@ class TestCostSummary:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -2719,15 +2567,7 @@ class TestCostSummary:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, branches="main"),
@@ -2745,15 +2585,7 @@ class TestCostSummary:
         for dir_name in ("-repo-main", "-repo-main--claude-worktrees-gone", "-repo-main--claude-worktrees-clone"):
             (projects / dir_name).mkdir(parents=True)
             _write_jsonl(projects / dir_name / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, branches="main"), date(2026, 8, 2), roots=[projects],
@@ -2774,15 +2606,7 @@ class TestCostSummary:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(
             _cost_args(summary=True, this_repo=True, branches="feature-b,feature-a"),
@@ -2809,15 +2633,7 @@ class TestCostSummary:
             _priced("claude-sonnet-5", input=1_000_000),
             _priced("claude-sonnet-5", input=1_000_000),
         ])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -2830,9 +2646,9 @@ class TestCostSummary:
     ):
         """Present arm: a nonzero skipped-file count from the scan-root
         helper reaches the table's Of those, unreadable cell. Monkeypatches
-        scope._scan_root_transcripts directly rather than chmod'ing a real
+        session_scan._scan_root_transcripts directly rather than chmod'ing a real
         file -- that helper's own permission-probe behavior is already
-        unit-tested (test_transcript_scope_scan.py's
+        unit-tested (test_transcript_session_scan.py's
         test_skipped_counts_unreadable_file_separately_from_scanned), so
         this test only needs to prove cost.py's accumulator threads the
         scanned/skipped counts through to the table."""
@@ -2840,16 +2656,8 @@ class TestCostSummary:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(scope, "_scan_root_transcripts", lambda *a, **k: (2, 1))
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        monkeypatch.setattr(session_scan, "_scan_root_transcripts", lambda *a, **k: (2, 1))
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
 
@@ -2874,15 +2682,7 @@ class TestCostSummary:
             [_priced("claude-sonnet-5", input=1_000_000)],
         )
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(default_dir))
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/main\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost.cmd_cost(_cost_args(summary=True, this_repo=True, branches="main"))
         single_root_out = capsys.readouterr().out
@@ -2937,15 +2737,7 @@ class TestCostSummary:
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -2963,15 +2755,7 @@ class TestCostSummary:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -2989,15 +2773,7 @@ class TestCostSummary:
         projects = tmp_path / "projects"
         (projects / "-repo-main").mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3019,15 +2795,7 @@ class TestCostSummary:
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])  # $2.00
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3314,15 +3082,7 @@ class TestListPriceCaveat:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3355,15 +3115,7 @@ class TestListPriceCaveat:
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), _TODAY_PAST_DEFAULT_REVERIFY_BY)
         lines = capsys.readouterr().out.splitlines()
@@ -3416,15 +3168,7 @@ class TestExcludedSpendBanner:
             _priced("claude-example-9", input=500_000),
             _priced("claude-sonnet-5", input=100_000),
         ])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(this_repo=True), date(2026, 8, 2), roots=[projects])
         full_out = capsys.readouterr().out
@@ -3452,15 +3196,7 @@ class TestExcludedSpendBanner:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=100_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3505,15 +3241,7 @@ class TestExcludedSpendBanner:
             _priced("<synthetic>", input=1_000_000),
             _priced("claude-sonnet-5", input=100_000),
         ])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3558,15 +3286,7 @@ class TestPricingIntegrityBanner:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", [_priced("claude-sonnet-5", input=1_000)])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         assert _PRICING_INTEGRITY_MARKER not in capsys.readouterr().out
@@ -3605,15 +3325,7 @@ class TestPricingIntegrityBanner:
         mine = projects / "-repo-main"
         mine.mkdir(parents=True)
         _write_jsonl(mine / "sess.jsonl", drifting_records)
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         cost._cost_report(_cost_args(summary=True, this_repo=True), date(2026, 8, 2), roots=[projects])
         out = capsys.readouterr().out
@@ -3863,15 +3575,7 @@ def _pin_this_repo_to_repo_main(monkeypatch, tmp_path) -> Path:
     projects = tmp_path / "projects"
     (projects / "-repo-main").mkdir(parents=True)
     monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
-    monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-    def fake_run(cmd, *a, **k):
-        if cmd[:3] == ["git", "worktree", "list"]:
-            porcelain = "worktree /repo/main\nHEAD 0000\nbranch refs/heads/x\n"
-            return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-        assert cmd == ["git", "rev-parse", "--show-toplevel"]
-        return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-    monkeypatch.setattr(subprocess, "run", fake_run)
+    _stub_one_worktree_repo(monkeypatch, "/repo/main")
     return projects
 
 

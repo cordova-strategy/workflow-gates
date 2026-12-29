@@ -2,7 +2,7 @@
 content-item category over each context sequence, gated by the static-prefix reconciliation
 residual's per-sequence instability, and its subparser registration.
 
-Imports corpus, pricing, read_scope, render, scope, and subagents by module (attribute access, not
+Imports its package dependencies by module (attribute access, not
 by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
-from transcript_analysis import corpus, pricing, read_scope, render, scope, subagents
+from transcript_analysis import corpus, pricing, read_scope, render, scope, session_scan, subagents
 
 # See .claude/plans/context-composition-analyzer.md for the full design.
 
@@ -334,11 +334,11 @@ def _context_composition_report(args: argparse.Namespace, roots: Sequence[Path] 
         # "no per-root breakdown" redaction contract above.
         glob = scope._projects_glob(args)
         this_repo_slugs = getattr(args, "_this_repo_slugs", None) if args.this_repo else None
-        redact_ordinals: dict[Path, int] = scope._redaction_ordinals(scan_roots)
+        redact_ordinals: dict[Path, int] = session_scan._redaction_ordinals(scan_roots)
         for root in scan_roots:
             root_label = f"account-{redact_ordinals[root.resolve()]}" if redact else str(root.parent)
             try:
-                scanned, skipped = scope._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
+                scanned, skipped = session_scan._scan_root_transcripts(root, glob, slugs=this_repo_slugs)
             except PermissionError as exc:
                 detail = str(exc) if not redact else "permission denied"
                 print(

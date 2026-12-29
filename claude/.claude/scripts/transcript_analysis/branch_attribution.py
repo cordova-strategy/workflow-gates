@@ -1,6 +1,6 @@
 """Per-record branch attribution: which branch each transcript record counts toward.
 
-`scope.py` imports this module, never the reverse. The attribution rules are documented in
+`session_scan.py` imports this module, never the reverse. The attribution rules are documented in
 `docs/transcript-analysis.md`, in the "Subagent attribution", "Detached-`HEAD` attribution" and
 "Pre-branch default-branch attribution" blocks under `cost`.
 

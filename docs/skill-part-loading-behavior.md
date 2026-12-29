@@ -7,10 +7,11 @@ What Claude Code and Cursor's Grok Build did when an agent Read a file, when its
   - Claude Code, first run: `claude-sonnet-5-5` in the main context and in the subagent, with a 1,000,000-token window.
   - Claude Code, second run: `claude-haiku-4-5-20251001` in both, with a 200,000-token window.
   - Cursor: each `postToolUse` payload names its model and its host version as `headless`. Only `preCompact` names a model, `gemini-3.7-flash-low`.
-- **How each result was read:** two readers derived each measured result independently from the raw captures, and they agreed on every result. Three things are exceptions:
+- **How each result was read:** two readers derived each measured result independently from the raw captures, and they agreed on every result. Four things are exceptions:
   - What each Cursor Read returned rests on one session's report of its conversation, because no captured payload holds the returned text.
   - The account of how Cursor delivers a hook's payload rests on one session's diagnostic hook and log, not on the captures.
   - The results under "Earlier measurements carried forward" are one unrepeated reading.
+  - The `session_id` on the subagent's `SessionStart` `compact` event rests on one reader.
 
 ## Method
 
@@ -88,7 +89,7 @@ No adapter entry was registered during this capture. A first attempt with them r
 - **One of those three files had its first Read in the records the compaction preserved.** The boundary's `preservedSegment` chain held five records and `preservedMessages.allUuids` six uuids, five of which match records in the transcript. The sixth matches none, and what it names is not established. The first Read of the last ballast file sat in the preserved records, so its later re-Read is no evidence of a re-attach. The other two first Reads were before the preserved records.
 - **A same-context second Read, with no compaction between, returned the whole file.**
 - **A subagent's Read of a file its parent had already read returned the whole file.**
-- **A subagent's own compaction** fired `PreCompact`, `PostCompact` and `SessionStart` with source `compact`, each carrying the subagent's `agent_id` and `agent_type`. The subagent's second Read of its first file, after its compaction, returned the whole file. The compaction fell at about 199,600 tokens on a 200,000-token window.
+- **A subagent's own compaction** fired `PreCompact`, `PostCompact` and `SessionStart` with source `compact`, each carrying the subagent's `agent_id` and `agent_type`. The subagent's second Read of its first file, after its compaction, returned the whole file. The compaction fell at about 199,600 tokens on a 200,000-token window. Its `SessionStart` `compact` event carried the same `session_id` as that subagent's Reads and the main context's Read.
 
 ### Session events
 

@@ -302,6 +302,7 @@ class TestUnreadableFiles:
     def test_every_action_prints_the_count_line_after_the_notice(self, monkeypatch, capsys, make_candidate_file, action):
         path = make_candidate_file("a.jsonl", prompt_records(1))
         write_return(path, _COMPLETE_RETURN)
+        label_whole_file(path, _COMPLETE_RETURN, pass_name=labels_helpers.SECOND_PASS_NAME)
         write_raw_labeler_files("agent-x", "{not json")
 
         status, stdout, _stderr = run_action(monkeypatch, capsys, action, path)

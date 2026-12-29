@@ -28,10 +28,8 @@ from helpers import (
     REDACTION_OPTIN_MARKER_RELATIVE_PATH,
     REPO_ROOT,
     add_linked_worktree,
-    assert_brought_in_file_hidden_from_gate_base,
     assert_cap_engaged,
     bash_input,
-    build_conflicted_merge_with_clean_addition,
     build_conflicted_rebase,
     build_path_with_silent_python3,
     build_path_without,
@@ -42,9 +40,12 @@ from helpers import (
     write_arming_marker,
 )
 
+from ._commit_scanner_constants import (
+    DENY_PRIVATE_PROJECT_REFS_HOOK,
+    STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE,
+)
 from .conftest import _write_conditional_sleep_shim
 
-DENY_PRIVATE_PROJECT_REFS_HOOK = HOOKS_DIR / "deny-private-project-refs.sh"
 # The repository's own opt-in marker, which arms this hook in claude-config.
 REPOSITORY_OPTIN_MARKER = REPO_ROOT / REDACTION_OPTIN_MARKER_RELATIVE_PATH
 
@@ -147,14 +148,6 @@ def _stage_tracker_line_under_diff_config(
     (repo / "file.txt").write_text("first\nsecond\n// WIDGET-123 fixed\n")
     subprocess.run(["git", "add", "file.txt"], cwd=repo, check=True)
     return subdirectory
-
-
-# `GIT_LITERAL_PATHSPECS` reads the staged-diff pathspec's `:(top)` magic as a
-# literal path name, so an inherited value empties the diff at exit 0. The hook
-# also unsets `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and
-# `GIT_ICASE_PATHSPECS` as defense, but only the literal variable is exercised
-# here because the other three cannot empty the diff with or without the unset.
-_STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE = "GIT_LITERAL_PATHSPECS"
 
 
 def _stage_tracker_line(repo: Path) -> None:
@@ -1135,7 +1128,7 @@ class TestDenyPrivateProjectRefs:
             DENY_PRIVATE_PROJECT_REFS_HOOK,
             bash_input("git commit -m 'Refactor the parser'"),
             cwd=claude_config_repo,
-            extra_env={_STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
+            extra_env={STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
         )
         assert reason is not None
         assert "WIDGET-123" in reason
@@ -1968,27 +1961,6 @@ class TestDenyPrivateProjectRefs:
             run_hook(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("git rebase --continue"), cwd=claude_config_repo)
             == "allow"
         )
-
-    def test_tracker_id_only_in_already_merged_content_still_denies(self, tmp_path):
-        """Scanner non-narrowing, the deny half. A tracker-ID token present
-        only in a file MERGE_HEAD brought in unchanged, not in the novel
-        conflict resolution, must still deny. MERGE_HEAD is reachable from
-        origin's default branch, so the novel-content base the review-marker
-        gates diff against omits that file; the precondition asserts this. A
-        scanner that took the base would miss the token."""
-        repo = build_conflicted_merge_with_clean_addition(
-            tmp_path, conflict_file="f", clean_file="brought-in.txt",
-            clean_content="// WIDGET-123 fixed\n",
-        )
-        (repo / "f").write_text("resolved\n")
-        subprocess.run(["git", "add", "f"], cwd=repo, check=True)
-        assert_brought_in_file_hidden_from_gate_base(repo, "brought-in.txt")
-        # The marker arms the gate and is untracked, so the staged diff is unchanged.
-        write_arming_marker(repo, REDACTION_OPTIN_MARKER_RELATIVE_PATH)
-
-        reason = run_hook_reason(DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("git merge --continue"), cwd=repo)
-        # The reason names the matched token, so a fail-closed deny cannot satisfy the case.
-        assert reason is not None and "WIDGET-123" in reason, reason
 
     # -- Pseudo-file paths fail closed -------------------------------------
     # `--body-file=/dev/stdin` / `--body-file=-` would cause the hook's

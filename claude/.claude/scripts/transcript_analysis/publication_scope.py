@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from transcript_analysis import scope
+from transcript_analysis import scope, session_scan
 
 # Scan-gap level tag for the review-ledger directory listing.
 _GAP_LEDGER_DIR = "ledger-dir"
@@ -74,7 +74,7 @@ def _this_repo_ledger_files(ledger_dir: Path, worktree_paths: Iterable[str], gap
     matching_hashes = {_ledger_repo_hash(path) for path in worktree_paths}
     matching_hashes.update(_ledger_repo_hash(str(Path(path).resolve())) for path in worktree_paths)
     ledger_files = []
-    for entry in scope._list_dir_recording_gaps(ledger_dir, gaps, _GAP_LEDGER_DIR):
+    for entry in session_scan._list_dir_recording_gaps(ledger_dir, gaps, _GAP_LEDGER_DIR):
         repo_hash, has_slot, _slot = entry.name.removesuffix(".jsonl").partition(".")
         if not entry.name.endswith(".jsonl") or not has_slot or repo_hash not in matching_hashes:
             continue
