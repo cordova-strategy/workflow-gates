@@ -50,6 +50,7 @@ from ._cache_rebuild_helpers import _cache_rebuild_args
 from ._commit_gate_helpers import _gate_args
 from ._handoff_nudge_helpers import _rearm_backtest_args, _spend_over_threshold_args
 from ._root_count_helpers import ACTIVE_ACCOUNT_CLAUSE, ROOT_NOTE_NO_DECLARED_FILE
+from ._session_signal_helpers import _branch_args
 from ._skill_helpers import _judgment_pair_args, _skill_inv_args, _skill_pair_args
 from ._subagent_helpers import _subagents_args
 from ._turn_shape_helpers import _turn_shape_args
@@ -67,6 +68,7 @@ from .conftest import (
     _read_use,
     _review_trace_args,
     _reviewer_yield_args,
+    _scope_no_redact_extra_dirs_args,
     _skill_use_rec,
     _stub_one_worktree_repo,
     _two_declared_roots,
@@ -90,14 +92,10 @@ def _fake_gh_pr_list_run(cmd, *a, **k):
 # text and branches the other rows don't, so they get their own tests below
 # rather than a row here.
 _UNCONDITIONAL_HEADER_CASES: list[tuple[str, str, object, object, bool]] = [
-    ("buckets", "BUCKETS", buckets.cmd_buckets,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "branches": None})(), True),
-    ("fail-seq", "FAIL SEQ", fail_seq.cmd_fail_seq,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "branches": "main"})(), False),
-    ("struggle", "STRUGGLE", struggle.cmd_struggle,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "branches": None})(), True),
-    ("duration", "DURATION", duration.cmd_duration,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "branches": None})(), True),
+    ("buckets", "BUCKETS", buckets.cmd_buckets, _branch_args, True),
+    ("fail-seq", "FAIL SEQ", fail_seq.cmd_fail_seq, lambda: _branch_args(branches="main"), False),
+    ("struggle", "STRUGGLE", struggle.cmd_struggle, _branch_args, True),
+    ("duration", "DURATION", duration.cmd_duration, _branch_args, True),
     ("subagents", "SUBAGENTS", subagents.cmd_subagents, _subagents_args, False),
     ("subagent-mix", "SUBAGENT MIX", subagent_mix.cmd_subagent_mix,
      lambda: type("A", (), {"projects": "*", "this_repo": False, "branches": None, "per_session": False})(), False),
@@ -114,9 +112,7 @@ _UNCONDITIONAL_HEADER_CASES: list[tuple[str, str, object, object, bool]] = [
     ("context-distribution", "CONTEXT DISTRIBUTION", context_distribution.cmd_context_distribution,
      _context_distribution_args, False),
     ("context-composition", "CONTEXT COMPOSITION", context_composition.cmd_context_composition,
-     lambda: type("A", (), {
-         "projects": "*", "this_repo": False, "since": None, "no_redact": False, "extra_config_dirs": None,
-     })(), False),
+     _context_distribution_args, False),
     ("cost-trend", "COST TREND", cost.cmd_cost_trend, _cost_trend_args, False),
     ("cache-rebuild", "CACHE REBUILD", cache_rebuild.cmd_cache_rebuild, _cache_rebuild_args, False),
     ("spend-over-threshold", "SPEND OVER THRESHOLD", spend_over_threshold.cmd_spend_over_threshold,
@@ -129,17 +125,12 @@ _UNCONDITIONAL_HEADER_CASES: list[tuple[str, str, object, object, bool]] = [
     ("judgment-pair", "JUDGMENT PAIR", judgment_pair.cmd_judgment_pair, _judgment_pair_args, True),
     ("correction-candidates", "CORRECTION CANDIDATES", correction_candidates.cmd_correction_candidates,
      lambda: _correction_candidates_args(preview=True), False),
-    ("edit-format", "EDIT FORMAT", edit_format.cmd_edit_format,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "no_redact": False, "extra_config_dirs": None})(), False),
-    ("read-scope", "READ SCOPE", read_scope.cmd_read_scope,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "no_redact": False, "extra_config_dirs": None})(), False),
+    ("edit-format", "EDIT FORMAT", edit_format.cmd_edit_format, _scope_no_redact_extra_dirs_args, False),
+    ("read-scope", "READ SCOPE", read_scope.cmd_read_scope, _scope_no_redact_extra_dirs_args, False),
     ("instrument-authoring", "INSTRUMENT AUTHORING", instrument_authoring.cmd_instrument_authoring,
-     lambda: type("A", (), {"projects": "*", "this_repo": False, "extra_config_dirs": None})(), False),
+     _cost_trend_args, False),
     ("cost-ledger", "COST LEDGER", cost_ledger.cmd_cost_ledger, _cost_ledger_args, False),
-    ("plan-boundary", "PLAN BOUNDARY", plan_boundary.cmd_plan_boundary,
-     lambda: type("A", (), {
-         "projects": "*", "this_repo": False, "since": None, "no_redact": False, "extra_config_dirs": None,
-     })(), False),
+    ("plan-boundary", "PLAN BOUNDARY", plan_boundary.cmd_plan_boundary, _context_distribution_args, False),
     ("sessions", "SESSIONS", sessions.cmd_sessions, _sessions_args, True),
 ]
 

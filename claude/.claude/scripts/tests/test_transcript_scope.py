@@ -11,6 +11,7 @@ from helpers import SLUG_PAIRS, stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
 from ._root_count_helpers import CONFIG_DIRS_LABEL, ROOT_NOTE_NO_DECLARED_FILE, ROOT_NOTE_UNREADABLE
+from ._session_signal_helpers import _branch_args
 from .conftest import (
     _NO_TRANSCRIPTS_MARKER,
     _asst,
@@ -378,11 +379,11 @@ class TestResolveProjectScope:
         _write_jsonl(mine / "s.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
-        buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
+        buckets.cmd_buckets(_branch_args(this_repo=True))
         out_repo = capsys.readouterr().out
         assert f"BUCKETS SOURCES (this repo (1 project dirs: 1 live, 0 unlisted); {ROOT_NOTE_NO_DECLARED_FILE})" in out_repo
 
-        buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": False, "branches": None})())
+        buckets.cmd_buckets(_branch_args())
         out_glob = capsys.readouterr().out
         assert f"BUCKETS SOURCES (*; {ROOT_NOTE_NO_DECLARED_FILE})" in out_glob
 
@@ -470,7 +471,7 @@ class TestThisRepoUnionsAcrossRoots:
 
         _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
-        buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
+        buckets.cmd_buckets(_branch_args(this_repo=True))
         out = capsys.readouterr().out
         assert "feat-in-root-a" in out
         assert "feat-in-root-b" in out

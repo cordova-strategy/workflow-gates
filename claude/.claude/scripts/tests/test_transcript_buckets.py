@@ -14,7 +14,7 @@ class TestBuckets:
             _asst("claude-sonnet-4-6", branch="feat-a"),
             _asst("claude-sonnet-4-6", branch="feat-a", sidechain=True),  # excluded
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         assert "feat-a" in out
@@ -26,14 +26,14 @@ class TestBuckets:
             _asst("claude-sonnet-4-6", branch="feat-a"),
             _asst("claude-sonnet-4-6", branch="feat-b"),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat-a"})()
+        args = _branch_args(branches="feat-a")
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         assert "feat-a" in out
         assert "feat-b" not in out
 
     def test_no_data_prints_message(self, fake_projects, capsys):
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         assert "No data found." in out
@@ -49,7 +49,7 @@ class TestBuckets:
         _write_jsonl(proj_a / "sess2.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)
@@ -66,7 +66,7 @@ class TestBuckets:
         _write_jsonl(proj_b / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)
@@ -85,7 +85,7 @@ class TestBuckets:
         _write_jsonl(proj_worktree / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)
@@ -108,7 +108,7 @@ class TestBuckets:
         _write_jsonl(proj_worktree_y / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)
@@ -128,7 +128,7 @@ class TestBuckets:
         _write_jsonl(proj_bob / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)
@@ -154,7 +154,7 @@ class TestBuckets:
         _write_jsonl(proj_sibling / "sess.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
 
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": None})()
+        args = _branch_args()
         buckets.cmd_buckets(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Branch", row_contains="feat", max_labels=8)

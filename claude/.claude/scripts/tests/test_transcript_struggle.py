@@ -4,6 +4,7 @@ exclusion.
 import pytest
 from transcript_analysis import struggle
 
+from ._session_signal_helpers import _branch_args
 from .conftest import _asst, _table_cols, _user_msg, _write_jsonl
 
 
@@ -24,7 +25,7 @@ class TestCmdStruggle:
                 branch="feat",
             ),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat"})()
+        args = _branch_args(branches="feat")
         struggle.cmd_struggle(args)
         out = capsys.readouterr().out
 
@@ -51,7 +52,7 @@ class TestCmdStruggle:
                 branch="feat",
             ),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat"})()
+        args = _branch_args(branches="feat")
         struggle.cmd_struggle(args)
         out = capsys.readouterr().out
         # "stale cache" alone should produce no struggle signals — branch absent from output.
@@ -71,7 +72,7 @@ class TestCmdStruggle:
                 branch="feat",
             ),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat"})()
+        args = _branch_args(branches="feat")
         struggle.cmd_struggle(args)
         out = capsys.readouterr().out
         assert "feat" not in out, (
@@ -89,7 +90,7 @@ class TestCmdStruggle:
                 branch="feat",
             ),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat"})()
+        args = _branch_args(branches="feat")
         struggle.cmd_struggle(args)
         out = capsys.readouterr().out
         cols = _table_cols(out, header_contains="Opus", row_contains="feat")
@@ -119,7 +120,7 @@ class TestCmdStruggle:
             _asst("claude-sonnet-4-6", branch="feat"),
             _user_msg([{"type": "text", "text": text}], branch="feat"),
         ])
-        args = type("A", (), {"projects": "*", "this_repo": False, "branches": "feat"})()
+        args = _branch_args(branches="feat")
         struggle.cmd_struggle(args)
         out = capsys.readouterr().out
         assert "feat" in out, (

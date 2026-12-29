@@ -23,23 +23,7 @@ from .conftest import (
     _user_msg,
     _write_jsonl,
 )
-
-
-def _context_composition_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    since: str | None = None,
-    no_redact: bool = False,
-    extra_config_dirs: list[str] | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "since": since,
-        "no_redact": no_redact,
-        "extra_config_dirs": extra_config_dirs,
-    })()
+from .conftest import _context_distribution_args as _context_composition_args
 
 
 class TestReconciliationIdentity:
