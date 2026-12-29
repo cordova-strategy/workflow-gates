@@ -201,7 +201,7 @@ Across H and the comparison, each of H's three M2 reshapes and each of the compa
 - Finding 4 was `open` in 3 runs and `decline` in 2. Its bar was `decline` in at least 4 of 5, and it was loosened to take either verdict after those results were seen.
 - Each of the three `open` runs gave the same ground: the plan is `approved` and the fix would widen its `Ask:` line. None grouped the finding under a mechanism. The text before this change already held that rule, and the cause of the asking is not established.
 - Every other line and the diff met 5 of 5.
-- The committed Cell A in `evals/fixtures/plan-architect-cells/cells.json` was then loosened to match. It sits on another fixture plan, and none of the five runs above used it.
+- The committed Cell A in `evals/fixtures/plan-architect-cells/cells.json` was then loosened to match. It sits on another fixture plan.
 
 ### G
 
