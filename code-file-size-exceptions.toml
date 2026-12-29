@@ -254,7 +254,7 @@ verdict = "split pending"
 seam = "Branch classification (`classify_branch`, `merged_row_by_tip_ancestry`, `print_skip_reason_lines`, `checked_out_skip_line`) apart from root discovery (`discover_repo_roots`, `read_configured_roots`) and the per-repo body (`run_repo_cleanup`)"
 
 ["claude/.claude/scripts/cursor-adapter/cursor_adapter/check.py"]
-ceiling = 1041
+ceiling = 1040
 verdict = "split pending"
 seam = "Log reading and rotation (`rotate_log`, `read_log_tail`, `read_log`) and the active-set walk (`walk_active_sets`, `walk_one_set`) apart from the tool and install comparisons (`tool_findings`, `compare_install`) and the `run_check` and `run_status` entry points"
 

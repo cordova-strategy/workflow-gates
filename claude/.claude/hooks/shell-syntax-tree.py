@@ -9,7 +9,6 @@ by one blank line. A node of one of three kinds makes a group:
   - an array literal (`ArrayExpr`): its elements' values
   - a `for` or `select` word list (`WordIter`): its items
 A variable passes the words of the last two to a later command, as in `gh pr create "${args[@]}"`.
-A node with no words writes nothing.
 A command that `-ln bash` parses to a `DeclClause` (`declare` and its kin, such as `export`,
 `local`, `readonly`, `typeset` and `nameref`), `let`, `[[ ]]` and `(( ))` are not `CallExpr`
 objects, so their own words make no group.

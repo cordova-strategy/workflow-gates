@@ -890,7 +890,7 @@ class TestShfmtFloorCheckPrecedesEveryMutation:
             tmp_path,
             python3_stub=f"#!/bin/sh\necho '{python_floor_major} {python_floor_minor}'\n",
             git_version_script="echo 'git version 2.50.0'",
-            shfmt_version_line="3.13.9",
+            shfmt_version_line=SHFMT_BELOW_FLOOR_VERSION,
         )
 
         assert result.returncode == 1, _output_of(result)
