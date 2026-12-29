@@ -14,6 +14,7 @@ import pytest
 from helpers import CLAUDE_DIR
 
 from ._cursor_gates_helpers import (
+    ALLOW,
     ASK_IN_CHAT_TEXT,
     DATA_VOLUME_PREFIX,
     DELETE_CASES,
@@ -34,6 +35,7 @@ from ._cursor_gates_helpers import (
     is_deny,
     recording_gate,
     run_gate_script,
+    verdict_of,
 )
 from ._cursor_shim_helpers import _scratch, _workspace
 
@@ -49,7 +51,6 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     write_sh_script,
 )
 
-ALLOW = "allow"
 ASK = "ask"
 
 
@@ -117,13 +118,6 @@ def write_payload(tool: str, target: object, *, claude_target: object = None, pr
     extra = {"protected_paths": world.protected_paths if protected is None else protected}
     cursor = {"hook_event_name": "preToolUse", "tool_name": tool, "tool_input": {"file_path": target}}
     return gate_payload(cursor, "Write" if tool == "Write" else "Bash", claude_input, **extra)
-
-
-def verdict_of(result: subprocess.CompletedProcess) -> str:
-    assert result.returncode == 0, (result.returncode, result.stderr)
-    if not result.stdout:
-        return ALLOW
-    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
 
 
 def run_target(world: World, tool: str, target: object, env: dict | None = None, **keywords: object) -> str:

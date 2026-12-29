@@ -14,16 +14,19 @@ import pytest
 from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, read_input, run_hook
 
 from ._cursor_gates_helpers import (
+    ALLOW,
     CREDENTIAL_EXPOSURE_GATE,
     OUTCOME_ASK_IN_CHAT,
     OUTCOME_DENY,
     PRE_CALL_ALLOW,
+    deny_reason_of,
+    gate_denied_with,
     gate_payload,
     gates_env,
-    reason_core,
     run_gate_script,
     run_under_empty_home,
     shell_gate_payload,
+    verdict_of,
 )
 from ._cursor_permissions_helpers import (
     ASK_COMMAND,
@@ -71,6 +74,8 @@ NO_FILE = object()
 COUNTING_COMMAND = "(cleanup-merged-branches --all-projects --dry-run | wc -l) 2>/dev/null"
 PAYLOAD_TOKEN = "ZQXJ-payload-token-7731"
 BIDI_OVERRIDE = "\N{RIGHT-TO-LEFT OVERRIDE}"
+# 5,000 lines of 64 bytes, newline included, make a heredoc of about 320,000 bytes, large enough that bash writes the
+# here-string of _lib_parse_tool_input_or_deny to a temp file.
 LONG_COMMAND_LINES = 5000
 LONG_COMMAND_LINE_WIDTH = 63
 
@@ -137,26 +142,6 @@ def run_with_settings(
     return run_gate_script(PERMISSIONS_GATE, shell_gate_payload(command), home_env(home, env))
 
 
-def envelope(result: subprocess.CompletedProcess) -> dict:
-    assert result.returncode == 0, (result.returncode, result.stderr)
-    return json.loads(result.stdout)["hookSpecificOutput"]
-
-
-def verdict_of(result: subprocess.CompletedProcess) -> str:
-    if (result.returncode, result.stdout) == PRE_CALL_ALLOW:
-        return "allow"
-    return envelope(result)["permissionDecision"]
-
-
-def reason_of(result: subprocess.CompletedProcess) -> str:
-    return envelope(result)["permissionDecisionReason"]
-
-
-def assert_fault_deny(result: subprocess.CompletedProcess) -> None:
-    assert verdict_of(result) == "deny", (result.returncode, result.stdout, result.stderr)
-    assert reason_core(reason_of(result)) == FAULT_TEXT
-
-
 def bash_entries(entries: list[str]) -> set[str]:
     return {entry[len("Bash(") : -1] for entry in entries if entry.startswith("Bash(") and entry.endswith(")")}
 
@@ -210,16 +195,16 @@ class TestVerdicts:
         result = run_with_settings(tmp_path, FIXTURE_SETTINGS, FIXTURE_DENY_COMMAND)
 
         assert verdict_of(result) == "deny"
-        assert reason_of(result) == DENY_LEAD + DENY_TEXT
+        assert deny_reason_of(result) == DENY_LEAD + DENY_TEXT
 
     def test_a_command_matching_an_ask_entry_gets_the_ask_envelope_with_the_ask_text_alone(self, tmp_path: Path) -> None:
         result = run_with_settings(tmp_path, FIXTURE_SETTINGS, FIXTURE_ASK_COMMAND)
 
         assert verdict_of(result) == "ask"
-        assert reason_of(result) == ASK_TEXT
+        assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"] == ASK_TEXT
 
     def test_a_near_miss_of_the_glob_deny_entry_allows(self, tmp_path: Path) -> None:
-        assert verdict_of(run_with_settings(tmp_path, FIXTURE_SETTINGS, FIXTURE_NEAR_MISS)) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, FIXTURE_SETTINGS, FIXTURE_NEAR_MISS)) == ALLOW
 
     def test_a_command_on_both_lists_denies(self, tmp_path: Path) -> None:
         settings = {"permissions": {"deny": [f"Bash({ASK_COMMAND})"], "ask": [f"Bash({ASK_COMMAND})"]}}
@@ -232,20 +217,20 @@ class TestLibrary:
         result = run_copy(copy_gate_beside(tmp_path, None), tmp_path, FIXTURE_NEAR_MISS)
 
         assert verdict_of(result) == "deny"
-        assert LIB_SOURCE_FAULT_TEXT in reason_of(result)
+        assert LIB_SOURCE_FAULT_TEXT in deny_reason_of(result)
 
     def test_a_gate_beside_an_empty_lib_file_denies_with_the_lib_source_text(self, tmp_path: Path) -> None:
         result = run_copy(copy_gate_beside(tmp_path, ""), tmp_path, FIXTURE_NEAR_MISS)
 
         assert verdict_of(result) == "deny"
-        assert LIB_SOURCE_FAULT_TEXT in reason_of(result)
+        assert LIB_SOURCE_FAULT_TEXT in deny_reason_of(result)
 
     def test_a_lib_function_that_prints_another_word_takes_the_fault_deny(self, tmp_path: Path) -> None:
         lib_text = "settings_permissions_verdict() { printf 'allow\\n'; }\n"
 
         result = run_copy(copy_gate_beside(tmp_path, lib_text), tmp_path, FIXTURE_NEAR_MISS)
 
-        assert_fault_deny(result)
+        assert gate_denied_with(result, FAULT_TEXT)
 
     def test_a_lib_function_that_prints_nothing_and_returns_zero_allows_as_the_control(self, tmp_path: Path) -> None:
         # The same copy, home and payload as the stray-word case, so only the verdict `case`'s default arm separates the two.
@@ -260,7 +245,7 @@ class TestLibrary:
             copy_gate_beside(tmp_path, "settings_permissions_verdict() { return 1; }\n"), tmp_path, FIXTURE_NEAR_MISS
         )
 
-        assert_fault_deny(result)
+        assert gate_denied_with(result, FAULT_TEXT)
 
 
 class TestRecordFraming:
@@ -269,18 +254,18 @@ class TestRecordFraming:
         # An unskipped record would split into a deny `WORD_GLOB_DENIED` and an ask `WORD_BARE_DENIED`.
         entry = f"Bash({WORD_GLOB_DENIED}\nA{WORD_BARE_DENIED})"
 
-        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"deny": [entry]}}, command)) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"deny": [entry]}}, command)) == ALLOW
 
     @pytest.mark.parametrize("command", [WORD_GLOB_DENIED, WORD_BARE_DENIED])
     def test_an_ask_entry_holding_a_newline_adds_no_record_for_either_half(self, tmp_path: Path, command: str) -> None:
         # An unskipped record would split into an ask `WORD_BARE_DENIED` and a deny `WORD_GLOB_DENIED`.
         entry = f"Bash({WORD_BARE_DENIED}\nD{WORD_GLOB_DENIED})"
 
-        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"ask": [entry]}}, command)) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"ask": [entry]}}, command)) == ALLOW
 
     @pytest.mark.parametrize("list_name", ["deny", "ask"])
     def test_an_empty_bash_entry_matches_no_whitespace_only_fragment(self, tmp_path: Path, list_name: str) -> None:
-        assert verdict_of(run_with_settings(tmp_path, {"permissions": {list_name: ["Bash()"]}}, "ls; ; ls")) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, {"permissions": {list_name: ["Bash()"]}}, "ls; ; ls")) == ALLOW
 
     @pytest.mark.parametrize(
         "permissions",
@@ -292,10 +277,10 @@ class TestRecordFraming:
     ) -> None:
         command = "ls\n\n   \nls; "
 
-        assert verdict_of(run_with_settings(tmp_path, {"permissions": permissions}, command)) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, {"permissions": permissions}, command)) == ALLOW
 
     def test_a_bare_bash_entry_matches_nothing(self, tmp_path: Path) -> None:
-        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"deny": ["Bash"]}}, "ls")) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, {"permissions": {"deny": ["Bash"]}}, "ls")) == ALLOW
 
 
 class TestSkippedEntries:
@@ -317,7 +302,7 @@ class TestSkippedEntries:
             for command in (f"{WORD_UNLISTED} x", FIXTURE_DENY_COMMAND, FIXTURE_ASK_COMMAND)
         ]
 
-        assert verdicts == ["allow", "deny", "ask"]
+        assert verdicts == [ALLOW, "deny", "ask"]
 
 
 class TestFaults:
@@ -326,13 +311,14 @@ class TestFaults:
             pytest.skip("a settings file at /.claude would be the one a missing HOME reads")
         env = {name: value for name, value in os.environ.items() if name != "HOME"}
 
-        assert_fault_deny(run_gate_script(PERMISSIONS_GATE, shell_gate_payload("ls"), env))
+        assert gate_denied_with(run_gate_script(PERMISSIONS_GATE, shell_gate_payload("ls"), env), FAULT_TEXT)
 
     def test_an_empty_home_denies(self) -> None:
         if Path("/.claude/settings.json").exists():
             pytest.skip("a settings file at /.claude would be the one an empty HOME reads")
 
-        assert_fault_deny(run_gate_script(PERMISSIONS_GATE, shell_gate_payload("ls"), {**os.environ, "HOME": ""}))
+        result = run_gate_script(PERMISSIONS_GATE, shell_gate_payload("ls"), {**os.environ, "HOME": ""})
+        assert gate_denied_with(result, FAULT_TEXT)
 
     @pytest.mark.parametrize(
         "content",
@@ -340,10 +326,10 @@ class TestFaults:
         ids=["zero-bytes", "whitespace-only", "not-json", "null", "array", "string", "two-objects", "wrong-typed-then-valid"],
     )
     def test_a_settings_file_that_is_not_one_json_object_denies(self, tmp_path: Path, content: bytes) -> None:
-        assert_fault_deny(run_with_settings(tmp_path, content))
+        assert gate_denied_with(run_with_settings(tmp_path, content), FAULT_TEXT)
 
     def test_an_absent_settings_file_denies(self, tmp_path: Path) -> None:
-        assert_fault_deny(run_with_settings(tmp_path, NO_FILE))
+        assert gate_denied_with(run_with_settings(tmp_path, NO_FILE), FAULT_TEXT)
 
     @pytest.mark.skipif(IS_ROOT, reason="root reads a mode 0 file")
     def test_an_unreadable_settings_file_denies(self, tmp_path: Path) -> None:
@@ -355,7 +341,7 @@ class TestFaults:
         finally:
             settings.chmod(0o600)
 
-        assert_fault_deny(result)
+        assert gate_denied_with(result, FAULT_TEXT)
 
     @pytest.mark.parametrize(
         "permissions",
@@ -383,18 +369,18 @@ class TestFaults:
     def test_a_wrong_typed_permissions_value_denies_a_command_that_matches_nothing(
         self, tmp_path: Path, permissions: object
     ) -> None:
-        assert_fault_deny(run_with_settings(tmp_path, {"permissions": permissions}, "ls"))
+        assert gate_denied_with(run_with_settings(tmp_path, {"permissions": permissions}, "ls"), FAULT_TEXT)
 
     @pytest.mark.parametrize("command", [None, 5, ["ls"], {"a": "b"}], ids=["null", "number", "array", "object"])
     def test_a_command_that_is_not_a_string_denies(self, tmp_path: Path, command: object) -> None:
-        assert_fault_deny(run_with_settings(tmp_path, FIXTURE_SETTINGS, command))
+        assert gate_denied_with(run_with_settings(tmp_path, FIXTURE_SETTINGS, command), FAULT_TEXT)
 
     def test_a_command_that_is_absent_denies(self, tmp_path: Path) -> None:
         cursor = {"hook_event_name": "preToolUse", "tool_name": "Shell", "tool_input": {}}
         home = tmp_path / "home"
         write_settings(home, FIXTURE_SETTINGS)
 
-        assert_fault_deny(run_gate_script(PERMISSIONS_GATE, gate_payload(cursor, "Bash", {}), home_env(home)))
+        assert gate_denied_with(run_gate_script(PERMISSIONS_GATE, gate_payload(cursor, "Bash", {}), home_env(home)), FAULT_TEXT)
 
     def test_a_tr_less_path_denies_and_a_path_that_holds_every_utility_allows_as_the_control(self, tmp_path: Path) -> None:
         # The quote strip pipes through `tr`, so its failure must take the fault deny, not an empty fragment list.
@@ -413,7 +399,7 @@ class TestFaults:
             {**os.environ, "PATH": build_path_without("no-utility-has-this-name", full_mirror)},
         )
 
-        assert_fault_deny(failing)
+        assert gate_denied_with(failing, FAULT_TEXT)
         assert (control.returncode, control.stdout) == PRE_CALL_ALLOW, control.stderr
 
 
@@ -448,13 +434,13 @@ class TestShippedSettings:
         return run_gate_script(PERMISSIONS_GATE, shell_gate_payload(command), home_env(home, env))
 
     def test_a_benign_command_allows(self, shipped_home: Path) -> None:
-        assert verdict_of(self._run(shipped_home, "true")) == "allow"
+        assert verdict_of(self._run(shipped_home, "true")) == ALLOW
 
     def test_a_shipped_deny_entrys_command_denies_with_the_deny_text(self, shipped_home: Path) -> None:
         result = self._run(shipped_home, DENY_COMMANDS["sudo *"])
 
         assert verdict_of(result) == "deny"
-        assert reason_of(result) == DENY_LEAD + DENY_TEXT
+        assert deny_reason_of(result) == DENY_LEAD + DENY_TEXT
 
     def test_a_shipped_ask_entrys_command_asks(self, shipped_home: Path) -> None:
         assert verdict_of(self._run(shipped_home, ASK_COMMANDS["cleanup-merged-branches"])) == "ask"
@@ -469,7 +455,7 @@ class TestShippedSettings:
 
         verdicts = [verdict_of(self._run(shipped_home, command, env)) for command in ("true", DENY_COMMANDS["sudo *"])]
 
-        assert verdicts == ["allow", "deny"]
+        assert verdicts == [ALLOW, "deny"]
 
     def test_the_counting_command_of_the_listing_entry_asks(self, shipped_home: Path) -> None:
         assert verdict_of(self._run(shipped_home, COUNTING_COMMAND)) == "ask"
@@ -497,7 +483,7 @@ class TestLongCommand:
         assert verdict_of(run_with_settings(tmp_path, FIXTURE_SETTINGS, self._heredoc(last_line))) == "deny"
 
     def test_the_same_heredoc_with_no_matching_line_allows_as_the_control(self, tmp_path: Path) -> None:
-        assert verdict_of(run_with_settings(tmp_path, FIXTURE_SETTINGS, self._heredoc("a" * LONG_COMMAND_LINE_WIDTH))) == "allow"
+        assert verdict_of(run_with_settings(tmp_path, FIXTURE_SETTINGS, self._heredoc("a" * LONG_COMMAND_LINE_WIDTH))) == ALLOW
 
 
 class TestNoPayloadQuoted:
@@ -526,7 +512,7 @@ class TestRecoveryEntry:
     def test_the_fault_text_names_the_recovery_entry_and_the_doc_holds_that_heading(self, tmp_path: Path) -> None:
         result = run_with_settings(tmp_path, b"{not json")
 
-        assert RECOVERY_CLAUSE in reason_of(result)
+        assert RECOVERY_CLAUSE in deny_reason_of(result)
         assert f"\n### {RECOVERY_HEADING}\n" in DOC.read_text()
 
     def test_the_gate_script_and_the_docs_recovery_entry_each_hold_the_shape_filter_verbatim(self) -> None:
@@ -566,7 +552,7 @@ class TestShippedParity:
 
         verdicts = {command: verdict_of(run_with_settings(tmp_path, deny_only, command)) for command in ASK_COMMANDS.values()}
 
-        assert set(verdicts.values()) == {"allow"}, verdicts
+        assert set(verdicts.values()) == {ALLOW}, verdicts
 
 
 class TestCarriers:
