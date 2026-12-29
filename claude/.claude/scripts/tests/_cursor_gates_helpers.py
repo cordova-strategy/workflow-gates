@@ -932,33 +932,6 @@ def run_under_empty_home(script: Path, payload: object, env: dict | None = None)
         return run_gate_script(script, payload, {**os.environ, "HOME": empty_home})
 
 
-def is_deny_envelope(result: subprocess.CompletedProcess) -> bool:
-    if result.returncode != 0 or not result.stdout.strip():
-        return False
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    return output["hookEventName"] == "PreToolUse" and output["permissionDecision"] == "deny"
-
-
-def deny_reason_of(result: subprocess.CompletedProcess) -> str:
-    """The reason of a gate script's deny envelope, which must be exit 0 with a `PreToolUse` `deny` envelope."""
-    assert is_deny_envelope(result), (result.returncode, result.stdout, result.stderr)
-    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-
-
-def gate_denied_with(result: subprocess.CompletedProcess, text: str) -> bool:
-    """True when the script's deny envelope carries `text` after its `Blocked by <label> gate: ` lead."""
-    return is_deny_envelope(result) and reason_core(deny_reason_of(result)) == text
-
-
-# A gate that allows prints nothing, and `verdict_of` reports that silence as this word.
-ALLOW = "allow"
-
-
-def verdict_of(result: subprocess.CompletedProcess) -> str:
-    assert result.returncode == 0, (result.returncode, result.stderr)
-    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] if result.stdout else ALLOW
-
-
 def expected_protected_paths(env: ShimEnv) -> dict:
     """The user-level paths the self-protection gate guards under the env's home, spelled out here and not taken from the
     shim."""

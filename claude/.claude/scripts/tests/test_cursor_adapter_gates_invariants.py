@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
 
+from ._cursor_gate_verdicts import deny_reason_of, is_deny_envelope
 from ._cursor_gates_helpers import (
     ADAPTER_DIR,
     AGENT_TOOLS_TABLE,
@@ -43,10 +44,8 @@ from ._cursor_gates_helpers import (
     PRE_CALL_ALLOW,
     SELF_PROTECTION_GATE,
     SELF_PROTECTION_LABEL,
-    deny_reason_of,
     gate_payload,
     grep_gate_payload,
-    is_deny_envelope,
     mcp_result_text,
     post_gate_payload,
     read_gate_payload,

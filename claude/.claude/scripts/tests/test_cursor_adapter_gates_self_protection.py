@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._cursor_gate_verdicts import ALLOW, gate_denied_with, verdict_of
 from ._cursor_gates_helpers import (
-    ALLOW,
     ASK_IN_CHAT_TEXT,
     DATA_VOLUME_PREFIX,
     DELETE_CASES,
@@ -28,14 +28,12 @@ from ._cursor_gates_helpers import (
     SELF_PROTECTION_PROTECTED_PATHS_TEXT,
     SELF_PROTECTION_UNRESOLVABLE_TEXT,
     expected_protected_paths,
-    gate_denied_with,
     gate_payload,
     gates_env,
     install_protected_paths,
     is_deny,
     recording_gate,
     run_gate_script,
-    verdict_of,
 )
 from ._cursor_shim_helpers import _scratch, _workspace
 

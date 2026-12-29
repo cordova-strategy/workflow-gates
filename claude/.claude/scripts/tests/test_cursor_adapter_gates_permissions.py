@@ -13,20 +13,17 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, read_input, run_hook
 
+from ._cursor_gate_verdicts import ALLOW, deny_reason_of, gate_denied_with, verdict_of
 from ._cursor_gates_helpers import (
-    ALLOW,
     CREDENTIAL_EXPOSURE_GATE,
     OUTCOME_ASK_IN_CHAT,
     OUTCOME_DENY,
     PRE_CALL_ALLOW,
-    deny_reason_of,
-    gate_denied_with,
     gate_payload,
     gates_env,
     run_gate_script,
     run_under_empty_home,
     shell_gate_payload,
-    verdict_of,
 )
 from ._cursor_permissions_helpers import (
     ASK_COMMAND,

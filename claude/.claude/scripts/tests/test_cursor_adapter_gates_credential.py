@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._cursor_gate_verdicts import gate_denied_with, is_deny_envelope
 from ._cursor_gates_helpers import (
     ABSENT,
     CREDENTIAL_DETECTION_CONTEXT,
@@ -42,10 +43,8 @@ from ._cursor_gates_helpers import (
     POST_CALL_ALLOW,
     PRE_CALL_ALLOW,
     REDACTED_MARKER,
-    gate_denied_with,
     gates_env,
     grep_gate_payload,
-    is_deny_envelope,
     mcp_result_text,
     post_gate_payload,
     post_spec,
