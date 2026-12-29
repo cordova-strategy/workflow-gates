@@ -9,10 +9,9 @@ declare -F _lib_capped _lib_jq _lib_passes_path_char_allowlist >/dev/null || {
 }
 
 # _lib_resume_context_tmpdir_root
-# The one home for resume-context.sh's temp-dir-root formula
-# (${RESUME_CONTEXT_TMPDIR:-${TMPDIR:-/tmp}}), shared by the move itself and
-# by _lib_resume_context_index_dir below -- a second independent copy of
-# this formula would silently split the index from the destinations it
+# The one home for the temp-dir-root formula, which
+# _lib_resume_context_index_dir below also uses -- a second independent copy
+# of this formula would silently split the index from the destinations it
 # indexes on any future rename.
 _lib_resume_context_tmpdir_root() {
   printf '%s\n' "${RESUME_CONTEXT_TMPDIR:-${TMPDIR:-/tmp}}"
@@ -37,11 +36,7 @@ _lib_resume_context_tmpdir_root() {
 # always yields a directory owned by the calling EUID. A failed call is
 # caught by `[ -O ]` evaluating false, since forging EUID ownership needs
 # privilege an attacker doesn't have. The different-owner pre-creation case
-# this closes can't be reproduced in single-uid CI -- see
-# TestLibResumeContextIndexDir's docstring in test_resume_continuity_lib.py for
-# the full POSIX argument, recorded there rather than as an executable test.
-# Also returns 1 if the tmpdir root is other- or group-writable without the
-# sticky bit -- see the guard below for why.
+# this closes can't be reproduced in single-uid CI.
 _lib_resume_context_index_dir() {
   local dir tmpdir_root
   tmpdir_root="$(_lib_resume_context_tmpdir_root)"
@@ -76,10 +71,7 @@ _lib_resume_context_index_dir() {
 
 # _lib_print_recovery_hint DEST
 # Prints, to stderr, the reload command a human would run to load a moved
-# continuity file back into a session's system prompt. Shared by
-# resume-context.sh (after a launch-mode move) and
-# find-consumed-continuity-file.sh (after resolving a slug to a still-live
-# destination), so the reload string can't drift between the two callers.
+# continuity file back into a session's system prompt.
 # Uses the literal `claude`, not $RESUME_CONTEXT_LAUNCHER: this is a hint
 # for a human to run manually, potentially in a later shell/session where
 # that override won't be set.
@@ -390,10 +382,6 @@ _lib_normalize_resume_cwd_token() {
 # $_LIB_RESUME_CWD_UNUSABLE answer, which never equals a root).
 # The comparison is a literal string equality, so a caller that passes a
 # non-canonical spelling of the same directory gets `shell`.
-#   - linked: load only when FILE_TARGET equals ROOT.
-#   - not-linked: load only when FILE_TARGET is empty.
-#   - unknown, or any other STATE: shell.
-# Always exits 0.
 _lib_resume_context_verdict() {
   local state="${1-}" root="${2-}" file_target="${3-}"
   case "$state" in
@@ -460,9 +448,8 @@ _lib_is_pending_continuity_file() {
 # Prints VALUE with raw control bytes (0x01-0x08, 0x0a-0x1f, 0x7f) stripped.
 # Tab (0x09) is preserved: it is a legitimate field separator in at least
 # one caller's format, not a byte that caller needs guarding against. See
-# docs/scripts.md's find-consumed-continuity-file.sh entry for the shared
-# callers, threat model, and the C1/bidi/zero-width residual-scope
-# rationale.
+# docs/scripts.md's find-consumed-continuity-file.sh entry for the
+# threat model and the C1/bidi/zero-width residual-scope rationale.
 # Pure-bash loop, not `tr -d`, so a PATH missing `tr` can't abort this
 # always-on-success-path sanitizer.
 # `local LC_ALL=C` forces byte-wise indexing (`${value:i:1}`, `${#value}`)
