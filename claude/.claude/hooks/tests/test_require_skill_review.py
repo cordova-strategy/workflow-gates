@@ -2655,15 +2655,7 @@ def _assert_armed_fixture_preimages_differ(repo, pathspecs=None):
 _WELL_FORMED_SKILL_MD = "---\nname: clean\ndescription: ok\n---\n# body\n"
 _BROKEN_SKILL_MD = "---\nname: broken\ndescription: [unclosed\n---\n# body\n"
 
-# Merge-aware, marker-agreement, and conflict-marker-scan fixtures below all
-# stage the gated file under only the `claude-skills/skills/**/SKILL.md`
-# pathspec form; the other three `SKILL_CONTENT_PATHSPECS` forms
-# (`plugins/*/skills/**/SKILL.md`, `skills/**/SKILL.md`,
-# `.claude/skills/**/SKILL.md`) are exercised only by
-# TestSkillReviewPathspecParity's static equality check, never through an
-# actual base-relative-diff or conflict-marker scenario -- an accepted,
-# deliberately deferred test-coverage gap (GH-1076: edge case below
-# current scale).
+
 class TestSkillReviewGateMergeAwareVerdict:
     """The gate's verdict, end to end, mid-merge (GH-1076): an
     upstream-reviewed SKILL.md edit allows with no marker, plus the

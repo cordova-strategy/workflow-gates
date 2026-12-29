@@ -675,6 +675,7 @@ git commit -m "plan: <topic>"
 ```bash
 # Unstage the files. Changes remain in your working tree; re-stage and
 # run /code-review once the skill is available.
+# Mid-merge, cherry-pick, revert or rebase, do not run this: leave the files staged and use the terminal fallback below.
 git reset HEAD -- <files>
 ```
 
@@ -684,6 +685,7 @@ Alternatively, commit directly from a terminal outside Claude Code — Claude Co
 
 ```bash
 # Every staged file the gate covers: SKILL.md, ROUTING.md, and skill parts.
+# Mid-merge, cherry-pick or rebase, do not run this: leave the files staged and use the terminal fallback below.
 git reset HEAD -- <files>
 ```
 
