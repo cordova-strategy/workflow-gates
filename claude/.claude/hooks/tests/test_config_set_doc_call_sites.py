@@ -85,7 +85,7 @@ _CONFIG_FILE_NAME = "claude-config.toml"
 # past a same-key command carrying a different value fails rule 4.
 EXPECTED_SITES: dict[str, tuple[tuple[str, str], ...]] = {
     "README.md": (
-        ("worktree_required", "true"),
+        ("worktree_required", "false"),
         ("pr_cost_disclosure", "dollars"),
         ("pr_description_tighten_prose", "false"),
         ("permission_prompt_tracking", "true"),
@@ -479,7 +479,7 @@ class TestCoverageRuleControls:
 
         assert len(problems) == 1
         assert "README.md" in problems[0]
-        assert "worktree_required true" in problems[0]
+        assert "worktree_required false" in problems[0]
 
     def test_flipping_the_middle_of_three_sites_is_reported_by_file(self):
         lines_by_path = expected_site_lines()

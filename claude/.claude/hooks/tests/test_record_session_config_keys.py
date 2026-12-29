@@ -704,23 +704,6 @@ class TestRowContent:
             sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
         )
 
-    @pytest.mark.parametrize("sentinel_location", ["under-home-claude-only", "under-config-dir-only"])
-    def test_config_dir_or_home_key_keeps_the_union_a_gate_sees(self, tmp_path, sentinel_location):
-        """Fails a hook that passes the config dir as `_config_value`'s override, which skips the union."""
-        sandbox = make_sandbox(tmp_path)
-        union_row = first_row(
-            SHIPPED_SCHEMA_TEXT, resolution="config-dir-or-home", legacy_polarity="presence-enables"
-        )
-        sentinel_dir = sandbox.home / ".claude" if sentinel_location == "under-home-claude-only" else sandbox.config_dir
-        append_config_rows(sentinel_dir, f'{union_row["key"]} = true\n')
-        expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), union_row["key"]: "true"}
-
-        run = run_hook(sandbox)
-
-        assert_row_appended(
-            sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
-        )
-
     def test_warning_state_leaves_every_key_at_its_no_state_value_and_no_path_in_the_row(self, tmp_path):
         sandbox = make_sandbox(tmp_path)
         state_file = sandbox.config_dir / "claude-config.toml"
@@ -1092,11 +1075,9 @@ class TestLogFile:
     def test_an_unset_home_with_an_absolute_config_dir_still_writes_the_row(self, tmp_path):
         """The hook runs under `set -u`, so an unset HOME must not abort the library's reads."""
         sandbox = make_sandbox(tmp_path)
-        union_row = first_row(
-            SHIPPED_SCHEMA_TEXT, resolution="config-dir-or-home", legacy_polarity="presence-enables"
-        )
-        append_config_rows(sandbox.config_dir, f'{union_row["key"]} = true\n')
-        expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), union_row["key"]: "true"}
+        enabled_row = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir", legacy_polarity="presence-enables")
+        append_config_rows(sandbox.config_dir, f'{enabled_row["key"]} = true\n')
+        expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), enabled_row["key"]: "true"}
 
         run = run_hook(sandbox, unset=("HOME",))
 

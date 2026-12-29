@@ -4,24 +4,22 @@ import importlib.util
 import os
 import subprocess
 import time
-from datetime import date
 from pathlib import Path
 
 import pytest
-from helpers import SLUG_PAIRS, worktree_porcelain
+from helpers import SLUG_PAIRS, stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import buckets, corpus, cost, scope, skill_invocation
 
 from ._root_count_helpers import CONFIG_DIRS_LABEL, ROOT_NOTE_NO_DECLARED_FILE, ROOT_NOTE_UNREADABLE
 from .conftest import (
     _NO_TRANSCRIPTS_MARKER,
-    _PROJ_LABEL_PREFIX,
     _asst,
     _cost_args,
     _option_help,
     _priced,
     _scan_counts,
+    _stub_one_worktree_repo,
     _two_declared_roots,
-    _write_cost_root,
     _write_jsonl,
 )
 
@@ -180,14 +178,7 @@ class TestRepoScopedProjectSlugsGuard:
     def test_cwd_inside_worktree_subdirectory_resolves_successfully(self, monkeypatch):
         """Containment (not slug equality) lets --this-repo run from a subdirectory
         of the worktree root."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested/dir")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), "/repo/nested/dir", "/repo")
 
         slugs = scope._repo_scoped_project_slugs("duration")
         assert slugs == [scope._path_to_project_slug("/repo")]
@@ -212,14 +203,7 @@ class TestRepoScopedProjectSlugsGuard:
         toplevel reporting from the worktree-list enumeration. Every other test
         in this class returns the same path from both git calls, so this is the
         only test that would catch a typo bug in the identity check itself."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/outer\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), "/repo/nested", "/outer")
 
         with pytest.raises(SystemExit):
             scope._repo_scoped_project_slugs("duration")
@@ -246,14 +230,7 @@ class TestRepoScopedProjectSlugsContainmentGuard:
     @pytest.mark.parametrize("cwd", ["/somewhere/else", "/repo-fork/nested", "/"])
     def test_cwd_outside_worktrees_is_rejected_by_containment_check(self, monkeypatch, capsys, cwd):
         """The stubbed rev-parse passes the identity check, so only the containment check can reject."""
-        monkeypatch.setattr(os, "getcwd", lambda: cwd)
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo"), cwd, "/repo")
 
         with pytest.raises(SystemExit) as exc_info:
             scope._repo_scoped_project_slugs("duration")
@@ -262,14 +239,9 @@ class TestRepoScopedProjectSlugsContainmentGuard:
 
     def test_cwd_under_non_first_worktree_is_accepted_and_returns_all_slugs(self, monkeypatch):
         """Containment is satisfied by any listed worktree, not only the first."""
-        monkeypatch.setattr(os, "getcwd", lambda: "/other/wt/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo", "/other/wt"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/other/wt\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(
+            monkeypatch, worktree_porcelain("/repo", "/other/wt"), "/other/wt/nested", "/other/wt",
+        )
 
         slugs = scope._repo_scoped_project_slugs("duration")
         assert slugs == [scope._path_to_project_slug("/repo"), scope._path_to_project_slug("/other/wt")]
@@ -279,13 +251,7 @@ class TestRepoWorktreePaths:
     """`_repo_worktree_paths` is the guarded `git worktree list` read that `_repo_scoped_project_slugs` maps to slugs."""
 
     def test_returns_the_porcelain_paths_in_order_unslugged(self, monkeypatch):
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/nested")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo", "/other/wt"), "")
-            return subprocess.CompletedProcess(cmd, 0, "/repo\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        stub_git_worktree_listing(monkeypatch, worktree_porcelain("/repo", "/other/wt"), "/repo/nested", "/repo")
 
         assert scope._repo_worktree_paths("duration") == ["/repo", "/other/wt"]
 
@@ -390,14 +356,7 @@ class TestResolveProjectScope:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_asst("claude-sonnet-4-6", branch="main")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         args = argparse.Namespace(this_repo=True, projects="*")
         iter1, label1 = scope._resolve_project_scope(args, "audit-routing")
@@ -417,14 +376,7 @@ class TestResolveProjectScope:
         mine.mkdir(parents=True)
         monkeypatch.setattr(scope, "PROJECTS_DIR", projects)
         _write_jsonl(mine / "s.jsonl", [_asst("claude-sonnet-4-6", branch="feat")])
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                return subprocess.CompletedProcess(cmd, 0, worktree_porcelain("/repo/main"), "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
         out_repo = capsys.readouterr().out
@@ -463,89 +415,6 @@ class TestPathToProjectSlug:
 
 
 class TestThisRepoUnionsAcrossRoots:
-    """--this-repo (and, at the _iter_scoped_sessions layer it shares, every
-    other slug-scoped caller) unions across every resolved root, whether
-    those roots came from a declared-roots file or from cost's own explicit
-    --config-dir extras -- the union mechanism at this layer is the same
-    regardless of which resolver assembled `roots`."""
-
-    def test_multi_root_slug_match_is_name_only_and_dedupes_across_roots(self, tmp_path):
-        """Direct coverage of _iter_scoped_sessions(roots=[a, b]): the same
-        slug present under two roots unions both sessions, and a third root
-        that's a symlink alias to one of the first two contributes no
-        duplicate (dedup spans every root, not just identical-path roots)."""
-        root_a = tmp_path / "acct-a"
-        proj_a = root_a / "-repo-main"
-        proj_a.mkdir(parents=True)
-        _write_jsonl(proj_a / "sess-a.jsonl", [_asst("claude-sonnet-4-6", branch="from-root-a")])
-
-        root_b = tmp_path / "acct-b"
-        proj_b = root_b / "-repo-main"
-        proj_b.mkdir(parents=True)
-        _write_jsonl(proj_b / "sess-b.jsonl", [_asst("claude-sonnet-4-6", branch="from-root-b")])
-
-        root_c_alias = tmp_path / "acct-a-alias"
-        root_c_alias.symlink_to(root_a)
-
-        sessions = list(scope._iter_scoped_sessions(
-            ["-repo-main"], False, roots=[root_a, root_b, root_c_alias],
-        ))
-        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
-        assert branches_seen == {"from-root-a", "from-root-b"}
-        assert len(sessions) == 2  # root_c_alias contributes no duplicate of root_a's session
-
-    def test_this_repo_excludes_foreign_project_dirs_under_extra_root(self, tmp_path):
-        """The minimization guard that replaces the (out-of-scope-here)
-        refusal on cost's --this-repo + --config-dir combination — must not
-        be skipped: a directory under a declared
-        root that isn't one of the resolved worktree slugs stays excluded,
-        proving the union doesn't widen matching to every project on that root."""
-        root_a = tmp_path / "acct-a"
-        proj_a = root_a / "-repo-main"
-        proj_a.mkdir(parents=True)
-        _write_jsonl(proj_a / "sess-a.jsonl", [_asst("claude-sonnet-4-6", branch="from-root-a")])
-
-        root_b = tmp_path / "acct-b"
-        proj_b_matching = root_b / "-repo-main"
-        proj_b_matching.mkdir(parents=True)
-        _write_jsonl(proj_b_matching / "sess-b.jsonl", [_asst("claude-sonnet-4-6", branch="from-root-b")])
-        proj_b_foreign = root_b / "-home-user-unrelated-secret-clientname"
-        proj_b_foreign.mkdir(parents=True)
-        _write_jsonl(proj_b_foreign / "sess-foreign.jsonl", [_asst("claude-sonnet-4-6", branch="foreign-branch")])
-
-        sessions = list(scope._iter_scoped_sessions(["-repo-main"], False, roots=[root_a, root_b]))
-        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
-        assert branches_seen == {"from-root-a", "from-root-b"}
-        assert "foreign-branch" not in branches_seen
-
-    def test_slug_match_excludes_a_sibling_directory_whose_name_extends_the_slug(self, tmp_path):
-        """The name match is equality: a slug plus a suffix, or a strict prefix of the slug, is a different project."""
-        root = tmp_path / "acct"
-        exact_dir = root / "-r-main"
-        near_miss_sibling = root / "-r-main-fork"
-        parent_path_sibling = root / "-r"
-        for project_dir in (exact_dir, near_miss_sibling, parent_path_sibling):
-            project_dir.mkdir(parents=True)
-        _write_jsonl(exact_dir / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-exact-dir")])
-        _write_jsonl(near_miss_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-near-miss-sibling")])
-        _write_jsonl(parent_path_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-parent-path-dir")])
-        sessions = list(scope._iter_scoped_sessions(["-r-main"], False, roots=[root]))
-        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
-        assert branches_seen == {"from-exact-dir"}
-
-    def test_slug_is_matched_as_a_literal_name_not_a_glob(self, tmp_path):
-        """A slug holding `*` selects only that exact name: the iterator's literal-name contract for caller-supplied slugs."""
-        root = tmp_path / "acct"
-        literal_dir = root / "-r*-main"
-        glob_sibling = root / "-rX-main"
-        literal_dir.mkdir(parents=True)
-        glob_sibling.mkdir(parents=True)
-        _write_jsonl(literal_dir / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-literal-dir")])
-        _write_jsonl(glob_sibling / "s.jsonl", [_asst("claude-sonnet-4-6", branch="from-glob-sibling")])
-        sessions = list(scope._iter_scoped_sessions(["-r*-main"], False, roots=[root]))
-        branches_seen = {rec["gitBranch"] for _jsonl, records in sessions for rec in records}
-        assert branches_seen == {"from-literal-dir"}
-
     def test_this_repo_slug_collision_admits_foreign_project_with_identical_slug(
         self, tmp_path, monkeypatch
     ):
@@ -599,15 +468,7 @@ class TestThisRepoUnionsAcrossRoots:
         roots_file.write_text(f"{root_b}\n")
         monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
 
-        monkeypatch.setattr(os, "getcwd", lambda: "/repo/main")
-
-        def fake_run(cmd, *a, **k):
-            if cmd[:3] == ["git", "worktree", "list"]:
-                porcelain = worktree_porcelain("/repo/main")
-                return subprocess.CompletedProcess(cmd, 0, porcelain, "")
-            assert cmd == ["git", "rev-parse", "--show-toplevel"]
-            return subprocess.CompletedProcess(cmd, 0, "/repo/main\n", "")
-        monkeypatch.setattr(subprocess, "run", fake_run)
+        _stub_one_worktree_repo(monkeypatch, "/repo/main")
 
         buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": True, "branches": None})())
         out = capsys.readouterr().out
@@ -742,7 +603,7 @@ class TestSingleLevelProjectsGlob:
     def test_cost_scan_diagnostic_rejects_a_parent_traversing_projects_value(
         self, tmp_path, monkeypatch, capsys,
     ):
-        """cost's own per-root scan diagnostic (scope._scan_root_transcripts)
+        """cost's own per-root scan diagnostic (session_scan._scan_root_transcripts)
         is reached with the raw, unvalidated --projects value, a separate
         path from _resolve_project_scope's already-guarded iter_sessions
         call above: a '..' value must not count a sibling account's own
@@ -870,44 +731,6 @@ class TestResolveScanRoots:
 
         args = argparse.Namespace(config_dir=None)
         assert scope.resolve_scan_roots(args) == [active_config / "projects"]
-
-
-class TestRedactionOrdinalStability:
-    """_redaction_ordinals assigns the same ordinal to the same physical
-    root regardless of which profile is active (list order) -- guards
-    against the bug a local-sort-inside-_build_redact_map approach would
-    reintroduce."""
-
-    def test_same_two_roots_different_scan_order_yield_identical_ordinals(self, tmp_path):
-        root_a = tmp_path / "acct-a"
-        root_a.mkdir()
-        root_b = tmp_path / "acct-b"
-        root_b.mkdir()
-
-        ordinals_a_first = scope._redaction_ordinals([root_a, root_b])
-        ordinals_b_first = scope._redaction_ordinals([root_b, root_a])
-
-        assert ordinals_a_first == ordinals_b_first
-        assert ordinals_a_first[root_a.resolve()] == ordinals_b_first[root_a.resolve()]
-        assert ordinals_a_first[root_b.resolve()] == ordinals_b_first[root_b.resolve()]
-
-    def test_cost_report_assigns_same_account_label_regardless_of_which_profile_is_active(
-        self, tmp_path, capsys
-    ):
-        """End-to-end version of the ordinal-stability fix: the same physical
-        root reads as the same account-N whether it's scanned as the active
-        profile (scanned first) or as a declared extra (scanned second)."""
-        root_alpha = _write_cost_root(tmp_path, "acct-alpha", "-home-user-repo-alpha", "sess-alpha",
-                                       [_priced("claude-sonnet-5", input=1_000_000)])
-        root_zulu = _write_cost_root(tmp_path, "acct-zulu", "-home-user-repo-zulu", "sess-zulu",
-                                      [_priced("claude-sonnet-5", input=1_000_000)])
-
-        for scan_order in ([root_alpha, root_zulu], [root_zulu, root_alpha]):
-            cost._cost_report(_cost_args(), date(2026, 8, 2), roots=scan_order)
-            out = capsys.readouterr().out
-            # root_alpha resolves alphabetically first, so it holds account-1 whichever root is scanned first.
-            assert f"account-1/{_PROJ_LABEL_PREFIX}1" in out
-            assert f"account-2/{_PROJ_LABEL_PREFIX}1" in out
 
 
 class TestResolvedScopeHeaderDirectUnit:

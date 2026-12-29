@@ -33,6 +33,7 @@ from transcript_analysis import (
     review_rounds,
     routing_guard,
     scope,
+    session_scan,
 )
 
 _COMMAND = "routing-study"
@@ -288,7 +289,7 @@ class _AccountRows(NamedTuple):
 def _local_account_rows(account_roots: Sequence[Path], host: str, repo: str) -> list[_AccountRows]:
     """Each opted-in account's labelled rows, in sorted resolved-root order. A not-opted-in account is not read
     further."""
-    ordinals = scope._redaction_ordinals(account_roots)
+    ordinals = session_scan._redaction_ordinals(account_roots)
     root_by_resolved = {root.resolve(): root for root in account_roots}
     account_rows: list[_AccountRows] = []
     for resolved_root in sorted(ordinals):

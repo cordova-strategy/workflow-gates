@@ -48,6 +48,8 @@ from helpers import (
     install_unwarmed_stub_guard,
     isolate_transcript_archive,
     require_real_binary,
+    stub_git_worktree_listing,
+    worktree_porcelain,
 )
 from helpers import TASK_NOTIFICATION_TEXT as _TASK_NOTIFICATION_TEXT
 from transcript_analysis import cost_ledger, ledger_common, pr_cost_ledger, pricing, publication_scope, redaction, scope
@@ -1911,6 +1913,10 @@ def _reset_pricing_format_drift_flags(monkeypatch):
     """
     monkeypatch.setattr(pricing, "_usage_drift_warned", False)
     monkeypatch.setattr(pricing, "_subagent_format_drift_detected", False)
+
+
+def _stub_one_worktree_repo(monkeypatch: pytest.MonkeyPatch, worktree: str) -> None:
+    stub_git_worktree_listing(monkeypatch, worktree_porcelain(worktree), worktree, worktree)
 
 
 def _init_repo(path: Path, initial_branch: str = "main") -> None:

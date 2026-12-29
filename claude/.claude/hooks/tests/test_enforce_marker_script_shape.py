@@ -19,6 +19,7 @@ from helpers import (
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     build_path_without,
+    marker_sh_array,
     run_hook,
     run_hook_reason,
     which_tool,
@@ -32,7 +33,6 @@ from ._review_ledger_helpers import _clean_args
 from .conftest import _review_ledger_path, _seed_session
 
 ENFORCE_MARKER_SCRIPT_SHAPE_HOOK = HOOKS_DIR / "enforce-marker-script-shape.sh"
-MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 
 
 def _marker_write_realpath_budget() -> int:
@@ -4373,19 +4373,9 @@ class TestMarkerRegistryShapeCountConsistency:
         READY_FOR_REVIEW_RESUME_COMMAND.removeprefix("~/.claude/scripts/marker.sh "),
     ]
 
-    @staticmethod
-    def _marker_sh_array(name: str) -> list[str]:
-        result = subprocess.run(
-            ["bash", "-c", f'. "{MARKER_SCRIPT}"; printf "%s\\n" "${{{name}[@]}}"'],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return [line for line in result.stdout.splitlines() if line]
-
     def _derived_valid_shapes(self) -> set[str]:
-        write_skills = self._marker_sh_array("WRITE_SKILLS")
-        activate_skills = self._marker_sh_array("ACTIVE_BYPASS_SKILLS")
+        write_skills = marker_sh_array("WRITE_SKILLS")
+        activate_skills = marker_sh_array("ACTIVE_BYPASS_SKILLS")
         shapes = {f"~/.claude/scripts/marker.sh write {skill}" for skill in write_skills}
         shapes |= {f"~/.claude/scripts/marker.sh activate {skill}" for skill in activate_skills}
         shapes |= {f"~/.claude/scripts/marker.sh deactivate {skill}" for skill in activate_skills}

@@ -27,10 +27,10 @@ from _skill_md_helpers import (
 # `subagent-delegation`'s HALT handling each spell.
 _PLAN_ARCHITECT_PLAN_REVISION_LABEL = "plan-architect — plan revision"
 # What ends a `blocking` entry in the enforcement-invariant stop-and-ask: a return with no `accept` line.
-# The clause holds whether or not Step 5's re-dispatch ran, because that re-dispatch runs only where a line was missing.
+# Step 5 asks each `open` line and re-dispatches a missing one, and gives a `decline` no re-dispatch of its own.
 _PLAN_ARCHITECT_NO_ACCEPT_RETURN = (
-    f"gives it no `{_PLAN_ARCHITECT_FINDING_LINE_ACCEPT}` line, even after `plan-it` Step 5's re-dispatch "
-    "where a line was missing"
+    f"gives it no `{_PLAN_ARCHITECT_FINDING_LINE_ACCEPT}` line once `plan-it` Step 5 "
+    "has nothing left to ask or re-dispatch"
 )
 
 _PLAN_ARCHITECT_DESIGN_DOC = "docs/design-decisions/plan-architect-decides-review-findings.md"
@@ -161,7 +161,7 @@ _PLAN_ARCHITECT_ROUTING_SITES = (
             "- With any `HALT:` entry, first, "
             f"when at least one entry names `{_PLAN_ARCHITECT_PLAN_REVISION_LABEL}`, dispatch "
             "`plan-architect` with every such entry, as `code-review/SKILL.md` § \"Finding disposition\" "
-            "says, and stage that plan as step 2 stages `Fix paths:`; otherwise skip that clause. "
+            "says, and after each return stage that plan as step 2 stages `Fix paths:`; otherwise skip that clause. "
             f"A `{_PLAN_ARCHITECT_BLOCKING_MARK}` entry whose return "
             f"{_PLAN_ARCHITECT_NO_ACCEPT_RETURN}, ends in "
             "that section's enforcement-invariant stop-and-ask, asked of the user now, with its answer "

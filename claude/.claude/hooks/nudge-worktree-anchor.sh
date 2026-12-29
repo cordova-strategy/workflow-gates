@@ -25,7 +25,7 @@
 #   2. the session's working directory is the repo's MAIN working tree
 #   3. at least one linked worktree exists on disk, other than a review-pr
 #      checkout (_lib_first_live_linked_worktree defines which those are)
-# Condition 3 keeps a solo main-tree repo (opted in, no worktree yet) quiet,
+# Condition 3 keeps a solo main-tree repo (enforced, no worktree yet) quiet,
 # which is the normal state right before `git worktree add`.
 #
 # Re-arming, not one-shot: anchor state is not monotonic — a session can
@@ -114,8 +114,9 @@ if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi
 
-# Three-marker opt-in: repo sentinel, machine sentinel, per-repo opt-out. A
-# repo that never opted in sees no change from this hook at all.
+# Follows _lib_worktree_enforcement_active: enforcement is on by default, off
+# where the worktree_required key is `false` or the repo opts out, and always
+# on with a committed sentinel.
 if ! _lib_worktree_enforcement_active "$REPO_ROOT"; then
   _rearm
   exit 0
@@ -150,7 +151,7 @@ fi
 LINKED_WORKTREE=$(_lib_first_live_linked_worktree "$REPO_ROOT" 2>/dev/null)
 
 if [ -z "$LINKED_WORKTREE" ]; then
-  # Opted in, but no worktree yet — the normal state just before
+  # Enforced, but no worktree yet — the normal state just before
   # `git worktree add`. Nothing has gone wrong.
   _rearm
   exit 0

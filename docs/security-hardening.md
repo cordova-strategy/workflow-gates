@@ -421,8 +421,12 @@ tiers split.
 
 `deny-pii-in-commits.sh` denies `git commit` when the **added lines** of the
 staged diff, the commit message, or a referenced `-F`/`--file` message file
-match a PII pattern — or, unconditionally, a credential-value pattern. It
-fires in **every** git repo on the machine, not just claude-config — a PII
+match a PII pattern — or, unconditionally, a credential-value pattern.
+Mid-merge, lines git's merge result already holds are not scanned when the
+conditions listed above `_lib_published_merge_diff_base` in
+`claude/.claude/hooks/_lib.sh` hold
+([why](design-decisions/content-scanners-skip-published-merge-content.md)).
+The hook fires in **every** git repo on the machine, not just claude-config — a PII
 commit gate is only useful where PII actually is, and a leaked-credential
 gate is only useful everywhere.
 
@@ -898,7 +902,7 @@ to hold PII/PHI or live credentials:
   variant of the symlink/rename residual above, scoped specifically to the
   four names this mechanism trusts by basename.
 - `deny-pii-in-commits.sh`'s credential-value sub-check runs `git diff
-  --cached` (and, for worktree-targeting commit forms, `git diff HEAD`)
+  --cached` (and, for worktree-targeting commit forms, a working-tree diff)
   unconditionally on every commit, not only when `<config-dir>/pii-patterns.md`
   is armed — the always-on tier needs the diff regardless of arming. Each
   call is capped at 5 seconds; a legitimately large or slow-to-diff commit

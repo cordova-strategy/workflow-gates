@@ -20,6 +20,7 @@ from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _DIFFERENT_WORKTREE_HINT_TEXT,
     _GIT_WORKTREE_UNLOCK_TEXT,
+    _NO_SESSION_IDENTITY_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
     _dead_pid,
@@ -1528,7 +1529,7 @@ class TestCollisionGuardResolutionFailures:
 
         result = _run_collision_guard(wt_path, common_dir, isolated_home)
         assert result.returncode == 1
-        assert "own process identity" in result.stdout
+        assert result.stdout == _NO_SESSION_IDENTITY_TEXT
 
     def test_wt_common_dir_resolution_failure_denies(self, isolated_home, tmp_path):
         """A failure of the SECOND `rev-parse` (confirming the worktree's

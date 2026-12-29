@@ -18,6 +18,7 @@ from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
     _PLAN_ARCHITECT_CONSULT_HEADING,
     _PLAN_ARCHITECT_PATH,
+    _PLAN_ARCHITECT_PILOTED_TEXT_CITATION,
     _PLAN_ARCHITECT_PLAN_SECTIONS_HEADING,
     _PLAN_IT_STEP5_HEADING,
     _STEP4_HEADING,
@@ -150,8 +151,8 @@ _PLAN_ARCHITECT_CONSULT_NEVER_EDIT_SENTENCE = (
 )
 
 _PLAN_ARCHITECT_LANDED_EDITS_RETURN_SENTENCE = (
-    "When your edits land, your return carries no `## ` heading lines — only any finding lines "
-    "and any open decision. The dispatching session reads the file itself."
+    "When your edits land, your return carries no `## ` heading lines — only any mechanism and "
+    "finding lines and any open decision. The dispatching session reads the file itself."
 )
 _PLAN_ARCHITECT_PLAN_PATH_ON_LINE_2_SENTENCE = (
     "Line 2 of the prompt is the plan file's absolute path."
@@ -269,7 +270,8 @@ _PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES: dict[str, str] = {
         "and about any added `[engineer-verified` tag with no quote to check. "
         "Do not ask about a row whose only change is an added marker whose row N is numbered higher "
         "than that row and carries an `[engineer-verified: \"<quote>\"]` tag whose quote covers the change. "
-        "On the return: - Relay each `decline` line to the engineer with its reason. - Ask each `open` line as an "
+        "On the return: - Relay each `decline` line to the engineer with its reason, and each `Mechanism` line "
+        "that changes a mechanism. - Ask each `open` line as an "
         "open decision above. - Re-dispatch once more with only the findings the return gave no "
         "line, and ask any still without one as an open decision."
     ),
@@ -311,6 +313,9 @@ _PINNED_PLAN_IT_STEP5_BULLET_RUN_CLAUSE_KEYS = frozenset(
         "engineer_answers_limit_bullets",
     }
 )
+
+# Clauses that hold piloted text, so their failure message points to what an edit re-runs.
+_PINNED_PLAN_IT_STEP5_PILOTED_CLAUSE_KEYS = frozenset({"review_findings_return_bullets"})
 
 _EMPTY_INPUT_SHA256_PREFIX = "e3b0c442"
 
@@ -361,13 +366,13 @@ class TestPlanItStep5ContextCheckAndGrammarLiterals:
     def test_pinned_step5_script_clause_matches_live_text(self, clause_key: str) -> None:
         raw_section = _raw_heading_section_text(_skill_file("plan-it"), _PLAN_IT_STEP5_HEADING)
         pinned_text = " ".join(_PINNED_PLAN_IT_STEP5_SCRIPT_CLAUSES[clause_key].split())
+        context = f"plan-it/SKILL.md: Step 5's {clause_key!r} clause no longer matches its pinned clause."
+        if clause_key in _PINNED_PLAN_IT_STEP5_PILOTED_CLAUSE_KEYS:
+            context = f"{context} {_PLAN_ARCHITECT_PILOTED_TEXT_CITATION}"
         _assert_pinned_clause_right_bounded(
             pinned_text,
             raw_section,
-            context=(
-                f"plan-it/SKILL.md: Step 5's {clause_key!r} clause no longer "
-                "matches its pinned clause."
-            ),
+            context=context,
             closes_bullet_run=clause_key in _PINNED_PLAN_IT_STEP5_BULLET_RUN_CLAUSE_KEYS,
         )
 
@@ -389,8 +394,9 @@ class TestPlanItStep5ContextCheckAndGrammarLiterals:
             raw_section,
             context=(
                 "plan-architect.md's MODE=plan-sections charter no longer says the return "
-                "carries no `## ` heading lines, only any finding lines and any open decision, "
-                "once edits land. Step 5's splice relies on that to avoid overwriting landed edits."
+                "carries no `## ` heading lines, only any mechanism and finding lines and any open decision, "
+                "once edits land. Step 5's splice relies on that to avoid overwriting landed edits. "
+                f"{_PLAN_ARCHITECT_PILOTED_TEXT_CITATION}"
             ),
         )
 

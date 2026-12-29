@@ -211,6 +211,11 @@ def seed_temp_project_git(project_dir: Path) -> None:
     subprocess.run(["git", "add", "-A"], cwd=project_dir, check=True)
 
 
+def write_worktree_optout(dot_claude: Path) -> None:
+    """Exempt the fixture's main tree from worktree enforcement, which is on by default."""
+    (dot_claude / "worktree-optout").write_text("")
+
+
 def build_temp_project(skills_dir: Path, plugins_dir: Path) -> Path:
     """Create a throwaway project with real working-tree skills symlinked.
 
@@ -231,6 +236,7 @@ def build_temp_project(skills_dir: Path, plugins_dir: Path) -> Path:
             if ps.is_dir():
                 (plugin_skills / plugin_dir.name).symlink_to(ps)
     (dot_claude / "settings.json").write_text(json.dumps({"hooks": {}}))
+    write_worktree_optout(dot_claude)
     seed_temp_project_git(tmp)
     return tmp
 
@@ -388,6 +394,7 @@ def build_dispatch_project(skills_dir: Path, plugins_dir: Path) -> Path:
             if ps.is_dir():
                 (plugin_skills / plugin_dir.name).symlink_to(ps)
     (dot_claude / "settings.json").write_text(json.dumps({"hooks": {}}))
+    write_worktree_optout(dot_claude)
 
     dispatch_fixture = EVALS_DIR / "fixtures" / "dispatch-project"
     shutil.copytree(dispatch_fixture, tmp, dirs_exist_ok=True)

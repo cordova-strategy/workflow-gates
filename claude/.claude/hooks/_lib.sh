@@ -1800,6 +1800,39 @@ _lib_gate_diff_base() {
   printf '%s' "$tree_oid"
 }
 
+# _lib_published_merge_diff_base REPO_ROOT
+# The diff base the two content scanners use mid-merge, so lines a merge brings in from a published commit are not rescanned.
+# Prints _lib_gate_diff_base's tree and exits 0 only when all of these hold:
+#   - MERGE_HEAD exists and no rebase is in progress.
+#   - MERGE_HEAD names a single commit, so the merge is not an octopus.
+#   - origin/HEAD names the default branch, and no other source of that name is used.
+#   - MERGE_HEAD is reachable from origin's copy of that branch.
+#   - No merge driver, `merge.renormalize` or `merge.conflictStyle` is configured, since each can add lines to the merge result that neither side holds.
+#   - _lib_gate_diff_base resolves a tree.
+# Otherwise prints nothing and exits nonzero, and the caller scans against HEAD.
+# _lib_gate_diff_base also trusts a MERGE_HEAD reachable only from HEAD.
+# For a merge, that anchor yields HEAD's own tree, and the separate origin check here keeps an anchor added there later from narrowing the scanners.
+# Decision record: docs/design-decisions/content-scanners-skip-published-merge-content.md
+_lib_published_merge_diff_base() {
+  [ "$#" -eq 1 ] || return 2
+  local repo_root="$1"
+  local gitdir state merge_oid default_branch base status=0
+  gitdir=$(_lib_capped git -C "$repo_root" rev-parse --absolute-git-dir 2>/dev/null) || return 2
+  [ -f "$gitdir/MERGE_HEAD" ] || return 1
+  state=$(_lib_git_inprogress_state "$repo_root" "$gitdir") || return 1
+  [ "$state" = merge ] || return 1
+  merge_oid=$(_lib_capped cat "$gitdir/MERGE_HEAD" 2>/dev/null)
+  # An octopus MERGE_HEAD is multi-line and fails this shape test.
+  [[ "$merge_oid" =~ ^[0-9a-f]{40}$ ]] || [[ "$merge_oid" =~ ^[0-9a-f]{64}$ ]] || return 1
+  default_branch=$(_lib_default_branch_from_origin_head "$repo_root") || return 1
+  _lib_capped git -C "$repo_root" merge-base --is-ancestor "$merge_oid" "refs/remotes/origin/$default_branch" >/dev/null 2>&1 || return 1
+  # `git config` honors GIT_CONFIG and `merge-tree` does not.
+  (unset GIT_CONFIG; _lib_capped git -C "$repo_root" config --get-regexp '^merge\.(.*\.driver|renormalize|conflictstyle)$' >/dev/null 2>&1) || status=$?
+  [ "$status" -eq 1 ] || return 1
+  base=$(_lib_gate_diff_base "$repo_root") || return 1
+  printf '%s' "$base"
+}
+
 # _lib_skill_review_diff_base REPO_ROOT
 # Returns the same tri-state contract as _lib_gate_diff_base, except mid-revert
 # returns 1, empty stdout, in place of the synthesized tree.
@@ -3377,46 +3410,48 @@ _lib_chains_marker_write_before_commit() {
   [[ "$chain_writes" =~ $target_write_re ]]
 }
 
-# Shared parenthetical explaining worktree_required's config-dir-or-home
-# union, quoted verbatim into every worktree-enforcement deny message in
-# require-worktree-for-file-writes.sh and require-worktree-for-git-writes.sh.
-# A single string, not a copy per call site, so the two legacy/config-dir
-# names it cites can't drift out of sync with each other.
-_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION="(repo-level .claude/worktree-required committed, or your machine-level worktree_required setting (claude-config.toml — see config-get.sh worktree_required; the legacy ~/.claude/worktree-required file still works too))"
+# Sentence that every worktree-enforcement deny firing once enforcement is
+# active carries, in require-worktree-for-file-writes.sh and
+# require-worktree-for-git-writes.sh. A single string, not a copy per call
+# site, so the sites can't drift out of sync with each other.
+_LIB_WORKTREE_ENFORCEMENT_EXPLANATION="This is a repo where worktree discipline is active (the worktree_required config key, which is on by default, or a committed .claude/worktree-required; ~/.claude/scripts/config-get.sh worktree_required prints the key's resolved value, or why it cannot resolve one, and any malformed-line warning, and the engineer turns enforcement off as claude-config README 'Worktree enforcement' describes)."
+
+# Exemption sentence shared by every worktree-enforcement deny that names the
+# per-repo opt-out.
+_LIB_WORKTREE_OPTOUT_DEFER_TO_ENGINEER="To exempt this repo, the engineer creates .claude/worktree-optout, which has no effect while .claude/worktree-required exists. An opt-out counts only at the root of the session's working tree for a git write, and of the target file's working tree for a file write. Do not create it yourself."
+
+# Text every post-gate worktree-enforcement deny carries, except the two
+# lock-collision denies, which carry the explanation without the opt-out sentence.
+_LIB_WORKTREE_ENFORCEMENT_POINTER="${_LIB_WORKTREE_ENFORCEMENT_EXPLANATION} ${_LIB_WORKTREE_OPTOUT_DEFER_TO_ENGINEER}"
+
+# How to reach the task's worktree, found or created, as the tail of a sentence.
+# The SENTINEL deny omits it, because a parse failure is not cleared by entering a worktree.
+_LIB_WORKTREE_CREATE_STEP="run ~/.claude/scripts/worktree-ensure.sh '<branch>' as the whole Bash command, with the Bash tool call's timeout parameter set to its maximum, typing the branch name in place of <branch> inside the quotes, and make the step it prints your next call. Branch names use only ASCII letters, digits, ., _, / and -; rewrite a name outside that set instead of quoting around it. If that script does not exist, tell the engineer to re-run ./install.sh."
 
 # _lib_worktree_enforcement_active REPO_ROOT
 # Returns 0 (true) when worktree discipline is active for the given repo root.
-# Three-marker logic:
-#   1. Committed repo sentinel (.claude/worktree-required at repo root): hard requirement,
-#      travels via git pull. Opt-out cannot defeat it.
-#   2. Machine sentinel (~/.claude/worktree-required): personal default-on for all repos
-#      on this machine. Defeated by the per-repo opt-out.
+# Three markers decide it:
+#   1. Committed repo sentinel (.claude/worktree-required at repo root): always
+#      enforces, travels via git pull, and no opt-out defeats it.
+#   2. The worktree_required config key: on by default, so only an explicit
+#      `false` turns it off.
 #   3. Per-repo opt-out (.claude/worktree-optout at repo root): exempts this repo from
-#      the machine sentinel only — has no effect when the repo sentinel is present.
-# On filesystem error (EACCES, ESTALE, NFS timeout), [ -f ] returns false — the machine
-# sentinel silently deactivates for that invocation, the same outcome as an absent sentinel.
-# Empty REPO_ROOT returns 1 (no-enforce): the machine sentinel must never fire when
+#      the key only — has no effect when the repo sentinel is present.
+# On filesystem error (EACCES, ESTALE, NFS timeout), [ -f ] returns false for the
+# two repo-level checks, the same outcome as an absent file.
+# Empty REPO_ROOT returns 1 (no-enforce): enforcement must never fire when
 # the session is outside a git repo.
 _lib_worktree_enforcement_active() {
   local repo_root="$1"
   [ -n "$repo_root" ] || return 1                                     # degenerate: no repo, never enforce
   [ -f "$repo_root/.claude/worktree-required" ] && return 0           # committed requirement (opt-out has no effect)
-  # Machine default, minus per-repo opt-out. Union/legacy-probe logic lives
-  # in _config_enabled itself, via worktree_required's own schema row — an
-  # unresolvable config dir propagates as exit 2, which this function treats
-  # the same as "not enforced" per the `*)` arm below (an accepted,
-  # pre-existing tradeoff, unlike exit 3/4 immediately below).
+  # Only an explicit `false` (exit 1) disarms the key. Every other status
+  # (enabled, unresolvable config dir, unreadable or torn schema file) falls
+  # through to the opt-out check, because worktree_required's safe direction is
+  # enforced and a transient read failure must not silently disable it.
   _config_enabled worktree_required
   case "$?" in
-    0) ;;
-    # config-keys.psv itself unreadable (3), or readable but missing
-    # worktree_required's own row (4): either way, worktree_required's safe
-    # direction is enforced, not disarmed, so this falls through to the
-    # same opt-out check as the enabled arm above rather than "not
-    # enforced" — a transiently unreadable or torn schema file must not
-    # silently disable worktree enforcement.
-    3|4) ;;
-    *) return 1 ;;
+    1) return 1 ;;
   esac
   [ ! -f "$repo_root/.claude/worktree-optout" ] && return 0
   return 1
@@ -3582,12 +3617,8 @@ _lib_active_bypass_marker_live() {
   [ "$#" -eq 2 ] || return 1
   local marker_dir_name="$1" session_id="$2"
   _lib_valid_session_id_component "$session_id" || return 1
-  # No empty-$HOME guard here, unlike _lib_worktree_enforcement_active above.
-  # That one probes a path whose mere presence force-enables enforcement for
-  # every repo on the machine, so an empty $HOME there fails toward more
-  # enforcement from a root-writable path. This function's sinks fail the other
-  # way: an unresolvable config dir just makes the marker read miss and the
-  # bypass is withheld, leaving the gate enforcing.
+  # An unresolvable config dir just makes the marker read miss, so the bypass
+  # is withheld and the gate keeps enforcing.
   local config_dir
   config_dir=$(_lib_config_dir) || return 1
   local marker="$config_dir/$marker_dir_name/$session_id"
@@ -3722,7 +3753,7 @@ _lib_first_live_linked_worktree() {
 # why: the deny messages that consume this hint already state the
 # tracked/committed case, so an untracked marker producing the same deny
 # reads as unexplained. Returns empty when the marker is absent, or present
-# and tracked (the normal opted-in case) — no noise on the common path.
+# and tracked (the normal committed case) — no noise on the common path.
 # Deny-path only: callers interpolate this into an already-decided deny
 # message, so the `git ls-files` call here never runs on the allow path.
 # _lib_capped's 5s timeout backstop: a stalled `git ls-files` (e.g.
@@ -3733,7 +3764,7 @@ _lib_stray_marker_hint() {
   [ -f "$repo_root/.claude/worktree-required" ] || return 0
   _lib_capped git -C "$repo_root" ls-files --error-unmatch .claude/worktree-required \
     >/dev/null 2>&1 && return 0
-  printf '%s' " Note: .claude/worktree-required is present but untracked — an accidental stray copy activates enforcement exactly like a committed one. Commit it if intentional, or remove it if it was created by accident."
+  printf '%s' " Note: .claude/worktree-required is present but untracked, and while it exists no opt-out can exempt this repo. The engineer should commit it if intentional, or remove it if it was created by accident, which returns the repo to the worktree_required key, on by default."
 }
 
 # _lib_hook_claude_pid
@@ -3818,14 +3849,17 @@ _lib_payload_is_untranslated_cursor() {
 
 # _lib_cursor_host_pid
 # Prints the PID of the caller's host process and returns 0.
-# The host is the nearest ancestor whose executable basename is exactly `Cursor`, the main process every Cursor IDE record
-# descends from. That ancestor is found before any `claude` ancestor.
+# The host is the nearest ancestor whose `comm` basename is exactly `Cursor` or `grok-agents`. That ancestor is found
+# before any `claude` ancestor.
+# `Cursor` is the IDE's main process. `grok-agents` is a background daemon of the IDE, detached from that process, so a
+# chain under the daemon holds no `Cursor`.
 # Failing that, the host is the nearest ancestor named `agent` or `cursor-agent`, the names the Cursor CLI's launcher is
 # invoked by. Such an ancestor counts only when it is seen before the walk stops at a `claude` ancestor or the chain's top.
 # A name is never split on whitespace, because a macOS helper's path holds a `Cursor` component followed by a space.
 # The names `Cursor`, `agent` and `cursor-agent` were observed on macOS, where `ps -o comm=` prints an executable's path.
-# On Linux, `comm` is the executable's basename cut to 15 characters, and the Cursor main process's name there is
-# unrecorded, so a different name returns 2.
+# `grok-agents` was observed there too. It is a process title, so `ps -o comm=` prints it with no path.
+# On Linux, `comm` is the executable's basename cut to 15 characters. The names of the Cursor main process and the daemon
+# there are unrecorded, so a different name returns 2.
 # Returns:
 #   - 2 when the walk reaches the chain's top with no host. The top is a PPID read that succeeds with output that is
 #     empty, `0` or `1`.
@@ -3849,7 +3883,7 @@ _lib_cursor_host_pid() {
     name="${name##*/}"
     name="${name#-}"
     case "$name" in
-      Cursor)
+      Cursor | grok-agents)
         printf '%s' "$pid"
         return 0
         ;;
@@ -4403,6 +4437,9 @@ _lib_worktree_lock_is_mine() {
 #   works in it. A session_id match never re-stamps the lock, so the lock
 #   keeps naming the exited old PID. A third session's call then finds that
 #   PID dead and reclaims the lock.
+# - Cursor: replacing or restarting the `grok-agents` daemon leaves an open or
+#   reopened conversation's lock naming a dead PID, which another conversation
+#   can reclaim.
 # - Two resumes of one conversation started after the old PID exited both pass
 #   the session_id match on every call.
 # - A resumed session that runs `/clear` carries a new session_id and the
@@ -5516,8 +5553,8 @@ _lib_diff_size_measure() {
   merge_base=$(_lib_capped git -C "$repo_root" merge-base "refs/remotes/origin/$base" HEAD 2>/dev/null) || return 1
   [ -n "$merge_base" ] || return 1
   # Captured, not piped, so a failed git call is not masked by the sum's own status.
-  # The unset keeps an inherited pathspec variable from reading the exclude as a literal name, which empties the diff at exit 0.
-  # deny-private-project-refs.sh unsets the same four names before its staged-diff read, so edit both together.
+  # The unset keeps an inherited GIT_LITERAL_PATHSPECS from reading the exclude as a literal name, which empties the diff at exit 0.
+  # deny-private-project-refs.sh and deny-pii-in-commits.sh unset the same four names before their diff reads, so edit all three together.
   numstat=$(
     unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
     # git.adoc documents GIT_NO_LAZY_FETCH as stopping the count from fetching a missing blob from a promisor remote.

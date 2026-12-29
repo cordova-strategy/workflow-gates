@@ -39,6 +39,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
+from ._lib_sh_helpers import _build_conflicted_merge_via_origin
 from .conftest import _seed_session
 
 PLAN_REVIEW_SKILL = SKILLS_DIR / "plan-review" / "SKILL.md"
@@ -2557,19 +2558,7 @@ class TestActivePlanFilesMergeAwareBase:
         assert status_1_reason is not None, "untracked plan file with no marker must deny"
         assert "novel-content base could not be computed" not in status_1_reason
 
-        bare, clone = bare_remote_with_default_branch(tmp_path)
-        (clone / "f").write_text("ours-edit\n")
-        subprocess.run(["git", "add", "f"], cwd=clone, check=True)
-        subprocess.run(["git", "commit", "-qm", "ours edits f"], cwd=clone, check=True)
-        push_conflicting_edit_to_origin(tmp_path, bare, "f", "origin-edit\n")
-        subprocess.run(["git", "fetch", "-q", "origin"], cwd=clone, check=True)
-        result = subprocess.run(
-            ["git", "merge", "-q", "origin/main"], cwd=clone, capture_output=True, text=True
-        )
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert (clone / ".git" / "MERGE_HEAD").exists()
-        (clone / "f").write_text("resolved\n")
-        subprocess.run(["git", "add", "f"], cwd=clone, check=True)
+        clone = _build_conflicted_merge_via_origin(tmp_path)
         (clone / ".claude" / "plans").mkdir(parents=True)
         (clone / ".claude" / "plans" / "impl-plan.md").write_text(
             "# Implementation plan\n\nStep 1...\n"
@@ -2594,7 +2583,7 @@ class TestActivePlanFilesMergeAwareBase:
 
 def _build_forged_anchor_invisible_plan_edit(tmp_path: Path, name: str = "repo") -> Path:
     """The same forged-anchor + clean-merge technique
-    test_require_code_review.py's _build_forged_anchor_clean_merge
+    _lib_sh_helpers.py's _build_forged_anchor_clean_merge
     demonstrates against require-code-review.sh, applied to a plan file: M's
     tree already contains the plan file's post-edit content, so after a
     clean merge the plan file's working-tree content exactly matches the

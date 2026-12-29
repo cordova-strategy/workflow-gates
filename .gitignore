@@ -8,7 +8,7 @@ __pycache__/
 
 # Per-machine and per-session Claude Code state at repo root.
 # .claude/plans/ is intentionally tracked — plan files ship with their PR.
-# .claude/worktree-required is tracked too (activates worktree enforcement).
+# .claude/worktree-required is tracked too (keeps worktree enforcement on whatever any opt-out says).
 .claude/settings.local.json
 .claude/worktrees/
 
@@ -202,6 +202,7 @@ claude/.claude/.plan-review-routing-read.d/
 claude/.claude/.review-ledger-compliance.log
 claude/.claude/.reviewer-round-state.d/
 claude/.claude/.session-config-keys-log.*
+claude/.claude/.skill-part-reads.d/
 claude/.claude/.test-selection-log.jsonl
 claude/.claude/.worktree-anchor-nudge.d/
 claude/.claude/briefs/

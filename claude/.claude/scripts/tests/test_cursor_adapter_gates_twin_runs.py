@@ -62,7 +62,7 @@ UNMARKED = "unmarked"
 # Two ids whose digests sort in the order named, so a swap of the ids between two entries swaps which sorts first.
 FIRST_ID, SECOND_ID = sorted(["alpha-subagent", "beta-subagent"], key=lambda value: entry_file_name(value))
 # The files under claude/.claude/hooks/, `_lib.sh` apart, whose text names AGENT_TYPE or AGENT_ID or reads `.agent_type` or
-# `.agent_id` through jq, each marked agent-keyed when its verdict on a PreToolUse call keys on the calling agent.
+# `.agent_id` through jq, each agent-keyed when the adapter delivers it and its PreToolUse verdict turns on the caller's type.
 AGENT_FIELD_READERS = {
     "activate-handoff-bypass.sh": False,
     "advance-past-commit-stall.sh": False,
@@ -78,7 +78,9 @@ AGENT_FIELD_READERS = {
     "require-architect-consult.sh": False,
     "require-diff-size-prompt.sh": True,
     "require-review-orchestrator-routing.sh": False,
+    "require-skill-part-read.sh": False,
     "send-back-skipped-self-review.sh": False,
+    "track-skill-part-reads.sh": False,
 }
 
 

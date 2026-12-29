@@ -4,7 +4,7 @@ import subprocess
 from datetime import UTC, datetime
 
 import pytest
-from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, scope
+from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, session_scan
 
 from ._pr_cost_helpers import (
     _REMOVED_SLUG,
@@ -71,7 +71,7 @@ class TestPrCostArchive:
         if scenario == "linked-account-directory":
             _link_archive_account_directory(home, config_dirs[2], tmp_path)
         if scenario == "relative-home":
-            monkeypatch.setattr(scope, "_archive_home", lambda: "relative-home")
+            monkeypatch.setattr(session_scan, "_archive_home", lambda: "relative-home")
         _live_session(roots[0])
         ledger_bytes_before = {}
         for ordinal, config_dir in config_dirs.items():

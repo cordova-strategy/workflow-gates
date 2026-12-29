@@ -56,7 +56,7 @@ WARNING_PREFIX = "WARNING: "
 SHARED_FAMILY_WARNING_PREFIX = f"{WARNING_PREFIX}batches whose two passes read the same model family name: "
 UNCONFIRMED_WARNING_PREFIX = f"{WARNING_PREFIX}the difference between the passes is unconfirmed"
 LABELER_AGENT_TYPE = "Explore"
-ACTIONS = ("plan", "report", "sample")
+ACTIONS = ("plan", "report", "sample", "compare")
 # The order the `problems` line prints them in.
 PROBLEM_NAMES = (
     "unclear", "too_much", "omitted", "no_rationale", "already_decided", "wrong", "options_did_not_fit", "other",

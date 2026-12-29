@@ -67,13 +67,15 @@ from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
     READY_FOR_REVIEW_ACTIVE_DIR_NAME,
     _active_bypass_marker_content,
+    _build_conflicted_merge_via_origin,
+    _merge_tree_base,
     _write_active_bypass_marker_file,
     rfr_active_marker,
     rfr_run_record,
     write_dead_pid_active_bypass_marker,
     write_fake_gh_pr_exists,
 )
-from .conftest import _dead_pid, _seed_session
+from .conftest import _dead_pid, _seed_session, _write_repo_optout
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -210,7 +212,7 @@ def _arm_verification_cache_optin(repo) -> None:
     TestMarkerScriptVerification depends on git_repo's own committed tree
     and staged change being exactly as conftest.py built them. Mirrors
     _build_forged_anchor_clean_merge's commit-tree-without-checkout shape
-    in test_lib_reviewer_round_state.py."""
+    in _lib_sh_helpers.py."""
     head_oid = subprocess.run(
         ["git", "rev-parse", "-q", "--verify", "HEAD"],
         cwd=repo, capture_output=True, text=True,
@@ -2668,41 +2670,6 @@ class TestMarkerWriteSatisfiesTheGate:
             )
             == "allow"
         )
-
-
-def _build_conflicted_merge_via_origin(tmp_path):
-    """Local copy of test_require_code_review.py's fixture of the same name
-    (DAMP test code): a conflicted merge whose MERGE_HEAD is trusted via the
-    origin/<default> anchor, resolved and staged."""
-    bare, clone = bare_remote_with_default_branch(tmp_path)
-    (clone / "f").write_text("ours-edit\n")
-    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
-    subprocess.run(["git", "commit", "-qm", "ours edits f"], cwd=clone, check=True)
-    push_conflicting_edit_to_origin(tmp_path, bare, "f", "origin-edit\n")
-    subprocess.run(["git", "fetch", "-q", "origin"], cwd=clone, check=True)
-    result = subprocess.run(
-        ["git", "merge", "-q", "origin/main"], cwd=clone, capture_output=True, text=True
-    )
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert (absolute_git_dir(clone) / "MERGE_HEAD").exists()
-    (clone / "f").write_text("resolved\n")
-    subprocess.run(["git", "add", "f"], cwd=clone, check=True)
-    return clone
-
-
-def _merge_tree_base(repo):
-    """Local copy of test_require_code_review.py's helper of the same name:
-    independently computes the reference tree _lib_gate_diff_base's merge
-    row computes. The literal MERGE_HEAD OID (not the ref name) is passed --
-    git embeds a merge-tree argument's own textual form into the conflict
-    marker label, so the ref name would compute a byte-different tree than
-    production's `merge-tree --write-tree HEAD "$state_oid"`."""
-    merge_head_oid = (absolute_git_dir(repo) / "MERGE_HEAD").read_text().strip()
-    out = subprocess.run(
-        ["git", "merge-tree", "--write-tree", "HEAD", merge_head_oid],
-        cwd=repo, capture_output=True, text=True, check=False,
-    ).stdout
-    return out.strip().splitlines()[0]
 
 
 class TestMarkerScriptMergeAwareBase:
@@ -5417,7 +5384,12 @@ class TestMarkerScriptStatusDiffBaseInvocationCount:
         on this no-in-progress-state fixture, the pre-sample's no-state
         early-out returns before _lib_skill_review_diff_base ever calls
         _lib_gate_diff_base internally, so that internal call's own
-        rev-parse never fires."""
+        rev-parse never fires.
+
+        The repo opts out of worktree enforcement, which is on by default.
+        Otherwise marker.sh's main-tree check would add a third
+        `--absolute-git-dir` call that this test does not measure."""
+        _write_repo_optout(git_repo)
         _seed_session(isolated_home, self.SID)
         real_git = shutil.which("git")
         stub_dir = tmp_path / "stub-bin"

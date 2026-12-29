@@ -2,10 +2,10 @@
 # hook-class: gate
 # tier-threat-model: cooperative, irreversible
 # Gate: require git write operations to happen inside a linked worktree,
-# not the main working tree. Three activation markers:
+# not the main working tree. Three markers decide it:
 #   - <repo>/.claude/worktree-required  (committed repo sentinel — opt-out has no effect)
-#   - ~/.claude/worktree-required       (machine-level personal default)
-#   - <repo>/.claude/worktree-optout    (per-repo opt-out of machine default only)
+#   - the worktree_required config key  (machine-level, on by default)
+#   - <repo>/.claude/worktree-optout    (per-repo opt-out of that key only)
 #
 # Motivation: concurrent Claude Code sessions on the same working tree can
 # race — e.g. one session's `git reset --hard` silently wipes another's
@@ -51,7 +51,7 @@
 # Rollback: a bad parser could deny every main-tree git write, including
 # `git pull` (not on the read-only allowlist) — the fix-forward path is
 # itself gated. Escape hatch: write `.claude/worktree-optout` (a file
-# write, not a git op) or remove the machine-level sentinel, then pull.
+# write, not a git op) or turn the machine-level `worktree_required` key off, then pull.
 #
 # Known gaps (what this model does NOT close):
 #   - A `git` reached only through an alias, a wrapper script, or another
@@ -76,12 +76,15 @@
 #       directory.
 #     - `--git-dir`, `--work-tree`, a `GIT_DIR=` or `GIT_WORK_TREE=` assignment,
 #       or `-c core.worktree=`.
+#     - A `cd` after a process substitution whose `)` sits directly before `;`,
+#       `|` or `&`, which the parser reads as part of one word and so never
+#       reads that `cd`.
 #     This is permanent debt until an agent is observed attempting a git write
 #     through one of these shapes against a checkout holding real work, not a
 #     throwaway test repo (docs/hooks.md § "Threat-model tiers").
 #   - When the session's working directory is outside every repository, or in
-#     a working tree where enforcement is off (such as a linked worktree
-#     checked out before its repository committed the enforcement sentinel),
+#     a working tree where enforcement is off (such as one in a repo with a
+#     per-repo opt-out, or in any repo under a `false` worktree_required row),
 #     the hook allows before parsing.
 #     - So a git write the command sends into any other working tree, a main
 #       working tree included, goes unjudged, by `cd`, `-C` or any other shape.
@@ -144,6 +147,8 @@
 #       so in auto mode such a command may get no review beyond those rules.
 #     - That allow is accepted debt, with no issue filed, until a risky command
 #       chained on that call is observed (docs/hooks.md § "Threat-model tiers").
+#     - The allow reaches the first write into each new linked worktree in every repo
+#       where enforcement is on, not only repos that opted in.
 #   - The collision guard's liveness check can't distinguish a dead PID from
 #     one owned by a different user on a shared machine — out of scope for
 #     this guardrail's single-developer-machine threat model.
@@ -218,6 +223,10 @@
 #     So a write aimed at an enforced repository through `cd` or `git -C` is
 #     not judged from a cwd where the lookup yields no root or enforcement is off.
 #   - No git write is judged while that lookup fails.
+#   - This hook unsets only GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
+#     - It does not scrub GIT_COMMON_DIR, so an inherited value changes which repository the
+#       gate judges and the gate can allow or deny the wrong write.
+#     - Any other inherited git variable can change what `git rev-parse` reports.
 #
 # Scope boundary: `_lib.sh`'s `_lib_split_fragments`/`_lib_extract_git_subcmd`/
 # `_lib_fragment_invokes_git` (used by deny-pii-in-commits.sh,
@@ -281,7 +290,7 @@ if [ -z "$REPO_ROOT" ]; then
   exit 0
 fi
 
-# Three-marker gate: repo sentinel, machine sentinel, per-repo opt-out.
+# Three-marker gate: repo sentinel, machine-level key, per-repo opt-out.
 _lib_worktree_enforcement_active "$REPO_ROOT" || exit 0
 
 # "Am I in a linked worktree?" check, and the enforced repo's identity
@@ -298,7 +307,7 @@ _lib_worktree_enforcement_active "$REPO_ROOT" || exit 0
   read -r REPO_GIT_COMMON_DIR
 } < <(cd "$CWD" 2>/dev/null && _lib_capped git rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
 if [ -z "${SESSION_GIT_DIR_ABS:-}" ] || [ -z "${REPO_GIT_COMMON_DIR:-}" ]; then
-  emit_deny "could not determine git state for the session working directory. Refusing to evaluate git discipline under unresolvable git state."
+  emit_deny "could not determine git state for the session working directory. Refusing to evaluate git discipline under unresolvable git state. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 SESSION_IS_WORKTREE=false
@@ -343,7 +352,7 @@ fi
 # properly.
 PARSER="$(dirname "$0")/parse-git-command.py"
 if ! command -v python3 >/dev/null 2>&1; then
-  emit_deny "python3 is required to parse this command safely and was not found on PATH. Install python3 (see claude-config README) or run this git operation from inside a linked worktree whose lock this session already holds, where the fast path above does not require python3."
+  emit_deny "python3 is required to parse this command safely and was not found on PATH. Install python3 (see claude-config README) or run this git operation from inside a linked worktree whose lock this session already holds, where the fast path above does not require python3. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 
@@ -355,7 +364,7 @@ fi
 RECORDS=$(printf '%s' "$COMMAND" | _lib_capped python3 "$PARSER" 2>/dev/null)
 PARSER_EXIT=$?
 if [ "$PARSER_EXIT" -ne 0 ]; then
-  emit_deny "the command parser exited abnormally (exit $PARSER_EXIT) or timed out. Refusing to evaluate git discipline under an unparseable command. If this persists, check that claude/.claude/hooks/parse-git-command.py is present and executable with python3."
+  emit_deny "the command parser exited abnormally (exit $PARSER_EXIT) or timed out. Refusing to evaluate git discipline under an unparseable command. If this persists, check that claude/.claude/hooks/parse-git-command.py is present and executable with python3. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 
@@ -395,11 +404,14 @@ emit_deny_folding_fresh_lock_context() {
   emit_deny "$reason"
 }
 
+# The main-tree and ambiguous-write-cwd denies share this condition on the session's own working tree.
+SESSION_MAIN_TREE_CREATE_STEP="your session's working directory is in the main working tree, ${_LIB_WORKTREE_CREATE_STEP}"
+
 while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
   [ -z "$rec_type" ] && continue
   case "$rec_type" in
     SENTINEL)
-      emit_deny_folding_fresh_lock_context "$field1. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout. Run git write operations from inside a linked worktree — either change the session cwd into an existing worktree under .claude/worktrees/, or use the EnterWorktree tool."
+      emit_deny_folding_fresh_lock_context "$field1. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} The parse failure named first caused this deny, wherever the session runs. The parser also cannot judge shapes such as process substitution (<(...) or >(...)), case patterns, and a ) written directly before an operator such as ; or &&, among others, so rewrite the command more simply."
       exit 0
       ;;
     CD)
@@ -444,7 +456,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       # whatever `running_cwd` currently holds), an unresolved cd earlier
       # in this command, or an unresolved/ambiguous `-C`.
       if [ "$in_group" = "1" ] || [ "$op" = "||" ] || [ "$op" = "&" ] || [ "$c_status" = "UNRESOLVED" ] || ! $resolvable; then
-        emit_deny_folding_fresh_lock_context "'git $subcmd' is a write whose effective working directory cannot be safely determined (a cd/-C target needing shell expansion, a write inside a subshell/command-substitution/backtick group, a write reached via '||' or backgrounded with '&', or more than one global -C flag), and this session is running in a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout. Run this as a literal 'cd <worktree-path> && git ...' or 'git -C <worktree-path> ...' with a plain path — not a variable, glob, subshell, or backgrounded cd."
+        emit_deny_folding_fresh_lock_context "'git $subcmd' is a write whose effective working directory cannot be safely determined (a cd/-C target needing shell expansion, a write inside a subshell/command-substitution/backtick group, a write reached via '||' or backgrounded with '&', or more than one global -C flag). ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Run this as a literal 'cd <worktree-path> && git ...' or 'git -C <worktree-path> ...' with a plain path — not a variable, glob, subshell, or backgrounded cd. If the write belongs in this repository and ${SESSION_MAIN_TREE_CREATE_STEP}"
         exit 0
       fi
 
@@ -455,7 +467,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
         LITERAL)
           resolved_c=$(cd "$running_cwd" 2>/dev/null && cd "$c_path" 2>/dev/null && pwd -P 2>/dev/null)
           if [ -z "$resolved_c" ]; then
-            emit_deny_folding_fresh_lock_context "'git $subcmd -C $c_path' targets a working directory that does not exist or is unreachable from '$running_cwd'. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout."
+            emit_deny_folding_fresh_lock_context "'git $subcmd -C $c_path' targets a working directory that does not exist or is unreachable from '$running_cwd'. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
             exit 0
           fi
           effective_cwd="$resolved_c"
@@ -466,7 +478,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
           # deny rather than silently treat it as NONE (which would
           # discard a real -C target and judge the write against the
           # wrong cwd).
-          emit_deny_folding_fresh_lock_context "'git $subcmd' carries an unrecognized -C status ('$c_status') that this hook does not know how to judge safely. This likely indicates a parser/hook version mismatch. Refusing to evaluate git discipline under an unrecognized record shape."
+          emit_deny_folding_fresh_lock_context "'git $subcmd' carries an unrecognized -C status ('$c_status') that this hook does not know how to judge safely. This likely indicates a parser/hook version mismatch. Refusing to evaluate git discipline under an unrecognized record shape. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
           exit 0
           ;;
       esac
@@ -480,7 +492,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
         read -r eff_common_dir
       } < <(cd "$effective_cwd" 2>/dev/null && _lib_capped git rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
       if [ -z "$eff_git_dir" ] || [ -z "$eff_common_dir" ] || [ "$eff_common_dir" != "$REPO_GIT_COMMON_DIR" ]; then
-        emit_deny_folding_fresh_lock_context "'git $subcmd' targets a working directory outside this repository (or its git state could not be determined), so it cannot be confirmed safe. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout."
+        emit_deny_folding_fresh_lock_context "'git $subcmd' targets a working directory outside this repository (or its git state could not be determined), so it cannot be confirmed safe. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
         exit 0
       fi
 
@@ -491,7 +503,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
         WAS_UNLOCKED=false
         _lib_worktree_lock_absent "$eff_git_dir" && WAS_UNLOCKED=true
         COLLISION_REASON=$(_lib_worktree_collision_guard "$effective_cwd" "$REPO_GIT_COMMON_DIR") || {
-          emit_deny_folding_fresh_lock_context "'git $subcmd' — $COLLISION_REASON. This is a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}."
+          emit_deny_folding_fresh_lock_context "'git $subcmd' — $COLLISION_REASON. ${_LIB_WORKTREE_ENFORCEMENT_EXPLANATION}"
           exit 0
         }
         if $WAS_UNLOCKED; then
@@ -502,7 +514,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
         continue
       fi
 
-      emit_deny_folding_fresh_lock_context "'git $subcmd' is not on the read-only allowlist, and this write targets the MAIN working tree of a repo where worktree discipline is active ${_LIB_WORKTREE_REQUIRED_UNION_EXPLANATION}. To exempt this repo from machine-level enforcement, add .claude/worktree-optout. Run git write operations from inside a linked worktree — run ~/.claude/scripts/worktree-ensure.sh '<branch>' as the whole Bash command, with the Bash tool call's timeout parameter set to its maximum, typing the branch name in place of <branch> inside the quotes, and make the step it prints your next call. Branch names use only ASCII letters, digits, ., _, / and -; rewrite a name outside that set instead of quoting around it. If that script does not exist, tell the engineer to re-run ./install.sh. See claude-config README 'Worktree enforcement' for details.$(_lib_stray_marker_hint "$REPO_ROOT")"
+      emit_deny_folding_fresh_lock_context "'git $subcmd' is not on the read-only allowlist, and this write targets the MAIN working tree. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Run git write operations from inside a linked worktree. If ${SESSION_MAIN_TREE_CREATE_STEP}$(_lib_stray_marker_hint "$REPO_ROOT")"
       exit 0
       ;;
     *)
@@ -510,7 +522,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       # kind this hook doesn't know how to judge, or the wire format got
       # corrupted in transit. Deny rather than silently skip the record:
       # an unjudged record could represent a real git write.
-      emit_deny_folding_fresh_lock_context "received an unrecognized record type ('$rec_type') from the command parser. This likely indicates a parser/hook version mismatch. Refusing to evaluate git discipline under an unrecognized record shape."
+      emit_deny_folding_fresh_lock_context "received an unrecognized record type ('$rec_type') from the command parser. This likely indicates a parser/hook version mismatch. Refusing to evaluate git discipline under an unrecognized record shape. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
       exit 0
       ;;
   esac

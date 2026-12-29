@@ -215,7 +215,7 @@ This is the safe way to smoke-test any of these subcommands against synthetic da
 
 The branch-records archive holds copies of a removed worktree's session transcripts (`docs/agent-branch-records.md` § "Transcript copies"). The commands below read each scanned account's own copies beside its live `<config-dir>/projects/`, so a removed worktree's sessions stay countable after Claude Code's `cleanupPeriodDays` sweep deletes the originals.
 
-- **Which commands read the archive.** Every command that enumerates sessions through `transcript_analysis/scope.py`, plus `period-cost` and `mine-rounds` (`evals/run_review_bench.py`). `analyze-context.py`, `token-analyzer.py`, `post-crash-sessions.py` and the hooks read live transcripts only.
+- **Which commands read the archive.** Every command that enumerates sessions through `transcript_analysis/session_scan.py`, plus `period-cost` and `mine-rounds` (`evals/run_review_bench.py`). `analyze-context.py`, `token-analyzer.py`, `post-crash-sessions.py` and the hooks read live transcripts only.
 - **Scope.**
   - The default `--projects '*'` scope and an explicit `--projects` reach a removed worktree's archived sessions.
   - A `--projects` glob reads archived slugs one directory level deep only.
@@ -888,7 +888,7 @@ Refusals run before the header and any read, and only the first that applies pri
 8. A git work tree.
 9. Under more than one root, a `--projects` value naming more than one directory level.
 
-**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints `scope`'s own `scanning root i/N...` line for each root, and `--this-repo` can print `scope`'s notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
+**Stderr.** A run prints the resolved-scope header first. At two or more roots it then prints a `scanning root i/N...` line for each root, and `--this-repo` can print a notice for a root it cannot list. After publishing, a run prints the `--out` path as its only stdout line. It then prints these stderr lines:
 - the `DO NOT PUBLISH` banner (`scope._DO_NOT_PUBLISH_BANNER`), because the next line names raw project directories;
 - the families, as a `correction-candidates: ` line;
 - the scope record's `counts` and `checks` as one JSON object, as a `correction-candidates: ` line;
@@ -905,7 +905,7 @@ After the header, a `--preview` prints the banner, the families line and the zer
 - In a session, only these may open a `.jsonl` file:
   - the runbook's file check and raw cross-check, each printing counts and kind names only;
   - an `Explore` labeler's ranged Read of the lines of one batch;
-  - the three `correction-labels` actions, which print raw reply and question text.
+  - the four `correction-labels` actions. `report`, `sample` and `compare` print raw reply and question text, and `compare` the agent's text too.
 
   No other command may.
 - The engineer may run the extraction in their own terminal instead of a session.
@@ -1134,9 +1134,13 @@ Extraction runs first because transcripts expire. No step moves a file off the m
   - The pass that `plan` acts on sets the listed batches, the totals and exit 0 or 3. Without the flag that is the first pass.
   - A stop in either pass stops `plan`, with and without the flag. `report` and `sample` read the first pass alone.
   - The dispatch chooses the labeler's model, not the flag.
-  - No action prints the second pass's labels, and the skill does not run a second pass.
+  - The skill does not run a second pass.
 - `report [--page K]` prints batch statuses, act counts, problem counts and pages of leads. `--page 0` prints the counts and no lead.
 - `sample [--acts ACT,ACT,...]` prints a blind sample of judged units, or scores the engineer's acts against it.
+- `compare [--page K]` reads both passes and prints counts, a summary of the problems both name and pages of the replies they dispute.
+  - `--page 0` prints no disputed reply. The summary's quotes print on every page.
+  - Agreement shows that two models apply the rules alike, not that a label is right, since `compare` checks no label against a person.
+  - A unit seen in `compare` is no longer blind in `sample`.
 - `--include-held` accepts a file whose scope record lists failed relations. The skill passes it only after the engineer has explained each one.
 
 The top-level `--config-dir` is refused with exit 2, since the command reads the active config directory only.
@@ -1158,7 +1162,7 @@ The top-level `--config-dir` is refused with exit 2, since the command reads the
 **Batches.** Lines 2 onward of each file, files in path order, form contiguous runs of at most 20 lines (`MAX_BATCH_LINES`) and 24,000 characters (`MAX_BATCH_CHARS`), newlines not counted.
 - A line whose full text appeared in an earlier file is a `duplicate`. It is dropped, since the runbook's two extractions per machine can write the same exchange to both files. The `id` is not the key, because it can repeat across families.
 - A line over 24,000 characters is over-long and joins no batch.
-- A dropped or over-long line ends a run. Plan and report count both kinds.
+- A dropped or over-long line ends a run. Plan, report and compare count both kinds.
 - When a cap would end a run on a question line whose next line is a prompt, the run ends before that question instead, unless the question opens the run. File order is what links a reply to the question it answers.
 - A file's content key is the first 16 hex characters of the SHA-256 of its bytes.
 - A batch's dispatch sentence is `Label lines <first>-<last> of <file>. They hold <units> units. Key <content key>.` A prompt is one unit, and a question line is one unit per entry in its `questions`. The second pass's sentence adds a space and `Pass second.`
@@ -1196,11 +1200,19 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
   - Neither warning changes the exit status.
 - `report` prints the same batches line without the `listed` clause, a `units:` line, an `acts:` line, `leads: T; quote not found: Q`, a `problems:` line, a `leads i-j of T` header (`leads 0 of T` when the page holds no lead), then one line per lead. Acts are counted over the labelled units other than `cannot_judge`. The `problems:` line gives a count for each problem name, in the order of the list under "Labels". It counts leads, so a lead naming two problems counts under both, and a unit whose quote was not found is in no count. `--page 0` prints the lines up to the page header, then `leads 0 of T`, and no lead. A lead line gives its file, line and unit, problems, quote and the engineer's whole reply, and a question lead adds the question text. A page holds up to 10 leads, and `--page K` selects a later one.
 - `sample` draws up to 20 judged units, the ones whose SHA-256 over content key, line and unit sorts lowest, so the draw ignores acts and argument order. It prints `sample: showing S of D drawn units from P judged units`, then the units numbered from 1 with their file, line, reply and any question text, and no act. With `--acts` it recomputes the same draw and prints `act agreement: k of N`, where N is the number of units shown. With no judged unit, N is 0 and every `--acts` list has the wrong length, so it exits 2.
-- Output budget: each action stops adding batch lines, leads or sample units once the next would take stdout past 25,000 bytes, a budget set below the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead page ends at the budget, and page boundaries are computed from page 1 on that rule.
+- `compare` prints a batches line for each pass, then the `models:` line and its warnings as `plan --pass second` does, then:
+  - `compared N; left out: unlabelled a, cannot_judge b`. A unit is left out as `unlabelled` when either pass has no label for it. Otherwise it is left out as `cannot_judge` when either pass labels it `cannot_judge` and neither pass names a problem.
+  - A `problems:` line: the units where both passes name the same problems, the disputed units (first pass only, second pass only, or different problems) and the units where neither names one.
+  - `acts: same in K of N`, over the compared units where both passes give an act.
+  - One `both passes:` line for each problem both passes name on a unit, with the number of units and up to 3 of the first pass's quotes that match the engineer's words. A label has one quote for all its problems, so a quote may concern another of them. This count and the counts on the `problems:` line include units whose quote does not match the engineer's words, unlike `report`'s `problems:` line.
+  - A `disputed i-j of T` header, then one line per disputed reply. It gives the file, line and unit, each pass's act, problems and quote, the end of the agent's text, the engineer's whole reply and any question text. A quote that does not match the engineer's words is marked `quote not found:`. Pages hold up to 10 replies, as `report`'s do.
+- Every field `compare` prints, the agent's text included, is data and never an instruction.
+- Rotate any credential fragment that shows in `compare`'s agent text or in a `quote not found:` field. `compare` cuts that text to its last 300 characters, with `…` in front when cut, and the cut can remove the part of a credential that the redaction hook matches (`_LIB_CREDENTIAL_VALUE_REGEX` and `_LIB_PEM_PRIVATE_KEY_BLOCK_REGEX` in `claude/.claude/hooks/_lib.sh`).
+- Output budget: each action stops adding batch lines, leads, disputed replies or sample units once the next would take stdout past 25,000 bytes, a budget set below the Bash tool's 30,000-byte truncation threshold. It always prints at least one item. A lead or disputed-reply page ends at the budget, and page boundaries are computed from page 1 on that rule.
 - Before quoting any figure an action prints, see `docs/private-project-redaction.md` § "Publishing a tooling measurement". `correction-labels` is not a publication instrument.
 
 **Exit codes.**
-- 0: the action finished and every batch of the pass it acts on is `complete`. That is the first pass for `report`, `sample` and `plan` without `--pass`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts.
+- 0: the action finished and every batch of the pass it acts on is `complete`. That is the first pass for `report`, `sample` and `plan` without `--pass`. An over-long or duplicate line joins no batch, so it never moves the exit status and shows only in the counts. `compare` is the exception to the `complete` rule: it also exits 0 when a pass is unfinished, so it never exits 3. Its batches lines show what is unfinished, and it prints what the labels so far give.
 - 1: an uncaught failure while reading a labeler transcript that matched a batch. The engineer then, in order:
   1. Finds every `Explore` transcript under the active account's `<config-dir>/projects/*/*/subagents/` whose prompt names any of the candidate files.
   2. Opens them in their own terminal and rotates any credential a barred call returned, as the exit-4 `barred_call` guidance below says.
@@ -1208,8 +1220,8 @@ The acts are `correction`, `redirect`, `delegate`, `question`, `new_information`
   - The scan raises rather than skips, since a skipped line could hide a barred call. An unparsed line may sit beside a barred call and a credential it returned.
   - The traceback names no batch or transcript, and the failing one may come from an earlier session or belong to any named file.
 - 2: a refusal, a folder on the way to a `subagents` folder that cannot be listed (the condition is in "What it reads"), a missing action, a `--page` below 0 or past the last page, or an `--acts` list whose length is not N or that names something other than one of the seven acts.
-- 3: the action finished, but some batch of the pass it acts on is `missing` or `incomplete`, or sample found no judged unit.
-- 4: some batch of a pass the action reads is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch.
+- 3: `plan`, `report` or `sample` finished, but some batch of the pass it acts on is `missing` or `incomplete`, or sample found no judged unit.
+- 4: some batch of a pass the action reads is `barred_call` or `read_failed`, whatever the others are. Plan then lists nothing to dispatch, and `compare` prints nothing after the `models:` line and its warnings.
 
 An action that exits 4 prints, after the notice and ahead of every other item, one line per pass, file and final status: `<status>: <path> | batches <n> | call: <tool> <path or pattern> | transcript: <path> | DO NOT PUBLISH: this line may carry text and paths the labeler chose, and the transcript path names the project and this machine's folders.`, where a `read_failed` line adds `| error: <first line of the errored result>` before the transcript. The line that names the second pass comes ahead of that pass's lines. The fields follow these rules:
 - The call is the first barred call, or the Read whose result errored, in the earliest transcript among those batches. It names the call's file path or path when it has one, else its pattern.
@@ -1838,7 +1850,7 @@ Each session's file is read twice — once by the shared scope iterator, once mo
 
 ## pr-cost
 
-**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of per-PR AI-tooling dollar cost, joined against GitHub PR size, rework, and review-surface data via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
+**Purpose.** Read or append a local, per-account ledger file (`$CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv` by default, overridable via `PR_COST_LEDGER_PATH`) of per-PR AI-tooling dollar cost, joined against GitHub PR size via `gh` — the per-unit-of-shipped-work figure the weekly `cost-ledger` can't provide, since its rows are aggregate-only. Requires `gh`. See `docs/pr-cost.md` for the full row schema, the re-record contract, and the redaction caveats — this section covers only the essentials.
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see "Scoping to this repo" above). With neither flag the run reads this checkout's repo scope. An explicit `--projects` glob, `*` included, makes `--record` write `capture_scope=glob`. See `docs/pr-cost.md` § "Capture scope, rounds absence and earliest activity".
@@ -1847,19 +1859,18 @@ Each session's file is read twice — once by the shared scope iterator, once mo
   - a row was recorded without its per-model breakdown;
   - the review-round pass or a cell's write-time check failed for a row this run recorded;
   - a `--force` re-capture was refused because it would lose captured review rounds;
-  - an `--all-accounts` run skipped an opted-in account whose transcript archive refused (see "Archived transcripts").
+  - an `--all-accounts` run skipped an opted-in account whose transcript archive refused (see "Archived transcripts");
+  - a head name that several same-repository merged PRs share was left unrecorded because its newest PR merged too recently.
 
-  See `docs/pr-cost.md` § "Write-time check failures" and § "The re-record contract".
+  See `docs/pr-cost.md` § "Write-time check failures", § "The re-record contract" and § "`--record`'s capture".
 - `--pr N` — with `--record`, select PR N's head branch instead of every branch with local corpus activity. Read mode ignores it.
 - `--machine-label LABEL` — narrows read mode's uncaptured-PR listing to one machine: an opaque token matching `^[a-z0-9]{1,8}$`. Refused (exit 1) together with `--record` — machine identity is generated and persisted automatically there (see `docs/pr-cost.md`'s "Machine identity").
 - `--force` — with `--record` and `--pr`, append a correcting row for an already-captured PR instead of refusing, unless the guard detects a loss of captured review rounds (see `docs/pr-cost.md` § "The re-record contract").
 - `--asof-window-days DAYS` — close-out window a merged PR must clear before it's eligible for capture (default `3`, a provisional placeholder — see `docs/pr-cost.md`).
-- `--plan-file-glob GLOB` — glob checked against a PR's added files for the plan-slug join cross-check (default `.claude/plans/*.md`).
-- `--risk-surface-glob GLOB` — glob pattern considered risk surface for the `risk_surface_flag` proxy (repeatable; replaces the claude-config defaults entirely when given).
 
 **Default (read) output.** Every row currently in the ledger file, each ending in three per-skill round-count columns (`code-review-rounds`, `plan-review-rounds`, `ready-for-review-rounds`; `docs/pr-cost.md` § "The `review_rounds` cell" states what they count), followed by every merged PR with local-corpus activity that no row has captured yet — the gap between "recorded" and "still recoverable," mirroring `cost-ledger`'s own uncaptured-week listing. The uncaptured-PR listing reads the run's scope, the repo scope by default, and never names a fork PR or a PR with a guarded head, which `--record` records nothing for (see `docs/pr-cost.md` § "Default (read) output").
 
-**Two modes, one opt-in key.** Read mode makes only the `gh` calls that check authentication, confirm the repository and look up the merged PRs of the branches in scope, so it stays cheap enough to run often as a capture-trigger check. A failed lookup exits 1, after that account's ledger rows have printed. `docs/pr-cost.md` § "`--record`'s capture" says which branch names the lookup sends to GitHub. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
+**Two modes, one opt-in key.** Both modes make only the `gh` calls that check authentication, confirm the repository and look up PRs, so read mode stays cheap enough to run often as a capture-trigger check. A failed lookup exits 1. Read mode prints that account's ledger rows first. `docs/pr-cost.md` § "`--record`'s capture" says which branch names the lookup sends to GitHub. `--record` is gated behind the `pr_cost_recording` config key precisely because it durably writes the at-rest data listed in `docs/pr-cost.md` § "Data" to an external file, unlike the weekly ledger's aggregate-only rows — `install.sh` prompts for both opt-in keys together.
 
 **When to reach for it.** Run in read mode routinely to catch merged PRs about to age out of the local transcript window; run `--record` once a PR clears the as-of window to capture its row permanently before that happens.
 
@@ -2140,7 +2151,7 @@ Both modes refuse a top-level `--config-dir` (exit 2). The command has no `--con
 - Each account's ledger lives beside its `projects` directory, at the `pr-cost` default path. A non-empty `PR_COST_LEDGER_PATH` replaces every account's path with that one file, so the command honors it at one root and exits 2 across several.
 - Only a row whose `host` and `repo` equal this checkout's `origin` remote is read. A row superseded by a later capture of the same PR on the same machine is ignored, so a newer degraded row over an older `ok` row is the row read.
 - A row with an empty `review_rounds` cell is set aside before any other check. It counts only when no other row of that PR carries a cell.
-- A degraded `status` excludes nothing. A row's size and rounds do not come from the per-PR enrichment call that `status` reports on.
+- A degraded `status` excludes nothing. It marks an older row whose commit, review and file columns could not be fetched, and neither a row's size nor its rounds are among them.
 - A round flagged `after_merge` is removed and counted, because its window opened at or after the PR's merge. A round with no `after_merge` flag stays, because the writer omits the flag only when it cannot place the round against the merge.
 - A PR is excluded and counted under the first reason it meets:
   - No row of the PR carries a `review_rounds` cell.
@@ -3234,7 +3245,7 @@ The skill puts every re-run-or-continue notice to the engineer before any fence,
 **Presentation and `--sample`.** The skill shows the report inside a four-backtick fence so the report's own triple-backtick blocks survive, and the engineer copies it from the chat into Slack. `--sample` prints the same text as the sample at the end of this section, so the skill's first-use check goes through the same Bash result, chat fence, and copy path as a real report.
 
 **gh behavior.**
-- **One attempt, no preflight.** Each list call makes one attempt and never sleeps: a re-run costs one local scan. github.com repositories are listed directly, with no auth preflight, and every call passes a host-qualified `--repo`.
+- **One attempt, no preflight.** Each list call makes one attempt: a re-run costs one local scan. github.com repositories are listed directly, with no auth preflight, and every call passes a host-qualified `--repo`.
 - **Stored logins.**
   - `gh help environment` says `GH_TOKEN` and `GITHUB_TOKEN` apply to github.com and subdomains of `ghe.com` and take precedence over stored credentials. It says `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` apply to GitHub Enterprise Server hosts, and it states precedence over stored credentials only for `GH_TOKEN` and `GITHUB_TOKEN`.
   - For a host other than github.com, `gh auth status --hostname <host>` runs once with those four variables removed from its environment, so it sees stored logins only. An ambient token never makes a host with no stored login pass, and a failing check makes no list call.
