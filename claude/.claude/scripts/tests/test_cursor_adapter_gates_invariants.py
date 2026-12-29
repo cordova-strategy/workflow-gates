@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -14,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
+from helpers import CLAUDE_DIR, REPO_ROOT, _hook_class, build_path_without, skip_without_timeout_binary
 
+from ._cursor_gate_verdicts import deny_reason_of, is_deny_envelope
 from ._cursor_gates_helpers import (
     ADAPTER_DIR,
     AGENT_TOOLS_TABLE,
@@ -54,6 +54,16 @@ from ._cursor_gates_helpers import (
     shell_gate_payload,
 )
 from ._cursor_install_helpers import COMMAND_GROUP_CLOSER, INFORMATIONAL_COMMAND_TAIL
+from ._cursor_permissions_helpers import (
+    FAULT_TEXT,
+    FIXTURE_DENY_COMMAND,
+    FIXTURE_NEAR_MISS,
+    PERMISSIONS_GATE,
+    PERMISSIONS_LABEL,
+    PERMISSIONS_LIB_NAME,
+    copy_gate_beside_hooks,
+    run_under_fixture_home,
+)
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import load_adapter, write_sh_script  # noqa: E402 (the import needs the sys.path entry above)
@@ -234,6 +244,22 @@ ENTRIES = (
         CREDENTIAL_EXPOSURE_FAULT_TEXT,
     ),
     GateEntry(
+        PERMISSIONS_LABEL,
+        PERMISSIONS_GATE,
+        "preToolUse",
+        "^Shell$",
+        True,
+        lambda _: shell_gate_payload(FIXTURE_NEAR_MISS),
+        lambda _: shell_gate_payload(FIXTURE_DENY_COMMAND),
+        "permissionDecision",
+        {
+            "command-not-a-string": lambda payload: _replace(payload, ("tool_input", "command"), 5),
+            "claude-tool-input-not-an-object": lambda payload: _replace(payload, ("tool_input",), "x"),
+            "cursor-not-an-object": lambda payload: _replace(payload, ("cursor",), "x"),
+        },
+        FAULT_TEXT,
+    ),
+    GateEntry(
         CREDENTIAL_MCP_LABEL,
         CREDENTIAL_OUTPUT_GATE,
         "postToolUse",
@@ -269,6 +295,7 @@ EXPECTED_TIERS = {
     "gate-agent-tools.sh": "cooperative, untrusted-input",
     "gate-self-protection.sh": "cooperative, untrusted-input",
     "gate-credential-exposure.sh": "cooperative, untrusted-input, irreversible",
+    "gate-settings-permissions.sh": "cooperative, untrusted-input, irreversible",
 }
 # Every gate entry's (label, script, event, Cursor matcher, fail-closed), by equality. Only the output script's two
 # postToolUse entries are informational, and each preToolUse matcher is anchored.
@@ -278,6 +305,7 @@ EXPECTED_GATE_ENTRIES = {
     ("credential-read", "gate-credential-exposure.sh", "beforeReadFile", None, True),
     ("credential-shell", "gate-credential-exposure.sh", "preToolUse", "^Shell$", True),
     ("credential-grep", "gate-credential-exposure.sh", "preToolUse", "^Grep$", True),
+    ("permissions-deny", "gate-settings-permissions.sh", "preToolUse", "^Shell$", True),
     ("credential-mcp", "gate-credential-output.sh", "postToolUse", "MCP:", False),
     ("credential-output", "gate-credential-output.sh", "postToolUse", "Shell|Grep", False),
 }
@@ -305,23 +333,15 @@ EXPECTED_SELECTION = {
 
 
 def _run_gate(gate: Path, stdin: bytes, env: dict | None = None) -> subprocess.CompletedProcess:
+    # The settings gate reads `$HOME/.claude/settings.json`, so it alone runs under a home that holds one. Its name keys the
+    # choice, so the below-floor row's copy of it gets the same home.
+    if gate.name == PERMISSIONS_GATE.name:
+        return run_under_fixture_home(gate, stdin, env)
     return run_under_empty_home(gate, stdin, env)
 
 
 def _run_entry(entry: GateEntry, payload: object, env: dict | None = None) -> subprocess.CompletedProcess:
     return _run_gate(entry.script, payload if isinstance(payload, bytes) else json.dumps(payload).encode(), env)
-
-
-def _is_deny_envelope(result: subprocess.CompletedProcess) -> bool:
-    if result.returncode != 0 or not result.stdout.strip():
-        return False
-    output = json.loads(result.stdout)["hookSpecificOutput"]
-    return output["hookEventName"] == "PreToolUse" and output["permissionDecision"] == "deny"
-
-
-def _deny_reason(result: subprocess.CompletedProcess) -> str:
-    assert _is_deny_envelope(result), (result.returncode, result.stdout, result.stderr)
-    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def _gate_payload(tool_name: str, table: dict) -> bytes:
@@ -352,7 +372,7 @@ class TestAdapterGateInvariants:
     @pytest.mark.parametrize("entry", PRE_CALL_ENTRIES, ids=_script_entry_id)
     @pytest.mark.parametrize("case", ["empty", "not-json", "array"])
     def test_malformed_input_denies(self, entry: GateEntry, case: str) -> None:
-        assert _is_deny_envelope(_run_entry(entry, MALFORMED_INPUTS[case]))
+        assert is_deny_envelope(_run_entry(entry, MALFORMED_INPUTS[case]))
 
     @pytest.mark.parametrize(
         "entry, case",
@@ -363,13 +383,13 @@ class TestAdapterGateInvariants:
         self, entry: GateEntry, case: str, tmp_path: Path
     ) -> None:
         result = _run_entry(entry, entry.malformed[case](entry.allow(tmp_path)))
-        assert _is_deny_envelope(result), (result.returncode, result.stdout, result.stderr)
+        assert is_deny_envelope(result), (result.returncode, result.stdout, result.stderr)
         if entry.fault_text is not None:
-            assert reason_core(_deny_reason(result)) == entry.fault_text
+            assert reason_core(deny_reason_of(result)) == entry.fault_text
 
     @pytest.mark.parametrize("case", JQ_UNREADABLE_CASES)
     def test_an_unreadable_entry_list_or_table_denies_with_a_retry_once_way_out(self, case: str) -> None:
-        reason = _deny_reason(_run_gate(GATE, MALFORMED_INPUTS[case]))
+        reason = deny_reason_of(_run_gate(GATE, MALFORMED_INPUTS[case]))
         assert GATE_MALFORMED_FAULT_TEXT in reason
         assert GATE_TRANSIENT_RETRY_TEXT in reason
 
@@ -426,13 +446,7 @@ class TestAdapterGateInvariants:
     def test_a_below_floor_bash_takes_the_scripts_fault_outcome(self, gate: Path, tmp_path: Path) -> None:
         """Raising the floor in a copied `_config.sh` past the running bash makes `_lib.sh` fail to source. The control run
         first shows the copied chain sources cleanly with the floor intact, so the fault cannot come from a copy defect."""
-        gate_copy = tmp_path / "scripts" / "cursor-adapter" / gate.name
-        hooks_copy = tmp_path / "hooks"
-        gate_copy.parent.mkdir(parents=True)
-        hooks_copy.mkdir()
-        shutil.copy2(gate, gate_copy)
-        for name in ("_lib.sh", "_config.sh"):
-            shutil.copy2(HOOKS_DIR / name, hooks_copy / name)
+        gate_copy, hooks_copy = copy_gate_beside_hooks(gate, tmp_path, (PERMISSIONS_LIB_NAME,))
         entry = FIRST_ENTRY_OF[gate]
         allowed_call = json.dumps(entry.allow(tmp_path)).encode()
         control = _run_gate(gate_copy, allowed_call)
@@ -445,27 +459,26 @@ class TestAdapterGateInvariants:
         if gate == CREDENTIAL_OUTPUT_GATE:
             assert (result.returncode, result.stdout, result.stderr.decode().strip()) == (1, b"", CREDENTIAL_OUTPUT_FAULT_LINE)
             return
-        assert result.returncode == 2 or _is_deny_envelope(result)
+        assert result.returncode == 2 or is_deny_envelope(result)
         assert GATE_BOOTSTRAP_FAULT_TEXT.encode() in result.stdout + result.stderr
         assert 'docs/hooks.md § "Gate deadlock recovery"'.encode() in result.stdout + result.stderr
 
     @pytest.mark.parametrize("entry", PRE_CALL_ENTRIES, ids=_script_entry_id)
     def test_a_deny_is_the_exit_zero_json_envelope_and_an_allow_prints_nothing(self, entry: GateEntry, tmp_path: Path) -> None:
         if entry.label != SELF_PROTECTION_LABEL:
-            assert _is_deny_envelope(_run_entry(entry, entry.trigger(tmp_path)))
+            assert is_deny_envelope(_run_entry(entry, entry.trigger(tmp_path)))
         allowed = _run_entry(entry, entry.allow(tmp_path))
         assert (allowed.returncode, allowed.stdout) == PRE_CALL_ALLOW
 
     def test_a_tool_name_holding_a_quote_reaches_the_deny_text_json_quoted(self) -> None:
         tool_name = 'MCP:server"with a quote'
         result = _run_gate(GATE, json.dumps({**VALID_PAYLOAD, "tool_name": tool_name}).encode())
-        assert _is_deny_envelope(result)
-        reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        reason = deny_reason_of(result)
         assert f"the tool {json.dumps(tool_name)} {GATE_DENYING_TYPES_TEXT}" in reason
 
     def test_a_type_holding_a_quote_and_a_backslash_reaches_the_deny_text_as_one_json_string(self) -> None:
         agent_type = 'x", "plan-architect\\y'
-        reason = _deny_reason(_run_gate(GATE, _gate_payload("Bash", {agent_type: ["Read"]})))
+        reason = deny_reason_of(_run_gate(GATE, _gate_payload("Bash", {agent_type: ["Read"]})))
         assert f"{GATE_DENYING_TYPES_TEXT} {json.dumps(agent_type)} of this conversation" in reason
 
     @pytest.mark.parametrize("field", ["tool_name", "agent_type"])
@@ -473,7 +486,7 @@ class TestAdapterGateInvariants:
         override = "\N{RIGHT-TO-LEFT OVERRIDE}"
         tool_name = f"MCP:server{override}name" if field == "tool_name" else "Bash"
         agent_type = f"type{override}name" if field == "agent_type" else NO_BASH_TYPE
-        reason = _deny_reason(_run_gate(GATE, _gate_payload(tool_name, {agent_type: AGENT_TOOLS_TABLE[NO_BASH_TYPE]})))
+        reason = deny_reason_of(_run_gate(GATE, _gate_payload(tool_name, {agent_type: AGENT_TOOLS_TABLE[NO_BASH_TYPE]})))
         assert override not in reason
         assert "\\u202e" in reason
 
@@ -486,14 +499,14 @@ class TestAdapterGateInvariants:
         assert (result.returncode, result.stdout) == PRE_CALL_ALLOW, result.stderr
 
     def test_a_null_list_type_beside_a_restricted_one_denies_a_task_call_naming_only_the_restricted_type(self) -> None:
-        reason = _deny_reason(_run_gate(GATE, _gate_payload("Task", {"no-tools-line": None, "reader": ["Read"]})))
+        reason = deny_reason_of(_run_gate(GATE, _gate_payload("Task", {"no-tools-line": None, "reader": ["Read"]})))
         assert f'{GATE_DENYING_TYPES_TEXT} "reader" of this conversation' in reason
         assert '"no-tools-line"' not in reason
         assert GATE_ANY_RULE_SENTENCE in reason
         assert GATE_EVERY_RULE_SENTENCE not in reason
 
     def test_a_tool_no_type_in_the_set_permits_denies_with_the_every_rule_sentence(self) -> None:
-        reason = _deny_reason(_run_gate(GATE, _gate_payload("Bash", {"alpha-reader": ["Read"], "zeta-reader": ["Read"]})))
+        reason = deny_reason_of(_run_gate(GATE, _gate_payload("Bash", {"alpha-reader": ["Read"], "zeta-reader": ["Read"]})))
         assert f'{GATE_DENYING_TYPES_TEXT} "alpha-reader", "zeta-reader" of this conversation' in reason
         assert GATE_EVERY_RULE_SENTENCE in reason
         assert GATE_ANY_RULE_SENTENCE not in reason

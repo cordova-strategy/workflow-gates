@@ -114,7 +114,7 @@ class TestSplitFragmentsCallSitesQuoteStripped:
 
     def test_scan_finds_call_sites(self):
         """Sanity check the regex itself still matches real call sites, at
-        the exact count (13) rather than a slack floor — a future call site
+        the exact count rather than a slack floor — a future call site
         regressing to an entirely-unquoted-variable form (invisible to
         _SPLIT_FRAGMENTS_CALL_RE, which only recognizes the
         "$VAR"/"${VAR}" double-quoted-expansion call shape) must drop this
@@ -122,7 +122,7 @@ class TestSplitFragmentsCallSitesQuoteStripped:
         The count is every textual match of `_lib_split_fragments "$VAR"`
         across the hook scripts, comments included, and it includes the
         named RAW_SPLIT_BY_DESIGN exceptions."""
-        assert len(_split_fragments_call_sites()) == 13
+        assert len(_split_fragments_call_sites()) == 14
 
     def test_every_call_site_reads_an_unquoted_variable_or_named_exception(self):
         violations = _split_fragments_violations(RAW_SPLIT_BY_DESIGN)

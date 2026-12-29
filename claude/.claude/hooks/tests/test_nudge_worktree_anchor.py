@@ -92,16 +92,11 @@ class TestEmitsOnlyInTheDriftedState:
         assert result.returncode == 0
         assert _context(result) is None, "an anchored session must not be nudged"
 
-    def test_silent_when_enforcement_inactive(self, isolated_home, non_opted_repo, tmp_path):
-        """A repo that never opted in sees no change from this hook, even with
+    def test_silent_when_enforcement_inactive(self, isolated_home, repo_with_optout_and_worktree):
+        """A repo that opts out sees no change from this hook, even with
         a linked worktree present."""
-        wt = tmp_path / "non-opted-tree"
-        subprocess.run(
-            ["git", "worktree", "add", "-b", "feature", str(wt)],
-            cwd=non_opted_repo,
-            check=True,
-        )
-        result = _run(non_opted_repo, isolated_home)
+        optout_repo, _wt = repo_with_optout_and_worktree
+        result = _run(optout_repo, isolated_home)
 
         assert result.returncode == 0
         assert _context(result) is None
@@ -328,14 +323,17 @@ class TestReArmsOnStateChange:
         )
 
     def test_enforcement_inactive_also_re_arms(
-        self, isolated_home, opted_in_with_worktree, non_opted_repo
+        self, isolated_home, opted_in_with_worktree, repo_with_optout_and_worktree
     ):
         """Re-arming must not depend on passing through the worktree branch
-        specifically — any not-met evaluation clears the recorded report."""
+        specifically — any not-met evaluation clears the recorded report.
+        The opted-out repo has a live linked worktree, so only the inactive
+        branch can re-arm, not the no-linked-worktree branch."""
         repo, _wt = opted_in_with_worktree
+        optout_repo, _optout_wt = repo_with_optout_and_worktree
 
         assert _context(_run(repo, isolated_home)) is not None
-        assert _context(_run(non_opted_repo, isolated_home)) is None
+        assert _context(_run(optout_repo, isolated_home)) is None
         assert _context(_run(repo, isolated_home)) is not None
 
     def test_no_linked_worktree_branch_also_re_arms(

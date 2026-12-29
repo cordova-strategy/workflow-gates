@@ -6,7 +6,7 @@ The hook system in `claude-config` protects against three failure modes:
 
 1. **Committing project identifiers to a public repo** — an opt-in hook screens some `git` and `gh` commands for tracker IDs and structural shapes. It guards a cooperative agent's honest mistakes and is not a confidentiality control. Whether it runs, which commands it covers, and what it misses are in [Opting in another repository](docs/private-project-redaction.md#opting-in-another-repository).
 2. **Claiming work is done before tests pass or code review ran** — `require-code-review` and `require-ready-for-review` gate some commits and pushes on a review marker, to catch a cooperative agent's honest mistakes. Which commands they gate is in [Gate hooks](docs/hooks.md#gate-hooks). Each hook's script header lists known gaps, and neither list is exhaustive.
-3. **Two concurrent Claude sessions racing on the same working tree** — an opt-in hook, `require-worktree-for-git-writes`, denies a git write whose working directory it reads as the main working tree. Whether it runs and what it misses are in [Worktree enforcement](README.md#worktree-enforcement).
+3. **Two concurrent Claude sessions racing on the same working tree** — a hook, on by default, `require-worktree-for-git-writes`, denies a git write whose working directory it reads as the main working tree. Whether it runs and what it misses are in [Worktree enforcement](README.md#worktree-enforcement).
 
 ## Out of scope
 

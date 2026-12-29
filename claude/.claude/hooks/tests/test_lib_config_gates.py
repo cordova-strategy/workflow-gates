@@ -21,6 +21,7 @@ from helpers import (
 )
 
 from ._lib_sh_helpers import _LIB_SH, _run_lib_call
+from .conftest import _write_repo_optout
 
 
 def _lib_sh_with_unreadable_schema(tmp_path: Path) -> Path:
@@ -101,20 +102,17 @@ class TestLibConfigDir:
 
 
 # _lib_worktree_enforcement_active — direct unit coverage for the
-# machine-sentinel delegation arm, and for the committed-repo-sentinel
+# worktree_required key's delegation arm, and for the committed-repo-sentinel
 # arm's precedence over an unresolvable config dir and over the per-repo
-# opt-out. The opt-out's effect on the machine sentinel is left to this
-# function's callers' integration tests. worktree_required is the
-# highest-blast-radius of the
-# four enforcement-critical keys and the only one whose schema row carries
-# legacy-probe-on-resolution-failure: true, so a config-dir resolution
-# failure still probes the legacy $HOME/.claude location rather than
-# falling through to "not enforced" the way every other key's row does.
+# opt-out. The opt-out's effect on the key is left to this function's
+# callers' integration tests. worktree_required is on by default and reads
+# only the resolved config dir, so only an explicit `false` there turns
+# enforcement off, and an unresolvable config dir stays enforced.
 
 
-def _worktree_enforcement_active(repo_root: Path, env: dict) -> bool:
+def _worktree_enforcement_active(repo_root: Path | str, env: dict, lib_sh: Path = _LIB_SH) -> bool:
     result = subprocess.run(
-        ["bash", "-c", f'. {_LIB_SH}; _lib_worktree_enforcement_active "$1"', "bash", str(repo_root)],
+        ["bash", "-c", f'. "{lib_sh}"; _lib_worktree_enforcement_active "$1"', "bash", str(repo_root)],
         capture_output=True,
         text=True,
         env=env,
@@ -124,26 +122,20 @@ def _worktree_enforcement_active(repo_root: Path, env: dict) -> bool:
 
 
 class TestWorktreeEnforcementActive:
-    def test_inactive_when_neither_location_has_sentinel(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
-        (home / ".claude").mkdir(parents=True)
-        config_dir = tmp_path / "profile"
-        config_dir.mkdir(parents=True)
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        assert not _worktree_enforcement_active(
-            repo, {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
-        )
-
-    def test_active_when_config_dir_absent_sentinel_but_home_claude_has_it(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        "home_claude_rows",
+        ["", "worktree_required = false\n"],
+        ids=["no-home-row", "home-false-row"],
+    )
+    def test_active_when_config_dir_has_no_row_whatever_home_claude_holds(
+        self, tmp_path: Path, home_claude_rows: str
     ) -> None:
-        """Union, not swap: a resolved config dir differentiated from
-        $HOME/.claude, holding no sentinel of its own, must not mask a
-        sentinel armed at the legacy $HOME/.claude location."""
+        """The resolved config dir decides alone. With no row there it falls to the default `true`,
+        so a `false` row at $HOME/.claude (a consumer who set `false` only there) does not disarm enforcement."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "worktree-required").touch()
+        if home_claude_rows:
+            append_config_rows(home / ".claude", home_claude_rows)
         config_dir = tmp_path / "profile"
         config_dir.mkdir(parents=True)
         repo = tmp_path / "repo"
@@ -152,42 +144,53 @@ class TestWorktreeEnforcementActive:
             repo, {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
 
-    def test_active_when_config_dir_unresolvable_but_home_claude_has_sentinel(
+    def test_inactive_when_config_dir_row_is_false_despite_home_claude_true_row_and_legacy_file(
         self, tmp_path: Path
     ) -> None:
-        """worktree_required's schema row alone carries
-        legacy-probe-on-resolution-failure: true, so a relative
-        CLAUDE_CONFIG_DIR (resolution failure) still probes the legacy
-        $HOME/.claude location instead of falling through to "not
-        enforced" -- the opposite of every other config-dir-or-home key's
-        row."""
+        """No union: a resolved config dir that differs from $HOME/.claude
+        decides alone, so its `false` row is not defeated by a `true` row or
+        the legacy worktree-required file at $HOME/.claude."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
+        append_config_rows(home / ".claude", "worktree_required = true\n")
         (home / ".claude" / "worktree-required").touch()
+        config_dir = tmp_path / "profile"
+        append_config_rows(config_dir, "worktree_required = false\n")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        assert not _worktree_enforcement_active(
+            repo, {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
+        )
+
+    def test_active_when_config_dir_unresolvable_despite_home_claude_false_row(
+        self, tmp_path: Path
+    ) -> None:
+        """A relative CLAUDE_CONFIG_DIR leaves no config dir to read, and no
+        home probe runs, so a `false` row at $HOME/.claude cannot disarm
+        enforcement."""
+        home = tmp_path / "home"
+        append_config_rows(home / ".claude", "worktree_required = false\n")
         repo = tmp_path / "repo"
         repo.mkdir()
         assert _worktree_enforcement_active(
             repo, {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
 
-    def test_inactive_when_config_dir_unresolvable_and_home_empty(self, tmp_path: Path) -> None:
+    def test_active_when_config_dir_unresolvable_and_home_empty(self, tmp_path: Path) -> None:
         repo = tmp_path / "repo"
         repo.mkdir()
-        assert not _worktree_enforcement_active(
-            repo, {"HOME": "", "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
-        )
-
-    def test_active_when_config_dir_unresolvable_and_home_empty_but_repo_has_committed_sentinel(
-        self, tmp_path: Path
-    ) -> None:
-        """With no machine-level location left to read, a committed
-        .claude/worktree-required still enforces."""
-        repo = tmp_path / "repo"
-        (repo / ".claude").mkdir(parents=True)
-        (repo / ".claude" / "worktree-required").touch()
         assert _worktree_enforcement_active(
             repo, {"HOME": "", "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
+
+    def test_committed_sentinel_enforces_over_a_false_row_at_the_config_dir(self, tmp_path: Path) -> None:
+        """The repo's committed .claude/worktree-required is checked before the key, so no machine-level `false` turns it off."""
+        home = tmp_path / "home"
+        append_config_rows(home / ".claude", "worktree_required = false\n")
+        repo = tmp_path / "repo"
+        (repo / ".claude").mkdir(parents=True)
+        (repo / ".claude" / "worktree-required").touch()
+        assert _worktree_enforcement_active(repo, {"HOME": str(home), "PATH": os.environ["PATH"]})
 
     def test_committed_sentinel_not_defeated_by_optout_when_config_dir_unresolvable_and_home_empty(
         self, tmp_path: Path
@@ -197,29 +200,66 @@ class TestWorktreeEnforcementActive:
         repo = tmp_path / "repo"
         (repo / ".claude").mkdir(parents=True)
         (repo / ".claude" / "worktree-required").touch()
-        (repo / ".claude" / "worktree-optout").touch()
+        _write_repo_optout(repo)
         assert _worktree_enforcement_active(
             repo, {"HOME": "", "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
 
-    def test_active_when_config_keys_psv_unreadable(self, tmp_path: Path) -> None:
-        """Cumulative-review finding: an unreadable config-keys.psv must not
-        silently disarm worktree enforcement -- worktree_required's own safe
-        direction is enforced, the same as the accepted exit-2
-        (config-dir-unresolvable) tradeoff above, not "not enforced"."""
+    @pytest.mark.parametrize("config_rows", ["", "worktree_required = true\n"], ids=["no-row", "true-row"])
+    def test_inactive_for_an_empty_repo_root(self, tmp_path: Path, config_rows: str) -> None:
+        """No repo root means the session is outside a git repo, where the default-on key must not enforce."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        if config_rows:
+            append_config_rows(home / ".claude", config_rows)
+        assert not _worktree_enforcement_active("", {"HOME": str(home), "PATH": os.environ["PATH"]})
+
+    @pytest.mark.parametrize(
+        ("status", "expect_active"),
+        [(1, False), (5, True), (127, True)],
+        ids=["explicit-false-control", "unlisted-status", "undefined-function"],
+    )
+    def test_active_for_a_config_status_outside_the_documented_set(
+        self, tmp_path: Path, status: int, expect_active: bool
+    ) -> None:
+        """Only status 1 (an explicit `false`) disarms. A status _config_enabled never documents, 127 being
+        what an undefined _config_enabled returns, must leave enforcement on. With no row in this HOME the
+        real _config_enabled also leaves enforcement on, so the status-1 control proves the override
+        reaches the gate's call site."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         repo = tmp_path / "repo"
         repo.mkdir()
-        isolated_lib_sh = _lib_sh_with_unreadable_schema(tmp_path)
         result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_lib_sh}"; _lib_worktree_enforcement_active "$1"', "bash", str(repo)],
+            [
+                "bash",
+                "-c",
+                f'. "{_LIB_SH}"; _config_enabled() {{ return {status}; }}; _lib_worktree_enforcement_active "$1"',
+                "bash",
+                str(repo),
+            ],
             capture_output=True,
             text=True,
             env={"HOME": str(home), "PATH": os.environ["PATH"]},
             check=False,
         )
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert (result.returncode == 0) is expect_active, f"stderr={result.stderr!r}"
+
+    def test_active_when_config_keys_psv_unreadable(self, tmp_path: Path) -> None:
+        """Cumulative-review finding: an unreadable config-keys.psv must not
+        silently disarm worktree enforcement -- worktree_required's own safe
+        direction is enforced, not "not enforced". The default is `true`, so
+        the healthy-schema control plants a `false` row to tell a degraded
+        schema's enforced verdict from the default's."""
+        home = tmp_path / "home"
+        append_config_rows(home / ".claude", "worktree_required = false\n")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert not _worktree_enforcement_active(repo, env, lib_sh=_same_shape_control_lib_sh(tmp_path))
+        assert _worktree_enforcement_active(repo, env, lib_sh=_lib_sh_with_unreadable_schema(tmp_path)), (
+            "enforcement must stay on when the schema is unreadable"
+        )
 
     def test_active_when_config_keys_psv_readable_but_missing_worktree_required_row(
         self, tmp_path: Path
@@ -230,32 +270,43 @@ class TestWorktreeEnforcementActive:
         silently disarm worktree enforcement either -- _config_enabled's
         exit 4 for this shape routes to the same stays-armed arm as exit 3.
         Copies the real config-keys.psv with only worktree_required's own
-        row removed."""
+        row removed. The default is `true`, so the healthy-schema control
+        plants a `false` row to tell the degraded schema's enforced verdict
+        from the default's."""
         home = tmp_path / "home"
-        (home / ".claude").mkdir(parents=True)
+        append_config_rows(home / ".claude", "worktree_required = false\n")
         repo = tmp_path / "repo"
         repo.mkdir()
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_lib.sh").symlink_to(_LIB_SH)
-        (isolated_hooks_dir / "_config.sh").symlink_to(_LIB_SH.parent / "_config.sh")
-        real_schema = (_LIB_SH.parent / "config-keys.psv").read_text().splitlines()
-        pruned_schema = [line for line in real_schema if not line.startswith("worktree_required|")]
-        (isolated_hooks_dir / "config-keys.psv").write_text("\n".join(pruned_schema) + "\n")
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                f'. "{isolated_hooks_dir / "_lib.sh"}"; _lib_worktree_enforcement_active "$1"',
-                "bash",
-                str(repo),
-            ],
-            capture_output=True,
-            text=True,
-            env={"HOME": str(home), "PATH": os.environ["PATH"]},
-            check=False,
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        assert not _worktree_enforcement_active(repo, env, lib_sh=_same_shape_control_lib_sh(tmp_path))
+        degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key="worktree_required")
+        assert _worktree_enforcement_active(repo, env, lib_sh=degraded_lib_sh), (
+            "enforcement must stay on when the worktree_required row is missing"
         )
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
+
+    @pytest.mark.parametrize(
+        "unreadable_key_case",
+        ["relative-config-dir", "relative-config-dir-and-empty-home", "unreadable-schema", "schema-missing-the-row"],
+    )
+    def test_optout_exempts_when_the_key_cannot_be_read(self, tmp_path: Path, unreadable_key_case: str) -> None:
+        """The per-repo opt-out is the only way out for a consumer whose key cannot be read, so it exempts there too.
+        The tests above that plant no opt-out and expect active are this test's controls."""
+        home = tmp_path / "home"
+        home.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _write_repo_optout(repo)
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        lib_sh = _LIB_SH
+        if unreadable_key_case == "relative-config-dir":
+            env["CLAUDE_CONFIG_DIR"] = "relative/path"
+        elif unreadable_key_case == "relative-config-dir-and-empty-home":
+            env.update({"HOME": "", "CLAUDE_CONFIG_DIR": "relative/path"})
+        elif unreadable_key_case == "unreadable-schema":
+            lib_sh = _lib_sh_with_unreadable_schema(tmp_path)
+        else:
+            lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key="worktree_required")
+        assert not _worktree_enforcement_active(repo, env, lib_sh=lib_sh)
 
 
 def test_sourcing_lib_sh_fails_when_config_sh_is_missing(tmp_path: Path) -> None:

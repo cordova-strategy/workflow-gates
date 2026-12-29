@@ -1419,8 +1419,7 @@ def write_project_files(
         shutil.copytree(DISPATCH_PROJECT_FIXTURE, project_dir, dirs_exist_ok=True)
     claude_dir = project_dir / ".claude"
     claude_dir.mkdir(exist_ok=True)
-    # The machine's worktree-enforcement hook refuses edits in a project without this opt-out.
-    (claude_dir / "worktree-optout").write_text("")
+    run_skill_evals.write_worktree_optout(claude_dir)
     deny_script: Path | None = None
     if observable is not None:
         deny_script = claude_dir / "deny-scorable-tools.py"

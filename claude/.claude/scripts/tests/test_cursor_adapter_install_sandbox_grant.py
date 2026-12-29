@@ -14,10 +14,12 @@ from helpers import CLAUDE_DIR
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_install_helpers import (
     ORIGINAL_HOOKS,
+    PERMISSIONS_GATE_PARITY_KEY,
     Crash,
     Result,
     World,
     crash_at,
+    grant_parity,
     stop_crashing,
 )
 
@@ -25,7 +27,6 @@ sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
     ADAPTER_DIR,
     IS_ROOT,
-    load_json,
 )
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
@@ -49,18 +50,6 @@ GRANT_INSTALL_POINTS = [
     "after-manifest",
 ]
 GRANT_UNINSTALL_POINTS = ["after-sandbox", "after-entries", "after-generated-files", "after-state", "after-record"]
-
-
-def grant_parity(world: World, monkeypatch: pytest.MonkeyPatch, *, pending: bool) -> None:
-    """Points the adapter at a parity file of the test's own, so a flip of the repository's file never changes a row."""
-    document = load_json(ADAPTER_DIR / "parity-exceptions.json")
-    gate = ("adapter-gate", "gate-settings-permissions.sh")
-    document["entries"] = [entry for entry in document["entries"] if (entry["kind"], entry["key"]) != gate]
-    if pending:
-        document["entries"].append({"kind": gate[0], "key": gate[1], "reason": "pending-phase", "phase": "5a", "detail": "x"})
-    path = world.tmp_path / "grant-parity.json"
-    path.write_text(json.dumps(document))
-    monkeypatch.setattr(world.adapter, "grant_exceptions_path", lambda: str(path))
 
 
 def sandbox_file(world: World) -> Path:
@@ -742,28 +731,29 @@ class TestSandboxFile:
         for surface in ("status", "check"):
             assert "recorded as the sandbox grant" not in world.run(surface).out
 
-    def test_the_repositorys_own_parity_file_keeps_the_grant_pending_so_install_writes_no_sandbox_file_record_or_directory(
-        self, fast_world: World
+    def test_the_repositorys_own_parity_file_lists_no_gate_exception_so_install_writes_the_sandbox_file_record_and_directories(
+        self, fast_world: World, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # The one unseamed row: the repository's own parity file still lists the permissions gate, so this row changes when
-        # that entry is removed. Every other row injects its own parity file.
+        # The one unseamed row: it points the seam back at the repository's own parity file, which this row reads as
+        # delivered. Every other row injects its own parity file.
         world = fast_world
+        monkeypatch.setattr(world.adapter, "grant_exceptions_path", lambda: str(ADAPTER_DIR / "parity-exceptions.json"))
 
         assert world.install().status == 0
 
-        assert not sandbox_file(world).exists()
-        assert [path.name for path in world.record_dir.iterdir() if "sandbox" in path.name] == []
-        assert not any((world.config_dir / name).exists() for name in world.adapter.SANDBOX_WRITABLE_DIRECTORIES)
-        assert world.adapter.SANDBOX_GRANT_PENDING_LINE in world.run("status").out
+        assert set(listed_directories(world)) <= set(json.loads(live_sandbox_bytes(world))[SANDBOX_PATHS_KEY])
+        assert any("sandbox" in path.name for path in world.record_dir.iterdir())
+        assert all((world.config_dir / name).is_dir() for name in world.adapter.SANDBOX_WRITABLE_DIRECTORIES)
+        assert world.adapter.SANDBOX_GRANT_PENDING_LINE not in world.run("status").out
 
 
 class TestGrantPending:
     """`grant_pending` calls the grant delivered only on a well-formed parity file with no exception entry for the gate."""
 
-    GATE_ENTRY = '{"kind": "adapter-gate", "key": "gate-settings-permissions.sh"%s}'
+    GATE_ENTRY = '{{"kind": "{}", "key": "{}"%s}}'.format(*PERMISSIONS_GATE_PARITY_KEY)
 
     def _parity(self, world: World, monkeypatch: pytest.MonkeyPatch, content: str | None) -> None:
-        path = world.tmp_path / "grant-parity.json"
+        path = world.tmp_path / "grant-pending-row-parity.json"
         if content is not None:
             path.write_text(content)
         monkeypatch.setattr(world.adapter, "grant_exceptions_path", lambda: str(path))

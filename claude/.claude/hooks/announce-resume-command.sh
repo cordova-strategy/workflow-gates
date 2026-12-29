@@ -56,6 +56,7 @@
 # Fail posture: fail-silent, never blocks. Each of the following falls
 # through to exit 0 with no output:
 #   - missing _lib.sh
+#   - a missing or failing _resume-continuity-lib.sh, sourced once the path filter matches
 #   - unparseable stdin
 #   - a non-matching tool or path
 #   - a failed allowlist check
@@ -85,7 +86,7 @@
 #
 # Paired glob sites: the continuity-path case glob below is copied verbatim
 # from the `case "$FILE_PATH" in` arm of consume-durable-continuity-file-on-read.sh.
-# _lib_collect_pending_continuity_files in _lib.sh defines the same two globs as the pending set; a glob change reaches it too.
+# _lib_collect_pending_continuity_files in _resume-continuity-lib.sh defines the same two globs as the pending set; a glob change reaches it too.
 # The suffixes are spelled again in resume-context-same-session.sh's argument matching; a suffix change reaches it too.
 # test_continuity_glob_parity.py pins the announce and consume patterns to each other and the helper's pending set to a subset of both.
 #
@@ -171,6 +172,10 @@ case "$FILE_PATH" in
 esac
 
 _lib_passes_path_char_allowlist "$FILE_PATH" || exit 0
+
+if ! . "${0%/*}/_resume-continuity-lib.sh" 2>/dev/null; then
+  exit 0
+fi
 
 # Sets RESOLVED_STATE (linked, not-linked or unknown) and RESOLVED_ROOT for DIR.
 # Call it directly, not inside $(...), so both globals reach the caller.

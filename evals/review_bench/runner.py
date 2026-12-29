@@ -1436,6 +1436,18 @@ class WriteAheadEntry:
 _NO_SESSION_ID_YET = ""
 
 
+def is_fixture_directory(directory: Path, *, fixture_root: Path | None = None) -> bool:
+    """True when `directory` is a non-symlink `review-bench-` child of `fixture_root`, the shape `mkdtemp`
+    gives every fixture. `fixture_root` must be resolved."""
+    fixture_root = fixture_root if fixture_root is not None else Path(tempfile.gettempdir()).resolve()
+    return (
+        directory.is_absolute()
+        and directory.parent == fixture_root
+        and directory.name.startswith(FIXTURE_DIR_PREFIX)
+        and not directory.is_symlink()
+    )
+
+
 class RunStore:
     """The local run store `smoke`/`run`/`judge` write ahead to, so a hard
     interruption's sweep on resume deletes exactly what an abandoned
@@ -1520,15 +1532,9 @@ class RunStore:
 
     def _validated_fixture_directory(self, entry: WriteAheadEntry) -> Path:
         """The write-ahead log is a plain file, so a logged directory is
-        deleted only if it is a non-symlink `review-bench-` child of
-        fixture_root, the shape `mkdtemp` gives every fixture."""
+        deleted only if `is_fixture_directory` holds for it."""
         directory = Path(entry.directory)
-        if (
-            not directory.is_absolute()
-            or directory.parent != self.fixture_root
-            or not directory.name.startswith(FIXTURE_DIR_PREFIX)
-            or directory.is_symlink()
-        ):
+        if not is_fixture_directory(directory, fixture_root=self.fixture_root):
             raise HarnessInvalidatedError(
                 f"sweep_abandoned: refusing to delete {entry.directory!r} from {self.write_ahead_path}: "
                 f"not a {FIXTURE_DIR_PREFIX}* directory directly under {self.fixture_root}"
