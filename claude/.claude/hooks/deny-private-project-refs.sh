@@ -92,8 +92,13 @@
 #   (the rationale deny-pii-in-commits.sh's header states for its -F deny
 #   messages). The parse-failure deny names no path and echoes none of the
 #   command, because an unparsed command can hold anything.
+# - Mid-merge, the staged-diff scan skips lines git's own merge result already
+#   holds when the conditions listed above `_lib_published_merge_diff_base`
+#   (`_lib.sh`) hold.
 #
 # Known gaps (documented, not closed by this hook):
+# - A match skipped mid-merge goes unreported even if origin is private or `refs/remotes/origin/<default>` was moved by hand.
+# - Text staged mid-merge over a file that is binary in git's merge result is not scanned when the scan reads against that result.
 # - A hash-prefixed Slack channel name has no structural detector. See
 #   docs/private-project-redaction.md for when the blocklist covers one.
 # - `gh pr create --fill|-f|--fill-first|--fill-verbose` sources the PR
@@ -177,9 +182,10 @@
 # - A filesystem error on the marker's `-f` test reads as an absent marker,
 #   which fails open.
 # - The staged diff is read without a size cap.
-# - No git call in this hook is time-capped except the one inside
-#   `_lib_git_reports_no_repository`, so a stalled git, such as a hung
-#   `core.fsmonitor` daemon, holds the call until the harness's hook timeout.
+# - The only git calls in this hook that are time-capped are those inside
+#   `_lib_git_reports_no_repository` and `_lib_published_merge_diff_base`, so a
+#   stalled git, such as a hung `core.fsmonitor` daemon, holds the call until
+#   the harness's hook timeout.
 #   `docs/hooks.md` § "Bash version" and
 #   `docs/hooks.md` § "Gate deadlock recovery" state what a gate timeout does.
 # - An unbroken run of letters, digits, `.` and `-` makes the combined
@@ -650,6 +656,7 @@ capped_read_failure_clause() {
 SCAN_TARGET=""
 
 if [ "$IS_GIT_COMMIT" -eq 1 ]; then
+  MERGE_DIFF_BASE=$(_lib_published_merge_diff_base "$REPO_ROOT") || MERGE_DIFF_BASE=""
   # Exclude the hook's own test file from the scan — tests of this hook
   # need synthetic tracker tokens as test data (see the header comment
   # in test_hooks.py listing WIDGET / FOOCORP / NULLPROJ / EXAMPLECO /
@@ -662,11 +669,11 @@ if [ "$IS_GIT_COMMIT" -eq 1 ]; then
   # Repo or user diff config (color, external diff, textconv, diff.relative) can change the output at exit 0 so the `^\+` filter below drops added lines.
   # `-c diff.relative=false` outranks that config and keeps the diff repo-wide from a subdirectory cwd.
   # `-U0` drops context lines, which the `^\+` filter below discards anyway.
-  # An inherited pathspec variable such as GIT_LITERAL_PATHSPECS reads `:(top)` as a literal name and empties the diff at exit 0.
+  # An inherited GIT_LITERAL_PATHSPECS reads the `:(top,exclude)` pathspec as a literal name and empties the diff at exit 0.
   # The unset runs inside the command substitution's subshell, so the parent environment is unchanged.
-  # _lib_diff_size_measure in _lib.sh unsets the same four names before its count, so edit both together.
+  # _lib_diff_size_measure in _lib.sh and deny-pii-in-commits.sh unset the same four names before their diff reads, so edit all three together.
   STAGED_DIFF=$(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
-    git -c diff.relative=false diff --cached -U0 --no-color --no-ext-diff --no-textconv -- ':(top,exclude)claude/.claude/hooks/tests/**' 2>/dev/null)
+    git -c diff.relative=false diff --cached -U0 --no-color --no-ext-diff --no-textconv ${MERGE_DIFF_BASE:+"$MERGE_DIFF_BASE"} -- ':(top,exclude)claude/.claude/hooks/tests/**' 2>/dev/null)
   STAGED_DIFF_STATUS=$?
   if [ "$STAGED_DIFF_STATUS" -ne 0 ]; then
     emit_deny "Commit — git diff --cached failed (exit ${STAGED_DIFF_STATUS}), so the redaction gate cannot read the staged diff. The hook hides git's own error, so run \`git diff --cached >/dev/null\` to see only git's error (exit status 128 or higher means git was killed or hit a fatal error). Fail-closed because unscanned content is exactly the leak vector this hook guards against. See repo CLAUDE.md section 'Redact private-project-identifying content'."

@@ -4,12 +4,12 @@ checkable half of handoff/SKILL.md's Pre-write checklist.
 
 Usage: check-handoff.py <path-to-draft-handoff-file>
 
-Prints PASS/FAIL for each mechanical check, WARN for each soft check, and
-(always, at the end) a selection of the checklist items this script cannot
-check. `handoff/SKILL.md` § "Pre-write checklist" has the full set, and the
-model still owes those a manual verification. Exits non-zero only when a hard
-check fails; a CLI-level error (missing file, non-UTF-8 content) also exits
-non-zero, with an actionable message on stderr.
+Prints PASS/FAIL for each mechanical check, PASS/WARN for each soft check, and
+(at the end of every completed run) a pointer to
+`handoff/SKILL.md` § "Pre-write checklist",
+whose other items the model still owes a manual verification. Exits non-zero
+only when a hard check fails; a CLI-level error (missing file, non-UTF-8
+content) also exits non-zero, with an actionable message on stderr.
 """
 from __future__ import annotations
 
@@ -46,16 +46,7 @@ SECTION_3_5_ANCHOR_SHAPES = (
 )
 
 CONFIDENCE_TAGS = ("[engineer-confirmed]", "[verified:", "[assumed]")
-
-RESIDUAL_CHECKLIST_ITEMS = (
-    "§2 Status is consistent with §3 Next concrete step and §6 Open questions",
-    'no "done" claim for a step whose verification is still pending',
-    "§2.5/§2.6 presence and content fidelity (neither is checked here)",
-    "if this session pushed commits to a branch with an open PR and /ready-for-review "
-    "did not complete this session, the pr-description skill was run before writing this file, "
-    "unless this handoff is itself /ready-for-review Step 1's context-budget deferral",
-    "draft verification used Bash (cat/grep/sed -n/wc -l), not Read",
-)
+CONFIDENCE_TAG_SECTIONS = (2, 3, 6)
 
 # Mirrors claude/.claude/tests/helpers.py's _SKILL_FIXTURE_RE (same regex
 # shape, independently implemented) -- importing a test helper into
@@ -73,12 +64,15 @@ _H2_HEADER_RE = re.compile(r"^##[ \t]+(.*)$", re.MULTILINE)
 # which the lookahead rejects.
 _SECTION_NUM_RE = re.compile(r"^§(\d+)(?!\.)\b")
 
-_FENCED_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
-_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
-# Anchored to line start (optionally indented), not a bare ``` substring
-# search -- avoids miscounting a ``` that appears mid-line (e.g. quoted in
-# prose) as a fence marker.
-_FENCE_MARKER_RE = re.compile(r"^[ \t]*```", re.MULTILINE)
+# Refusing a later backtick on the line keeps an inline ``` span from opening a fence.
+# A list marker takes exactly one blank before `[ \t>]*`, so a run of blanks matches only one way.
+_FENCE_OPENER_RE = re.compile(r"^([ \t>]*(?:(?:[-*+]|\d+[.)])[ \t][ \t>]*)*)(`{3,}(?=[^`]*$)|~{3,})")
+_FENCE_CLOSER_RE = re.compile(r"([ \t>]*)(`+|~+)[ \t\r]*")
+_FENCE_LENGTH_RUN_RE = re.compile(r"`{3,}|~{3,}")
+# The lookarounds keep a delimiter from matching part of a longer backtick run.
+# Mirrors _INLINE_CODE_RE in claude-skills/skills/tests/_skill_md_helpers.py, not imported because it is test code.
+_INLINE_CODE_RE = re.compile(r"(?<!`)(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)")
+_UNSKIPPED_NOTE = "the placeholder and anchor-shape checks did not skip fenced text on this run"
 
 
 def extract_fixture(skill_text: str, fixture_id: str) -> str | None:
@@ -90,12 +84,61 @@ def extract_fixture(skill_text: str, fixture_id: str) -> str | None:
     return matches[0].group("body").strip()
 
 
+# plan-shape.py's _scan_fences is not reused, for two reasons. It models no list items or
+# blockquotes. It treats an opener-shaped line inside a fence as content.
+def scan_fences(text: str) -> tuple[str, list[str]]:
+    """Return `text` without its fenced blocks, and the fence problems found.
+    With any problem, `text` comes back whole."""
+    outside_lines: list[str] = []
+    problems: list[str] = []
+    open_run = ""
+    closer_prefix = ""
+    opener_number = 0
+    for number, line in enumerate(text.split("\n"), start=1):
+        if open_run:
+            closer = _FENCE_CLOSER_RE.fullmatch(line)
+            if closer and closer.group(1) == closer_prefix and closer.group(2).startswith(open_run):
+                open_run = ""
+            elif open_run in line:
+                # A long-enough run here may be the next block's opener, so it fails rather than count as content.
+                problems.append(
+                    f"line {number}: this run does not close the fence opened on line {opener_number} -- "
+                    f"make the line where that fence should end read exactly {closer_prefix + open_run!r}, "
+                    "or, to quote this line inside it, give that fence a longer run than the quoted one or "
+                    f"the other fence character; {_UNSKIPPED_NOTE}"
+                )
+            continue
+        opener = _FENCE_OPENER_RE.match(line)
+        if opener:
+            prefix, open_run = opener.groups()
+            # A closing line repeats this prefix, list markers blanked, so a line quoted behind another cannot close it.
+            closer_prefix = re.sub(r"[^ \t>]", " ", prefix)
+            opener_number = number
+            continue
+        outside_lines.append(line)
+        if _FENCE_LENGTH_RUN_RE.search(_INLINE_CODE_RE.sub("", line)):
+            problems.append(
+                f"line {number}: a run of three or more backticks or tildes is neither a fence opener "
+                "nor inside a one-line code span -- to open a fence, put only indentation and list or > "
+                "markers before the run, and no backtick after a backtick run; to mention the run, wrap "
+                "it in a code span delimited by a different number of backticks, or, to leave the line "
+                f"unchanged, put a fence around it with a longer run or the other fence character; {_UNSKIPPED_NOTE}"
+            )
+    if open_run:
+        problems.append(
+            f"line {opener_number}: the fence opened here is never closed -- "
+            "if a fence failure is listed above, fix it first, since it can cause this one; "
+            f"otherwise close this fence with a line reading exactly {closer_prefix + open_run!r}; {_UNSKIPPED_NOTE}"
+        )
+    return (text if problems else "\n".join(outside_lines)), problems
+
+
 def strip_code_spans(text: str) -> str:
     """Remove fenced code blocks and inline code spans -- the natural way a
     draft would quote a literal string it's citing rather than proposing as a
     real next step, so a placeholder or anchor-shape scan does not fire on
     it."""
-    return _INLINE_CODE_RE.sub("", _FENCED_BLOCK_RE.sub("", text))
+    return _INLINE_CODE_RE.sub("", scan_fences(text)[0])
 
 
 def normalize_whitespace(text: str) -> str:
@@ -144,20 +187,8 @@ def check_sections_present_and_nonempty(draft_text: str) -> list[str]:
     return problems
 
 
-def check_fence_markers_balanced(draft_text: str) -> list[str]:
-    """An odd count means one ``` fence was left unterminated -- the
-    non-greedy _FENCED_BLOCK_RE that every other check relies on to skip
-    quoted content then pairs it with the NEXT fence anywhere later in the
-    document, silently stripping real prose (including a genuine
-    placeholder) from between them."""
-    count = len(_FENCE_MARKER_RE.findall(draft_text))
-    if count % 2 == 0:
-        return []
-    return [
-        f"draft contains an odd number of ``` fence markers ({count}) -- an "
-        "unterminated code fence can hide placeholder text or anchor shapes "
-        "from every other check in this script"
-    ]
+def check_code_fences(draft_text: str) -> list[str]:
+    return scan_fences(draft_text)[1]
 
 
 def check_placeholder_text(draft_text: str) -> list[str]:
@@ -187,7 +218,9 @@ def check_section3_anchor_shapes(draft_text: str) -> list[str]:
     body = extract_h2_sections(draft_text).get(3)
     if body is None:
         return []
-    stripped = strip_code_spans(body)
+    # A fence problem outside §3 also leaves §3 unskipped, as the fence problem messages state.
+    draft_has_fence_problem = bool(scan_fences(draft_text)[1])
+    stripped = _INLINE_CODE_RE.sub("", body) if draft_has_fence_problem else strip_code_spans(body)
     return [
         f"§3 matches a §3.5 anchor shape ({shape!r}) -- verify categorization"
         for shape in SECTION_3_5_ANCHOR_SHAPES
@@ -198,7 +231,7 @@ def check_section3_anchor_shapes(draft_text: str) -> list[str]:
 def check_confidence_tags(draft_text: str) -> list[str]:
     sections = extract_h2_sections(draft_text)
     warnings = []
-    for n in (2, 3, 6):
+    for n in CONFIDENCE_TAG_SECTIONS:
         body = sections.get(n)
         if body is None:
             continue
@@ -247,43 +280,49 @@ def main(argv: list[str]) -> int:
         return 2
 
     hard_checks = [
-        ("``` fence markers balanced", check_fence_markers_balanced(draft_text)),
-        ("preamble", check_preamble(draft_text, canonical_preamble)),
+        ("no unclosed or ambiguous code fence", (), check_code_fences(draft_text)),
+        ("preamble", (), check_preamble(draft_text, canonical_preamble)),
         (
             "§1-§7 present and non-empty (dotted sections such as §3.5 not checked)",
+            (),
             check_sections_present_and_nonempty(draft_text),
         ),
-        ("no placeholder text", check_placeholder_text(draft_text)),
-        ("§7 resolved and names the checked file", check_section7_resolved_and_named(draft_text, draft_path)),
+        (
+            f"no placeholder text ({', '.join(PLACEHOLDER_TOKENS)}) outside code spans and fences",
+            (),
+            check_placeholder_text(draft_text),
+        ),
+        (
+            f"§7 names the checked file and has no {' or '.join(UNRESOLVED_SECTION7_TOKENS)} token",
+            (7,),
+            check_section7_resolved_and_named(draft_text, draft_path),
+        ),
     ]
     soft_checks = [
-        ("§3 vs §3.5 anchor shapes", check_section3_anchor_shapes(draft_text)),
-        ("confidence tags in §2/§3/§6", check_confidence_tags(draft_text)),
+        (
+            "§3 vs §3.5 anchor shapes outside code spans and fences",
+            (3,),
+            check_section3_anchor_shapes(draft_text),
+        ),
+        ("confidence tags in §2/§3/§6", CONFIDENCE_TAG_SECTIONS, check_confidence_tags(draft_text)),
     ]
 
+    present_sections = extract_h2_sections(draft_text).keys()
     any_hard_failure = False
-    for label, problems in hard_checks:
-        if problems:
-            any_hard_failure = True
+    for severity, checks in (("FAIL", hard_checks), ("WARN", soft_checks)):
+        for label, sections_read, problems in checks:
             for problem in problems:
-                print(f"FAIL: {problem}")
-        else:
-            print(f"PASS: {label}")
-
-    for label, warnings in soft_checks:
-        if warnings:
-            for warning in warnings:
-                print(f"WARN: {warning}")
-        else:
-            print(f"PASS: {label}")
+                print(f"{severity}: {problem}")
+            if problems:
+                any_hard_failure = any_hard_failure or severity == "FAIL"
+            elif present_sections >= set(sections_read):
+                print(f"PASS: {label}")
 
     print()
     print(
-        "Not checked by this script -- verify yourself before writing "
-        '(a selection; the full set is in handoff/SKILL.md § "Pre-write checklist"):'
+        "Not checked by this script -- verify the rest of "
+        'handoff/SKILL.md § "Pre-write checklist" yourself before writing.'
     )
-    for item in RESIDUAL_CHECKLIST_ITEMS:
-        print(f"  - {item}")
 
     return 1 if any_hard_failure else 0
 

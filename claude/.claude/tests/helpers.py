@@ -2191,11 +2191,8 @@ def build_conflicted_merge_with_clean_addition(
 
 
 def assert_brought_in_file_hidden_from_gate_base(repo: Path, file_name: str) -> None:
-    """Precondition for a test that a commit scanner does not narrow to the
-    novel-content base: `_lib_gate_diff_base` resolves a non-empty base, the
-    base-relative staged diff omits `file_name`, and the HEAD-relative staged
-    diff contains it. A scanner diffing against that base would therefore
-    miss anything present only in `file_name`."""
+    """Precondition for a test whose assertion about `file_name` depends on
+    whether the scanner read HEAD or `_lib_gate_diff_base`'s tree."""
     base_result = subprocess.run(
         ["bash", "-c", f'. {_LIB_SH}; _lib_gate_diff_base "$1"', "bash", str(repo)],
         capture_output=True, text=True, check=False,

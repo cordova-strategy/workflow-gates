@@ -16,7 +16,11 @@ Each gated operation's scan target reaches beyond the content a reviewer
 would think to check. For `git commit`, the target is the staged diff's
 added lines plus the commit message (an inline `-m` value or a `-F`/`--file`
 path's contents) and the invoking Bash command's own text — the message and
-the command text only when the commit stages a change. For `gh pr create`/`gh pr edit`
+the command text only when the commit stages a change. Mid-merge, "added lines"
+means added relative to git's own merge result when the conditions listed above
+`_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold
+([why](design-decisions/content-scanners-skip-published-merge-content.md)).
+For `gh pr create`/`gh pr edit`
 and a mutating `gh api` call, the target is the command's own text plus any
 referenced-file contents: `--body-file`/`--template` (or `-F`/`-T`) for
 `gh pr`, `--input` or a `-f`/`-F key=@path` field value for `gh api`. For

@@ -47,6 +47,19 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
+  - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
+  - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.
+  - An answer that chooses nothing, or two that conflict, change nothing, and each finding on that mechanism is asked again. So is a finding whose chosen design would do one of these without saying so: contradict a confirmed row, cancel an `Ask:` quote, or add a Critical file to a plan marked `approved`.
+  - Do not rely on an instruction the engineer gives with no question asked. The agent text does not clearly say whether it affects the revision.
+  - A replacement or removal of a mechanism that a finding is grouped under also goes to the engineer. So do a reshape on a plan marked `approved`, and a change to a mechanism that another `open` rule covers, such as one that contradicts a confirmed row.
+  - Each finding on a mechanism that goes to the engineer gets its own question, stating its `blocking` mark and its own grounds.
+  - A finding on a Verification step's run of a file the plan deletes is not grouped. The accept, decline and open rules decide it on its own, before the round's other findings are grouped, so its fix can remove the step without a question.
+  - `/plan-it` Step 5 relays the `Mechanism` lines that change a mechanism.
+  - `/code-review` and `subagent-delegation` let `/plan-it` Step 5 finish asking and re-dispatching before the enforcement-invariant rule stops to ask about keeping the break.
+  - Limits remain: a plan can still change with no question and no relayed line, an approved replacement can drop contents its question never named, and a redesign can land against a "keep" answer the session did not send. `docs/design-decisions/plan-architect-revises-by-mechanism.md` § "Accepted residuals" lists them.
+  - The change is live on `git pull`. A running session loads each changed skill's new text on its next invocation of that skill, and may need a restart to read the new agent text.
+  - Rolling the change back means reverting all of it.
 - **A plan no longer orders comment or docstring content.** It may still order it to correct, reword or remove existing text, to carry the engineer's quoted words, or to satisfy an existing tool or test that parses or pins the string.
 - **The `pr-cost` ledger accepts an empty cell in seven columns, meaning the value was not collected.** The columns are `commit_count`, `review_comment_count`, `distinct_top_level_dirs`, `distinct_file_extensions`, `tests_changed`, `plan_file_added` and `risk_surface_flag`. This change makes no command write an empty cell.
   - **Migration:** update every machine before a pooled `routing-study` run, because run files written with and without this change refuse each other.
@@ -57,6 +70,12 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - On a head name that several same-repository merged PRs share, the most recently merged one now gets the row, graded `low`. If that PR merged too recently, the name gets no row, a warning prints and the run exits 1.
   - The first run can add a permanent row for a shared name whose earlier row went to another PR, holding spend that the earlier row already counted.
   - **Removed flags:** `--plan-file-glob` and `--risk-surface-glob`. Passing either exits 2.
+- **`check-handoff.py` now ends with a pointer to `handoff/SKILL.md` § "Pre-write checklist" instead of its own partial copy of that list (#1796).** The fence check now fails, naming the line, on:
+  - a fence that is never closed;
+  - a line inside a fence that does not close it but holds a run of the opening character at least as long as the opening run;
+  - a run of three or more backticks or tildes outside a fence that neither opens one nor sits in a one-line code span.
+
+  An inline code span now has to open and close with backtick runs of the same length.
 - **`/handoff` now tags `[engineer-confirmed]` only on words the writing session can see the engineer typed or selected, or on an entry copied from the handoff file's §1.5 (#1642).** A resuming session asks before skipping a default step the file waives, or a check or confirmation it forbids. A hold or restriction binds and is carried forward until the engineer lifts it. An inherited quote is dropped only when the engineer disowns it, or lifts it if it is a hold. A goal known only from a summary draws a restate question when the handoff is written. The change is live on `git pull`. A handoff written before it still carries the old preamble, so the new confirm and hold rules do not reach its resuming session through the file.
 - **`/code-review`'s checklist item 10, "Undocumented limitations", asks for a note on an assumption or constraint only when even a rare case in the code's typical use can break it.** The item no longer gives single-tenant or edge-case-by-design assumptions as examples. The change applies to every stow consumer's `/code-review` and `/review-pr` runs, application code included, and is live on `git pull`.
 - **The handoff nudge names a bare `/compact` and no longer asks the agent to write a `/compact <focus>` line to paste.** Text pasted after `/compact` can reach the summarizer as compaction instructions from the user (basis: `docs/handoff-nudge.md` § "Compaction as an alternative to /handoff"). The PreCompact steering hook already asks the summary to keep the task's state. Nothing this repo adds asks the summary for the working files to re-read. It is live on `git pull` for stow consumers.
@@ -1125,6 +1144,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `run_skill_evals.py`'s cleanup, `measure_explore_recall.py` and `measure_subagent_model_resolution.py` now find a temp project's store whose path holds a character such as `_`, whether its random name drew one or its temp root holds one, so their results from before and after the change are not like-for-like.
   - On macOS, `run_skill_evals.py`'s cleanup may leave its store, because its temp path runs through the `/var` symlink.
   - The documented `--projects` fallback command changed, and it covers an ASCII path only.
+
+### Fixed
+
+- **A merge of the default branch can now be recorded without denying on lines already published there.** `deny-private-project-refs.sh` and `deny-pii-in-commits.sh` scanned the whole staged diff against `HEAD`, which mid-merge holds everything the merge brings in. When the conditions listed above `_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold, both now scan only what differs from git's own merge result: conflict resolutions and hand edits. Every other merge is still scanned in full, and so are cherry-picks, reverts and rebases. A credential or private reference that is already on the default branch is therefore no longer reported by such a merge. See `docs/design-decisions/content-scanners-skip-published-merge-content.md`.
 
 ### Removed
 

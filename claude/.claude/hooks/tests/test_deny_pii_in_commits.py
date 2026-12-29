@@ -23,11 +23,8 @@ import textwrap
 import pytest
 from helpers import (
     HEREDOC_BODY_WITH_GAP_APOSTROPHE,
-    HOOKS_DIR,
-    assert_brought_in_file_hidden_from_gate_base,
     assert_cap_engaged,
     bash_input,
-    build_conflicted_merge_with_clean_addition,
     build_conflicted_rebase,
     build_path_without,
     heredoc_substitution,
@@ -36,6 +33,12 @@ from helpers import (
     run_hook_reason,
 )
 
+from ._commit_scanner_constants import (
+    CREDENTIAL_DENY_FRAGMENT,
+    DENY_PII_IN_COMMITS_HOOK,
+    GHP_TOKEN,
+    STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE,
+)
 from ._shell_parse_expectations import (
     API_REPLY_COMMAND_WITH_A_VARIABLE_FIELD,
     CLEAN_COMMAND_TREE,
@@ -63,12 +66,9 @@ from ._shell_parse_expectations import (
 )
 from .conftest import _real_timeout_is_gnu_coreutils, _write_conditional_sleep_shim
 
-DENY_PII_IN_COMMITS_HOOK = HOOKS_DIR / "deny-pii-in-commits.sh"
-
 SSN = "123-45-6789"
 CARD_VALID = "4111111111111111"
 CARD_BAD_LUHN = "4111111111111112"
-GHP_TOKEN = "ghp_abcdefghijklmnopqrstuvwx1234"
 
 
 def _thousands_grouped(digits):
@@ -258,7 +258,7 @@ class TestDenyPiiInCommits:
         msg_file.write_text(f"commit summary\n\ntoken {GHP_TOKEN}\n")
         command = f"echo {heredoc_substitution(HEREDOC_BODY_WITH_GAP_APOSTROPHE)} && git commit -F {msg_file}"
         reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(command), cwd=git_repo)
-        assert reason is not None and "Credential value" in reason, reason
+        assert reason is not None and CREDENTIAL_DENY_FRAGMENT in reason, reason
 
     @pytest.mark.parametrize(
         ("config_key", "config_value", "attributes_line", "run_from_subdirectory"),
@@ -297,7 +297,7 @@ class TestDenyPiiInCommits:
             _stage(git_repo, "f.txt", f"x\ntoken {GHP_TOKEN}\n")
             commit_command = "git commit -m wip"
         reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input(commit_command), cwd=hook_cwd)
-        assert reason is not None and "Credential value" in reason, reason
+        assert reason is not None and CREDENTIAL_DENY_FRAGMENT in reason, reason
 
     @pytest.mark.parametrize(
         ("config_key", "config_value", "attributes_line", "run_from_subdirectory"),
@@ -326,6 +326,23 @@ class TestDenyPiiInCommits:
             _stage(git_repo, "f.txt", "x\nclean\n")
             commit_command = "git commit -m wip"
         assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input(commit_command), cwd=hook_cwd) == "allow"
+
+    @pytest.mark.parametrize("scan_worktree_content", [False, True], ids=["staged-diff", "head-diff"])
+    def test_credential_denied_under_inherited_literal_pathspecs(self, isolated_home, git_repo, scan_worktree_content):
+        """The worktree case keeps the credential unstaged, so only the `git diff HEAD` scan can catch it."""
+        if scan_worktree_content:
+            _modify_unstaged(git_repo, "file.txt", f"first\nsecond\ntoken {GHP_TOKEN}\n")
+            commit_command = "git commit -a -m wip"
+        else:
+            _stage(git_repo, "f.txt", f"x\ntoken {GHP_TOKEN}\n")
+            commit_command = "git commit -m wip"
+        reason = run_hook_reason(
+            DENY_PII_IN_COMMITS_HOOK,
+            bash_input(commit_command),
+            cwd=git_repo,
+            extra_env={STAGED_DIFF_EMPTYING_PATHSPEC_ENV_VARIABLE: "1"},
+        )
+        assert reason is not None and CREDENTIAL_DENY_FRAGMENT in reason, reason
 
     def test_credential_in_binary_classified_file_allowed(self, isolated_home, git_repo):
         """Pins an accepted, documented residual (see the hook header's
@@ -732,7 +749,7 @@ class TestDenyPiiInCommits:
         subprocess.run(["git", "config", "user.name", "test"], cwd=repo, check=True)
         _stage(repo, "f.txt", f"x\ntoken {GHP_TOKEN}\n")
         reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input("git commit -a -m wip"), cwd=repo)
-        assert reason is not None and "Credential value" in reason, reason
+        assert reason is not None and CREDENTIAL_DENY_FRAGMENT in reason, reason
 
     # ------------------------------------------------------------------ #
     # Built-in generic patterns                                           #
@@ -2068,25 +2085,6 @@ class TestDenyPiiInCommits:
         commit, not this scanner."""
         build_conflicted_rebase(git_repo, file_name="f")
         assert run_hook(DENY_PII_IN_COMMITS_HOOK, bash_input("git rebase --continue"), cwd=git_repo) == "allow"
-
-    def test_credential_only_in_already_merged_content_still_denies(self, isolated_home, tmp_path):
-        """Scanner non-narrowing, the deny half. A credential-value token
-        present only in a file MERGE_HEAD brought in unchanged, not in the
-        novel conflict resolution, must still deny. MERGE_HEAD is reachable
-        from origin's default branch, so the novel-content base the
-        review-marker gates diff against omits that file; the precondition
-        asserts this. A scanner that took the base would miss the token."""
-        repo = build_conflicted_merge_with_clean_addition(
-            tmp_path, conflict_file="f", clean_file="brought-in.txt",
-            clean_content=f"token {GHP_TOKEN}\n",
-        )
-        (repo / "f").write_text("resolved\n")
-        subprocess.run(["git", "add", "f"], cwd=repo, check=True)
-        assert_brought_in_file_hidden_from_gate_base(repo, "brought-in.txt")
-
-        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input("git merge --continue"), cwd=repo)
-        # The reason names the matched label, so a fail-closed deny cannot satisfy the case.
-        assert reason is not None and "Credential value" in reason, reason
 
     def test_malformed_json_denied(self):
         result = subprocess.run(
