@@ -2635,7 +2635,7 @@ _LIB_SHFMT_BELOW_FLOOR_STATUS=10
 
 # _lib_shell_parse CMD PROJECTION [CAP_SECONDS]
 # Parses CMD with shfmt and prints the PROJECTION of its syntax tree that shell-syntax-tree.py makes.
-# CAP_SECONDS defaults to _lib_capped's 5, and the whole pipeline shares it.
+# Each stage (shfmt, python3) runs under its own CAP_SECONDS cap, which defaults to _lib_capped's 5.
 # The cap applies only with timeout or gtimeout on PATH, and without either both stages run uncapped (_lib_capped_for).
 # Returns 0 on success, and only then is stdout usable, because python3 can print before shfmt's status is known.
 # On any other status a caller discards stdout and denies.
