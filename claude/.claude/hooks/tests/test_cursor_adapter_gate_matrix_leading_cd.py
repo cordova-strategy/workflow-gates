@@ -24,6 +24,7 @@ from ._cursor_gate_matrix_helpers import (
     _stage_a_change,
 )
 from ._cursor_payloads import CONVERSATION_ID, shell_pre_payload, shim_argv, without_git_environment
+from .conftest import _write_repo_optout
 
 # The fixture lives once in the helper module. An import would trip F811 on every test parameter that names it.
 world = gate_matrix_helpers.world
@@ -40,6 +41,8 @@ class WriteFamily:
     write: str
     git_dash_c_write: Callable[[Path], str] | None
     setup: Callable[[World], None] | None
+    # Runs once _add_linked_worktrees has created the linked worktrees, which `setup` runs too early to touch.
+    after_linked_worktrees: Callable[[World], None] | None = None
 
 
 def _report_an_open_pull_request(world: World) -> None:
@@ -86,6 +89,24 @@ def _add_linked_worktrees(world: World) -> None:
     _git_in(world.linked_root, "add", "README.md")
 
 
+def _require_worktree_sentinel_and_exempt_the_clean_repo(world: World) -> None:
+    """Enforce the main checkout through its sentinel and exempt the clean repo through the per-repo opt-out.
+
+    Enforcement is on by default, so without the opt-out a shim that judges the clean repo instead of the
+    checkout would still reach the reference's `deny`."""
+    _require_worktree_sentinel(world)
+    _write_repo_optout(world.clean_repo)
+
+
+def _exempt_the_root_linked_worktree(world: World) -> None:
+    """Exempt only the root linked worktree through the per-repo opt-out, leaving the main checkout and the sibling enforced.
+
+    Without the root's opt-out the correct checkout and the linked main both reach `deny`, so a shim that judges
+    the wrong checkout would still equal the reference. The sibling stays enforced so a shim that judges it
+    reaches `deny` against the reference's `none`."""
+    _write_repo_optout(world.linked_root)
+
+
 WRITE_FAMILIES = {
     "code-review": WriteFamily(
         "require-code-review.sh", "git commit -m x", lambda repo: f"git -C {repo} commit -m x", _stage_a_change
@@ -99,7 +120,8 @@ WRITE_FAMILIES = {
         "require-worktree-for-git-writes.sh",
         "git commit -m x",
         lambda repo: f"git -C {repo} commit -m x",
-        _require_worktree_sentinel,
+        _require_worktree_sentinel_and_exempt_the_clean_repo,
+        _exempt_the_root_linked_worktree,
     ),
 }
 
@@ -156,6 +178,8 @@ class TestLeadingCdVerdictEquality:
         world.apply_setup(family.setup)
         if shape_id in LINKED_WORKTREE_SHAPE_IDS:
             _add_linked_worktrees(world)
+            if family.after_linked_worktrees is not None:
+                family.after_linked_worktrees(world)
         shape = _leading_cd_shape(world, family, shape_id)
         assert shape is not None
         command, roots, reference_directory = shape
@@ -186,6 +210,8 @@ class TestLeadingCdVerdictEquality:
     ) -> None:
         shim_verdict, reference_verdict = self._verdicts(world, family_id, shape_id)
         assert shim_verdict == reference_verdict, (family_id, shape_id)
+        if WRITE_FAMILIES[family_id].after_linked_worktrees is not None and shape_id in LINKED_WORKTREE_SHAPE_IDS:
+            assert reference_verdict != "deny", (family_id, shape_id)
 
     @pytest.mark.parametrize(
         "family_id", ["code-review", "worktree-git-writes", "ready-for-review-push", "ready-for-review-pr-ready"]

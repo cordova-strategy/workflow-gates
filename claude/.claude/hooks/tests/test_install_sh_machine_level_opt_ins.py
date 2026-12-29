@@ -85,8 +85,8 @@ def _run_prompt_sentinel_opt_in(
 
     `config_dir`: when set, exported as CLAUDE_CONFIG_DIR instead of the
     default unset (resolves to `home/.claude`) -- lets a
-    TestDisableStillEnabledReport test diverge the resolved config dir from
-    `home` to exercise a config-dir-or-home key's union.
+    TestDisableReportsDisabled test diverge the resolved config dir from
+    `home`, so a row at `home/.claude` is not the resolved config dir's own.
     """
     env = dict(os.environ)
     env["HOME"] = str(home)
@@ -306,19 +306,29 @@ class TestRealSentinelPaths:
     single representative key; these pin three of the real promptable rows
     specifically."""
 
-    def test_worktree_required_key_written_on_y(self, tmp_path: Path) -> None:
+    def test_worktree_required_with_no_row_asks_to_keep_it_enabled_and_writes_false_on_n(
+        self, tmp_path: Path
+    ) -> None:
+        """The key defaults to `true`, so a machine with no row is offered "Keep it enabled?" rather than
+        "Enable it now?". A pty stdin makes bash print the `read -p` prompt, which a pipe suppresses."""
         home = tmp_path / "home"
-        result = _run_prompt_sentinel_opt_in(
-            home, "worktree_required", "y\n", "Worktree enforcement", "test description"
-        )
+        (home / ".claude").mkdir(parents=True)
+        env = dict(os.environ)
+        env["HOME"] = str(home)
+        env.pop("CLAUDE_CONFIG_DIR", None)
+
+        # "n" answers the first promptable key (worktree_required); a bare Enter answers each of the other four.
+        result = _run_configure_machine_level_opt_ins_with_real_pty_stdin(env, "n\n\n\n\n\n")
+
         assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "Keep it enabled? [Y/n]" in result.stderr
         assert (
             home / ".claude" / "claude-config.toml"
-        ).read_text() == "worktree_required = true\n"
+        ).read_text() == "worktree_required = false\n"
 
     def test_error_mode_nudge_key_written_on_y(self, tmp_path: Path) -> None:
         """Passes the row's real prompt-description text (not a synthetic
-        placeholder like the worktree_required test above) — see
+        placeholder) — see
         _real_prompt_description."""
         home = tmp_path / "home"
         result = _run_prompt_sentinel_opt_in(
@@ -335,7 +345,7 @@ class TestRealSentinelPaths:
 
     def test_cost_ledger_recording_key_written_on_y(self, tmp_path: Path) -> None:
         """Passes the row's real prompt-description text (not a synthetic
-        placeholder like the worktree_required test above) — see
+        placeholder) — see
         _real_prompt_description."""
         home = tmp_path / "home"
         result = _run_prompt_sentinel_opt_in(
@@ -423,44 +433,18 @@ class TestRealPtyTTYSpoofCanary:
         )
 
 
-class TestDisableStillEnabledReport:
-    """A config-dir-or-home key's opt-out only writes `false` to the
-    resolved CLAUDE_CONFIG_DIR -- if $HOME/.claude's own legacy file is
-    still present, the union (see docs/config-file.md) keeps resolving the
-    key ENABLED even after that write. _prompt_sentinel_opt_in must report
+class TestDisableReportsDisabled:
+    """An opt-out writes `false` to the resolved CLAUDE_CONFIG_DIR, and
+    worktree_required resolves from that dir alone, so a surviving row at
+    $HOME/.claude does not keep it on. _prompt_sentinel_opt_in must report
     the actual post-write resolved state, not the bare fact that the write
     succeeded."""
-
-    def test_disabling_at_config_dir_with_surviving_home_legacy_file_reports_still_enabled(
-        self, tmp_path: Path
-    ) -> None:
-        home = tmp_path / "home"
-        config_dir = tmp_path / "profile-config"
-        (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "worktree-required").write_text("# machine-level sentinel\n")
-
-        result = _run_prompt_sentinel_opt_in(
-            home, "worktree_required", "n\n", "Worktree enforcement", config_dir=config_dir
-        )
-
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert (config_dir / "claude-config.toml").read_text() == "worktree_required = false\n", (
-            "the opt-out must still write false at the resolved config dir"
-        )
-        assert "→ disabled" not in result.stdout, (
-            "must not falsely report success while the union still resolves true"
-        )
-        assert "still resolves ENABLED" in result.stdout
-        assert str(home / ".claude" / "worktree-required") in result.stdout, (
-            "must name the surviving legacy file path"
-        )
 
     def test_disabling_at_config_dir_with_no_home_legacy_file_reports_disabled(
         self, tmp_path: Path
     ) -> None:
-        """Same diverged-CLAUDE_CONFIG_DIR shape as the test above, but with
-        no surviving legacy file at $HOME/.claude -- the opt-out must report
-        plain success, not a false "still enabled" alarm."""
+        """A diverged CLAUDE_CONFIG_DIR with no row at $HOME/.claude -- the
+        opt-out must report plain success, not a false "still enabled" alarm."""
         home = tmp_path / "home"
         config_dir = tmp_path / "profile-config"
         config_dir.mkdir()
@@ -475,14 +459,12 @@ class TestDisableStillEnabledReport:
         assert "→ disabled" in result.stdout
         assert "still resolves ENABLED" not in result.stdout
 
-    def test_disabling_at_config_dir_with_home_state_file_row_reports_generic_fallback(
+    def test_disabling_at_config_dir_with_a_home_true_row_still_reports_disabled(
         self, tmp_path: Path
     ) -> None:
-        """Same diverged-CLAUDE_CONFIG_DIR shape as the tests above, but the
-        surviving disagreement lives in $HOME/.claude/claude-config.toml
-        itself (no legacy marker file present) -- exercises the `else`
-        branch's generic fallback message, which names claude-config.toml
-        directly rather than a specific legacy file path."""
+        """A diverged CLAUDE_CONFIG_DIR beside a `true` row in
+        $HOME/.claude/claude-config.toml: that row no longer keeps the key on,
+        because the key resolves from the config dir alone."""
         home = tmp_path / "home"
         config_dir = tmp_path / "profile-config"
         (home / ".claude").mkdir(parents=True)
@@ -496,8 +478,5 @@ class TestDisableStillEnabledReport:
         assert (config_dir / "claude-config.toml").read_text() == "worktree_required = false\n", (
             "the opt-out must still write false at the resolved config dir"
         )
-        assert "→ disabled" not in result.stdout, (
-            "must not falsely report success while the union still resolves true"
-        )
-        assert "still resolves ENABLED" in result.stdout
-        assert f"check {home / '.claude'}/claude-config.toml for a disagreeing row" in result.stdout
+        assert "→ disabled" in result.stdout
+        assert "still resolves ENABLED" not in result.stdout

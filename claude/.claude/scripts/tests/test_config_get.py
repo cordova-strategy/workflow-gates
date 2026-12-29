@@ -33,7 +33,7 @@ def _run(
 class TestExitCodeContract:
     def test_known_key_default_resolves_exit_1(self, tmp_path: Path) -> None:
         scripts_dir = _isolated_scripts_dir(tmp_path, CONFIG_KEYS_PSV.read_text())
-        result = _run(scripts_dir, "worktree_required", tmp_path)
+        result = _run(scripts_dir, "permission_prompt_tracking", tmp_path)
         assert result.returncode == 1
         assert result.stdout == "false\n"
 
@@ -43,27 +43,55 @@ class TestExitCodeContract:
         """Security regression: config-get.sh must not treat _config_value's
         new exit 4 (row present but truncated after an earlier column) as an
         unrecognized status that falls through to printing an empty VALUE and
-        exiting 0 -- "" != "false" would silently report an enforcement-
-        critical key as enabled. worktree_required is the key this matters
-        most for: its row is the one real row whose
-        legacy-probe-on-resolution-failure column is `true`, so this is the
-        exact truncation shape _config.sh's own exit-4 fix guards against."""
+        exiting 0 -- "" != "false" would silently report a default-false
+        key as enabled. permission_prompt_tracking is a default-false key
+        whose row the truncation shape here cuts mid-row, which is the exact
+        shape _config.sh's own exit-4 fix guards against."""
         lines = [
-            "worktree_required|bool|false|config-dir-or-home" if line.startswith("worktree_required|") else line
+            "permission_prompt_tracking|bool|false|config-dir"
+            if line.startswith("permission_prompt_tracking|")
+            else line
             for line in CONFIG_KEYS_PSV.read_text().splitlines()
         ]
         scripts_dir = _isolated_scripts_dir(tmp_path, "\n".join(lines) + "\n")
 
-        result = _run(scripts_dir, "worktree_required", tmp_path)
+        result = _run(scripts_dir, "permission_prompt_tracking", tmp_path)
 
         assert result.returncode == 3
         assert result.stdout == ""
-        assert "worktree_required" in result.stderr
+        assert "permission_prompt_tracking" in result.stderr
 
     def test_unknown_key_returns_exit_2(self, tmp_path: Path) -> None:
         scripts_dir = _isolated_scripts_dir(tmp_path, CONFIG_KEYS_PSV.read_text())
         result = _run(scripts_dir, "not_a_real_key", tmp_path)
         assert result.returncode == 2
+
+    def test_worktree_required_with_relative_config_dir_names_the_relative_path_cause_on_stderr(
+        self, tmp_path: Path
+    ) -> None:
+        """The worktree deny text tells an agent that config-get.sh prints why it cannot resolve the key."""
+        scripts_dir = _isolated_scripts_dir(tmp_path, CONFIG_KEYS_PSV.read_text())
+
+        result = _run(scripts_dir, "worktree_required", tmp_path, claude_config_dir=Path("relative/acct"))
+
+        assert result.returncode == 3
+        assert result.stdout == ""
+        assert "CLAUDE_CONFIG_DIR is set to a relative path" in result.stderr
+
+    def test_worktree_required_with_malformed_row_warns_on_stderr_and_resolves_the_default_true(
+        self, tmp_path: Path
+    ) -> None:
+        """The worktree deny text tells an agent that config-get.sh prints any malformed-line warning."""
+        scripts_dir = _isolated_scripts_dir(tmp_path, CONFIG_KEYS_PSV.read_text())
+        account_dir = tmp_path / "acct"
+        account_dir.mkdir()
+        (account_dir / "claude-config.toml").write_text("worktree_required = banana\n")
+
+        result = _run(scripts_dir, "worktree_required", tmp_path, claude_config_dir=account_dir)
+
+        assert result.returncode == 0
+        assert result.stdout == "true\n"
+        assert "skipping malformed line" in result.stderr
 
 
 class TestWritePointerNamesTheDocNotTheCommand:

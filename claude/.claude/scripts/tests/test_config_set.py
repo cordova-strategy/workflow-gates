@@ -201,6 +201,24 @@ class TestWritesAndExitsZero:
         assert state_file.read_bytes() == b'pr_cost_disclosure = "dollars"\n'
         assert result.stdout == "dollars\n"
 
+    def test_false_write_under_a_diverged_config_dir_takes_effect_despite_a_home_true_row(
+        self, tmp_path: Path
+    ) -> None:
+        """worktree_required resolves from the config dir alone, so a `true` row in $HOME/.claude's own
+        toml does not override a `false` row written at another config dir."""
+        home_claude = tmp_path / "home" / ".claude"
+        home_claude.mkdir(parents=True)
+        (home_claude / "claude-config.toml").write_bytes(b"worktree_required = true\n")
+        account_dir = tmp_path / "acct"
+        account_dir.mkdir()
+
+        result = _set(_scripts_dir(tmp_path), tmp_path, "worktree_required", "false", claude_config_dir=account_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "false\n"
+        assert (account_dir / "claude-config.toml").read_bytes() == b"worktree_required = false\n"
+        assert (home_claude / "claude-config.toml").read_bytes() == b"worktree_required = true\n"
+
 
 class TestRejectedArgumentsExitTwo:
     def test_wrong_argument_count(self, tmp_path: Path) -> None:
@@ -306,59 +324,6 @@ class TestWriteRefusedExitsOne:
         assert "notice:" not in result.stderr
         assert "failed-write error" in result.stderr
         assert f"{_AGENT_REPORTS_TO_ENGINEER}does not edit or replace {state_file}" in result.stderr
-
-    def test_row_written_but_overridden_by_a_home_toml_row_names_that_file_and_resolution_precedence(
-        self, tmp_path: Path
-    ) -> None:
-        """worktree_required resolves config-dir-or-home, so a `true` row in $HOME/.claude's own toml
-        still enables it after a row is written at another config dir."""
-        home_claude = tmp_path / "home" / ".claude"
-        home_claude.mkdir(parents=True)
-        (home_claude / "claude-config.toml").write_bytes(b"worktree_required = true\n")
-        account_dir = tmp_path / "acct"
-        account_dir.mkdir()
-
-        result = _set(_scripts_dir(tmp_path), tmp_path, "worktree_required", "false", claude_config_dir=account_dir)
-
-        assert result.returncode == 1
-        assert result.stdout == ""
-        assert (account_dir / "claude-config.toml").read_bytes() == b"worktree_required = false\n"
-        assert f"{_WROTE_LINE_PREFIX}{account_dir / 'claude-config.toml'}" in result.stderr
-        assert (
-            f"a `true` in either {account_dir} or $HOME/.claude wins, "
-            f"so check for a `true` row in {home_claude / 'claude-config.toml'}"
-        ) in result.stderr
-        assert "another writer" not in result.stderr
-        assert f"{_AGENT_REPORTS_TO_ENGINEER}does not edit or remove either file" in result.stderr
-        assert "Resolution precedence" in result.stderr
-        assert "notice:" in result.stderr
-
-    def test_row_written_but_overridden_by_a_home_legacy_sentinel_names_that_file_and_when_it_counts(
-        self, tmp_path: Path
-    ) -> None:
-        """A legacy opt-in file under $HOME/.claude enables worktree_required while that dir's toml has
-        no row for it, so the message must name the sentinel rather than a toml that does not exist."""
-        home_claude = tmp_path / "home" / ".claude"
-        home_claude.mkdir(parents=True)
-        legacy_sentinel = home_claude / "worktree-required"
-        legacy_sentinel.touch()
-        account_dir = tmp_path / "acct"
-        account_dir.mkdir()
-
-        result = _set(_scripts_dir(tmp_path), tmp_path, "worktree_required", "false", claude_config_dir=account_dir)
-
-        assert result.returncode == 1
-        assert result.stdout == ""
-        assert (account_dir / "claude-config.toml").read_bytes() == b"worktree_required = false\n"
-        assert not (home_claude / "claude-config.toml").exists()
-        assert (
-            f"or for the legacy file {legacy_sentinel}, which counts only while that claude-config.toml "
-            "has no row for 'worktree_required'"
-        ) in result.stderr
-        assert "another writer" not in result.stderr
-        assert f"{_AGENT_REPORTS_TO_ENGINEER}does not edit or remove either file" in result.stderr
-        assert "Resolution precedence" in result.stderr
-        assert "notice:" in result.stderr
 
     def test_row_replaced_by_another_writer_before_the_read_back_says_to_re_run(self, tmp_path: Path) -> None:
         """A `mv` shim stands in for a second writer whose replacement lands after ours and before the read-back."""

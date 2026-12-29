@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from helpers import WORKTREE_OPTOUT_RELPATH
 from replay_bench import arms, attempt, campaign, tasks
 from replay_bench.account import Account
 from replay_bench.comment_metrics import CommentMetrics
@@ -49,7 +50,7 @@ EDITED_RUNNER = RunnerProvenance("2" * 40, True)
 SLEEP_PAST_TIMEOUT_S = 60
 SLEEP_REFUSAL_BOUND_S = 30
 # Fixture files whose presence at launch time each arm's wiring decides.
-FIXTURE_FILES_AT_LAUNCH = (".claude/settings.json", ".claude/agents/bare-writer.md", ".claude/worktree-optout")
+FIXTURE_FILES_AT_LAUNCH = (".claude/settings.json", ".claude/agents/bare-writer.md", WORKTREE_OPTOUT_RELPATH)
 
 
 def write_executable(path: Path, body: str) -> Path:

@@ -71,11 +71,12 @@ class TestSchema:
     def test_worktree_required_row_matches_known_columns(self):
         row = schema()["worktree_required"]
         assert row.type == "bool"
-        assert row.default == "false"
-        assert row.resolution == "config-dir-or-home"
-        assert row.legacy_probe_on_resolution_failure is True
-        assert row.legacy_filename == "worktree-required"
-        assert row.legacy_polarity == "presence-enables"
+        assert row.default == "true"
+        assert row.resolution == "config-dir"
+        assert row.legacy_probe_on_resolution_failure is False
+        assert row.legacy_import_locations == "config-dir"
+        assert row.legacy_filename == ""
+        assert row.legacy_polarity == ""
 
     def test_pr_cost_disclosure_row_is_enum_typed(self):
         row = schema()["pr_cost_disclosure"]
@@ -91,6 +92,7 @@ class TestSchema:
             key: row.default for key, row in schema().items() if row.legacy_polarity == ""
         }
         assert no_legacy_polarity_defaults == {
+            "worktree_required": "true",
             "test_selection_tracking": "false",
             "architect_fix_plan_pilot": "false",
             "review_orchestrator_routing": "false",
@@ -152,8 +154,8 @@ class TestSchema:
 class TestConfigValue:
     def test_default_resolution_bool_key_defaulting_false(self, tmp_path, monkeypatch):
         _make_home(tmp_path, monkeypatch)
-        assert config_value("worktree_required") == "false"
-        assert config_enabled("worktree_required") is False
+        assert config_value("permission_prompt_tracking") == "false"
+        assert config_enabled("permission_prompt_tracking") is False
 
     def test_default_resolution_bool_key_defaulting_true(self, tmp_path, monkeypatch):
         _make_home(tmp_path, monkeypatch)
@@ -179,29 +181,6 @@ class TestConfigValue:
         assert config_value("pr_cost_recording", config_dir_override=account_dir) == "true"
         # The environment's own (unset) config dir must be unaffected.
         assert config_value("pr_cost_recording") == "false"
-
-    @pytest.mark.parametrize(
-        "enable_worktree_enforcement",
-        [
-            lambda claude_dir: append_config_rows(claude_dir, "worktree_required = true\n"),
-            lambda claude_dir: (claude_dir / "worktree-required").touch(),
-        ],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_config_dir_override_skips_the_config_dir_or_home_union(
-        self, tmp_path, monkeypatch, enable_worktree_enforcement
-    ):
-        """An override caller (e.g. transcript-analysis.py's --all-accounts
-        loop) has already opted out of the config-dir-or-home union -- a
-        switch at $HOME/.claude must not leak into an overridden
-        account's own resolution."""
-        home = _make_home(tmp_path, monkeypatch)
-        enable_worktree_enforcement(home / ".claude")
-        account_dir = tmp_path / "account-2"
-        account_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(account_dir))
-        assert config_value("worktree_required") == "true", "a switch nothing reads, or no union to skip, would read false"
-        assert config_value("worktree_required", config_dir_override=account_dir) == "false"
 
     def test_state_file_row_wins_over_disagreeing_legacy_file(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
@@ -272,8 +251,8 @@ class TestConfigValue:
         self, tmp_path, monkeypatch, enable_dollars_disclosure
     ):
         """pr_cost_disclosure's `resolution` column is `config-dir`, not
-        `config-dir-or-home` -- unlike worktree_required, a switch
-        present only at $HOME/.claude must never activate it once
+        `config-dir-or-home`, so a switch present only at $HOME/.claude
+        must never activate it once
         CLAUDE_CONFIG_DIR diverges from $HOME/.claude. This test catches
         reading $HOME/.claude in place of the config dir. It cannot detect a
         union. The union branch in config_value promotes a location only when
@@ -349,11 +328,21 @@ class TestSchemaTypeValidationOnRead:
         targets."""
         home = _make_home(tmp_path, monkeypatch)
         (home / ".claude" / "claude-config.toml").write_text('worktree_required = "notabool"\n')
-        assert config_value("worktree_required") == "false"
-        assert config_enabled("worktree_required") is False
+        assert config_value("worktree_required") == "true"
+        assert config_enabled("worktree_required") is True
         err = capsys.readouterr().err
         assert "malformed line" in err
         assert 'worktree_required = "notabool"' in err
+
+    def test_default_false_key_non_boolean_value_stays_disabled(self, tmp_path, monkeypatch, capsys):
+        """A malformed row on a default-false key falls through to the default, so it must not enable the key."""
+        home = _make_home(tmp_path, monkeypatch)
+        (home / ".claude" / "claude-config.toml").write_text('test_selection_tracking = "notabool"\n')
+        assert config_value("test_selection_tracking") == "false"
+        assert config_enabled("test_selection_tracking") is False
+        err = capsys.readouterr().err
+        assert "malformed line" in err
+        assert 'test_selection_tracking = "notabool"' in err
 
     @pytest.mark.parametrize(
         "key",
@@ -438,12 +427,13 @@ class TestUnrecognizedLegacyPolarityFallback:
     typo, since this column has no other writer) falls through to the
     key's schema default for three of the four enforcement-critical keys --
     already that key's fail-closed direction, pinned here explicitly.
-    worktree_required is the one exception: its schema default ("false") is
-    the permissive direction, so _location_value fails closed to "true"
-    instead, matching _config.sh's own mirrored fallback.
+    worktree_required resolves to "true" here too, but its own arm in
+    _location_value returns the same value as its schema default, so the
+    arm is redundant and stays, as in _config.sh, until the legacy read tier
+    is removed.
     permission_prompt_tracking is not enforcement-critical; it is the
-    default-false, non-worktree_required witness that the fallback to the
-    schema default does not force "true" for every key."""
+    default-false witness that the fallback to the schema default does not
+    force "true" for every key."""
 
     @pytest.mark.parametrize(
         "key,expected",
@@ -472,7 +462,7 @@ class TestUnrecognizedLegacyPolarityFallback:
     @pytest.mark.parametrize(
         "key,schema_default",
         [
-            ("worktree_required", "false"),
+            ("worktree_required", "true"),
             ("commit_stall_block", "true"),
             ("round_consult_gate", "true"),
             ("authorization_boundary_restore", "true"),
@@ -483,8 +473,7 @@ class TestUnrecognizedLegacyPolarityFallback:
         """An empty legacy-polarity is the pre-existing, tested schema shape
         for a plain key with no legacy file to protect, not a corrupted
         schema value -- it must resolve to the key's own schema default with
-        no warning, even for worktree_required, whose fail-closed override
-        applies only to a non-empty unrecognized value."""
+        no warning, worktree_required included."""
         import dataclasses
 
         from _config import _location_value
@@ -515,14 +504,14 @@ def _run_config_get(args: list[str], env: dict) -> subprocess.CompletedProcess:
 class TestConfigGetShExitCodes:
     def test_enabled_key_exits_0_and_prints_value(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "worktree-required").touch()
-        result = _run_config_get(["worktree_required"], env={"HOME": str(home)})
+        (home / ".claude" / "track-permission-prompts").touch()
+        result = _run_config_get(["permission_prompt_tracking"], env={"HOME": str(home)})
         assert result.returncode == 0
         assert result.stdout == "true\n"
 
     def test_disabled_key_exits_1(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
-        result = _run_config_get(["worktree_required"], env={"HOME": str(home)})
+        result = _run_config_get(["permission_prompt_tracking"], env={"HOME": str(home)})
         assert result.returncode == 1
         assert result.stdout == "false\n"
 
@@ -532,10 +521,8 @@ class TestConfigGetShExitCodes:
         assert result.returncode == 2
 
     def test_unresolvable_config_dir_exits_3(self, tmp_path, monkeypatch):
-        # round_consult_gate carries legacy-probe-on-resolution-failure:
-        # false, unlike worktree_required -- it has no raw $HOME/.claude
-        # fallback to fall through to on a resolution failure, so it
-        # genuinely reaches "unresolvable" here.
+        # No key probes a raw $HOME/.claude fallback on a resolution
+        # failure, so round_consult_gate genuinely reaches "unresolvable" here.
         home = _make_home(tmp_path, monkeypatch)
         result = _run_config_get(
             ["round_consult_gate"], env={"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/not-absolute"},

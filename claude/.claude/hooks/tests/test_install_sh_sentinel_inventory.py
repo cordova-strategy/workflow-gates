@@ -9,6 +9,8 @@ from pathlib import Path
 
 from _config import schema
 
+from .conftest import _write_repo_optout
+
 _INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
 _CONFIG_SH = Path(__file__).resolve().parents[1] / "_config.sh"
 _BASH = shutil.which("bash") or "/bin/bash"
@@ -357,8 +359,8 @@ class TestConfigureMachineLevelOptInsNonInteractiveSnapshot:
         (home / ".claude" / "existing-file.txt").write_text("pre-existing content\n")
         (home / ".claude" / "pr-cost-disclosure").write_text("dollars\n")
         repo = tmp_path / "repo"
-        (repo / ".claude").mkdir(parents=True)
-        (repo / ".claude" / "worktree-optout").write_text("")
+        repo.mkdir()
+        _write_repo_optout(repo)
 
         def snapshot() -> dict[str, tuple[bool, str | None]]:
             result = {}
@@ -405,7 +407,7 @@ class TestReportSentinelInventory:
         result = _run_report(_base_env(home, repo))
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Worktree enforcement: false (source: default)" in result.stdout
+        assert "Worktree enforcement: true (source: default)" in result.stdout
         assert "docs: README.md § Worktree enforcement" in result.stdout
 
     def test_state_file_row_reports_config_file_source(self, tmp_path: Path) -> None:
@@ -425,21 +427,21 @@ class TestReportSentinelInventory:
     def test_legacy_file_row_reports_legacy_file_source(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "worktree-required").write_text("")
+        (home / ".claude" / "track-permission-prompts").write_text("")
         repo = tmp_path / "repo"
         repo.mkdir()
 
         result = _run_report(_base_env(home, repo))
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Worktree enforcement: true (source: legacy file)" in result.stdout
+        assert "Permission-prompt tracking: true (source: legacy file)" in result.stdout
 
     def test_repo_scope_reports_current_repo_only(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         home.mkdir()
         repo = tmp_path / "repo"
-        (repo / ".claude").mkdir(parents=True)
-        (repo / ".claude" / "worktree-optout").write_text("")
+        repo.mkdir()
+        _write_repo_optout(repo)
 
         result = _run_report(_base_env(home, repo))
 
@@ -519,69 +521,6 @@ class TestReportSentinelInventory:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Permission-prompt tracking: could not resolve (config-keys.psv is missing or unreadable" in result.stdout
         assert "CLAUDE_CONFIG_DIR is a relative path" not in result.stdout
-
-    def test_worktree_required_falls_back_to_home_legacy_probe_on_resolution_failure(
-        self, tmp_path: Path
-    ) -> None:
-        """worktree_required is the one key with
-        legacy-probe-on-resolution-failure: true -- on a resolution
-        failure the reporter's own `else source="legacy file"` branch
-        fires (there is no config-dir-side state/legacy file to check),
-        since _config_value itself already resolved via a raw
-        $HOME/.claude probe."""
-        home = tmp_path / "home"
-        (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "worktree-required").write_text("")
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        env = _base_env(home, repo)
-        env["CLAUDE_CONFIG_DIR"] = "relative/not-absolute"
-
-        result = _run_report(env)
-
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Worktree enforcement: true (source: legacy file)" in result.stdout
-
-    def test_config_dir_or_home_union_prints_home_value_when_it_differs(
-        self, tmp_path: Path
-    ) -> None:
-        """worktree_required's config-dir-or-home resolution unions the
-        resolved config dir with the literal $HOME/.claude -- when
-        CLAUDE_CONFIG_DIR diverges from $HOME/.claude, the reporter prints
-        $HOME/.claude's own value/source on a second, indented line so a
-        home-side-only opt-in stays diagnosable."""
-        home = tmp_path / "home"
-        (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "worktree-required").write_text("")
-        config_dir = tmp_path / "other-config-dir"
-        config_dir.mkdir()
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        env = _base_env(home, repo)
-        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
-
-        result = _run_report(env)
-
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Worktree enforcement: true (source: default)" in result.stdout
-        assert f"{home}/.claude: true (source: legacy file)" in result.stdout
-
-    def test_config_dir_or_home_union_prints_no_home_line_when_config_dir_unset(
-        self, tmp_path: Path
-    ) -> None:
-        home = tmp_path / "home"
-        home.mkdir()
-        repo = tmp_path / "repo"
-        repo.mkdir()
-
-        result = _run_report(_base_env(home, repo))
-
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        for line in result.stdout.splitlines():
-            assert not line.strip().startswith(f"{home}/.claude:"), (
-                "no home-divergence line expected when CLAUDE_CONFIG_DIR is unset "
-                f"(resolved config dir already is $HOME/.claude): {line!r}"
-            )
 
     def test_enable_hint_shown_for_every_disabled_repo_marker(
         self, tmp_path: Path
