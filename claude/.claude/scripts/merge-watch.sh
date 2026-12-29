@@ -9,15 +9,7 @@
 #
 # Output contract (stdout):
 #   MERGE_WATCH_RESULT: <state>[ <pr-url>][ lookup_exit=<n>] -- <instruction>
-# The states, each with its exit status:
-#   merged (0)              -- GitHub shows the PR as merged
-#   closed (0)              -- the PR closed without merging
-#   open (0)                -- the PR is open; only with --once
-#   unknown (1)             -- FAILED_LOOKUP_LIMIT failed lookups in a row, or
-#                              one with --once
-#   refused-argument (2)    -- the arguments are not a github.com PR URL, with
-#                              or without --once
-#   unsupported-session (0) -- a watch was asked for outside a cli session
+#
 # Read the state from the line, never from the exit status: an ending the
 # script's own code does not reach prints no line.
 #
