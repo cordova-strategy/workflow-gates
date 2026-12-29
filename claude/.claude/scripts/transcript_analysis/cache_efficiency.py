@@ -100,7 +100,7 @@ def _scan_cache_efficiency_group(group: list[dict], stats: dict) -> int:
     sidechain_turns_read = 0
 
     for rec in group:
-        if rec.get("type") == "system" and rec.get("subtype") == "compact_boundary":
+        if corpus.is_compact_boundary(rec):
             prior_prefix_by_thread_session.clear()
             continue
         if rec.get("type") != "assistant":

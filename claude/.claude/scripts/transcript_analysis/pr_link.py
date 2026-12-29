@@ -1,8 +1,8 @@
 """The pr-link command: cmd_pr_link, each named branch's GitHub PR number, main-thread model
 split, and per-PR comment counts from gh, and its subparser registration.
 
-Imports gh_cli, render, and scope by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports its package dependencies by module
+(attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import subprocess
 import sys
 from collections import defaultdict
 
-from transcript_analysis import gh_cli, render, scope
+from transcript_analysis import branch_attribution, gh_cli, render, scope
 
 
 def _pr_link_gh_failure_kind(exc: Exception) -> str:
@@ -58,9 +58,9 @@ def cmd_pr_link(args: argparse.Namespace) -> None:
 
     branch_models: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for _jsonl, records in session_iter:
-        branch_context = scope._session_branch_context(records)
+        branch_context = branch_attribution._session_branch_context(records)
         for rec in records:
-            branch = scope._attributed_branch(rec, branch_context) or ""
+            branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch not in branches or rec.get("type") != "assistant" or bool(rec.get("isSidechain")):
                 continue
             fam = render._fam((rec.get("message") or {}).get("model", ""))

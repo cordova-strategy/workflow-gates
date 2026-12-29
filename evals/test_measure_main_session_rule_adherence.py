@@ -31,6 +31,7 @@ from pathlib import Path
 import measure_main_session_rule_adherence as m
 import measure_subagent_model_resolution as msmr
 import pytest
+from cpu_time_bounds import run_within
 from helpers import WORKTREE_OPTOUT_RELPATH, project_slug
 from process_test_helpers import is_running
 from review_bench import runner as bench_runner
@@ -4118,22 +4119,16 @@ class TestGitCommitPatternBacktracking:
     @pytest.mark.timing
     @pytest.mark.parametrize("option_run", AMBIGUOUS_OPTION_RUNS)
     def test_a_long_option_run_with_no_commit_fails_to_match_quickly(self, option_run: str) -> None:
-        started = time.monotonic()
-
-        matched = re.search(m.GIT_COMMIT_PATTERN, f"\tgit {option_run}status")
+        matched = run_within(lambda: re.search(m.GIT_COMMIT_PATTERN, f"\tgit {option_run}status"), MAX_NO_MATCH_SECONDS)
 
         assert matched is None
-        assert time.monotonic() - started < MAX_NO_MATCH_SECONDS
 
     @pytest.mark.timing
     @pytest.mark.parametrize("option_run", VALUED_OPTION_RUNS)
     def test_a_long_valued_option_run_with_no_commit_fails_to_match_quickly(self, option_run: str) -> None:
-        started = time.monotonic()
-
-        matched = re.search(m.GIT_COMMIT_PATTERN, f"\tgit {option_run}status")
+        matched = run_within(lambda: re.search(m.GIT_COMMIT_PATTERN, f"\tgit {option_run}status"), MAX_NO_MATCH_SECONDS)
 
         assert matched is None
-        assert time.monotonic() - started < MAX_NO_MATCH_SECONDS
 
     @pytest.mark.parametrize("option_run", VALUED_OPTION_RUNS)
     def test_a_long_option_run_ending_in_commit_still_matches(self, option_run: str) -> None:

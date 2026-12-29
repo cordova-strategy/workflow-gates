@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 import yaml
 from helpers import HOOKS_DIR, REPO_ROOT, SKILLS_DIR
-from transcript_analysis import corpus, cost, gh_cli, period_cost, pr_cost_ledger, pricing, scope
+from transcript_analysis import branch_attribution, corpus, cost, gh_cli, period_cost, pr_cost_ledger, pricing, scope
 
 from ._period_cost_helpers import (
     _DEADLINE,
@@ -279,7 +279,7 @@ def _totals(*sessions: list[dict], since: str = "2026-09-01", until: str = "2026
 
 
 def _context(records: list[dict]):
-    return scope._session_branch_context(records)
+    return branch_attribution._session_branch_context(records)
 
 
 def _fractional_cent_turn(turn_index: int) -> dict:
@@ -3826,14 +3826,14 @@ class TestAnchorOracle:
 
 class TestStaleBranchAfterAWorktreeEntry:
     """The documented limit: a lagging recorded branch is carried by the shared attribution unchanged, so each key's branch
-    equals scope._attributed_branch for every record outside a review window."""
+    equals branch_attribution._attributed_branch for every record outside a review window."""
 
     @staticmethod
     def _assert_keys_follow_the_shared_attribution(records, totals):
         deduped = pricing.dedup_turns_by_request_id(records)
-        ctx = scope._session_branch_context(deduped)
+        ctx = branch_attribution._session_branch_context(deduped)
         branch_by_id = {
-            rec["message"]["usage"]["output_tokens"]: scope._attributed_branch(rec, ctx)
+            rec["message"]["usage"]["output_tokens"]: branch_attribution._attributed_branch(rec, ctx)
             for rec in deduped
             if rec.get("type") == "assistant"
         }

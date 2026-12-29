@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 import _config
 from transcript_analysis import (
     archived_sessions,
+    branch_attribution,
     corpus,
     cost,
     gh_cli,
@@ -182,7 +183,7 @@ def _require_well_formed_merged_prs(merged_prs: object) -> None:
 
 def _lookup_merged_prs(corpus_host: str, pinned_repo: str, branches: Sequence[str]) -> list[dict]:
     merged_prs = gh_cli._gh_lookup_prs_by_branch(
-        corpus_host, pinned_repo, [branch for branch in branches if not scope._branch_never_joins_a_pr(branch)],
+        corpus_host, pinned_repo, [branch for branch in branches if not branch_attribution._branch_never_joins_a_pr(branch)],
         states=("MERGED",),
     )
     _require_well_formed_merged_prs(merged_prs)
@@ -191,7 +192,7 @@ def _lookup_merged_prs(corpus_host: str, pinned_repo: str, branches: Sequence[st
 
 def _pr_is_joinable(pr: dict) -> bool:
     """Fails closed: a missing or non-boolean isCrossRepository counts as not joinable."""
-    return pr.get("isCrossRepository") is False and not scope._branch_never_joins_a_pr(pr["headRefName"])
+    return pr.get("isCrossRepository") is False and not branch_attribution._branch_never_joins_a_pr(pr["headRefName"])
 
 
 def _pr_cost_join_corroborated(branch: str, enrichment: dict | None, plan_glob: str) -> bool:
@@ -1121,7 +1122,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
 
         if target_pr is not None:
             target_head_branch = gh_cli._gh_lookup_pr_head_branch(corpus_host, pinned_repo, target_pr)
-            if scope._branch_never_joins_a_pr(target_head_branch):
+            if branch_attribution._branch_never_joins_a_pr(target_head_branch):
                 print(
                     f"pr-cost: PR #{target_pr}'s head branch is a default-branch candidate, a detached HEAD or a"
                     " worktree-agent branch, which the ledger never joins -- refusing; see docs/pr-cost.md",
@@ -1150,7 +1151,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         for branch in target_branches:
             branch_label = redaction._assign_root_scoped_redact_label("branch", ordinal, branch, branch_map)
             print(f"pr-cost: resolving branch {branch_label}...", file=sys.stderr)
-            if scope._branch_never_joins_a_pr(branch):
+            if branch_attribution._branch_never_joins_a_pr(branch):
                 print(
                     "pr-cost:   this branch is a default-branch candidate, a detached HEAD or a worktree-agent"
                     " branch, which the ledger never joins -- skipped",

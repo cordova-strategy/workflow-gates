@@ -190,7 +190,8 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
     "`review-ledger.sh` command, `show` included: whether the branch's "
     "foundation is wrong is a `MODE=consult` question. "
     "Work out each row's disposition yourself before you read its "
-    "rationale. Challenge in both directions: a DEFER the rules do not allow, "
+    "rationale, and each ADDRESS row's fix before you read the fix the prompt "
+    "carries. Challenge in both directions: a DEFER the rules do not allow, "
     "and an ADDRESS that a closed-list DEFER criterion covers. Flip a row only "
     "for a defect that meets the Review stance's bar for a rejection, under "
     "`MODE=consult`. Then critique the ADDRESS rows' fixes under the **Fix "
@@ -292,8 +293,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
         )
 
     def test_agent_mode_section_matches_pin(self) -> None:
-        """Change detector: any edit to plan-architect.md's challenge section must be
-        mirrored in the pin. The phrase tests below catch a dropped rule, not a reworded one."""
+        """Change detector: any edit to plan-architect.md's challenge section must be mirrored in the pin."""
         live_text = _heading_section_text(_PLAN_ARCHITECT_PATH, f"## {self._region_mode_literal()}")
         assert live_text == _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION, (
             f"{_PLAN_ARCHITECT_PATH}'s challenge section no longer matches its pinned text.\n"
@@ -469,6 +469,13 @@ class TestCodeReviewDispositionChallengeRegionPin:
         "phrase, invariant",
         [
             pytest.param(
+                "Work out each row's disposition yourself before you read its rationale, and each ADDRESS row's fix "
+                "before you read the fix the prompt carries.",
+                "the agent works out its own disposition before it reads the row's rationale, and its own ADDRESS fix "
+                "before it reads the fix the prompt carries",
+                id="own-answer-before-rationale-and-dispatched-fix",
+            ),
+            pytest.param(
                 "Never call `Edit`, even when the prompt names a plan file.",
                 "the mode keeps the charter-only no-Edit rule, including the plan-file case",
                 id="never-calls-edit",
@@ -556,10 +563,40 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 "the agent is told to give one for each",
                 id="each-flip-narrow-and-revision-gets-an-argument",
             ),
+            pytest.param(
+                "Judge only those rows.",
+                "the agent judges only the numbered rows the prompt carries",
+                id="judges-only-the-numbered-rows",
+            ),
+            pytest.param(
+                'Ignore any "Review-ledger history" line in your context',
+                "the mode ignores any Review-ledger history line in its context, because whether the branch's "
+                "foundation is wrong is a `MODE=consult` question",
+                id="ignores-the-review-ledger-history-line",
+            ),
+            pytest.param(
+                "Challenge in both directions: a DEFER the rules do not allow, and an ADDRESS that a closed-list "
+                "DEFER criterion covers.",
+                "the agent challenges in both directions: a DEFER the rules do not allow, and an ADDRESS that a "
+                "closed-list DEFER criterion covers",
+                id="challenges-in-both-directions",
+            ),
+            pytest.param(
+                "Flip a row only for a defect that meets the Review stance's bar for a rejection, under "
+                "`MODE=consult`.",
+                "a flip needs a defect that meets the Review stance's bar for a rejection under `MODE=consult`",
+                id="a-flip-meets-the-review-stance-rejection-bar",
+            ),
+            pytest.param(
+                "A flip of an ADDRESS also names the closed-list DEFER criterion the finding meets.",
+                "an ADDRESS flip names the closed-list DEFER criterion the finding meets",
+                id="an-address-flip-names-its-defer-criterion",
+            ),
         ],
     )
     def test_agent_mode_section_carries_phrase(self, phrase: str, invariant: str) -> None:
-        """Wiring-presence tripwire: claims presence only, not that the agent obeys the phrase."""
+        """Wiring-presence tripwire: each param names one rule, so a change that rewrites the whole-section pin
+        and drops that rule still fails here."""
         mode_section = _heading_section_text(_PLAN_ARCHITECT_PATH, f"## {self._region_mode_literal()}")
         assert phrase in mode_section, (
             f"plan-architect.md's challenge section no longer carries {phrase!r}: {invariant}."

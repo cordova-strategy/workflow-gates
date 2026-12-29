@@ -1,13 +1,13 @@
 """Pins every literal "gitBranch" read in the transcript-analysis shim and its
 package to a classified group, so a new consumer that reads a record's tag
-directly fails here instead of silently bypassing scope's branch attribution.
+directly fails here instead of silently bypassing the attribution in branch_attribution.py.
 
 The literal scan sees every `ast.Constant` equal to "gitBranch" outside a
 docstring. A second scan reads calls, which reach the tag without a literal. It
 enforces these rules in the shim and its package only:
 
-- No file outside scope.py may call scope._branch_tag.
-- The callers of scope._main_thread_branch outside scope.py are pinned.
+- No file outside branch_attribution.py may call branch_attribution._branch_tag.
+- The callers of branch_attribution._main_thread_branch outside branch_attribution.py are pinned.
 - Each pinned caller must also call _attribute_carried_branch.
 
 The last check is name presence only: it cannot show the call's result feeds the
@@ -29,7 +29,7 @@ PACKAGE_RELATIVE_DIR = "transcript_analysis"
 GITBRANCH_KEY = "gitBranch"
 BRANCH_TAG_HELPER = "_branch_tag"
 MAIN_THREAD_BRANCH_HELPER = "_main_thread_branch"
-SCOPE_RELATIVE_PATH = "transcript_analysis/scope.py"
+ATTRIBUTION_RELATIVE_PATH = "transcript_analysis/branch_attribution.py"
 MODULE_QUALNAME = "<module>"
 
 
@@ -155,9 +155,9 @@ def _scanned_source_files() -> dict[str, str]:
 
 
 # Positional consumers carry the last main-thread branch forward, read it through
-# scope._main_thread_branch, and apply the pre-branch step to the carried value. They
-# are also the exact set of scope._main_thread_branch callers allowed outside scope.py
-# in the scanned files.
+# branch_attribution._main_thread_branch, and apply the pre-branch step to the carried value. They
+# are also the exact set of branch_attribution._main_thread_branch callers allowed outside
+# branch_attribution.py in the scanned files.
 _POSITIONAL_CARRY_FORWARD = {
     "transcript_analysis/review_rounds.py:_session_record_branches":
         "round windows carry the main thread's branch forward by position",
@@ -186,9 +186,10 @@ _RAW_BY_DESIGN = {
         (1, "a streak breaks where the checkout physically changed"),
 }
 
-# The one place a record's tag is read for attribution; every step in scope goes through it.
+# The one place a record's tag is read for attribution; every step in branch_attribution goes through it.
 _HELPER = {
-    "transcript_analysis/scope.py:_branch_tag": (1, "the non-empty-string tag read shared by every attribution step"),
+    "transcript_analysis/branch_attribution.py:_branch_tag":
+        (1, "the non-empty-string tag read shared by every attribution step"),
 }
 
 _EXPECTED_LITERAL_READS: dict[str, int] = {
@@ -206,36 +207,37 @@ class TestEveryGitBranchReadIsClassified:
 
         assert collected == Counter(_EXPECTED_LITERAL_READS), (
             "an unclassified (or no longer present) literal gitBranch read: attribute it with "
-            "scope._attributed_branch / _attribute_carried_branch, or classify it in this file "
+            "branch_attribution._attributed_branch / _attribute_carried_branch, or classify it in this file "
             f"with a reason.\nunexpected: {dict(collected - Counter(_EXPECTED_LITERAL_READS))}\n"
             f"missing: {dict(Counter(_EXPECTED_LITERAL_READS) - collected)}"
         )
 
-    def test_no_file_outside_scope_calls_the_tag_helper(self):
-        callers = self._callers_outside_scope(BRANCH_TAG_HELPER)
+    def test_no_file_outside_branch_attribution_calls_the_tag_helper(self):
+        callers = self._callers_outside_branch_attribution(BRANCH_TAG_HELPER)
 
         assert callers == set(), (
-            "scope._branch_tag reads a record's own tag without attribution. Use scope._attributed_branch, or "
-            f"scope._main_thread_branch for a positional consumer.\ncallers: {sorted(callers)}"
+            "branch_attribution._branch_tag reads a record's own tag without attribution. Use "
+            "branch_attribution._attributed_branch, or branch_attribution._main_thread_branch for a positional consumer."
+            f"\ncallers: {sorted(callers)}"
         )
 
-    def test_main_thread_branch_callers_outside_scope_equal_the_positional_table_exactly(self):
-        collected = self._callers_outside_scope(MAIN_THREAD_BRANCH_HELPER)
+    def test_main_thread_branch_callers_outside_branch_attribution_equal_the_positional_table_exactly(self):
+        collected = self._callers_outside_branch_attribution(MAIN_THREAD_BRANCH_HELPER)
 
         expected = set(_POSITIONAL_CARRY_FORWARD)
         assert collected == expected, (
-            "an unclassified (or no longer present) scope._main_thread_branch caller: it reads a branch before the "
-            "pre-branch step. Use scope._attributed_branch, or carry the branch forward and apply "
-            "scope._attribute_carried_branch, then classify it in _POSITIONAL_CARRY_FORWARD.\n"
+            "an unclassified (or no longer present) branch_attribution._main_thread_branch caller: it reads a branch before "
+            "the pre-branch step. Use branch_attribution._attributed_branch, or carry the branch forward and apply "
+            "branch_attribution._attribute_carried_branch, then classify it in _POSITIONAL_CARRY_FORWARD.\n"
             f"unexpected: {sorted(collected - expected)}\n"
             f"missing: {sorted(expected - collected)}"
         )
 
     @staticmethod
-    def _callers_outside_scope(helper_name: str) -> set[str]:
+    def _callers_outside_branch_attribution(helper_name: str) -> set[str]:
         callers: set[str] = set()
         for module_key, source in _scanned_source_files().items():
-            if module_key != SCOPE_RELATIVE_PATH:
+            if module_key != ATTRIBUTION_RELATIVE_PATH:
                 callers |= _collect_helper_callers(source, module_key, helper_name)
         return callers
 
@@ -314,7 +316,7 @@ class TestCollectorOnSyntheticSnippets:
         source = (
             "def outer(rec):\n"
             "    def inner():\n"
-            "        return scope._branch_tag(rec)\n"
+            "        return branch_attribution._branch_tag(rec)\n"
             "    return _branch_tag(rec)\n"
             "def unrelated(rec):\n"
             "    return rec.get('other')\n"
