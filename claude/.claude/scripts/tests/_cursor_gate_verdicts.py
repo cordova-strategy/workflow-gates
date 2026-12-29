@@ -16,7 +16,6 @@ def is_deny_envelope(result: subprocess.CompletedProcess) -> bool:
 
 
 def deny_reason_of(result: subprocess.CompletedProcess) -> str:
-    """The reason of a gate script's deny envelope, which must be exit 0 with a `PreToolUse` `deny` envelope."""
     assert is_deny_envelope(result), (result.returncode, result.stdout, result.stderr)
     return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
 
