@@ -1800,6 +1800,39 @@ _lib_gate_diff_base() {
   printf '%s' "$tree_oid"
 }
 
+# _lib_published_merge_diff_base REPO_ROOT
+# The diff base the two content scanners use mid-merge, so lines a merge brings in from a published commit are not rescanned.
+# Prints _lib_gate_diff_base's tree and exits 0 only when all of these hold:
+#   - MERGE_HEAD exists and no rebase is in progress.
+#   - MERGE_HEAD names a single commit, so the merge is not an octopus.
+#   - origin/HEAD names the default branch, and no other source of that name is used.
+#   - MERGE_HEAD is reachable from origin's copy of that branch.
+#   - No merge driver, `merge.renormalize` or `merge.conflictStyle` is configured, since each can add lines to the merge result that neither side holds.
+#   - _lib_gate_diff_base resolves a tree.
+# Otherwise prints nothing and exits nonzero, and the caller scans against HEAD.
+# _lib_gate_diff_base also trusts a MERGE_HEAD reachable only from HEAD.
+# For a merge, that anchor yields HEAD's own tree, and the separate origin check here keeps an anchor added there later from narrowing the scanners.
+# Decision record: docs/design-decisions/content-scanners-skip-published-merge-content.md
+_lib_published_merge_diff_base() {
+  [ "$#" -eq 1 ] || return 2
+  local repo_root="$1"
+  local gitdir state merge_oid default_branch base status=0
+  gitdir=$(_lib_capped git -C "$repo_root" rev-parse --absolute-git-dir 2>/dev/null) || return 2
+  [ -f "$gitdir/MERGE_HEAD" ] || return 1
+  state=$(_lib_git_inprogress_state "$repo_root" "$gitdir") || return 1
+  [ "$state" = merge ] || return 1
+  merge_oid=$(_lib_capped cat "$gitdir/MERGE_HEAD" 2>/dev/null)
+  # An octopus MERGE_HEAD is multi-line and fails this shape test.
+  [[ "$merge_oid" =~ ^[0-9a-f]{40}$ ]] || [[ "$merge_oid" =~ ^[0-9a-f]{64}$ ]] || return 1
+  default_branch=$(_lib_default_branch_from_origin_head "$repo_root") || return 1
+  _lib_capped git -C "$repo_root" merge-base --is-ancestor "$merge_oid" "refs/remotes/origin/$default_branch" >/dev/null 2>&1 || return 1
+  # `git config` honors GIT_CONFIG and `merge-tree` does not.
+  (unset GIT_CONFIG; _lib_capped git -C "$repo_root" config --get-regexp '^merge\.(.*\.driver|renormalize|conflictstyle)$' >/dev/null 2>&1) || status=$?
+  [ "$status" -eq 1 ] || return 1
+  base=$(_lib_gate_diff_base "$repo_root") || return 1
+  printf '%s' "$base"
+}
+
 # _lib_skill_review_diff_base REPO_ROOT
 # Returns the same tri-state contract as _lib_gate_diff_base, except mid-revert
 # returns 1, empty stdout, in place of the synthesized tree.
@@ -5522,8 +5555,8 @@ _lib_diff_size_measure() {
   merge_base=$(_lib_capped git -C "$repo_root" merge-base "refs/remotes/origin/$base" HEAD 2>/dev/null) || return 1
   [ -n "$merge_base" ] || return 1
   # Captured, not piped, so a failed git call is not masked by the sum's own status.
-  # The unset keeps an inherited pathspec variable from reading the exclude as a literal name, which empties the diff at exit 0.
-  # deny-private-project-refs.sh unsets the same four names before its staged-diff read, so edit both together.
+  # The unset keeps an inherited GIT_LITERAL_PATHSPECS from reading the exclude as a literal name, which empties the diff at exit 0.
+  # deny-private-project-refs.sh and deny-pii-in-commits.sh unset the same four names before their diff reads, so edit all three together.
   numstat=$(
     unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
     # git.adoc documents GIT_NO_LAZY_FETCH as stopping the count from fetching a missing blob from a promisor remote.

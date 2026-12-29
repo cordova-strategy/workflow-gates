@@ -67,10 +67,7 @@ set -uo pipefail
 # - Under Cursor, a call that carries `parent_agent_id` shares its parent's credit.
 # - Under Cursor, credit survives a compaction.
 # - Under Cursor, a ranged Read credits as whole, because the payload carries neither `offset` nor `limit`.
-# - Under Cursor, neither this gate nor the recorder has been seen to receive a payload in a live host.
-#   On the one host observed, one session's diagnostic hook and log show how a payload is delivered on
-#   `beforeSubmitPrompt`, infer it for `sessionStart` and `preToolUse` (this gate's event), and do not
-#   establish it for `postToolUse` (the recorder's).
+# - Under Cursor, the recorder has not been seen to receive a payload in a live host.
 # - Under Cursor with no adapter installed, every call passes, because the imported copy sees tool name `Shell`.
 # - A harness that stops delivering PostToolUse Read events, or sends a `session_id` or non-empty `agent_id`
 #   that fails validation, or a recorder that cannot run, denies every gated action until fixed.
