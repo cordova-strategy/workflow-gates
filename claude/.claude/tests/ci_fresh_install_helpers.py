@@ -16,7 +16,6 @@ ALREADY_REGISTERED = "already registered"
 
 
 def run_fresh_install_lib(script: str, *arguments: str) -> subprocess.CompletedProcess:
-    """Run `script` in a bash that has sourced the library, with `arguments` as its positional parameters."""
     return subprocess.run(
         ["bash", "-c", f'set -euo pipefail\n. "$1"\nshift\n{script}', "bash", str(_LIB), *arguments],
         capture_output=True,

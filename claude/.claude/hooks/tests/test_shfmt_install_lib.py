@@ -30,7 +30,6 @@ from .test_shfmt_version import (
     _run_shfmt_version_check,
 )
 
-# Each Linux machine name with the release asset suffix and the library variable that pins its digest.
 _LINUX_PLATFORMS = [
     pytest.param("x86_64", "amd64", _AMD64_DIGEST_VARIABLE, id="amd64"),
     pytest.param("aarch64", "arm64", _ARM64_DIGEST_VARIABLE, id="arm64"),
@@ -63,11 +62,7 @@ def _run_on(
     required_override: str | None = None,
     install_dir_position: Literal["first", "last", "absent"] = "first",
 ) -> _Run:
-    """Run the block where `curl` serves a stub shfmt at the required version, whose digest is pinned under `digest_variable`.
-
-    The other platform's digest is pinned to other bytes, so reading the wrong one fails the check.
-    `install_dir_position` is where `~/.local/bin` is on PATH: ahead of every other shfmt, behind them, or not on it.
-    """
+    """The other platform's digest is pinned to other bytes, so reading the wrong one fails the check."""
     asset = write_stub_shfmt_asset(tmp_path, version=required_override or SHFMT_REQUIRED_VERSION)
     digests = {_AMD64_DIGEST_VARIABLE: _OTHER_DIGEST, _ARM64_DIGEST_VARIABLE: _OTHER_DIGEST}
     if served_digest_is_pinned:

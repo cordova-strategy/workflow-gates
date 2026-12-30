@@ -1,6 +1,5 @@
 # shellcheck shell=bash
 # Sourced by ci-fresh-install.sh.
-# Not executable on its own; source it, do not invoke it directly.
 
 # The URL README.md's Quickstart clones, which ci-fresh-install.sh redirects to a bundle of the tested commit.
 # shellcheck disable=SC2034 # read by the script that sources this file
@@ -9,8 +8,6 @@ CI_README_CLONE_URL="https://github.com/cordova-strategy/workflow-gates.git"
 # Text require-code-review.sh's deny reason holds when the staged diff has no review.
 CI_GATE_DENY_PHRASE="have not been reviewed"
 
-# Prints the body of the ```bash fence between the "ci-fresh-install: $2" start and end marker lines of the file $1.
-# Returns 1 with an "ERROR:" line on stderr unless each marker line appears exactly once, in order, around one non-empty fence and nothing else.
 extract_readme_block() {
   local readme="$1" block_name="$2" side marker matches fenced body
   local -A marker_line=()
@@ -41,7 +38,6 @@ extract_readme_block() {
   printf '%s\n' "$body"
 }
 
-# Returns 1 when the install log $1 is missing or empty, or holds a warning line.
 check_install_log_has_no_warning() {
   local log="$1" warnings
   if [[ ! -s "$log" ]]; then
@@ -54,8 +50,6 @@ check_install_log_has_no_warning() {
   fi
 }
 
-# Returns 1 unless the second install's log $1 has no warning, adds or installs nothing,
-# and reports both an existing marketplace registration and an installed claude-config plugin.
 check_second_install_log() {
   local log="$1" report redone
   check_install_log_has_no_warning "$log" || return 1
@@ -71,8 +65,6 @@ check_second_install_log() {
   fi
 }
 
-# Returns 1 unless the gate hook's stdout $2, for an unreviewed commit in $1, is a deny holding CI_GATE_DENY_PHRASE,
-# and its stdout $3, for `git status`, is empty.
 check_gate_decisions() {
   local repo="$1" commit_decision="$2" status_decision="$3"
   if [[ -z "$commit_decision" ]]; then

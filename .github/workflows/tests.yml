@@ -221,7 +221,7 @@ jobs:
       # 2. Change the version and digest together, in this step and in macos-gate-tests.yml's.
       # 3. Move these with the pin in the same change: _config.sh's _SHFMT_REQUIRED_VERSION, the two digests in claude/.claude/scripts/_shfmt-install-lib.sh, README.md's shfmt bullet, and SHFMT_REQUIRED_VERSION in claude/.claude/hooks/tests/_shell_parse_expectations.py.
       #    - test_shfmt_version.py checks the pin, SHFMT_REQUIRED_VERSION and the opening `shfmt X.Y.Z exactly` of README.md's shfmt bullet against _config.sh's version.
-      #    - test_shfmt_version.py checks the library's linux amd64 digest against this step's. No test or CI job checks its linux arm64 digest against the release, so take that one from `gh release verify`.
+      #    - test_shfmt_version.py checks the library's linux amd64 digest against this step's. Take the library's linux arm64 digest from `gh release verify`. No test or CI job checks it against the release.
       #    - No test checks the `v3.14.0` literals in README.md's release-binary and `go install` routes or in the library's digest comment. A bump moves those too.
       # 4. Rewrite every hard-coded version row in test_shfmt_version.py, because each row's expected result is written for the current version.
       # 5. Re-derive the tables shell-syntax-tree.py takes from syntax/nodes.go at the new tag, because NODE_FIELDS is read from v3.14.0.

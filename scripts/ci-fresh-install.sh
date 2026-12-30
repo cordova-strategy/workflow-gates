@@ -63,7 +63,6 @@ run_in_login_shell() {
   bash --login -eo pipefail "$@" </dev/null
 }
 
-# Feeds the installed gate hook the payload of a Bash tool call in repository $2, and prints the hook's stdout.
 run_gate_hook() {
   local hook_command="$1" repo="$2" tool_command="$3"
   jq -n --arg command "$tool_command" --arg cwd "$repo" \
@@ -71,7 +70,6 @@ run_gate_hook() {
     (cd -- "$repo" && bash --login -c "$hook_command")
 }
 
-# Fails unless the installed code-review gate denies an unreviewed commit in $1 and stays silent on `git status`.
 check_gate() {
   local repo="$1" hook_command commit_decision status_decision
   git init --quiet "$repo"
@@ -80,7 +78,7 @@ check_gate() {
   git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit --quiet -m initial
   printf 'second\n' >> "$repo/tracked.txt"
   git -C "$repo" add tracked.txt
-  # The gate allows when git exits 128, so a repository git rejects fails here with git's own message.
+  # The gate allows when git answers its repository-root lookup with 128, so a repository git rejects fails here with git's own message.
   git -C "$repo" status >/dev/null
 
   hook_command=$(jq -er '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(endswith("/require-code-review.sh"))' "$HOME/.claude/settings.json") ||
@@ -116,7 +114,6 @@ run_install() {
   [[ "$(gh pr checks --help)" == *--json* ]] || die "the installed gh has no 'gh pr checks --json', which ci-watch.sh needs: $(gh --version)"
 
   echo "=== Claude Code CLI ==="
-  # With no version argument the installer takes the latest release.
   curl -fsSL https://claude.ai/install.sh | bash -s -- ${claude_version:+"$claude_version"}
   if [[ -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
     die "installing Claude Code wrote a real ~/.claude/settings.json, which stow would refuse to replace."
@@ -156,6 +153,10 @@ run_install() {
   found=$(env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic 'command -v shfmt' </dev/null) ||
     die "a new interactive shell does not find shfmt."
   [[ "$found" == "$HOME/.local/bin/shfmt" ]] || die "shfmt resolves to: $found"
+  # The gate check below runs no shfmt, so only this parses with the installed binary.
+  found=$(run_in_login_shell -c '. ~/.claude/hooks/_lib.sh && _lib_command_words "git status"') ||
+    die "the installed hooks cannot parse a command with shfmt (status $?)."
+  [[ "$found" == $'git\nstatus' ]] || die "the installed hooks parsed 'git status' as: $found"
 
   check_gate "$work_dir/gate-repo"
   if [[ -n "$extra_dir" ]]; then

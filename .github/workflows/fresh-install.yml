@@ -18,6 +18,7 @@ on:
       - claude/.claude/hooks/_*.sh
       - claude/.claude/hooks/require-code-review.sh
       - claude/.claude/hooks/config-keys.psv
+      - claude/.claude/hooks/shell-syntax-tree.py
       - claude/.claude/scripts/_plugin-install-lib.sh
       - claude/.claude/scripts/_shfmt-install-lib.sh
       - claude/.claude/scripts/_stow_migration_lib.sh

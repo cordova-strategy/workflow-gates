@@ -137,6 +137,7 @@ def _files_the_fresh_install_run_reads() -> set[str]:
         "claude/.claude/hooks/_lib.sh",
         "claude/.claude/hooks/config-keys.psv",
         "claude/.claude/hooks/require-code-review.sh",
+        "claude/.claude/hooks/shell-syntax-tree.py",
         "claude/.local/bin/cleanup-merged-branches",
         "scripts/_ci-fresh-install-lib.sh",
         "scripts/ci-fresh-install.sh",
@@ -158,7 +159,6 @@ def test_a_change_to_any_file_the_run_reads_starts_the_workflow() -> None:
 
 
 def test_a_change_to_the_wsl_workflow_or_a_script_it_runs_starts_it() -> None:
-    # YAML 1.1 loads the unquoted `on` key as the boolean True.
     path_filters = _workflow(_WSL_WORKFLOW_PATH)[True]["pull_request"]["paths"]
 
     assert set(path_filters) == {_WSL_WORKFLOW_PATH, "scripts/_ci-fresh-install-lib.sh", "scripts/ci-fresh-install.sh"}
@@ -233,7 +233,6 @@ def _access_violations(workflow: dict, workflow_text: str, triggers: set[str]) -
     checks = {
         _PERMISSIONS_VIOLATION: workflow.get("permissions") != {"contents": "read"},
         _JOB_PERMISSIONS_VIOLATION: any("permissions" in job for job in workflow["jobs"].values()),
-        # YAML 1.1 loads the unquoted `on` key as the boolean True.
         _TRIGGERS_VIOLATION: set(workflow[True]) != triggers,
         _TOKEN_VIOLATION: "secrets." in workflow_text or "github.token" in workflow_text,
         _CHECKOUT_VIOLATION: not checkouts

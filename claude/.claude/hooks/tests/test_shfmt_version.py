@@ -86,7 +86,6 @@ _CONFIG_SH = HOOKS_DIR / "_config.sh"
 # The install library's two pinned-digest variables.
 _AMD64_DIGEST_VARIABLE = "_SHFMT_SHA256_LINUX_AMD64"
 _ARM64_DIGEST_VARIABLE = "_SHFMT_SHA256_LINUX_ARM64"
-# A required version and the linux arm64 release asset's digest for it.
 _ARM64_VERSION_AND_DIGEST = ("3.14.0", "8029959a945b5c6f2bc92ce53fca5cf0384c811cc0884b25b196a093a005657a")
 
 # Where the step installs shfmt on the runner, which is also where the step requires `command -v shfmt` to resolve.
@@ -106,7 +105,6 @@ def _macos_pin_step() -> dict:
 
 
 def _release_digest(variable_name: str) -> str:
-    """The digest install.sh's download library gives `variable_name` once sourced."""
     result = run_bash_after_sourcing(
         REPO_ROOT / SHFMT_INSTALL_LIB_REPO_PATH, f'printf "%s" "${variable_name}"', env={"PATH": "/usr/bin:/bin"}
     )

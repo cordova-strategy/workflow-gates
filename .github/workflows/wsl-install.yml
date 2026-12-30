@@ -49,7 +49,7 @@ jobs:
       - name: Create the distro
         run: wsl --install -d Ubuntu-26.04 --no-launch
 
-      # pwsh, the default shell here, takes a step's exit code from its last native command, so a step makes one wsl call, on its last line.
+      # A step makes one wsl call, on its last line. pwsh, the default shell here, takes a step's exit code from its last native command.
       - name: Find the checkout inside the distro
         run: |
           "WSL_CHECKOUT=$(wsl -d Ubuntu-26.04 --user root --exec wslpath -a $env:GITHUB_WORKSPACE)" >> $env:GITHUB_ENV
