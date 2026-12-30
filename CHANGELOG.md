@@ -6,7 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
-- **New working rules in the global `CLAUDE.md`.** The session now consults `plan-architect` before it asks you about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, which adds an Opus dispatch to each such question. Other new rules cover plain wording, showing the text of listed items, searching past transcripts, naming what a stopped session waits on, working beside another session, not asking needless questions, and not proposing safeguards against hypothetical failures.
+- **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` that no skill prescribes, the session now consults `plan-architect` when the question is about a plan, a rule's wording, a test or run design, or a draft issue or PR comment. Each such question costs an extra Opus dispatch. Every agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes.
 
 - **A session now reports its PR's merge and gives one recommendation.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch, and a handoff restarts it while a PR is open. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads. The session then waits for you, or goes on with a turn that the merge interrupted.
   - The watch runs only in a `cli` session.

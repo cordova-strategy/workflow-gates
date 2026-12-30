@@ -37,13 +37,15 @@ _PLAN_REVIEW_SKILL = "plan-review"
 # A `marker.sh deactivate plan-review` call line is a few dozen characters, and this cap is over 100 times that length.
 _MAX_LEXED_LINE_CHARS = 8192
 
-# plan-architect.md's non-consult modes. A plan-architect Agent/Task dispatch
-# whose prompt's first line is any other value is a consult. This re-expresses
-# log-reviewer-round.sh's _maybe_write_consult_latch in a second runtime —
+# A plan-architect Agent/Task dispatch counts as a consult unless its prompt's
+# first line is one of these. This re-expresses log-reviewer-round.sh's
+# _maybe_write_consult_latch in a second runtime —
 # see docs/design-decisions/review-trace-fifth-event-kind.md for the
 # cross-runtime duplication rationale.
 _ARCHITECT_CONSULT_SUBAGENT_TYPE = "plan-architect"
-_ARCHITECT_NON_CONSULT_MODE_LINES = frozenset({"MODE=plan-sections", "MODE=challenge"})
+_ARCHITECT_NON_CONSULT_MODE_LINES = frozenset(
+    {"MODE=plan-sections", "MODE=challenge", "MODE=consult-before-asking"}
+)
 
 # Shared by review-trace's two zero-match termini (default timeline and
 # --deny-summary) so both read identically under the scope header.
@@ -142,10 +144,9 @@ def _print_deny_summary(
 
 
 def _is_architect_consult_dispatch(tool_input: dict) -> bool:
-    """True for a plan-architect Agent/Task dispatch whose prompt is a
-    consult rather than a MODE=plan-sections or MODE=challenge call —
-    fail-safe toward consult, so a missing `prompt` key or an empty first
-    line both classify as a consult. See
+    """True for a plan-architect Agent/Task dispatch that counts as a
+    consult — fail-safe toward consult, so a missing `prompt` key or an empty
+    first line both classify as one. See
     docs/design-decisions/review-trace-fifth-event-kind.md for why this
     duplicates log-reviewer-round.sh's _maybe_write_consult_latch instead of
     sharing it."""
@@ -756,10 +757,10 @@ def cmd_review_trace(args: argparse.Namespace) -> None:
       outside every window, reads ?. --omit-plan-review-spawns drops the
       round=plan-review rows and prints the rest without round=.
     - architect-consult: Agent/Task spawn where subagent_type is
-      plan-architect and the prompt's first line is neither MODE=plan-sections
-      nor MODE=challenge, per _is_architect_consult_dispatch. Signals that a
-      consult dispatch was initiated, not that it completed — including one
-      dispatched from inside a subagent.
+      plan-architect and the prompt's first line is not in
+      _ARCHITECT_NON_CONSULT_MODE_LINES, per _is_architect_consult_dispatch.
+      Signals that a consult dispatch was initiated, not that it completed —
+      including one dispatched from inside a subagent.
 
     denial and friction are deliberately separate event kinds: has_denial,
     denials=N, and --deny-only's session-selection all stay denial-kind-only,

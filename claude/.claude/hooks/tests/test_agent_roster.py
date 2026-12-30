@@ -120,7 +120,7 @@ PROMPT_CONTRACT_SHARED_SENTENCES = (
 NON_REVIEWER_AGENTS = [
     "code-writer.md",           # implementer; self-reviews its own output, not a dispatcher-spawned reviewer
     "Explore.md",               # same-named override of the harness built-in; read-only search, not a reviewer
-    "plan-architect.md",        # non-reviewer planning agent; design synthesis plus ad hoc Opus consults on explicit ask
+    "plan-architect.md",        # non-reviewer planning agent; design synthesis plus ad hoc Opus consults
     "review-orchestrator.md",   # runs one /code-review round in its own context; returns a summary
 ]
 

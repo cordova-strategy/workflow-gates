@@ -2,7 +2,7 @@
 
 *2026-08-30. Formerly `docs/design-decisions.md` §37.*
 
-**Partially superseded (2026-12-29):** the global `CLAUDE.md` also prescribes a consult before certain questions to the engineer, under `claude/.claude/CLAUDE.md` § "Model & Effort Routing". The consult bound for that call site is the asking rate of the session, not only of a human.
+**Partially superseded (2026-12-29):** the global `CLAUDE.md` also prescribes a consult before certain questions to the engineer, under `claude/.claude/CLAUDE.md` § "Model & Effort Routing". That call site is bounded by the session's asking rate, so growth in `plan-architect` runs or spend after this date no longer tests the prediction below.
 
 **Partially superseded by [plan-architect-writes-its-own-plan-sections.md](plan-architect-writes-its-own-plan-sections.md) (2026-10-05):** consult dispatches now reach an agent that holds `Edit`, which its consult charter forbids it to use, and the decision to widen one agent rather than add a second stands.
 
