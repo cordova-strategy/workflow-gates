@@ -6,6 +6,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
+
 - **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, the session now consults `plan-architect`, including for questions a skill prescribes. It skips the consult where a skill bars the dispatch or fixes the question's text. Each consult costs an extra Opus dispatch. An agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes. If an unstated threat model would decide it, the agent names the failure and asks. A reviewer given a `declared:` value follows that value's rules instead.
 
 - **A session now reports its PR's merge and gives one recommendation.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch, and a handoff restarts it while a PR is open. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads. The session then waits for you, or goes on with a turn that the merge interrupted.
@@ -1290,6 +1292,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - **Then, if you use the four hook-bearing plugins,** update each, a new major version, with `claude plugin update <name>@claude-config --scope project` from the consuming repository's root directory, then `/reload-plugins` (or restart Claude Code). For several repositories, `update-claude-config-plugins` offers to update each outdated `@claude-config` plugin in the current repository and at user scope; `--yes` skips the prompts and `--all-projects` sweeps every repository (`docs/scripts.md`).
     - **If you pulled before updating Claude Code,** update it, restart, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules. `install.sh` also warns when `claude --version` is older than 2.1.295.
     - **If you have already pulled** and gates deny with "could not source _lib.sh", run `./install.sh` from a terminal. If it names a below-floor bash, fix that and restart Claude Code. If it passes and gates still deny, Claude Code was started with a different PATH: restart Claude Code from a shell where `command -v bash` is the new bash (`docs/hooks.md` § "Gate deadlock recovery").
+- **shfmt 3.14.0 exactly is now required, where 3.14.0 or newer was accepted.**
+  - With another version, `install.sh` exits before changing anything, and `check-hook-dependencies.sh` and the Cursor adapter's report warn. No gate denies over the version.
+  - A command the gates parse now denies when it holds a `!(` pattern. Write a negated subshell as `! ( cmd )`.
+  - **Migration:** run `shfmt --version`. If it does not print 3.14.0, follow `docs/hooks.md` § "Gate deadlock recovery", even though nothing denies.
 - **shfmt 3.14.0 or newer is now required: the three redaction gates parse each command with it, and `check-python-floor.sh` is now `check-hook-dependencies.sh` and also checks shfmt.**
   - `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` read a command's flags and paths from shfmt's parse tree, where they read them with `xargs` and `shlex` before. `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` records the choice and what it leaves open.
   - `install.sh` exits before changing anything when shfmt is missing, cannot run or reports a version below 3.14.0.

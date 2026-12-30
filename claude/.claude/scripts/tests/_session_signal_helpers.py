@@ -34,6 +34,7 @@ def _user_input_args(
     truncate_chars: int = 500,
     out: str | None = None,
     redact: bool = False,
+    typed_only: bool = False,
 ) -> object:
     return type("A", (), {
         "projects": projects,
@@ -44,4 +45,5 @@ def _user_input_args(
         "truncate_chars": truncate_chars,
         "out": out,
         "redact": redact,
+        "typed_only": typed_only,
     })()

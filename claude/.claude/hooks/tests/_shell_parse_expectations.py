@@ -54,13 +54,19 @@ MODULE_OR_AWK_FAULT_CLAUSE = "the projection module or awk faulted (exit 2)"
 NO_PYTHON3_OR_AWK_CLAUSE = "python3 or awk is not on PATH or not runnable"
 NOT_LINKED_CLAUSE = "the projection module shell-syntax-tree.py is not linked into the hooks directory"
 
-# The shfmt floor, and a version below it. Spelled out here, not read from _config.sh, so a floor change fails the tests.
-# A floor change moves SHFMT_FLOOR_VERSION, _config.sh's three _SHFMT_FLOOR_* assignments and tests.yml's pin together.
-SHFMT_FLOOR_VERSION = "3.14.0"
-SHFMT_BELOW_FLOOR_VERSION = "3.13.9"
-BELOW_FLOOR_CLAUSE = (
-    f"shfmt {SHFMT_BELOW_FLOOR_VERSION} is older than the shfmt {SHFMT_FLOOR_VERSION} these hooks require"
-)
+# The shfmt version the hooks require. Spelled out here, not read from _config.sh, so changing it there fails the tests.
+# A version bump moves SHFMT_REQUIRED_VERSION, _config.sh's _SHFMT_REQUIRED_VERSION and tests.yml's pin together.
+SHFMT_REQUIRED_VERSION = "3.14.0"
+SHFMT_OLDER_VERSION = "3.13.9"
+# SHFMT_NEWER_VERSION is far above any bump, so it stays newer than the required version.
+SHFMT_NEWER_VERSION = "99.0.0"
+
+
+def wrong_shfmt_version_clause(found_version: str) -> str:
+    return (
+        f"shfmt {found_version} is not the shfmt {SHFMT_REQUIRED_VERSION} these hooks require,"
+        " so even on a command it parses they can miss a file passed by a flag"
+    )
 
 
 # The exit statuses a capped child ends with when its cap or a signal kills it. Spelled out here, not read from _lib.sh.

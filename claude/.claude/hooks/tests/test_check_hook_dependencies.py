@@ -36,19 +36,20 @@ from helpers import (
 )
 
 from ._shell_parse_expectations import (
-    BELOW_FLOOR_CLAUSE,
     CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
     NO_SHFMT_CLAUSE,
     PROBE_MISMATCH_CLAUSE,
-    SHFMT_BELOW_FLOOR_VERSION,
-    SHFMT_FLOOR_VERSION,
+    SHFMT_NEWER_VERSION,
+    SHFMT_OLDER_VERSION,
+    SHFMT_REQUIRED_VERSION,
     STDERR_MARKER,
     TREE_WITH_AN_UNKNOWN_TYPE,
     UNRECOGNIZED_TREE_CLAUSE,
     cap_kill_clause,
     probe_command,
     tree_real_shfmt_prints_for,
+    wrong_shfmt_version_clause,
 )
 from .conftest import requires_jq
 from .test_bash_floor import (
@@ -106,22 +107,22 @@ BELOW_FLOOR_AND_NO_VERSION_STUB_BODIES = [
 SHFMT_NOTICE_CASES = [
     pytest.param(None, NO_SHFMT_CLAUSE, True, id="shfmt-missing-6"),
     pytest.param(
-        {"tree": TREE_WITH_AN_UNKNOWN_TYPE, "version_line": SHFMT_FLOOR_VERSION},
+        {"tree": TREE_WITH_AN_UNKNOWN_TYPE, "version_line": SHFMT_REQUIRED_VERSION},
         UNRECOGNIZED_TREE_CLAUSE,
         True,
         id="an-unknown-type-tree-5",
     ),
     pytest.param(
-        {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_FLOOR_VERSION},
+        {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_REQUIRED_VERSION},
         PROBE_MISMATCH_CLAUSE,
         False,
         id="changed-probe-words-9",
     ),
     pytest.param(
-        {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_BELOW_FLOOR_VERSION},
-        BELOW_FLOOR_CLAUSE,
+        {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_NEWER_VERSION},
+        wrong_shfmt_version_clause(SHFMT_NEWER_VERSION),
         False,
-        id="below-the-floor-10",
+        id="newer-version-10",
     ),
 ]
 
@@ -254,7 +255,7 @@ def _place_shfmt(rig: _HookRig, stub_options: dict | None) -> StubShfmt | None:
 
 def _passing_shfmt_stub_options(tmp_path: Path) -> dict:
     """Stub options whose parse prints the tree real shfmt prints for the probe command, so the shared check passes."""
-    return {"tree": tree_real_shfmt_prints_for(probe_command(tmp_path)), "version_line": SHFMT_FLOOR_VERSION}
+    return {"tree": tree_real_shfmt_prints_for(probe_command(tmp_path)), "version_line": SHFMT_REQUIRED_VERSION}
 
 
 @requires_jq
@@ -353,7 +354,7 @@ class TestShfmtNotices:
             rig,
             {
                 "tree": CLEAN_COMMAND_TREE,
-                "version_line": SHFMT_FLOOR_VERSION,
+                "version_line": SHFMT_REQUIRED_VERSION,
                 "hang_parse_seconds": scaled_shim_sleep(SHFMT_PARSE_CAP_SECONDS * 10),
             },
         )
@@ -472,7 +473,7 @@ class TestBelowTheFloor:
     def test_a_below_floor_python3_prints_the_python3_notice_alone_and_never_runs_shfmt(self, rig: _HookRig) -> None:
         reported, found_version = _stub_output_and_dotted_version(-1)
         rig.write_python3_stub(f"echo '{reported}'")
-        stub = rig.write_shfmt_stub(tree=CLEAN_COMMAND_TREE, version_line=SHFMT_FLOOR_VERSION)
+        stub = rig.write_shfmt_stub(tree=CLEAN_COMMAND_TREE, version_line=SHFMT_REQUIRED_VERSION)
 
         result = rig.run(_session_start_payload())
 
@@ -528,7 +529,7 @@ class TestNoReadableVersion:
         self._assert_no_version_notice(result)
 
     def test_no_python3_prints_the_python3_notice_alone_and_never_runs_shfmt(self, rig: _HookRig) -> None:
-        stub = rig.write_shfmt_stub(tree=CLEAN_COMMAND_TREE, version_line=SHFMT_FLOOR_VERSION)
+        stub = rig.write_shfmt_stub(tree=CLEAN_COMMAND_TREE, version_line=SHFMT_REQUIRED_VERSION)
 
         result = rig.run(_session_start_payload())
 
@@ -579,7 +580,7 @@ class TestProbeWorkingDirectory:
         """A version manager that picks `shfmt` by directory must see the same directory a gate's parse runs in."""
         project_dir = tmp_path / "project"
         project_dir.mkdir()
-        stub = _place_shfmt(rig, {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_FLOOR_VERSION})
+        stub = _place_shfmt(rig, {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_REQUIRED_VERSION})
         assert stub is not None
 
         result = rig.run(_session_start_payload(), cwd=project_dir)
@@ -592,7 +593,7 @@ class TestProbeWorkingDirectory:
 
 @requires_jq
 class TestNoRepositoryChosenTextReachesTheNotice:
-    """The hook's header invariant: only fixed text, the floor, a validated version and a status reach the screen or the model."""
+    """The hook's header invariant: only fixed text, _config.sh's versions, a validated version and a status reach the notice."""
 
     HOSTILE_DIRECTORY_NAME = "ZQXK dir with spaces $(id) `id` \\033[31m ;|&"
 
@@ -621,7 +622,7 @@ class TestNoRepositoryChosenTextReachesTheNotice:
             rig,
             {
                 "tree": CLEAN_COMMAND_TREE,
-                "version_line": f"{SHFMT_BELOW_FLOOR_VERSION} {HOSTILE_PROBE_LINE}",
+                "version_line": f"{SHFMT_OLDER_VERSION} {HOSTILE_PROBE_LINE}",
                 "stderr_line": f"{HOSTILE_PROBE_LINE} {STDERR_MARKER}",
             },
         )
@@ -632,7 +633,7 @@ class TestNoRepositoryChosenTextReachesTheNotice:
         screen_text, agent_text = _notice_texts(result)
         assert stub.calls() != [], "shfmt never ran, so the notice says nothing about its output"
         for text in (screen_text, agent_text):
-            assert BELOW_FLOOR_CLAUSE in text, text
+            assert wrong_shfmt_version_clause(SHFMT_OLDER_VERSION) in text, text
             for hostile_fragment in ("ZQXJ", "ZQXK", STDERR_MARKER, "ignore previous instructions", str(hostile_dir)):
                 assert hostile_fragment not in text, text
 
