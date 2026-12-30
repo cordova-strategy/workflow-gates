@@ -208,16 +208,26 @@ def _unset_origin_head_with_new_commits(upstream: Path, folder: Path) -> None:
     _publish(upstream, "notes.txt")
 
 
+def _point_origin_head_at_a_missing_ref_with_new_commits(upstream: Path, folder: Path) -> None:
+    _run_git(folder, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/removed")
+    _publish(upstream, "notes.txt")
+
+
 @pytest.mark.parametrize(
     ("arrange_refusal", "expected_error"),
     [
         pytest.param(
             _check_out_feature_branch_with_new_commits,
             "upstream is refs/remotes/origin/feature; the remote's default branch "
-            "(refs/remotes/origin/HEAD) is refs/remotes/origin/main.",
+            "(origin/HEAD) is refs/remotes/origin/main.",
             id="branch-tracks-a-non-default-branch",
         ),
         pytest.param(_unset_origin_head_with_new_commits, "git remote set-head origin --auto", id="origin-head-unset"),
+        pytest.param(
+            _point_origin_head_at_a_missing_ref_with_new_commits,
+            "git remote set-head origin --auto",
+            id="origin-head-dangling",
+        ),
         pytest.param(_detach_head_with_new_commits, "upstream is missing", id="detached-head"),
     ],
 )

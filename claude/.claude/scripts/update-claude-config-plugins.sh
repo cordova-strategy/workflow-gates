@@ -10,7 +10,7 @@
 # An install that Claude Code reads straight from its marketplace folder is never
 # offered for update. If that folder is a git checkout whose current branch tracks
 # origin's default branch, the script fast-forwards it without a prompt, even with no
-# TTY; on any other branch, or with origin/HEAD unset, it does not pull and exits 1.
+# TTY; on any other branch, or with origin/HEAD unset or dangling, it does not pull and exits 1.
 # settings.json makes an agent ask for permission to run this script by command name or
 # ~/.claude/scripts/ path. --dry-run skips the fast-forward.
 #
@@ -35,6 +35,9 @@
 #   2  bad arguments
 
 set -euo pipefail
+
+# shellcheck source=../hooks/_lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
 
 # ---------------------------------------------------------------------------
 # Argument validation
@@ -129,7 +132,7 @@ stowed_entries() {
 }
 
 pull_marketplace_folder() {
-  local old_head new_head branch default_ref upstream_ref
+  local old_head new_head branch default_branch default_ref upstream_ref
   local -a new_entries
 
   # Inherited repository variables would override `git -C`.
@@ -142,10 +145,11 @@ pull_marketplace_folder() {
     return 0
   fi
   # Pulling a branch other than the default could put unmerged hooks and settings live.
-  default_ref=$(folder_git symbolic-ref --quiet refs/remotes/origin/HEAD || true)
+  default_branch=$(_lib_default_branch_from_origin_head "$INSTALL_LOCATION" || true)
+  default_ref=${default_branch:+refs/remotes/origin/${default_branch}}
   upstream_ref=$(folder_git rev-parse --verify --quiet --symbolic-full-name '@{upstream}' || true)
   if [ -z "$default_ref" ] || [ "$upstream_ref" != "$default_ref" ]; then
-    echo "ERROR: Not pulled: ${INSTALL_LOCATION}. The checked-out branch's upstream is ${upstream_ref:-missing}; the remote's default branch (refs/remotes/origin/HEAD) is ${default_ref:-missing}. Check out a branch that tracks the remote's default branch, or pull by hand." >&2
+    echo "ERROR: Not pulled: ${INSTALL_LOCATION}. The checked-out branch's upstream is ${upstream_ref:-missing}; the remote's default branch (origin/HEAD) is ${default_ref:-missing}. Check out a branch that tracks the remote's default branch, or pull by hand." >&2
     if [ -z "$default_ref" ]; then
       echo "To set origin/HEAD, run git remote set-head origin --auto in that folder." >&2
     fi
