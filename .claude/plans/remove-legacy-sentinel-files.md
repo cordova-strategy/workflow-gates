@@ -90,6 +90,8 @@ Given: `claude/.claude/**` goes live on `git pull`, with no `install.sh` run, be
 25. `docs/pr-cost.md:360` says that under `--record` branch names are sent only for opted-in accounts. The links in row 12 break that too, because every branch name the scan finds is looked up on the `origin` host. `[verified: read of pr_cost.py:397-417, 929, 984-993; not run]` anchors: row12
 26. `claude/.claude/hooks/tests/test_marker_lib.py` and `claude/.claude/scripts/config-get.sh` join this plan's Critical files. `[engineer-verified: "Keep both (Recommended)"]` anchors: root
 27. `claude/.claude/scripts/tests/_config_script_helpers.py` stays in this plan's scope. `[engineer-verified: "Delete them (Recommended)"]` anchors: root
+28. `claude/.claude/hooks/record-session-config-keys.sh` joins this plan's Critical files. A handoff records that the engineer selected "Fix it (Recommended)" for correcting its false comment. `[unverified]` anchors: root
+29. `claude/.claude/hooks/record-session-config-keys.sh` stays in this plan's scope. `[engineer-verified: "Keep it (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -142,6 +144,7 @@ Production:
   - `claude/.claude/hooks/nudge-error-mode-analysis.sh:84-87`, where "this file" means the legacy file
   - `claude/.claude/hooks/nudge-handoff-near-context-cap.sh:421, 542`
   - `claude/.claude/hooks/nudge-memory-store-audit.sh:25-26`
+  - `claude/.claude/hooks/record-session-config-keys.sh`
   - `claude/.claude/hooks/restore-authorization-boundary-on-compact.sh:48`
   - `claude/.claude/hooks/set-session-title-from-branch.sh:86`
   - `claude/.claude/scripts/pr-cost-section.sh:3-10, 20-23`
