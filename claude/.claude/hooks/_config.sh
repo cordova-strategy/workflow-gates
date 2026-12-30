@@ -2,8 +2,8 @@
 # Shared config-key reader/writer for every bash consumer: hooks (sourced
 # transitively via _lib.sh, which sources this file), install.sh (sourced
 # directly by repo-relative path, since install.sh runs before stow exists),
-# migrate-legacy-config.sh, config-get.sh and config-set.sh (the last two
-# also sourced directly by repo-relative path).
+# config-get.sh and config-set.sh (both also sourced directly by
+# repo-relative path).
 # This file is the only definition of how a config key resolves to a value
 # -- config-keys.psv is its schema, claude-config.toml is its state file, and
 # _config.py is the Python-runtime counterpart pinned to identical behavior
@@ -332,7 +332,7 @@ _config_line_key_value() {
 # Emits FILE's content one line at a time, having stripped exactly one
 # leading UTF-8 BOM from the whole content first. No-op (emits nothing) if
 # FILE does not exist or cannot be read. Shared by every function below that
-# needs to walk a state file's raw lines.
+# walks a state file's raw lines. Each pins LC_ALL=C, so its `read` ignores the caller's locale.
 _config_file_lines() {
   local file="$1"
   [ -f "$file" ] || return 0
@@ -359,7 +359,7 @@ _config_file_lines() {
 # for KEY.
 # Last KEY row wins on duplicates, matching _config_set's own rewrite
 # semantics.
-# A grammar-invalid or wrong-type row is warned (stderr, truncated 80 chars)
+# A grammar-invalid or wrong-type row is warned (stderr)
 # and skipped, never treated as authoritative -- a hand-edit typo on a
 # `bool` key must not silently resolve as enabled under _config_enabled's
 # any-value-but-false rule.
@@ -376,12 +376,11 @@ _config_file_lines() {
 # type couldn't be checked.
 #
 # KNOWN_KEYS/KEY_TYPE are optional (both or neither, detected via `$# -eq 4`)
-# and let a caller that already resolved both skip re-deriving them --
-# today _config_location_value's 6-arg form, which _config_resolve calls on
-# every branch (the union's two locations and each single-location read).
-# Every existing 2-arg caller (install.sh, migrate-legacy-config.sh, this
-# file's own tests) is unaffected.
+# and let a caller that already resolved both skip re-deriving them, as
+# _config_resolve does. A 2-arg caller (install.sh, this file's own tests)
+# has them derived here.
 _config_read_key_from_file() {
+  local LC_ALL=C
   [ "$#" -eq 2 ] || [ "$#" -eq 4 ] || {
     echo "_config_read_key_from_file: expected 2 or 4 args, got $#" >&2
     return 1
@@ -443,9 +442,9 @@ _config_read_key_from_file() {
           # (known_keys_status non-zero, config-keys.psv unreadable), or
           # when KEY itself has no schema row despite the schema being
           # readable (see this function's header). No real caller reaches
-          # the second sub-case today, since both existing 2-arg callers
-          # derive KEY from a schema-driven iteration in the same run --
-          # that describes today's callers, not a guarantee this arm is
+          # the second sub-case today, since the existing 2-arg caller
+          # derives KEY from a schema-driven iteration in the same run --
+          # that describes today's caller, not a guarantee this arm is
           # unreachable by construction. KEY's true declared type can't be
           # validated without the schema. So this arm accepts only the
           # literals "true"/"false", the two values valid for every key
@@ -474,8 +473,7 @@ _config_read_key_from_file() {
 }
 
 # _config_schema_row KEY
-# Populates _CONFIG_ROW_TYPE/_DEFAULT/_RESOLUTION/_LEGACY_PROBE/
-# _LEGACY_IMPORT/_LEGACY_FILENAME/_LEGACY_POLARITY/_HUMAN_NAME/_DOCS_ANCHOR/
+# Populates _CONFIG_ROW_TYPE/_DEFAULT/_HUMAN_NAME/_DOCS_ANCHOR/
 # _PROMPT_DESCRIPTION (all global) from KEY's config-keys.psv row in one
 # pass, plus _CONFIG_ROW_KNOWN_KEYS (global, the same " key1 key2 " list
 # _config_schema_known_keys builds, free in the same pass). Every global is
@@ -497,29 +495,26 @@ _config_read_key_from_file() {
 # one row but none of them is KEY's own.
 # Returns 0 (globals populated from the first matching row) otherwise.
 # Deliberately does not check whether a resolution-critical column (type,
-# default, resolution, legacy-probe-on-resolution-failure) came back empty
-# on a matched row -- a caller validates that at the point it consumes a
-# specific FIELD, since only the caller knows which FIELD it asked for (see
-# _config_schema_field and _config_resolve's own truncation checks, both
-# calling _config_warn_truncated_row).
+# default) came back empty on a matched row -- a caller validates that at the
+# point it consumes a specific FIELD, since only the caller knows which FIELD
+# it asked for (see _config_schema_field and _config_resolve's own truncation
+# checks, both calling _config_warn_truncated_row).
 #
 # Uses install.sh:479's own `IFS='|' read -r' idiom -- reads directly from
 # the schema file rather than a bash array, since config-keys.psv is a real
 # file, not an inline SENTINEL_INVENTORY literal.
 _config_schema_row() {
   local key="$1"
-  _CONFIG_ROW_TYPE="" _CONFIG_ROW_DEFAULT="" _CONFIG_ROW_RESOLUTION=""
-  _CONFIG_ROW_LEGACY_PROBE="" _CONFIG_ROW_LEGACY_IMPORT=""
-  _CONFIG_ROW_LEGACY_FILENAME="" _CONFIG_ROW_LEGACY_POLARITY=""
+  _CONFIG_ROW_TYPE="" _CONFIG_ROW_DEFAULT=""
   _CONFIG_ROW_HUMAN_NAME="" _CONFIG_ROW_DOCS_ANCHOR="" _CONFIG_ROW_PROMPT_DESCRIPTION=""
   _CONFIG_ROW_KNOWN_KEYS=" "
   if [ ! -r "$_CONFIG_SCHEMA_FILE" ]; then
     printf '_config.sh: warning: schema file not found or unreadable: %s\n' "$_CONFIG_SCHEMA_FILE" >&2
     return 3
   fi
-  local row_key type default resolution legacy_probe legacy_import legacy_filename legacy_polarity human_name docs_anchor prompt_description
+  local row_key type default human_name docs_anchor prompt_description
   local saw_any_row="" found=""
-  while IFS='|' read -r row_key type default resolution legacy_probe legacy_import legacy_filename legacy_polarity human_name docs_anchor prompt_description; do
+  while IFS='|' read -r row_key type default human_name docs_anchor prompt_description; do
     case "$row_key" in
       ''|'#'*) continue ;;
     esac
@@ -530,11 +525,6 @@ _config_schema_row() {
     found=1
     _CONFIG_ROW_TYPE="$type"
     _CONFIG_ROW_DEFAULT="$default"
-    _CONFIG_ROW_RESOLUTION="$resolution"
-    _CONFIG_ROW_LEGACY_PROBE="$legacy_probe"
-    _CONFIG_ROW_LEGACY_IMPORT="$legacy_import"
-    _CONFIG_ROW_LEGACY_FILENAME="$legacy_filename"
-    _CONFIG_ROW_LEGACY_POLARITY="$legacy_polarity"
     _CONFIG_ROW_HUMAN_NAME="$human_name"
     _CONFIG_ROW_DOCS_ANCHOR="$docs_anchor"
     _CONFIG_ROW_PROMPT_DESCRIPTION="$prompt_description"
@@ -551,24 +541,20 @@ _config_schema_row() {
 }
 
 # _config_warn_truncated_row KEY FIELD
-# Emits the shared stderr warning for a resolution-critical column (type,
-# default, resolution, legacy-probe-on-resolution-failure) present in a
-# matched row but empty.
+# Emits the shared stderr warning for an unusable resolution-critical column.
 # The same interrupted-stow-relink/git-pull race _config_schema_row's own
 # exit 4 covers, just caught mid-row instead of at the row or file boundary.
 # Called by both _config_schema_field and _config_resolve so the two can't
 # drift on the warning text.
 _config_warn_truncated_row() {
   local key="$1" field="$2"
-  printf '_config.sh: warning: matched row for %s has an empty required column %s -- schema row truncated? (schema: %s)\n' \
+  printf '_config.sh: warning: matched row for %s has an empty or illegal value in required column %s -- schema row truncated? (schema: %s)\n' \
     "$key" "$field" "$_CONFIG_SCHEMA_FILE" >&2
 }
 
 # _config_schema_field KEY FIELD
 # Prints one column of KEY's config-keys.psv row, via one _config_schema_row
-# call. FIELD is one of: type, default, resolution,
-# legacy-probe-on-resolution-failure, legacy-import-locations,
-# legacy-filename, legacy-polarity, human-name, docs-anchor,
+# call. FIELD is one of: type, default, human-name, docs-anchor,
 # prompt-description.
 # Returns 1 (nothing printed) if KEY's row was found but FIELD is not one of
 # the names above. No legitimate caller in this repo reaches this path,
@@ -579,13 +565,10 @@ _config_warn_truncated_row() {
 # from either case, since _config_schema_row never got far enough to know
 # what FIELD's column would have held.
 # Returns 4 (nothing printed, plus a distinct stderr warning) when KEY's row
-# was found but FIELD is one of the four resolution-critical columns (type,
-# default, resolution, legacy-probe-on-resolution-failure) and its value is
-# empty. The other seven columns (legacy-import-locations, legacy-filename,
-# legacy-polarity, human-name, docs-anchor, prompt-description) have a
-# documented legitimate empty value (see this file's own header on
-# config-keys.psv's grammar), so an empty value there is never treated as
-# truncation.
+# was found but FIELD is one of the two resolution-critical columns (type,
+# default) and its value is empty. The other three columns (human-name,
+# docs-anchor, prompt-description) have a legitimate empty value, so an empty
+# value there is never treated as truncation.
 # Every caller must treat 3 and 4 identically to whatever direction it
 # takes for 3 already, never collapsed into 1 -- see _config_resolve's own
 # exit-code comment for why, and _lib.sh's enforcement-critical callers for
@@ -599,11 +582,6 @@ _config_schema_field() {
   case "$field" in
     type) value="$_CONFIG_ROW_TYPE" ;;
     default) value="$_CONFIG_ROW_DEFAULT" ;;
-    resolution) value="$_CONFIG_ROW_RESOLUTION" ;;
-    legacy-probe-on-resolution-failure) value="$_CONFIG_ROW_LEGACY_PROBE" ;;
-    legacy-import-locations) printf '%s' "$_CONFIG_ROW_LEGACY_IMPORT"; return 0 ;;
-    legacy-filename) printf '%s' "$_CONFIG_ROW_LEGACY_FILENAME"; return 0 ;;
-    legacy-polarity) printf '%s' "$_CONFIG_ROW_LEGACY_POLARITY"; return 0 ;;
     human-name) printf '%s' "$_CONFIG_ROW_HUMAN_NAME"; return 0 ;;
     docs-anchor) printf '%s' "$_CONFIG_ROW_DOCS_ANCHOR"; return 0 ;;
     prompt-description) printf '%s' "$_CONFIG_ROW_PROMPT_DESCRIPTION"; return 0 ;;
@@ -621,8 +599,7 @@ _config_schema_field() {
 # Prints every config-keys.psv key as a space-padded " key1 key2 ... " list,
 # for a cheap `case " $list " in *" $key "*)` membership test against many
 # candidate keys -- reads the schema file once per call, not once per
-# candidate, matching _config_scaffold's own single-pass-over-config-keys.psv
-# discipline (see that function's own comment on the same N-re-reads cost).
+# candidate.
 # Returns 1 (nothing printed), with the same distinct stderr warning
 # _config_schema_field gives, when config-keys.psv itself is missing or
 # unreadable -- callers must treat that as "membership unknown", not "no
@@ -653,123 +630,6 @@ _config_schema_known_keys() {
     return 1
   fi
   printf '%s' "$list"
-}
-
-# _config_location_value KEY DIR
-# KEY's effective value as seen from DIR alone: DIR is assumed already
-# resolved (no resolution-failure handling here — see _config_resolve for
-# that). Precedence: DIR/claude-config.toml is checked first, and
-# any conforming row there for KEY is authoritative; only when KEY is
-# entirely absent from that file does DIR's own legacy file get consulted
-# (interpreted per KEY's legacy-polarity); only when that legacy file is
-# also absent does the schema default apply. Always prints a value; DIR
-# itself is never treated as unresolvable here (a real I/O failure on a
-# state/legacy file degrades the same way an absent file does, via `[ -f ]`
-# returning false on EACCES/ESTALE).
-#
-# KNOWN_KEYS, KEY_TYPE, LEGACY_FILENAME, LEGACY_POLARITY are optional, and
-# must be passed all four or none. They let a caller that has already
-# computed KEY's own schema row pass it straight through to (and further
-# down into _config_read_key_from_file) instead of re-forking
-# _config_schema_known_keys/_config_schema_field for the same key.
-# Same precomputed-args pattern as _config_read_key_from_file above,
-# threaded one level further into it. Detected via `$# -eq 6`.
-_config_location_value() {
-  [ "$#" -eq 2 ] || [ "$#" -eq 6 ] || {
-    echo "_config_location_value: expected 2 or 6 args, got $#" >&2
-    return 1
-  }
-  local key="$1" dir="$2"
-  # Scopes this function's `[A-Z]` guard to ASCII, matching
-  # _config_line_key_value's identical guard, rather than resting on a
-  # cross-platform collation assumption.
-  local LC_ALL=C
-  local known_keys="" key_type="" legacy_filename="" legacy_polarity=""
-  local precomputed=""
-  if [ "$#" -eq 6 ]; then
-    precomputed=1
-    known_keys="$3"
-    key_type="$4"
-    legacy_filename="$5"
-    legacy_polarity="$6"
-  fi
-  local state_file="$dir/$_CONFIG_STATE_FILENAME"
-  local value status
-  if [ -n "$precomputed" ]; then
-    value=$(_config_read_key_from_file "$key" "$state_file" "$known_keys" "$key_type")
-  else
-    value=$(_config_read_key_from_file "$key" "$state_file")
-  fi
-  status=$?
-  if [ "$status" -eq 0 ]; then
-    printf '%s' "$value"
-    return 0
-  fi
-  if [ -z "$precomputed" ]; then
-    legacy_filename=$(_config_schema_field "$key" legacy-filename)
-    legacy_polarity=$(_config_schema_field "$key" legacy-polarity)
-  fi
-  local legacy_path="$dir/$legacy_filename"
-  case "$legacy_polarity" in
-    presence-enables)
-      if [ -f "$legacy_path" ]; then printf 'true'; else printf 'false'; fi
-      return 0
-      ;;
-    presence-disables)
-      if [ -f "$legacy_path" ]; then printf 'false'; else printf 'true'; fi
-      return 0
-      ;;
-    content-matches)
-      if [ -f "$legacy_path" ]; then
-        local raw mode type expected
-        # Bash's own `$(<file)` read -- see _config_file_lines's own comment
-        # on why the `2>/dev/null` must brace-wrap the assignment rather
-        # than trail it.
-        { raw=$(<"$legacy_path"); } 2>/dev/null || raw=""
-        # [:space:], not [:blank:] — install.sh:531-547 and
-        # pr-cost-section.sh:20-26 diverge on this trim class: [:space:]
-        # strips a trailing CR, so a CRLF-authored one-line sentinel is read
-        # identically here regardless of which legacy location produced it.
-        _config_trim "$raw"
-        mode="$_CONFIG_TRIM_RESULT"
-        # LC_ALL=C prefixes the tr invocation itself (not a `local`, which
-        # wouldn't reach this subshell) -- same ASCII-only-casefold
-        # rationale as _config_line_key_value's own tr call above.
-        # The fork runs only for a hand-authored uppercase value; an
-        # all-lowercase file skips it entirely.
-        case "$mode" in
-          *[A-Z]*) mode=$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<< "$mode") ;;
-        esac
-        type="$key_type"
-        [ -n "$precomputed" ] || type=$(_config_schema_field "$key" type)
-        expected="${type#enum:}"
-        if [ "$mode" = "$expected" ]; then
-          printf '%s' "$expected"
-          return 0
-        fi
-      fi
-      printf 'false'
-      return 0
-      ;;
-    "")
-      # An empty legacy-polarity means KEY has no legacy file to protect.
-      # Fall through to the schema default below with no warning.
-      ;;
-    *)
-      # A non-empty legacy-polarity value outside the three literals above
-      # is config-keys.psv corruption, since this git-tracked,
-      # code-reviewed file has no other writer.
-      # Warn loudly rather than silently trusting the schema default below.
-      # worktree_required fails closed to "true" here.
-      printf '_config.sh: warning: unrecognized legacy-polarity value for %s: %s -- falling back to schema default\n' \
-        "$key" "$legacy_polarity" >&2
-      if [ "$key" = "worktree_required" ]; then
-        printf 'true'
-        return 0
-      fi
-      ;;
-  esac
-  _config_schema_field "$key" default
 }
 
 # _config_memo_lookup KEY
@@ -817,8 +677,8 @@ _config_memo_store() {
 # _config_memo_reset
 # Clears _CONFIG_MEMO_CACHE, _CONFIG_MEMO_ENV_DIR, _CONFIG_MEMO_ENV_HOME, and
 # _CONFIG_MEMO_ENV_SET (all global) back to empty.
-# Called by _config_set and _config_scaffold, and also by
-# _config_memo_lookup itself on a CLAUDE_CONFIG_DIR/HOME fingerprint mismatch.
+# Called by _config_set, and also by _config_memo_lookup itself on a
+# CLAUDE_CONFIG_DIR/HOME fingerprint mismatch.
 _config_memo_reset() {
   _CONFIG_MEMO_CACHE=" "
   _CONFIG_MEMO_ENV_DIR=""
@@ -826,198 +686,52 @@ _config_memo_reset() {
   _CONFIG_MEMO_ENV_SET=""
 }
 
-# _config_resolve_fail_safe LEGACY_PROBE DEFAULT
-# Sets _CONFIG_RESOLVED_VALUE (global) to the fail-safe value for a
-# _config_location_value internal failure.
-# Clears _CONFIG_RESOLVED_MEMOIZABLE (global). Shared by all three of
-# _config_resolve's internal-failure paths below (the union fold and both
-# single-location calls) so they can't drift from each other on which key
-# gets which direction.
-# A "true" LEGACY_PROBE forces "true" whatever DEFAULT says, and no current
-# row sets one.
-# Each enforcement-critical key's DEFAULT equals its _config_enforcement_critical_safe_value.
-_config_resolve_fail_safe() {
-  local legacy_probe="$1" default="$2"
-  _CONFIG_RESOLVED_MEMOIZABLE=""
-  if [ "$legacy_probe" = "true" ]; then
-    _CONFIG_RESOLVED_VALUE="true"
-  else
-    _CONFIG_RESOLVED_VALUE="$default"
-  fi
-}
-
 # _config_resolve KEY [CONFIG_DIR_OVERRIDE]
 # Sets _CONFIG_RESOLVED_VALUE (global) to KEY's effective value ("true",
 # "false", or an enum literal) instead of printing it.
-# Sets _CONFIG_RESOLVED_MEMOIZABLE (global) to "1" by default, or empty on
-# any of this function's three internal-failure fail-safe paths below -- the
-# union fold and both single-location _config_location_value calls.
 # This function performs no memoization itself -- see _config_lookup below
 # for the single memo gate shared by _config_value and _config_enabled.
-# Exit 0: resolved (_CONFIG_RESOLVED_VALUE set). Exit 2: the config dir could not
-# be resolved and KEY's schema row does not authorize a raw $HOME/.claude
-# probe on that failure (legacy-probe-on-resolution-failure) — see
-# _config_enabled below for why this 2 is a different meaning from
-# config-get.sh's own exit code 2. Exit 1 is never returned by this
-# function itself: it calls _config_schema_row, not _config_schema_field,
-# and _config_schema_row takes no FIELD argument to get wrong. Exit 3 and
-# exit 4 are both propagated unchanged from _config_schema_row (missing/
-# unreadable schema, or KEY's row not found), or raised directly by this
-# function's own truncation check on the row's `default`, `resolution`, and
-# `legacy-probe-on-resolution-failure` columns -- never collapsed into 1
-# either way. A caller must not treat exit 3 or 4 the same as "KEY has no
-# schema row" (exit 1, a code only _config_schema_field itself can still
-# return, for an unrecognized FIELD name), since the right failure
-# direction differs per key -- see
+# Exit 0: resolved (_CONFIG_RESOLVED_VALUE set). Exit 2: the config dir could
+# not be resolved. Each caller chooses its own fail direction, recorded per key
+# in tests/config-schema-audit.md. See _config_enabled below for why this 2 is
+# a different meaning from config-get.sh's own exit code 2. Exit 1
+# is never returned by this function itself: it calls _config_schema_row, not
+# _config_schema_field, and _config_schema_row takes no FIELD argument to get
+# wrong. Exit 3 and exit 4 are both propagated unchanged from
+# _config_schema_row (missing/unreadable schema, or KEY's row not found), and
+# exit 4 is also raised by this function's own truncation check on the row's
+# `default` -- never collapsed into 1 either way. A caller must not treat exit
+# 3 or 4 the same as "KEY has no schema row" (exit 1, a code only
+# _config_schema_field itself can still return, for an unrecognized FIELD
+# name), since the right failure direction differs per key -- see
 # _lib_worktree_enforcement_active/_lib_round_consult_gate_disabled in
 # _lib.sh for the enforcement-critical keys that must fail closed on both.
 #
 # CONFIG_DIR_OVERRIDE lets a caller that already has its own config dir (or
 # needs a specific one — e.g. transcript-analysis.py's --all-accounts loop,
-# via _config.py's config_dir_override parameter) skip re-resolving it and
-# skip the config-dir-or-home union below entirely.
-#
-# Union semantics: for a config-dir-or-home key, the value is OR'd
-# across BOTH locations' own independently-resolved effective value (each
-# going through its own state-file-then-legacy-then-default chain via
-# _config_location_value) — not "first location found wins." An explicit
-# `false` row in the config dir's state file must not defeat a `true`
-# produced by $HOME/.claude's legacy file. Only run when
-# CONFIG_DIR_OVERRIDE is unset: an override caller has already opted out of
-# the union (see above).
+# via _config.py's config_dir_override parameter) skip re-resolving it.
 _config_resolve() {
   local key="$1" config_dir_override="${2:-}"
-  _CONFIG_RESOLVED_MEMOIZABLE=1
   _config_schema_row "$key"
   local row_status=$?
   [ "$row_status" -eq 0 ] || return "$row_status"
-  # Copied into plain locals immediately -- _config_location_value's own
-  # closing `default` fallback below makes a further _config_schema_field
-  # call that overwrites _CONFIG_ROW_* for the same key, so nothing past
-  # this point may re-read those globals directly.
-  # Every _config_location_value call inside this function is still
-  # $(...)-wrapped, so that overwrite stays confined to a child subshell
-  # regardless.
-  # _config_lookup calls this function bare (no $(...)), including via
-  # _config_enabled, so _CONFIG_ROW_*/_CONFIG_RESOLVED_*/_CONFIG_LOOKUP_*
-  # persist into the calling shell after a bare _config_enabled call too.
-  local resolution="$_CONFIG_ROW_RESOLUTION" legacy_probe="$_CONFIG_ROW_LEGACY_PROBE"
-  local key_type="$_CONFIG_ROW_TYPE" legacy_filename="$_CONFIG_ROW_LEGACY_FILENAME"
-  local legacy_polarity="$_CONFIG_ROW_LEGACY_POLARITY" known_keys="$_CONFIG_ROW_KNOWN_KEYS"
-  local default="$_CONFIG_ROW_DEFAULT"
-  if [ -z "$default" ]; then
+  # A `default` that an interrupted git pull cut mid-word, such as `fal`, would
+  # read as enabled. The emptiness test is separate because a row cut just
+  # after `enum:` has a type that accepts an empty value.
+  if [ -z "$_CONFIG_ROW_DEFAULT" ] || ! _config_type_accepts "$_CONFIG_ROW_TYPE" "$_CONFIG_ROW_DEFAULT"; then
     _config_warn_truncated_row "$key" default
     return 4
   fi
-  if [ -z "$resolution" ]; then
-    _config_warn_truncated_row "$key" resolution
-    return 4
-  fi
-  if [ -z "$legacy_probe" ]; then
-    _config_warn_truncated_row "$key" legacy-probe-on-resolution-failure
-    return 4
-  fi
 
-  local primary_dir=""
-  if [ -n "$config_dir_override" ]; then
-    primary_dir="$config_dir_override"
-  else
-    primary_dir=$(_lib_config_dir 2>/dev/null) || primary_dir=""
+  local config_dir="$config_dir_override"
+  if [ -z "$config_dir" ]; then
+    config_dir=$(_lib_config_dir 2>/dev/null) || config_dir=""
   fi
+  [ -n "$config_dir" ] || return 2
 
-  # A config-dir-or-home key with no override and a diverged $HOME is about
-  # to call _config_location_value twice (primary_dir, then $HOME/.claude)
-  # for the identical key -- known_keys/key_type/legacy_filename/
-  # legacy_polarity above already came from the single _config_schema_row
-  # call this function made at its own top, so no further schema pass is
-  # needed here. Every _config_location_value call below (union, single-
-  # location, and home-only-fallback branches alike) threads those same
-  # four locals through its 6-arg precomputed form, so none of them re-forks
-  # _config_schema_row for a key this function has already read.
-  # legacy_filename/legacy_polarity sit after default/resolution/legacy_probe
-  # in config-keys.psv's column order, so a row passing this function's own
-  # truncation checks above cannot have had those trailing columns truncated
-  # either.
-  local home_dir="" union_active=""
-  if [ -n "$primary_dir" ] && [ -z "$config_dir_override" ] \
-     && [ "$resolution" = "config-dir-or-home" ] && [ -n "${HOME:-}" ]; then
-    home_dir="${HOME%/}/.claude"
-    [ "$home_dir" != "${primary_dir%/}" ] && union_active=1
-  fi
-
-  if [ -n "$primary_dir" ]; then
-    local primary_value
-    if [ -n "$union_active" ]; then
-      local primary_status home_value home_status
-      primary_value=$(_config_location_value "$key" "$primary_dir" \
-        "$known_keys" "$key_type" "$legacy_filename" "$legacy_polarity")
-      primary_status=$?
-      home_value=$(_config_location_value "$key" "$home_dir" \
-        "$known_keys" "$key_type" "$legacy_filename" "$legacy_polarity")
-      home_status=$?
-      # config-keys.psv's legacy-probe-on-resolution-failure column is the
-      # source of truth for which keys fail open vs. closed here.
-      # Empty stdout must not fall through to the "true" checks below,
-      # where _config_enabled's any-value-but-false rule would misread it
-      # as enabled regardless of which key this is.
-      if [ "$primary_status" -ne 0 ] || [ "$home_status" -ne 0 ]; then
-        # An internal-failure fail-safe, not a genuine resolution -- left
-        # unmemoized so a same-process retry re-resolves instead of
-        # replaying this stale fail-safe value.
-        _config_resolve_fail_safe "$legacy_probe" "$default"
-        return 0
-      fi
-      # Assumes every config-dir-or-home key is bool, compared against the
-      # literal "true". A future enum-typed config-dir-or-home key would
-      # silently defeat this union. Verify no config-keys.psv row combines
-      # config-dir-or-home with a non-bool type before adding one.
-      if [ "$primary_value" = "true" ] || [ "$home_value" = "true" ]; then
-        _CONFIG_RESOLVED_VALUE="true"
-      else
-        _CONFIG_RESOLVED_VALUE="$primary_value"
-      fi
-      return 0
-    fi
-    primary_value=$(_config_location_value "$key" "$primary_dir" \
-      "$known_keys" "$key_type" "$legacy_filename" "$legacy_polarity")
-    local primary_only_status=$?
-    if [ "$primary_only_status" -eq 0 ]; then
-      _CONFIG_RESOLVED_VALUE="$primary_value"
-    else
-      # Same per-key fail-safe substitution as the union branch above -- see
-      # _config_resolve_fail_safe's own comment for the rationale. A
-      # truncated or missing schema default (_config_location_value's own
-      # non-zero exit) must not resolve as an empty value, which
-      # _config_enabled's any-value-but-false rule would misread as enabled
-      # regardless of key.
-      _config_resolve_fail_safe "$legacy_probe" "$default"
-    fi
-    return 0
-  fi
-
-  # Primary resolution failed. Only a config-dir-or-home row whose
-  # legacy-probe-on-resolution-failure is true probes the literal
-  # $HOME/.claude. Every other key returns 2 (unresolvable), and each caller
-  # chooses its own fail direction (recorded per key in
-  # tests/config-schema-audit.md).
-  if [ -z "$config_dir_override" ] && [ "$resolution" = "config-dir-or-home" ] && [ "$legacy_probe" = "true" ] && [ -n "${HOME:-}" ]; then
-    local home_only_value
-    home_only_value=$(_config_location_value "$key" "${HOME%/}/.claude" \
-      "$known_keys" "$key_type" "$legacy_filename" "$legacy_polarity")
-    local home_only_status=$?
-    if [ "$home_only_status" -eq 0 ]; then
-      _CONFIG_RESOLVED_VALUE="$home_only_value"
-    else
-      # Same per-key fail-safe substitution as the union branch above -- see
-      # _config_resolve_fail_safe's own comment for the rationale. This
-      # branch's own guard just above already requires legacy_probe =
-      # "true" to be reached, so the substitution always takes the "true"
-      # arm here regardless of default.
-      _config_resolve_fail_safe "$legacy_probe" "$default"
-    fi
-    return 0
-  fi
-  return 2
+  _CONFIG_RESOLVED_VALUE=$(_config_read_key_from_file "$key" "$config_dir/$_CONFIG_STATE_FILENAME" \
+    "$_CONFIG_ROW_KNOWN_KEYS" "$_CONFIG_ROW_TYPE") || _CONFIG_RESOLVED_VALUE="$_CONFIG_ROW_DEFAULT"
+  return 0
 }
 
 # _config_lookup KEY [CONFIG_DIR_OVERRIDE]
@@ -1027,8 +741,6 @@ _config_resolve() {
 # Returns whatever _config_resolve returns unchanged (see its own docstring
 # for the 0/2/3/4 contract).
 # A memo hit returns 0 without calling _config_resolve at all.
-# Memoizes only when CONFIG_DIR_OVERRIDE is empty and _config_resolve left
-# _CONFIG_RESOLVED_MEMOIZABLE non-empty.
 #
 # Resolves a key at most once per process for either of these two cases:
 # - A bare (uncaptured) call.
@@ -1036,9 +748,8 @@ _config_resolve() {
 #   via an earlier bare call.
 # A $(...)-captured call's own store never escapes its subshell -- only a
 # bare call's store is visible to a later lookup in the same shell.
-# Two same-process staleness vectors bypass the memo and are not seen:
-# - A legacy sentinel file appearing or disappearing.
-# - A direct claude-config.toml write that skips _config_set/_config_scaffold.
+# A direct claude-config.toml write that skips _config_set bypasses the memo
+# and is not seen.
 # A CLAUDE_CONFIG_DIR/HOME reassignment is not a staleness vector:
 # _config_memo_lookup resets the cache when the current environment no
 # longer matches _CONFIG_MEMO_ENV_DIR/_CONFIG_MEMO_ENV_HOME, so a
@@ -1053,8 +764,7 @@ _config_lookup() {
   local status=$?
   [ "$status" -eq 0 ] || return "$status"
   _CONFIG_LOOKUP_VALUE="$_CONFIG_RESOLVED_VALUE"
-  [ -z "$config_dir_override" ] && [ -n "$_CONFIG_RESOLVED_MEMOIZABLE" ] \
-    && _config_memo_store "$key" "$_CONFIG_LOOKUP_VALUE"
+  [ -z "$config_dir_override" ] && _config_memo_store "$key" "$_CONFIG_LOOKUP_VALUE"
   return 0
 }
 
@@ -1094,16 +804,11 @@ _config_enabled() {
 }
 
 # _config_quote_value_for_write KEY_TYPE VALUE
-# Sets _CONFIG_QUOTE_RESULT (global) to the literal _config_set/
-# _config_scaffold must write for VALUE given KEY_TYPE ("bool" or
-# "enum:X"): an `enum:X` key's own literal is quoted (`"dollars"`),
-# matching _config_line_key_value's read-side rule that only `true`/
-# `false` may be bare. `false` itself, and every `bool`-typed value, stay
-# bare. Shared by both writers so a future one can't quote this
-# differently from the other.
-# Sets a global rather than printing for $(...) capture -- same reasoning
-# as _config_trim above, since _config_scaffold calls this once per
-# config-keys.psv row in its default-fill loop.
+# Sets _CONFIG_QUOTE_RESULT (global) to the literal _config_set must write for
+# VALUE given KEY_TYPE ("bool" or "enum:X"): an `enum:X` key's own literal is
+# quoted (`"dollars"`), matching _config_line_key_value's read-side rule that
+# only `true`/`false` may be bare. `false` itself, and every `bool`-typed
+# value, stay bare.
 _config_quote_value_for_write() {
   local key_type="$1" value="$2"
   _CONFIG_QUOTE_RESULT="$value"
@@ -1139,8 +844,6 @@ _CONFIG_ENFORCEMENT_CRITICAL_KEYS=" worktree_required round_consult_gate commit_
 # _config_enforcement_critical_safe_value KEY
 # Sets _CONFIG_SAFE_VALUE to KEY's fail-closed value and returns 0, or
 # empties it and returns 1 for a key outside _CONFIG_ENFORCEMENT_CRITICAL_KEYS.
-# Deliberately not config-keys.psv's legacy-probe-on-resolution-failure
-# column, which answers a different question.
 _config_enforcement_critical_safe_value() {
   _CONFIG_SAFE_VALUE=""
   case "$1" in
@@ -1211,18 +914,18 @@ _config_state_file_unreadable() {
 # own output beyond "absolute," and this is the first thing in this repo
 # that routes a WRITE through that resolver.
 #
-# Sanctioned callers only: install.sh's interactive [y/N] path,
-# migrate-legacy-config.sh's import phase and config-set.sh. Not
-# mechanically enforced at the tool-call boundary -- see docs/design-decisions/
-# sentinel-config-consolidation.md's descope note for why.
+# Sanctioned callers only: install.sh's interactive [y/N] path and
+# config-set.sh. Not mechanically enforced at the tool-call boundary -- see
+# docs/design-decisions/sentinel-config-consolidation.md's descope note for why.
 #
 # Accepted risk, not lock-protected: the read-modify-write cycle (read the
 # whole file, rebuild its content, atomic mktemp+mv install) has no lock
-# across the three sanctioned callers above.
+# across the two sanctioned callers above.
 # Two overlapping writers can silently lose an update -- last `mv` wins, no
 # error. config-set.sh's read-back may report a lost update as an override or
 # miss it; see docs/config-file.md § "Concurrency".
 _config_set() {
+  local LC_ALL=C
   local key="$1" value="$2" config_dir_override="${3:-}"
   local key_type
   key_type=$(_config_schema_field "$key" type) || return 1
@@ -1297,125 +1000,6 @@ _config_set() {
   fi
   # A write invalidates every memoized value, so a later read in the same
   # process sees what was just written.
-  _config_memo_reset
-  return 0
-}
-
-# _config_scaffold [EXCLUDE_LIST] [CONFIG_DIR_OVERRIDE]
-# Additive-only: fills in a schema default for a key with no existing row
-# in the target state file AND no config-keys.psv legacy-polarity value —
-# never overwrites. A key whose legacy-polarity is `presence-enables`,
-# `presence-disables`, or `content-matches` is left absent instead when it
-# has no existing row, so _config_location_value's own legacy-file branch
-# (only consulted when the key is entirely absent from the state file)
-# stays reachable rather than being permanently shadowed by an explicit
-# default row that duplicates the same value. Function-level contract, not
-# left to caller-side "first run" gating alone.
-#
-# EXCLUDE_LIST is an optional space-separated list of keys
-# to leave absent even though they have no row — migrate-legacy-config.sh
-# is the only caller that passes one, populated from a legacy-file read
-# failure (any key) or a deferred enforcement-critical import gated on a
-# TTY confirmation. A key on this list already has no row for a reason
-# distinct from its legacy-polarity (an in-progress import decision, not a
-# schema property), so it is checked first and short-circuits the
-# legacy-polarity check below.
-#
-# Same mkdir-p and atomic same-directory mktemp-then-mv guarantee as
-# _config_set, and the same return 3.
-# The default row written for each key goes through the same
-# _config_quote_value_for_write helper _config_set uses, so an enum-typed
-# key's default is quoted the same way a hand-written `_config_set` call
-# would quote it.
-_config_scaffold() {
-  local exclude_list="${1:-}" config_dir_override="${2:-}"
-  local config_dir
-  if [ -n "$config_dir_override" ]; then
-    config_dir="$config_dir_override"
-  else
-    config_dir=$(_lib_config_dir) || return 2
-  fi
-  case "$config_dir" in
-    ""|/) return 2 ;;
-  esac
-  local state_file="$config_dir/$_CONFIG_STATE_FILENAME"
-  mkdir -p -- "$(dirname -- "$state_file")" || return 1
-  _config_state_file_unreadable "$state_file" && return 3
-
-  local -a existing_lines=()
-  local line
-  while IFS= read -r line; do
-    existing_lines+=("$line")
-  done < <(_config_file_lines "$state_file")
-
-  local i key_out value_out status
-  local -a present_keys=()
-  for ((i = 0; i < ${#existing_lines[@]}; i++)); do
-    _config_line_key_value "${existing_lines[$i]}" key_out value_out
-    status=$?
-    [ "$status" -eq 2 ] && return 1
-    [ "$status" -eq 0 ] && present_keys+=("$key_out")
-  done
-
-  # See _config_set's identical comment: full new state-file content built
-  # in one variable, with no intermediate redirects, so the single write
-  # below has one exit status to check rather than the block's own
-  # last-executed-statement status, which differs per row (`continue`'s own
-  # 0 for a legacy-polarity row, `_config_quote_value_for_write`'s status
-  # for a row with none).
-  local content=""
-  for ((i = 0; i < ${#existing_lines[@]}; i++)); do
-    content+="${existing_lines[$i]}"$'\n'
-  done
-  local schema_key type default resolution legacy_probe legacy_import legacy_filename legacy_polarity human_name docs_anchor prompt_description
-  local already excluded present_key
-  # One pass over config-keys.psv, not a per-key _config_schema_field call
-  # inside this loop (which would re-read this file once per key, one
-  # re-read per row for one scaffold call) -- same field list as
-  # _config_schema_field's own read, so key and default come off the same
-  # line here instead of a second file scan.
-  while IFS='|' read -r schema_key type default resolution legacy_probe legacy_import legacy_filename legacy_polarity human_name docs_anchor prompt_description; do
-    case "$schema_key" in
-      ''|'#'*) continue ;;
-    esac
-    already=1
-    if [ "${#present_keys[@]}" -gt 0 ]; then
-      for present_key in "${present_keys[@]}"; do
-        [ "$present_key" = "$schema_key" ] && already=0 && break
-      done
-    fi
-    [ "$already" -eq 0 ] && continue
-    excluded=1
-    case " $exclude_list " in
-      *" $schema_key "*) excluded=0 ;;
-    esac
-    [ "$excluded" -eq 0 ] && continue
-    # A key with a legacy-polarity value has a legacy file that must stay
-    # reachable for as long as the key itself has no row -- writing its
-    # default here would make that file permanently inert with no
-    # warning, since _config_location_value only ever consults it when
-    # the key is entirely absent from the state file.
-    case "$legacy_polarity" in
-      presence-enables | presence-disables | content-matches) continue ;;
-    esac
-    _config_quote_value_for_write "$type" "$default"
-    content+="$schema_key = $_CONFIG_QUOTE_RESULT"$'\n'
-  done < "$_CONFIG_SCHEMA_FILE"
-
-  local tmp_file
-  tmp_file=$(mktemp "$(dirname -- "$state_file")/.claude-config.XXXXXX") || return 1
-  # See _config_set's identical check: a failed write (e.g. ENOSPC) must
-  # not get installed as though it had fully succeeded.
-  if ! printf '%s' "$content" > "$tmp_file"; then
-    rm -f -- "$tmp_file"
-    return 1
-  fi
-  # See _config_set's identical failed-move handling.
-  if ! mv -- "$tmp_file" "$state_file"; then
-    rm -f -- "$tmp_file"
-    return 1
-  fi
-  # Same invalidation reasoning as _config_set's own _config_memo_reset call.
   _config_memo_reset
   return 0
 }

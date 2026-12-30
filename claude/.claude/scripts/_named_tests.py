@@ -138,7 +138,6 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_claude_enable_tool.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
-        f"{_SCRIPTS_TESTS}/test_migrate_legacy_config.py",
         f"{_SKILLS_TESTS}/test_review_orchestrator_and_review_pr.py",
         f"{_SKILLS_TESTS}/test_skills.py",
     ),

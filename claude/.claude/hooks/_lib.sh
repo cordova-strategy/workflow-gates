@@ -6178,10 +6178,10 @@ _lib_reviewer_round_state_value() {
 }
 
 # _lib_round_consult_gate_disabled
-# Returns 0 (true) iff round_consult_gate is disabled per its config-keys.psv
-# schema row (presence-disables legacy polarity) -- the kill switch for
+# Returns 0 (true) iff the round_consult_gate config key is off -- it is the
+# kill switch for
 # require-architect-consult.sh, same shape as
-# _lib_permission_prompt_tracking_active above. Zero-arity: this sentinel is
+# _lib_permission_prompt_tracking_active above. Zero-arity: this switch is
 # machine-global with nothing repo- or session-scoped to look up. Fails
 # toward NOT disabled (i.e. the gate stays armed) on _config_enabled's exit
 # code 2 (unresolvable config dir), exit code 3 (config-keys.psv unreadable),

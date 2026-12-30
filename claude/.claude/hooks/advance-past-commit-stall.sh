@@ -24,8 +24,7 @@
 # fail-silent tail.
 #
 # Kill switch: the commit_stall_block config key (`commit_stall_block = false`
-# in <config-dir>/claude-config.toml; the legacy <config-dir>/.commit-stall-block-disabled
-# file counts only while the key has no row there).
+# in <config-dir>/claude-config.toml).
 #
 # STATE_DIR gets a 30-day eviction sweep on every fire, since state files are
 # themselves only ever written here — no SessionEnd hook cleans them up.
@@ -62,8 +61,7 @@ fi
 CONFIG_DIR=$(_lib_config_dir) || exit 0
 [ -d "$CONFIG_DIR" ] || exit 0
 
-# 2. Always-effective kill switch. Delegates to _config_enabled's
-# commit_stall_block schema row (presence-disables).
+# 2. Always-effective kill switch.
 # Only exit code 1 (explicitly disabled) turns this hook off -- every other
 # outcome, including config-keys.psv being transiently unreadable (exit 3)
 # or readable but missing commit_stall_block's own row (exit 4), leaves it

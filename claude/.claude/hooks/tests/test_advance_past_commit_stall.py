@@ -777,32 +777,6 @@ def test_relative_config_dir_fails_open(isolated_home, dirty_repo):
 
 
 def test_kill_switch_disables(isolated_home, dirty_repo):
-    (isolated_home / ".claude" / ".commit-stall-block-disabled").write_text("")
-    result = _fire(
-        stop_input(
-            ISSUE_QUOTE_QUESTION, session_id="s", prompt_id="p1", cwd=str(dirty_repo)
-        ),
-        cwd=dirty_repo,
-        home=isolated_home,
-    )
-    assert result is None
-
-
-def test_config_row_true_still_fires_when_the_legacy_kill_switch_file_exists(isolated_home, dirty_repo):
-    """A commit_stall_block row in claude-config.toml is authoritative, so the legacy file does not disable the hook."""
-    (isolated_home / ".claude" / "claude-config.toml").write_text("commit_stall_block = true\n")
-    (isolated_home / ".claude" / ".commit-stall-block-disabled").write_text("")
-    result = _fire(
-        stop_input(
-            ISSUE_QUOTE_QUESTION, session_id="s", prompt_id="p1", cwd=str(dirty_repo)
-        ),
-        cwd=dirty_repo,
-        home=isolated_home,
-    )
-    assert result is not None
-
-
-def test_config_row_false_disables_when_no_legacy_file_exists(isolated_home, dirty_repo):
     (isolated_home / ".claude" / "claude-config.toml").write_text("commit_stall_block = false\n")
     result = _fire(
         stop_input(
@@ -855,7 +829,6 @@ def _disable_command_from(reason: str, hook_config_dir: Path) -> str:
     ask_rules = json.loads(_STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
     assert f"Bash({disable_command})" in ask_rules
     assert ">>" not in reason
-    assert ".commit-stall-block-disabled" not in reason
     return disable_command
 
 
@@ -884,10 +857,9 @@ def test_reason_names_no_setter_command_when_the_library_defines_no_qualifier(is
     assert "config-set.sh" not in result["reason"]
 
 
-def test_reason_disable_instruction_disables_the_hook_when_run_beside_a_scaffolded_config_row(
+def test_reason_disable_instruction_disables_the_hook_when_run_beside_an_existing_config_row(
     isolated_home, dirty_repo
 ):
-    """The instruction the agent relays must take effect: the config row, not the legacy file."""
     _link_config_set_script(isolated_home)
     config_toml = isolated_home / ".claude" / "claude-config.toml"
     config_toml.write_text("commit_stall_block = true\n")
@@ -896,7 +868,7 @@ def test_reason_disable_instruction_disables_the_hook_when_run_beside_a_scaffold
         cwd=dirty_repo,
         home=isolated_home,
     )
-    assert first is not None, "sanity check: the scaffolded `= true` row alone must not disable the hook"
+    assert first is not None, "sanity check: the existing `= true` row alone must not disable the hook"
     disable_command = _disable_command_from(first["reason"], isolated_home / ".claude")
 
     subprocess.run(["bash", "-c", disable_command], check=True)

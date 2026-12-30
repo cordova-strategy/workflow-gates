@@ -4,12 +4,10 @@
 when set and absolute, else `$HOME/.claude`) is the single, hand-editable
 state file for every machine- and account-scope toggle this repo ships —
 worktree enforcement, the PR-cost ledger and its
-disclosure mode, and the various advisory-nudge kill switches. No consumer
-re-derives its own presence/content check for a given toggle from a
-standalone sentinel file. This file, `config-keys.psv`'s schema, and one
-reader per language runtime (`_config.sh` for bash,
-`_config.py` for Python) are this repo's single canonical home for that
-whole mechanism — every other doc, skill body, and hook comment in this
+disclosure mode, and the various advisory-nudge kill switches. This file,
+`config-keys.psv`'s schema, and one reader per language runtime (`_config.sh`
+for bash, `_config.py` for Python) are this repo's single canonical home for
+that whole mechanism — every other doc, skill body, and hook comment in this
 repo references this page rather than restating its format or resolution
 rules.
 
@@ -48,9 +46,8 @@ pr_cost_disclosure = "dollars"
 ## Schema
 
 `claude/.claude/hooks/config-keys.psv` is the schema every reader consults:
-one pipe-delimited row per key, columns `key|type|default|resolution
-|legacy-probe-on-resolution-failure|legacy-import-locations|legacy-filename
-|legacy-polarity|human-name|docs-anchor|prompt-description`. A non-empty
+one pipe-delimited row per key, columns
+`key|type|default|human-name|docs-anchor|prompt-description`. A non-empty
 `prompt-description` is what makes a key promptable by `install.sh`'s
 interactive opt-in loop — there is no separate scope field. See that
 file's own header comment for what each column means; it is authoritative
@@ -58,34 +55,33 @@ over any paraphrase here.
 
 ## Per-key table
 
-| Key | Type | Default | Resolution | Promptable | Docs |
-|---|---|---|---|---|---|
-| `worktree_required` | bool | `true` | config-dir | yes | [README § Worktree enforcement](../README.md#worktree-enforcement) |
-| `permission_prompt_tracking` | bool | `false` | config-dir | yes | [permission-prompt-tracking.md](permission-prompt-tracking.md) |
-| `error_mode_nudge` | bool | `false` | config-dir | yes | [error-mode-nudge.md](error-mode-nudge.md) |
-| `cost_ledger_recording` | bool | `false` | config-dir | yes | [cost-ledger.md](cost-ledger.md) |
-| `pr_cost_recording` | bool | `false` | config-dir | yes | [pr-cost.md](pr-cost.md) |
-| `pr_cost_disclosure` | `enum:dollars` | `false` | config-dir | no | [README § PR cost disclosure](../README.md#pr-cost-disclosure) |
-| `pr_description_tighten_prose` | bool | `true` | config-dir | no | [hooks.md § Prose tightening opt-out](hooks.md#prose-tightening-opt-out) |
-| `handoff_nudge` | bool | `true` | config-dir | no | [handoff-nudge.md](handoff-nudge.md) |
-| `memory_audit_nudge` | bool | `true` | config-dir | no | [memory-audit-nudge.md](memory-audit-nudge.md) |
-| `consume_durable_continuity` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
-| `commit_stall_block` | bool | `true` | config-dir | no | [commit-stall-block.md](commit-stall-block.md) |
-| `session_title_from_branch` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
-| `round_consult_gate` | bool | `true` | config-dir | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
-| `round_consult_round2_pilot` | bool | `false` | config-dir | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, still read by the routing guard) |
-| `authorization_boundary_restore` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
-| `test_selection_tracking` | bool | `false` | config-dir | no | [README § Tests](../README.md#tests) |
-| `architect_fix_plan_pilot` | bool | `false` | config-dir | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |
-| `review_orchestrator_routing` | bool | `false` | config-dir | no | [review-orchestrator-routing-gate.md](design-decisions/review-orchestrator-routing-gate.md) |
-| `plugin_bootstrap` | bool | `true` | config-dir | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) (the `plugin_bootstrap = false` switch and rollback) |
-| `agent_branch_records` | bool | `false` | config-dir | no | [agent-branch-records.md](agent-branch-records.md) |
+| Key | Type | Default | Promptable | Docs |
+|---|---|---|---|---|
+| `worktree_required` | bool | `true` | yes | [README § Worktree enforcement](../README.md#worktree-enforcement) |
+| `permission_prompt_tracking` | bool | `false` | yes | [permission-prompt-tracking.md](permission-prompt-tracking.md) |
+| `error_mode_nudge` | bool | `false` | yes | [error-mode-nudge.md](error-mode-nudge.md) |
+| `cost_ledger_recording` | bool | `false` | yes | [cost-ledger.md](cost-ledger.md) |
+| `pr_cost_recording` | bool | `false` | yes | [pr-cost.md](pr-cost.md) |
+| `pr_cost_disclosure` | `enum:dollars` | `false` | no | [README § PR cost disclosure](../README.md#pr-cost-disclosure) |
+| `pr_description_tighten_prose` | bool | `true` | no | [hooks.md § Prose tightening opt-out](hooks.md#prose-tightening-opt-out) |
+| `handoff_nudge` | bool | `true` | no | [handoff-nudge.md](handoff-nudge.md) |
+| `memory_audit_nudge` | bool | `true` | no | [memory-audit-nudge.md](memory-audit-nudge.md) |
+| `consume_durable_continuity` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
+| `commit_stall_block` | bool | `true` | no | [commit-stall-block.md](commit-stall-block.md) |
+| `session_title_from_branch` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
+| `round_consult_gate` | bool | `true` | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
+| `round_consult_round2_pilot` | bool | `false` | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, still read by the routing guard) |
+| `authorization_boundary_restore` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
+| `test_selection_tracking` | bool | `false` | no | [README § Tests](../README.md#tests) |
+| `architect_fix_plan_pilot` | bool | `false` | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |
+| `review_orchestrator_routing` | bool | `false` | no | [review-orchestrator-routing-gate.md](design-decisions/review-orchestrator-routing-gate.md) |
+| `plugin_bootstrap` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) (the `plugin_bootstrap = false` switch and rollback) |
+| `agent_branch_records` | bool | `false` | no | [agent-branch-records.md](agent-branch-records.md) |
 
 `worktree_required`, `round_consult_gate`, `commit_stall_block`, and
 `authorization_boundary_restore` are the four **enforcement-critical** keys
 `config-keys.psv`'s own header names: any
-change to that file's `default`, `resolution`,
-`legacy-probe-on-resolution-failure`, or `legacy-import-locations` column
+change to that file's `default` column
 for one of their rows requires a
 `claude-hook-review` pass, since each controls a mechanism that removes a
 human checkpoint (a review-process requirement, not a hook, since the
@@ -94,107 +90,19 @@ PR-visible diff).
 
 ## Resolution precedence
 
-For a `resolution: config-dir` key, reading it walks one location — the
-resolved config dir — through three tiers, stopping at the first that
-applies:
+Reading a key takes the conforming row for it in the resolved config dir's
+`claude-config.toml`, or the schema `default` when there is none. A row whose
+value has the wrong type does not conform.
 
-1. A conforming row for that key in `claude-config.toml` is authoritative.
-2. Only when that file has no conforming row for the key is its legacy
-   sentinel file consulted, interpreted per the key's `legacy-polarity`
-   (`presence-enables`, `presence-disables`, or `content-matches`). A row
-   whose value has the wrong type does not conform.
-3. Only when that legacy file is also absent does the schema `default`
-   apply.
+An explicit row hides a later change to the key's `default`, so changing that
+column needs a row migration. Earlier installs wrote default rows for
+`worktree_required`, `test_selection_tracking`, `architect_fix_plan_pilot`,
+`review_orchestrator_routing`, `plugin_bootstrap` and `agent_branch_records`.
 
-A legacy file re-created or hand-edited after the key already has a
-conforming state-file row never wins — that row, whether from a
-hand-edit, a migration import, or a scaffold default, is
-authoritative until it is itself changed. The legacy import does not
-rewrite a row whose value has the wrong type.
-
-A `config-dir-or-home` key ORs the resolved config dir's own three-tier
-value with `$HOME/.claude`'s, and no current row uses it. When the config
-dir cannot be resolved (a relative `CLAUDE_CONFIG_DIR`, or `CLAUDE_CONFIG_DIR`
-unset or empty with `$HOME` unset or empty), every key reports "unresolvable"
-and its caller picks the fail direction; see
+When the config dir cannot be resolved (a relative `CLAUDE_CONFIG_DIR`, or
+`CLAUDE_CONFIG_DIR` unset or empty with `$HOME` unset or empty), every key
+reports "unresolvable" and its caller picks the fail direction; see
 `claude/.claude/hooks/tests/config-schema-audit.md`.
-
-## Migration
-
-`claude/.claude/scripts/migrate-legacy-config.sh` (mode 755) is a
-standalone entry point, not glue code with no life of its own: it is safe
-to run directly (`~/.claude/scripts/migrate-legacy-config.sh`) any time you
-want `claude-config.toml` materialized or refreshed from legacy files
-without running the rest of `install.sh` — useful because `claude/.claude/**`
-goes live on `git pull` with no automatic `install.sh` re-run, so a
-machine can be running this migration's hook code well before it has ever
-run the migration itself. `install.sh` also executes it (as a subprocess,
-never sourced) before its own interactive opt-in prompts, with a
-`[install] warning: ...` fallback rather than aborting the rest of the
-installer on failure.
-
-It runs two phases, always in this order:
-
-1. **Non-interactive import, then schema-default scaffold.** For each of
-   the 20 keys:
-   - Checks for a legacy value at the location(s) `legacy-import-locations`
-     names — the resolved config dir alone, or (for the four keys with a
-     legacy file that `install.sh`'s pre-migration writer always wrote to
-     `$HOME/.claude` regardless of `CLAUDE_CONFIG_DIR`, plus
-     `pr_cost_disclosure`, whose own pre-migration resolution could land at
-     either location depending on when a diverged user set
-     `CLAUDE_CONFIG_DIR`) both
-     `$HOME/.claude/<legacy-filename>` and the resolved config dir's own
-     copy, with the resolved-config-dir value winning on disagreement.
-   - Writes the legacy-derived value only the first time the key has no
-     existing state-file row — a hand-edit or an earlier import is never
-     overwritten by a later run.
-   - For the eleven non-enforcement-critical keys, this happens fully
-     non-interactively.
-   - For the three enforcement-critical keys that have a legacy file,
-     import is direction-aware
-     rather than TTY-gated: it compares the legacy-derived value against
-     that key's fail-closed value (`round_consult_gate=true`, `commit_stall_block=true`,
-     `authorization_boundary_restore=true`) and
-     writes it, with no confirmation of any kind, only when the two
-     match — turning enforcement further on can only make the machine
-     more restrictive, so it needs no gate. See
-     [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md)
-     for the full design rationale.
-   - A permissive-direction legacy value is never written; it is deferred
-     the same way a read failure is (below) and printed as a
-     `config-set.sh` command to run only on the engineer's explicit
-     instruction.
-   - A legacy-file read failure for one key (unreadable file, or content
-     that fails `pr_cost_disclosure`'s `content-matches` grammar) does not
-     abort the run; the remaining keys still import normally.
-   - After every key has been processed, a schema-default scaffold fills in
-     a default row only for a key with no legacy fallback mechanism at all.
-     None exist among today's 20 keys besides `worktree_required`,
-     `test_selection_tracking`,
-     `architect_fix_plan_pilot`, `review_orchestrator_routing`,
-     `plugin_bootstrap` and
-     `agent_branch_records`, whose `legacy-filename` and `legacy-polarity` are
-     both empty. Scaffold therefore currently writes all six keys' default
-     rows. A scaffolded explicit row shadows the schema default, so changing
-     such a key's `default` column needs a row migration. A key with a
-     legacy-polarity (`presence-enables`/`presence-disables`/`content-matches`)
-     stays absent from the state file unless this run's import path already
-     gave it an explicit row, so its legacy file remains a live override
-     rather than being permanently shadowed by a locked-in default.
-2. **Interactive per-file delete offer**, gated once on `[ -t 0 ]` for the
-   whole phase — hang-prevention only, not a security control, since
-   nothing here stops an agent from running `rm` on a legacy file
-   directly. For each legacy file this run actually imported a value from
-   (not one that lost precedence to the other legacy location, and not one
-   whose key already had a state-file row before this run — offering
-   deletion there would be offering a behavior change dressed as cleanup),
-   a `[y/N]`-gated prompt (default No) names the file, the key, and the
-   imported value, and asks whether to delete it now. On a non-TTY
-   invocation every legacy file is left in place with a message to re-run
-   from a terminal. **`worktree_required` has no legacy file.** A git work tree
-   rooted at `$HOME` reads `$HOME/.claude/worktree-required` as that repo's
-   sentinel whether or not git tracks it, which defeats any opt-out.
 
 ## Writing a value
 
@@ -231,11 +139,11 @@ The write behaves as follows:
 - **Absent path:** an absent state path stays writable.
 - **`install.sh`:** its opt-in prompt reports any writer refusal with its generic "could not write" line and no cause.
 
-`config-get.sh` has no `set` subcommand and no other writing verb. It is read-only, full stop. Three entry points reach `_config_set`: `install.sh`'s interactive opt-in prompt (`[y/N]` or `[Y/n]` by the key's current value, for the five promptable keys), `migrate-legacy-config.sh`'s import phase described above, and `config-set.sh`. Only the import is direction-aware, for the three enforcement-critical keys that have a legacy file: it auto-imports a legacy value only when it already matches the fail-closed direction. `install.sh`'s prompt and `config-set.sh` are not. See [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md) for that asymmetry and why it's accepted.
+`config-get.sh` has no `set` subcommand and no other writing verb. It is read-only, full stop. Two entry points reach `_config_set`: `install.sh`'s interactive opt-in prompt (`[y/N]` or `[Y/n]` by the key's current value, for the five promptable keys) and `config-set.sh`.
 
 ### The four enforcement-critical keys
 
-`worktree_required`, `round_consult_gate`, `commit_stall_block` and `authorization_boundary_restore` are the keys whose permissive value (`false`) turns off an enforcement mechanism rather than a nudge, a disclosure or a pilot. When `config-set.sh` writes that value, it also prints a `notice:` line on stderr that names the key, the config dir and the command that restores it. The notice prints even while another source overrides the row and the command exits 1. Every other key, including those that publish data, gets neither the notice nor an ask rule. That includes `permission_prompt_tracking`, the opt-in log of permission prompts (see `docs/permission-prompt-tracking.md`). Turning it off removes the repo's only chance to observe whether the ask rules prompt, because its log is the only place the repo records a `permission_prompt` `Notification` payload. The payload's command field is unverified, because no live payload has been inspected (see `docs/permission-prompt-tracking.md` § "Known limitations").
+`worktree_required`, `round_consult_gate`, `commit_stall_block` and `authorization_boundary_restore` are the keys whose permissive value (`false`) turns off an enforcement mechanism rather than a nudge, a disclosure or a pilot. When `config-set.sh` writes that value, it also prints a `notice:` line on stderr that names the key, the config dir and the command that restores it. Every other key, including those that publish data, gets neither the notice nor an ask rule. That includes `permission_prompt_tracking`, the opt-in log of permission prompts (see `docs/permission-prompt-tracking.md`). Turning it off removes the repo's only chance to observe whether the ask rules prompt, because its log is the only place the repo records a `permission_prompt` `Notification` payload. The payload's command field is unverified, because no live payload has been inspected (see `docs/permission-prompt-tracking.md` § "Known limitations").
 
 The notice is the only per-call record of such a write, because nothing logs setter calls. `docs/session-config-keys-log.md` records the resulting value at the next session start, resume, `/clear` or compaction, in rows that are advisory and unauthenticated.
 
@@ -254,11 +162,11 @@ The setter knowingly does not meet the design record's rule that every enforceme
 
 ### Concurrency
 
-The three entry points do not lock against each other. `_config_set`'s read-modify-write cycle can lose an update when two writers run against the same file, with the later `mv` winning. The Stop reason names the setter command, which an agent runs only on the engineer's own instruction, so two sessions on one config dir overlap when the engineer instructs both. A lost update may surface as the setter's exit-1 message `the row was written, but '<key>' still resolves to '<value>'`, when the other writer's `mv` lands before the read-back, or not at all, when it lands after. A restored enforcement key can silently revert to its permissive value. This is accepted and not fixed with a lock.
+The two entry points do not lock against each other. `_config_set`'s read-modify-write cycle can lose an update when two writers run against the same file, with the later `mv` winning. The Stop reason names the setter command, which an agent runs only on the engineer's own instruction, so two sessions on one config dir overlap when the engineer instructs both. A lost update may surface as the setter's exit-1 message `the row was written, but '<key>' still resolves to '<value>'`, when the other writer's `mv` lands before the read-back, or not at all, when it lands after. A restored enforcement key can silently revert to its permissive value. This is accepted and not fixed with a lock.
 
 ### Other write paths
 
-With the shipped settings, no hook gates a write to `claude-config.toml`, and the four ask rules name four exact command strings, not the file. The only file-path ask rule, `Edit(//**/.claude/settings*.json)`, does not match it. Nothing mechanically enforces that only these three entry points write the file at the Claude-Code-tool-call boundary — see [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md)'s descope note for why. Any human gate for another path is Claude Code's own permission prompt, and this repo has not verified whether that prompt fires for this file in any permission mode or for any tool, the Stop reason's setter command included.
+With the shipped settings, no hook gates a write to `claude-config.toml`, and the four ask rules name four exact command strings, not the file. The only file-path ask rule, `Edit(//**/.claude/settings*.json)`, does not match it. Nothing mechanically enforces that only these two entry points write the file at the Claude-Code-tool-call boundary — see [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md)'s descope note for why. Any human gate for another path is Claude Code's own permission prompt, and this repo has not verified whether that prompt fires for this file in any permission mode or for any tool, the Stop reason's setter command included.
 
 A human editing the file directly, with their own editor or a shell command run outside Claude Code's own tool calls (e.g. the `!` shell escape, which never reaches the Bash tool), is unaffected — that is the whole point of a hand-editable file. For a one-line change, use `config-set.sh` instead of an append. An append onto an unterminated last line joins two rows into one that the reader skips, and an append for a key that already has a row leaves a redundant line behind. The last occurrence still wins, so the key resolves correctly, but the file carries both rows.
 
@@ -279,12 +187,9 @@ internal format (`pr-description/SKILL.md`, `transcript-analysis/SKILL.md`).
 
 ## Per-account isolation
 
-Because every key now lives in one file, symlinking `claude-config.toml`
+Because every key lives in one file, symlinking `claude-config.toml`
 itself from one Claude account's config dir to another's merges *all 20
-keys* between the two accounts at once — a wider blast radius than the
-single-sentinel symlink risk this repo already warned about for
-`pr-cost.md`'s `.pr-cost-enabled` file. A symlinked `claude-config.toml`
-shares each key's value between the two accounts, so one account's
+keys* between the two accounts at once. One account's
 `worktree_required = false` turns worktree enforcement off in both, and the
 same goes for PR-cost disclosure mode and every advisory nudge
 kill switch, defeating the per-account isolation each of those
@@ -293,21 +198,14 @@ as its own regular file — never a symlink to another account's copy.
 
 ## Performance
 
-Each `_config_value`/`_config_enabled` call for a not-yet-memoized key walks
-the state-file-then-legacy-then-default chain once per location -- twice,
-for a `config-dir-or-home` union key with a diverged `$HOME`, which no
-current row is. Three cost components drive
-that walk:
+Three cost components drive each `_config_value`/`_config_enabled` call for a
+not-yet-memoized key:
 
-- **Schema passes.** One `_config_schema_row` pass over config-keys.psv up
-  front, plus one further pass per location that reaches its own
-  schema-default fallback (only when neither that location's state file nor
-  its legacy file resolved the key there). A union key's total therefore
-  ranges from one (both locations resolve without it) to three (neither
-  does). `_config_schema_row` always scans to end-of-file rather than
-  stopping at the first match, so its cost scales with config-keys.psv's
-  total row count, not with how early the target key's own row appears --
-  worth re-measuring the figures below if that file grows substantially.
+- **Schema passes.** One `_config_schema_row` pass over config-keys.psv.
+  `_config_schema_row` always scans to end-of-file rather than stopping at the
+  first match, so its cost scales with config-keys.psv's total row count, not
+  with how early the target key's own row appears -- worth re-measuring the
+  figures below if that file grows substantially.
 - **`tr` forks.** Reading a state file forks a `tr '[:upper:]' '[:lower:]'`
   subprocess per line, guarded behind a `case "$value" in *[A-Z]*)` test so
   it runs only for a hand-authored uppercase value -- a machine-written
@@ -318,12 +216,12 @@ that walk:
 
 Measured directly (real `bash script.sh` subprocess invocations, 40
 iterations each, otherwise-idle machine). `_config_enabled` resolves through
-a single bare call with no subshell fork of its own; the "config-dir key"
+a single bare call with no subshell fork of its own; the one-call
 figure below was not re-measured against this shape and should be treated
 as an upper bound for that path:
 
 - A bare `. _lib.sh` with no config call: ~15ms.
-- Adding one `_config_enabled` call for a `config-dir` key: ~23ms.
+- Adding one `_config_enabled` call: ~23ms.
 
 Several hook files call into this resolution path, directly or through
 the `_lib_*` helpers in `_lib.sh`, including the highest-frequency
@@ -334,16 +232,3 @@ free, the real cost driver in one fire is the number of distinct keys
 checked, not the total call count -- a hook checking three or more distinct
 keys should still measure its own total against that budget rather than
 assume it stays under it.
-
-## A hand-edit-loss fragility for enforcement-critical keys
-
-A row written by hand or by `config-set.sh` for one of the four
-enforcement-critical keys is the sole record of that key's value: nothing
-mirrors it into a legacy file.
-If the code that reads `claude-config.toml` for one of these keys is
-ever reverted to a version that only knows the legacy per-key file, that
-reverted code reads only that key's old per-key legacy file. That file
-was never written for a value that only ever lived in the state file.
-The reverted code therefore silently resolves to the key's old default
-— in whichever direction that default happens to be — discarding the
-row with no warning.

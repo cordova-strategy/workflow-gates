@@ -8,18 +8,16 @@ resolves against.
 """
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, link_bash_into
+from helpers import HOOKS_DIR, SCRIPTS_DIR, link_bash_into
 
 CONFIG_SH = HOOKS_DIR / "_config.sh"
 CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
-STOW_SOURCE_SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 
 # Each enforcement-critical key's fail-closed value, as _config.sh's
 # _config_enforcement_critical_safe_value returns it.
@@ -35,23 +33,6 @@ SKIP_UNDER_ROOT = pytest.mark.skipif(
     reason="root bypasses discretionary file-permission bits (CAP_DAC_OVERRIDE on Linux), "
     "so chmod(0o000) does not make the file unreadable",
 )
-
-
-def stow_source_ask_rules() -> list[str]:
-    """The `permissions.ask` rules the stow source's settings.json declares."""
-    return json.loads(STOW_SOURCE_SETTINGS_PATH.read_text())["permissions"]["ask"]
-
-
-def engineer_only_qualifier() -> str:
-    """The qualifier text `_config.sh` defines, the one wording every printed setter command carries."""
-    result = subprocess.run(
-        ["bash", "-c", '. "$1"; printf "%s" "$_CONFIG_SETTER_ENGINEER_ONLY_QUALIFIER"', "bash", str(CONFIG_SH)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert result.stdout, "_config.sh defines no _CONFIG_SETTER_ENGINEER_ONLY_QUALIFIER"
-    return result.stdout
 
 
 def isolated_scripts_dir(tmp_path: Path, script_name: str, schema_content: str) -> Path:

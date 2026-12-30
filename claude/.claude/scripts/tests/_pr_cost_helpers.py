@@ -334,9 +334,6 @@ def _merged_pr(number: int, branch: str) -> dict:
     }
 
 
-_LEGACY_PR_COST_OPT_IN_FILENAME = ".pr-cost-enabled"
-
-
 def _opt_in_pr_cost(config_dir: Path) -> None:
     append_config_rows(config_dir, "pr_cost_recording = true\n")
 

@@ -173,7 +173,7 @@ def _run_script(
 
 
 _PTY_RUN_TIMEOUT_SECONDS = 10
-# Bounds a run whose prompt never gets a reply; matches test_migrate_legacy_config.py's pty runner.
+# Bounds a run whose prompt never gets a reply.
 
 
 def _run_script_with_pty_stdin(

@@ -14,7 +14,6 @@ from transcript_analysis import (
 
 from ._pr_cost_helpers import (
     _DROPPED_LINE_PREFIX,
-    _LEGACY_PR_COST_OPT_IN_FILENAME,
     _PRE_HOST_HEADER_LINE,
     _PRE_MODEL_HEADER_LINE,
     _assert_one_temp_file_in_directory_with_command_prefix_and_removed,
@@ -77,7 +76,7 @@ class TestPrCostExportOrdinalsAndOrder:
 
 
 class TestPrCostExportOptIn:
-    def test_missing_sentinel_and_empty_ledger_accounts_are_skipped_without_renumbering(
+    def test_missing_opt_in_and_empty_ledger_accounts_are_skipped_without_renumbering(
         self, tmp_path, monkeypatch, capsys,
     ):
         """declared=4, opted_in=3, skipped_not_opted_in=1, and
@@ -102,7 +101,7 @@ class TestPrCostExportOptIn:
         pr_cost_ledger._write_pr_cost_ledger_file(acct_c / "pr-cost-ledger.tsv", [])
         acct_d = tmp_path / "acct-d"
         (acct_d / "projects").mkdir(parents=True)
-        # acct_d: no sentinel, but a ledger present -- must still contribute
+        # acct_d: no opt-in, but a ledger present -- must still contribute
         # zero rows and must not renumber any other account's own ordinal.
         pr_cost_ledger._write_pr_cost_ledger_file(acct_d / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=4)])
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(acct_a))
@@ -138,11 +137,10 @@ class TestPrCostExportOptIn:
     ):
         """The realistic first-run experience for a stow consumer who tries
         pr-cost-export before opting in anywhere: the sole declared account
-        has no .pr-cost-enabled sentinel at all, not merely an empty
-        ledger (TestPrCostExportEmptyLedger covers that separate case).
+        is not opted in at all, not merely holding an empty ledger
+        (TestPrCostExportEmptyLedger covers that separate case).
         Must still exit 0 and write a valid header-only file, not crash or
         divide by a zero opted-in count somewhere upstream."""
-        # No .pr-cost-enabled sentinel created.
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"
 
@@ -160,18 +158,18 @@ class TestPrCostExportOptIn:
         assert parsed["opted_in"] == "0"
         assert parsed["skipped_not_opted_in"] == "1"
 
-    def test_symlinked_sentinel_opts_both_accounts_into_export_together(self, tmp_path, monkeypatch):
+    def test_symlinked_config_file_opts_both_accounts_into_export_together(self, tmp_path, monkeypatch):
         """Mirrors pr-cost --all-accounts' own
-        test_symlinked_sentinel_opts_both_accounts_in_together: the sentinel
-        check is a plain Path.exists(), which follows symlinks -- an
-        account whose .pr-cost-enabled is a symlink to another account's
-        real sentinel is included in the export too, with no separate
-        consent of its own. Export is the higher-stakes consumer of this
-        same gate, since inclusion here means the row leaves the machine."""
+        test_symlinked_config_file_opts_both_accounts_in_together: the opt-in
+        read follows symlinks -- an account whose claude-config.toml is a
+        symlink to another account's is included in the export too, with no
+        separate consent of its own. Export is the higher-stakes consumer of
+        this same gate, since inclusion here means the row leaves the
+        machine."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
-        os.symlink(acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME, acct_b / _LEGACY_PR_COST_OPT_IN_FILENAME)
+        _opt_in_pr_cost(acct_a)
+        os.symlink(acct_a / "claude-config.toml", acct_b / "claude-config.toml")
         pr_cost_ledger._write_pr_cost_ledger_file(acct_a / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         pr_cost_ledger._write_pr_cost_ledger_file(acct_b / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=2)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
@@ -186,27 +184,19 @@ class TestPrCostExportOptIn:
         parsed = _parse_pr_cost_export_provenance_line(lines[0])
         assert parsed["opted_in"] == "2"
 
-    def test_dangling_symlinked_sentinel_is_skipped_not_included(self, tmp_path, fake_projects, monkeypatch):
-        """Inverse of the live-symlink case above: Path.exists() follows a
-        symlink to a nonexistent target and returns False, so a dangling
-        .pr-cost-enabled is treated the same as no sentinel at all."""
-        os.symlink(tmp_path / "nonexistent-target", tmp_path / _LEGACY_PR_COST_OPT_IN_FILENAME)
-        monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
-        out_path = tmp_path / "export.tsv"
-
-        pr_cost_export.cmd_pr_cost_export(_pr_cost_export_args(out=str(out_path)))
-
-        parsed = _parse_pr_cost_export_provenance_line(out_path.read_text().splitlines()[0])
-        assert parsed["opted_in"] == "0"
-        assert parsed["skipped_not_opted_in"] == "1"
-
-    def test_toml_true_with_no_sentinel_file_is_included(self, tmp_path, fake_projects, monkeypatch):
-        """An account whose consent lives only in claude-config.toml (the
-        normal install.sh-prompted path today) has no .pr-cost-enabled file
-        at all -- must still be included, since --record's own opt-in gate
-        already treats this account as fully opted in via the identical
-        _config.config_enabled call."""
-        (tmp_path / "claude-config.toml").write_text("pr_cost_recording = true\n")
+    @pytest.mark.parametrize(
+        ("config_row", "expected_row_count", "expected_opted_in", "expected_skipped"),
+        [
+            ("pr_cost_recording = true\n", 1, "1", "0"),
+            ("pr_cost_recording = false\n", 0, "0", "1"),
+        ],
+        ids=["true", "false"],
+    )
+    def test_config_row_value_decides_inclusion(
+        self, tmp_path, fake_projects, monkeypatch,
+        config_row, expected_row_count, expected_opted_in, expected_skipped,
+    ):
+        (tmp_path / "claude-config.toml").write_text(config_row)
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"
@@ -214,22 +204,15 @@ class TestPrCostExportOptIn:
         pr_cost_export.cmd_pr_cost_export(_pr_cost_export_args(out=str(out_path)))
 
         text = out_path.read_text()
-        assert len(text.splitlines()[2:]) == 1
+        assert len(text.splitlines()[2:]) == expected_row_count
         parsed = _parse_pr_cost_export_provenance_line(text.splitlines()[0])
-        assert parsed["opted_in"] == "1"
-        assert parsed["skipped_not_opted_in"] == "0"
+        assert parsed["opted_in"] == expected_opted_in
+        assert parsed["skipped_not_opted_in"] == expected_skipped
 
-    def test_toml_false_overrides_a_present_legacy_sentinel_and_is_excluded(
+    def test_leftover_legacy_file_does_not_opt_an_account_in(
         self, tmp_path, fake_projects, monkeypatch,
     ):
-        """Regression test: an explicit pr_cost_recording = false in
-        claude-config.toml must exclude the account even with a leftover
-        .pr-cost-enabled sentinel still present on disk. That sentinel is
-        typically still present because migrate-legacy-config.sh's delete
-        offer defaults to No. A bare sentinel_path.exists() check wrongly
-        included this account despite the explicit revocation."""
-        (tmp_path / "claude-config.toml").write_text("pr_cost_recording = false\n")
-        (tmp_path / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
+        (tmp_path / ".pr-cost-enabled").touch()
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"

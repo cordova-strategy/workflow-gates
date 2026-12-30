@@ -586,7 +586,7 @@ def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[P
         )
         sys.exit(2)
 
-    # Resolved only after the sentinel and git-tracked checks above, so a
+    # Resolved only after the opt-in and git-tracked checks above, so a
     # run never creates a machine-id file inside a config dir whose owner
     # never opted in to --record.
     # See pr-cost's equivalent call for the same ordering.
@@ -725,7 +725,7 @@ def _add_cost_ledger_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--record", action="store_true",
         help=(
             "Append the current ISO week's row. Requires the cost_ledger_recording config key"
-            " to resolve true (set via ./install.sh or claude-config.toml; legacy-file fallback: docs/config-file.md)."
+            " to resolve true (set via ./install.sh or claude-config.toml)."
         ),
     )
     p_cost_ledger.add_argument(

@@ -15,6 +15,7 @@ from helpers import (
     GITLINK_BEFORE,
     HOOKS_DIR,
     SYSTEM_AWK_NAME,
+    _installed_utf8_locale_names,
     assert_cap_engaged,
     awk_first_on_path_env,
     build_path_without,
@@ -31,8 +32,6 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
-
-from .test_config_lib import _installed_utf8_locale_names
 
 LIB_SH = HOOKS_DIR / "_lib.sh"
 

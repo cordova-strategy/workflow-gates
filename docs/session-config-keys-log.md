@@ -25,7 +25,7 @@ A value is the key's resolved value at that event. A key nobody set shows its sc
 - Any other value means on, an enum literal such as `dollars` included.
 - A key absent from a row has no state in that row.
 
-A state file the account cannot read counts as absent, so its keys show their legacy-file or schema-default value. A value can also be the fail-safe value `_config.sh` substitutes when a re-read of the schema fails partway through resolving a key whose default was already read. A gate in that state gets the same value, and the row does not mark it as substituted.
+A state file the account cannot read counts as absent, so its keys show their schema-default value.
 
 ## Joining a row to its transcript
 

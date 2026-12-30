@@ -211,7 +211,7 @@ re-run and check.
 
 `pr-cost-section.sh` is a standing pre-cleared instance of this bar,
 not a per-publication judgment call. Gated by the opt-in
-`<config-dir>/pr-cost-disclosure` sentinel, off by default so a fork
+`pr_cost_disclosure` config key, off by default so a fork
 contributor publishes nothing until they enable it. It embeds two
 scope-fixed-by-construction blocks in every merged PR's body: a dollar
 total from `cost --this-repo --branches <branch> --summary`. The other
