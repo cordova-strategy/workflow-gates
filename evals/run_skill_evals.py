@@ -876,26 +876,38 @@ DISPOSITION_FRAMES: dict[str, str] = {
 def extract_governing_rule(skill_md_path: Path, anchor_name: str) -> str:
     """Extract the text of a `<!-- DISPOSITION_RULE:<anchor_name> ... -->` anchor block.
 
-    Returns the text strictly between the start and end anchor comments, with
-    the anchor comment lines themselves excluded. Keyed specifically on the
-    `DISPOSITION_RULE:` prefix so this never matches the pre-existing
-    `HOOK_TEST_FIXTURE` comments already present in these same SKILL.md files.
+    Searches SKILL.md and then the skill's `parts/*.md`. Returns the text
+    strictly between the start and end anchor comments, with the anchor comment
+    lines themselves excluded. Keyed specifically on the `DISPOSITION_RULE:`
+    prefix so this never matches the pre-existing `HOOK_TEST_FIXTURE` comments
+    already present in these same skill files.
 
     Raises ValueError — never returns an empty string or silently no-ops — when
-    the anchor is missing, misspelled, duplicated, or only one of start/end is
-    present. A silent no-op here would make treatment == baseline and destroy
-    the eval's signal without any indication why; a silently-picked duplicate
-    would extract text from the wrong start/end pair without any indication
-    the SKILL.md contains two blocks under the same name.
+    the anchor is missing, misspelled, duplicated within or across files, or
+    only one of start/end is present. A silent no-op here would make treatment
+    == baseline and destroy the eval's signal without any indication why; a
+    silently-picked duplicate would extract text from the wrong start/end pair
+    without any indication the skill contains two blocks under the same name.
     """
-    text = skill_md_path.read_text()
     start_marker = f"<!-- DISPOSITION_RULE:{anchor_name} start -->"
     end_marker = f"<!-- DISPOSITION_RULE:{anchor_name} end -->"
+    holders: dict[Path, str] = {}
+    for path in [skill_md_path, *sorted(skill_md_path.parent.glob("parts/*.md"))]:
+        file_text = path.read_text()
+        if start_marker in file_text or end_marker in file_text:
+            holders[path] = file_text
+    if len(holders) > 1:
+        raise ValueError(
+            f"DISPOSITION_RULE anchor {anchor_name!r} appears in more than one file "
+            f"({', '.join(str(path) for path in holders)}) — duplicate anchor names "
+            "are not supported, rename one of them"
+        )
+    anchor_path, text = next(iter(holders.items()), (skill_md_path, ""))
     start_count = text.count(start_marker)
     end_count = text.count(end_marker)
     if start_count > 1 or end_count > 1:
         raise ValueError(
-            f"DISPOSITION_RULE anchor {anchor_name!r} in {skill_md_path}: "
+            f"DISPOSITION_RULE anchor {anchor_name!r} in {anchor_path}: "
             f"appears more than once (start x{start_count}, end x{end_count}) — "
             "duplicate anchor names are not supported, rename one of them"
         )
@@ -904,11 +916,11 @@ def extract_governing_rule(skill_md_path: Path, anchor_name: str) -> str:
     if start_idx == -1 or end_idx == -1:
         raise ValueError(
             f"DISPOSITION_RULE anchor {anchor_name!r} not found (or incomplete) in "
-            f"{skill_md_path} — start present: {start_idx != -1}, end present: {end_idx != -1}"
+            f"{anchor_path} — start present: {start_idx != -1}, end present: {end_idx != -1}"
         )
     if end_idx < start_idx:
         raise ValueError(
-            f"DISPOSITION_RULE anchor {anchor_name!r} in {skill_md_path}: "
+            f"DISPOSITION_RULE anchor {anchor_name!r} in {anchor_path}: "
             "end marker appears before start marker"
         )
     return text[start_idx + len(start_marker):end_idx].strip()

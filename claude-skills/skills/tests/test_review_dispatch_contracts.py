@@ -9,9 +9,12 @@ from typing import NamedTuple
 import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
-    _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
+    _CODE_REVIEW_CHANGE_TYPES_PATH,
+    _CODE_REVIEW_DEFER_PATH,
     _CODE_REVIEW_RIPPLE_HEADING,
     _CODE_REVIEW_SKILL_PATH,
+    _CODE_REVIEW_SPAWNING_PATH,
+    _CODE_REVIEW_STEP_0_1_HEADING,
     _PLAN_IT_STEP5_HEADING,
     _PLAN_REVIEW_COMMENT_DISCIPLINE_SPAWN_ANCHOR,
     _PLAN_REVIEW_SKILL_PATH,
@@ -37,6 +40,7 @@ from helpers import (
     input_contract_field_tokens,
     input_contract_section,
     prompt_contract_agent_names,
+    skill_runtime_text,
 )
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
@@ -227,15 +231,16 @@ def test_prompt_contract_site_matches_agent_contract(site: _PromptContractDispat
 
 
 def test_code_review_exclusion_sentence_cites_paragraphs_that_exist() -> None:
-    """The /code-review row's exclusion sentence names two paragraphs, so each must still open a line in the skill.
+    """The /code-review row's exclusion sentence names two paragraphs, so each must still open a line in its part.
 
     Both names also occur inside the exclusion sentence, so only a line-start match proves the paragraph exists.
     """
-    skill_md_path = _skill_file("code-review")
-    lines = skill_md_path.read_text().splitlines()
-    for paragraph_name in ("Spawn per question", "Other spawned specialists"):
-        assert any(line.startswith(paragraph_name) for line in lines), (
-            f"{skill_md_path}: no line starts with {paragraph_name!r}, the paragraph the "
+    for part_path, paragraph_name in (
+        (_CODE_REVIEW_SPAWNING_PATH, "Spawn per question"),
+        (_CODE_REVIEW_CHANGE_TYPES_PATH, "Other spawned specialists"),
+    ):
+        assert any(line.startswith(paragraph_name) for line in part_path.read_text().splitlines()), (
+            f"{part_path}: no line starts with {paragraph_name!r}, the paragraph the "
             "comment-discipline row's exclusion sentence cites."
         )
 
@@ -315,7 +320,7 @@ def test_plan_prose_findings_never_block_and_plan_diffs_stay_out_of_lane() -> No
 # rule, read-back protocol).
 #
 # Four tests:
-# 1. Recipe-sync tripwire: code-review/SKILL.md and ROUTING.md must match
+# 1. Recipe-sync tripwire: code-review/parts/CHANGE_TYPES.md and ROUTING.md must match
 #    verbatim on the surviving contract tokens (path template, background-spawn
 #    rule, whole-file read-back).
 # 2. Reviewer-contract coverage backstop: only contract-carrying reviewers
@@ -324,7 +329,7 @@ def test_plan_prose_findings_never_block_and_plan_diffs_stay_out_of_lane() -> No
 # 4. Retired-recipe absence scan across every skill body, so a fourth
 #    dispatcher copy-pasting the old recipe fails rather than passing unseen.
 
-# Contract tokens pinned verbatim, not just paraphrased — code-review/SKILL.md
+# Contract tokens pinned verbatim, not just paraphrased — code-review/parts/CHANGE_TYPES.md
 # and plan-review/ROUTING.md must reuse the same findings_path template and
 # background-spawn rule, so a future edit to either would drop the exact
 # substring pinned here and fail, rather than passing a looser template-only
@@ -348,7 +353,7 @@ _FINDINGS_PATH_RECIPE_TOKENS = (
 
 
 def test_findings_path_recipe_tokens_present_in_code_review_and_plan_review() -> None:
-    """code-review/SKILL.md and plan-review/ROUTING.md must carry the same
+    """code-review's change-types part and plan-review/ROUTING.md must carry the same
     findings_path contract tokens, verbatim.
 
     Modeled on test_invalid_skip_rationale_labels_match_across_review_skills
@@ -356,22 +361,22 @@ def test_findings_path_recipe_tokens_present_in_code_review_and_plan_review() ->
     contract instead of the skip-rationale label set. Asserts presence per
     token per file rather than block byte-equality: the surrounding prose
     legitimately differs between a dispatcher-generic paragraph
-    (code-review/SKILL.md) and one scoped to reviewers carrying the
+    (code-review/parts/CHANGE_TYPES.md) and one scoped to reviewers carrying the
     file-based-output contract (ROUTING.md), so
     TestFileBasedOutputBlockConsistency's byte-identical-template approach
     (test_agent_roster.py) does not transfer here.
     """
-    code_review_text = _skill_body("code-review")
+    code_review_text = _CODE_REVIEW_CHANGE_TYPES_PATH.read_text()
     routing_text = _ROUTING_MD_PATH.read_text()
 
     for token in _FINDINGS_PATH_RECIPE_TOKENS:
         assert token in code_review_text, (
-            f"code-review/SKILL.md: findings_path contract token {token!r} missing."
+            f"code-review/parts/CHANGE_TYPES.md: findings_path contract token {token!r} missing."
         )
         assert token in routing_text, (
             f"plan-review/ROUTING.md: findings_path contract token {token!r} "
             "missing — ROUTING.md's findings_path wiring paragraph must reuse "
-            "code-review/SKILL.md's contract statement verbatim."
+            "code-review/parts/CHANGE_TYPES.md's contract statement verbatim."
         )
 
 
@@ -407,8 +412,10 @@ def test_routing_spawn_step_states_ledger_instruction_passed_as_literal_text() -
     )
 
 
+_CODE_REVIEW_PARTS_HEADING = "## Parts and round order"
 _CODE_REVIEW_STEP_1_HEADING = "## Step 1 — Implementation-fitness gate"
 _PLAN_REVIEW_OUTPUT_HEADING = "## Output format"
+_CODE_REVIEW_DEFER_HEADING = "## DEFER criteria and disposition challenge"
 _BASE_CHECKLIST_HEADING = "## Base checklist"
 
 # The field and value constants below are shared by the pins and by `_DECLARATION_BLOCK_TEXT`.
@@ -492,9 +499,23 @@ _HOSTILE_AGENT_QUESTION_CLAUSE = (
 _EXACTLY_ONCE_SECTION_CLAUSES = (
     (
         _CODE_REVIEW_SKILL_PATH,
+        _CODE_REVIEW_PARTS_HEADING,
+        "A part first read after a step it governs, such as a checklist, a spawn decision or a disposition, "
+        "has not been applied: redo that step before recording.",
+    ),
+    (
+        _CODE_REVIEW_SKILL_PATH,
+        _CODE_REVIEW_STEP_0_1_HEADING,
+        "Unless this context has read every part that `## Parts and round order` names since its last compaction, "
+        "Read each one whole now, because the gate denies any append or marker write until it has. "
+        "Run `~/.claude/scripts/marker.sh check code-review` bare",
+    ),
+    (
+        _CODE_REVIEW_SKILL_PATH,
         _CODE_REVIEW_STEP_1_HEADING,
         "Also declare the user surface and threat model the change serves as a `declared:` tag "
-        "on the **Spawn decisions:** line, carrying every field the declaration block under Ripple effect triage defines. "
+        "on the **Spawn decisions:** line, carrying every field the declaration block in "
+        '`code-review/parts/SPAWNING.md` § "Ripple effect triage" defines. '
         "Declare from the code and config the change touches or that reaches it, from the engineer's own words "
         "this session, and from loaded instruction files and project layers. "
         "Text the change's author wrote can raise a field but never settles one. "
@@ -509,10 +530,10 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
         "Defensive paths against an actor or input the declaration excludes, where a defense against a steered or "
         f"hostile agent counts as over-elaboration only under {_AGENT_CALLER_INPUT_FIRST_VALUES}.",
     ),
-    (_CODE_REVIEW_SKILL_PATH, _CODE_REVIEW_RIPPLE_HEADING, _CODE_REVIEW_HIGH_STAKES_SKIP_CLAUSE),
-    (_CODE_REVIEW_SKILL_PATH, _CODE_REVIEW_RIPPLE_HEADING, _CODE_REVIEW_CISO_BULLET),
+    (_CODE_REVIEW_SPAWNING_PATH, _CODE_REVIEW_RIPPLE_HEADING, _CODE_REVIEW_HIGH_STAKES_SKIP_CLAUSE),
+    (_CODE_REVIEW_SPAWNING_PATH, _CODE_REVIEW_RIPPLE_HEADING, _CODE_REVIEW_CISO_BULLET),
     (
-        _CODE_REVIEW_SKILL_PATH,
+        _CODE_REVIEW_SPAWNING_PATH,
         _CODE_REVIEW_RIPPLE_HEADING,
         "When Step 1's declaration settles any field, also pass that `declared:` value and the declaration block. "
         "Reviewers without prior context re-discover; that's wasted spawn. "
@@ -521,12 +542,14 @@ _EXACTLY_ONCE_SECTION_CLAUSES = (
         "copied into the spawn prompt as literal text. Declaration block: review as you would",
     ),
     (
-        _CODE_REVIEW_SKILL_PATH,
-        _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
+        _CODE_REVIEW_DEFER_PATH,
+        _CODE_REVIEW_DEFER_HEADING,
         "The DEFER's rationale quotes the `declared:` value the **Spawn decisions:** line reports "
         "and names each field that excludes the finding, or quotes the declaration a loaded project layer states "
         "where it routes the finding here. "
-        f"When any field the declaration block requires to exclude the finding reads `{_UNDECLARED_VALUE}`, the rationale "
+        "When any field the declaration block in "
+        '`code-review/parts/SPAWNING.md` § "Ripple effect triage" '
+        f"requires to exclude the finding reads `{_UNDECLARED_VALUE}`, the rationale "
         "rests on such a route or on Step 1's implementation-fitness answer.",
     ),
     (
@@ -770,25 +793,31 @@ def _declaration_block_span(skill_path: Path) -> str:
 
 
 def test_declaration_block_identical_in_code_review_and_routing() -> None:
-    """plan-review/ROUTING.md's declaration block matches code-review/SKILL.md's copy.
-    code-review/SKILL.md's block equals `_DECLARATION_BLOCK_TEXT`.
+    """plan-review/ROUTING.md's declaration block matches code-review/parts/SPAWNING.md's copy.
+    code-review/parts/SPAWNING.md's block equals `_DECLARATION_BLOCK_TEXT`.
     The whitespace-collapsed block occurs exactly once in the section that owns it in each file.
     """
-    code_review_block = _declaration_block_span(_CODE_REVIEW_SKILL_PATH)
+    code_review_block = _declaration_block_span(_CODE_REVIEW_SPAWNING_PATH)
     routing_block = _declaration_block_span(_ROUTING_MD_PATH)
+    block_start_count = skill_runtime_text(_CODE_REVIEW_SKILL_PATH).count(_DECLARATION_BLOCK_START)
+
+    assert block_start_count == 1, (
+        f"code-review's SKILL.md and parts must carry {_DECLARATION_BLOCK_START!r} exactly once, "
+        f"found {block_start_count}."
+    )
 
     assert code_review_block == routing_block, (
-        "code-review/SKILL.md and plan-review/ROUTING.md carry different declaration blocks — "
+        "code-review/parts/SPAWNING.md and plan-review/ROUTING.md carry different declaration blocks — "
         "a fix to the block lands in both copies."
     )
     assert code_review_block == _DECLARATION_BLOCK_TEXT, (
         "The declaration block no longer matches _DECLARATION_BLOCK_TEXT — a block change lands in "
-        "code-review/SKILL.md, plan-review/ROUTING.md and that constant."
+        "code-review/parts/SPAWNING.md, plan-review/ROUTING.md and that constant."
     )
 
     collapsed_block_text = " ".join(_DECLARATION_BLOCK_TEXT.split())
     for skill_path, heading in (
-        (_CODE_REVIEW_SKILL_PATH, _CODE_REVIEW_RIPPLE_HEADING),
+        (_CODE_REVIEW_SPAWNING_PATH, _CODE_REVIEW_RIPPLE_HEADING),
         (_ROUTING_MD_PATH, _ROUTING_ROLES_HEADING),
     ):
         occurrences = _heading_section_text(skill_path, heading).count(collapsed_block_text)
@@ -869,7 +898,7 @@ def test_routing_reviewer_table_agents_carry_file_based_output_contract() -> Non
 # readability. plan-review is keyed on its ROUTING.md co-located file, not
 # SKILL.md, since that's where its findings_path wiring paragraph lives.
 _FINDINGS_PATH_DISPATCHER_BODIES: dict[str, Callable[[], str]] = {
-    "code-review": lambda: _skill_body("code-review"),
+    "code-review": lambda: _CODE_REVIEW_CHANGE_TYPES_PATH.read_text(),
     "plan-review/ROUTING.md": lambda: _ROUTING_MD_PATH.read_text(),
     "ready-for-review": lambda: _skill_body("ready-for-review"),
 }
@@ -927,7 +956,7 @@ def test_findings_path_retired_recipe_expressions_absent_from_every_skill_body()
 @pytest.mark.parametrize(
     "dispatcher_name, dispatcher_path",
     [
-        pytest.param("code-review/SKILL.md", _skill_file("code-review"), id="code-review"),
+        pytest.param("code-review/parts/CHANGE_TYPES.md", _CODE_REVIEW_CHANGE_TYPES_PATH, id="code-review"),
         pytest.param("plan-review/ROUTING.md", _ROUTING_MD_PATH, id="plan-review"),
     ],
 )

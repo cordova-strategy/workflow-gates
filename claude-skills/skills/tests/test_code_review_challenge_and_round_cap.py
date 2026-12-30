@@ -5,14 +5,21 @@ import re
 
 import pytest
 from _skill_md_helpers import (
+    _CODE_REVIEW_CHANGE_TYPES_PATH,
     _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR,
+    _CODE_REVIEW_DEFER_CITATION,
     _CODE_REVIEW_DEFER_CRITERIA_HEADING,
     _CODE_REVIEW_DEFER_INVARIANT_ANCHOR,
+    _CODE_REVIEW_DEFER_PATH,
+    _CODE_REVIEW_DISPOSITION_CITATION,
+    _CODE_REVIEW_DISPOSITION_PATH,
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
     _CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING,
     _CODE_REVIEW_INVALID_DEFER_HEADING,
     _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR,
     _CODE_REVIEW_RIPPLE_HEADING,
+    _CODE_REVIEW_ROUND_CAP_PATH,
+    _CODE_REVIEW_SPAWNING_PATH,
     _CODE_REVIEW_STEP_0_1_HEADING,
     _PLAN_ARCHITECT_CONSULT_HEADING,
     _PLAN_ARCHITECT_PATH,
@@ -25,10 +32,9 @@ from _skill_md_helpers import (
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import CONSULT_CLASSIFICATION_TABLE, REPO_ROOT
+from helpers import CONSULT_CLASSIFICATION_TABLE, REPO_ROOT, skill_runtime_text
 
 _CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR = "DISPOSITION_RULE:code-review-disposition-challenge"
-_CODE_REVIEW_REVIEW_NARRATIVE_LEDGER_HEADING = "## Review-narrative ledger"
 _CODE_REVIEW_THREE_PLUS_DEFER_LEAD = "If you find yourself tagging 3+ findings DEFER"
 _CODE_REVIEW_PROJECT_LAYER_HEADING = "## Step 0.5 — Load project-specific layer"
 _CODE_REVIEW_DIFF_ARTIFACT_LEAD = "**Resolving `comment-discipline-reviewer`'s diff artifact.**"
@@ -44,14 +50,15 @@ _FIX_STRATEGY_PARAGRAPH_LEAD = "**Fix strategy.**"
 _PLAN_ARCHITECT_MODE_SELECTION_HEADING = "## Mode selection"
 
 
-def _code_review_paragraphs() -> list[str]:
-    return _skill_file("code-review").read_text().split("\n\n")
+def _disposition_paragraphs() -> list[str]:
+    return _CODE_REVIEW_DISPOSITION_PATH.read_text().split("\n\n")
 
 
 def _fix_strategy_paragraphs() -> list[str]:
     """The region's own prompt sentence contains the lead mid-paragraph, so only a
     paragraph start counts."""
-    return [paragraph for paragraph in _code_review_paragraphs() if paragraph.startswith(_FIX_STRATEGY_PARAGRAPH_LEAD)]
+    skill_paragraphs = skill_runtime_text(_skill_file("code-review")).split("\n\n")
+    return [paragraph for paragraph in skill_paragraphs if paragraph.startswith(_FIX_STRATEGY_PARAGRAPH_LEAD)]
 
 
 # The whole Fix strategy paragraph, pinned by exact equality so any edit to it is a visible
@@ -77,14 +84,14 @@ _PINNED_FIX_STRATEGY_PARAGRAPH = (
     "every edit its finding needs, counting an edit as needed when unsure, so "
     "a row whose finding needs another row's edit waits for any consult or "
     "stop that takes that row. When a row whose finding the "
-    "enforcement-invariant rule below or a loaded project layer bars from "
+    f"enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} or a loaded project layer bars from "
     "DEFER, counting a finding as barred when unsure, cannot land every edit "
     "its finding needs this round, it takes the stop-and-ask the rule that "
     "bars it prescribes, and an answer to fix there lands those edits, "
     "reopening any row whose keep held one back. Each fix is the simplest one "
     "that closes its finding: prefer rewriting or deleting what the finding "
     "names, or reusing a shape the file already uses, to adding text or a "
-    "mechanism. Each fix meets the bar set above for a reviewer's **Suggested "
+    'mechanism. Each fix meets the bar `code-review/SKILL.md` § "Output format" sets for a reviewer\'s **Suggested '
     "fix**, and is concrete enough that `code-writer` makes no design choice. "
     "An edit at another block that a fix "
     "cannot close its finding without becomes a finding of its own, which the "
@@ -117,9 +124,10 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     '`plan-architect` once, with an explicit `model: "opus"`, and with a prompt '
     "whose first line is exactly `MODE=challenge` and nothing else. The prompt "
     "carries the numbered rows, each with its finding, disposition and rationale, "
-    "and an ADDRESS row with its fix from the **Fix strategy.** paragraph above; "
-    "this file's path, naming this section as the rules a row must meet; this "
-    "round's findings-file paths; the diff artifact resolved as for "
+    f"and an ADDRESS row with its fix from the **Fix strategy.** paragraph in {_CODE_REVIEW_DISPOSITION_CITATION}; "
+    "the paths of this skill's `parts/DISPOSITION.md` and `parts/DEFER_AND_CHALLENGE.md`, naming their "
+    "`## Finding disposition` and `## DEFER criteria and disposition challenge` sections as the rules a row must "
+    "meet; this round's findings-file paths; the diff artifact resolved as for "
     "`comment-discipline-reviewer`; the plan file's path when one exists; and the "
     "project layer's path when Step 0.5 loaded one. Take a verdict line only from "
     "the opening run: the consecutive verdict-shaped lines from the return's "
@@ -127,7 +135,8 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "outside the opening run has no verdict. Take a `strategy:` line only as the "
     "first non-blank line after the opening run. Then, per row of its return: - "
     "**`<n>. uphold`** keeps the row. - **`<n>. flip`.** Re-evaluate the row once "
-    "under the rules above and a loaded project layer's bar from DEFER, with the "
+    f"under the rules above, those in {_CODE_REVIEW_DISPOSITION_CITATION} included, and a loaded project layer's "
+    "bar from DEFER, with the "
     "architect's argument in front of you, and concede, applying the flip, only "
     "when you then reach its result. Concede an ADDRESS row's flip only when "
     "every other finding of its coordinated fix still closes without that "
@@ -140,7 +149,7 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "only when you then find each passes three tests, with the "
     "round's other fixes as they now stand. It closes its finding and every "
     "other finding of its rows' coordinated fixes. It edits only where the "
-    "**Fix strategy.** paragraph above lets its row's fix edit. It undoes no "
+    f"**Fix strategy.** paragraph in {_CODE_REVIEW_DISPOSITION_CITATION} lets its row's fix edit. It undoes no "
     "fix an earlier round applied. "
     "Those are the only tests: a fix that adds a heavier mechanism passes them. "
     "Otherwise its rows keep their fixes, with no stop. A narrow on a DEFER row "
@@ -157,7 +166,7 @@ _PINNED_DISPOSITION_CHALLENGE_CLAUSE = (
     "route logs a human keep. After the last concession and stop, re-state the "
     "disposition and the `Fix route:` line of each row whose disposition or fix "
     "changed, giving each row that became ADDRESS here its fix under the **Fix "
-    "strategy.** paragraph above, and matching the contradiction route to that "
+    f"strategy.** paragraph in {_CODE_REVIEW_DISPOSITION_CITATION}, and matching the contradiction route to that "
     "fix and to each row it adds. Apply the heavier-mechanism rule to each row "
     "now ADDRESS and to each fix taken from the architect, and apply the 3+ "
     "DEFER re-read above to the new count. Start the `--rationale` of each "
@@ -219,7 +228,7 @@ _PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION = (
 
 
 class TestCodeReviewDispositionChallengeRegionPin:
-    """Pin code-review/SKILL.md's disposition-challenge region whole, and the
+    """Pin parts/DEFER_AND_CHALLENGE.md's disposition-challenge region whole, and the
     referents it reads from other files, so dropping or weakening any of its
     rules fails a test instead of drifting silently. The presence tests claim
     that wiring exists, not that the agent obeys the text.
@@ -228,7 +237,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
     @staticmethod
     def _region_text() -> str:
         return _normalized_anchor_text(
-            _skill_file("code-review"), _CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR
+            _CODE_REVIEW_DEFER_PATH, _CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR
         )
 
     @classmethod
@@ -252,7 +261,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
         """Change detector: any edit to the Fix strategy paragraph must be mirrored in the pin."""
         fix_strategy_paragraphs = _fix_strategy_paragraphs()
         assert len(fix_strategy_paragraphs) == 1, (
-            f"code-review/SKILL.md must carry exactly one paragraph starting {_FIX_STRATEGY_PARAGRAPH_LEAD!r}"
+            f"code-review must carry exactly one paragraph starting {_FIX_STRATEGY_PARAGRAPH_LEAD!r}"
         )
         live_text = " ".join(fix_strategy_paragraphs[0].split())
         pinned_text = " ".join(_PINNED_FIX_STRATEGY_PARAGRAPH.split())
@@ -263,8 +272,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
         )
 
     def test_fix_strategy_paragraph_sits_between_format_and_fix_route(self) -> None:
-        """The paragraph's "below" and "set above" references depend on this position."""
-        skill_md_path = _skill_file("code-review")
+        """The paragraph's "below" references depend on this position."""
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         fix_strategy_paragraphs = _fix_strategy_paragraphs()
         assert fix_strategy_paragraphs, (
             f"{skill_md_path}: no paragraph starts with {_FIX_STRATEGY_PARAGRAPH_LEAD!r}"
@@ -275,7 +284,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
             f"{skill_md_path}: the {_FIX_STRATEGY_PARAGRAPH_LEAD} paragraph must sit inside "
             f"{_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r}"
         )
-        paragraphs = _code_review_paragraphs()
+        paragraphs = _disposition_paragraphs()
         format_index = next(
             (index for index, paragraph in enumerate(paragraphs) if paragraph.startswith("Format:")), None
         )
@@ -301,44 +310,39 @@ class TestCodeReviewDispositionChallengeRegionPin:
             f"  pinned: {_PINNED_PLAN_ARCHITECT_CHALLENGE_SECTION!r}"
         )
 
-    def test_region_follows_three_plus_defer_paragraph_and_precedes_ledger_section(
-        self,
-    ) -> None:
-        """The region's "the rules above" and "the 3+ DEFER re-read above"
-        depend on this position."""
-        skill_md_path = _skill_file("code-review")
-        collapsed_text = " ".join(skill_md_path.read_text().split())
+    def test_region_follows_three_plus_defer_paragraph(self) -> None:
+        """The region's "the 3+ DEFER re-read above" depends on this position."""
+        defer_path = _CODE_REVIEW_DEFER_PATH
+        collapsed_text = " ".join(defer_path.read_text().split())
         ordered_markers = [
             " ".join(marker.split())
             for marker in (
                 f"<!-- {_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} end -->",
                 _CODE_REVIEW_THREE_PLUS_DEFER_LEAD,
                 f"<!-- {_CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR} start -->",
-                _CODE_REVIEW_REVIEW_NARRATIVE_LEDGER_HEADING,
             )
         ]
         offsets = [collapsed_text.find(marker) for marker in ordered_markers]
         assert -1 not in offsets, (
-            f"{skill_md_path}: placement needs every marker in {ordered_markers}; offsets found: {offsets}"
+            f"{defer_path}: placement needs every marker in {ordered_markers}; offsets found: {offsets}"
         )
         assert offsets == sorted(offsets), (
-            f"{skill_md_path}: {_CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR} must sit after the "
-            "defer-invariant region and the 3+ DEFER paragraph, and before the "
-            f"{_CODE_REVIEW_REVIEW_NARRATIVE_LEDGER_HEADING} section; offsets found: {offsets}"
+            f"{defer_path}: {_CODE_REVIEW_DISPOSITION_CHALLENGE_ANCHOR} must sit after the "
+            f"defer-invariant region and the 3+ DEFER paragraph; offsets found: {offsets}"
         )
 
     def test_cited_referents_still_exist(self) -> None:
         skill_md_path = _skill_file("code-review")
         skill_text = " ".join(skill_md_path.read_text().split())
-        for skill_phrase in (
-            "mandatory **Fix route:** line",
-            _CODE_REVIEW_DIFF_ARTIFACT_LEAD,
-            _CODE_REVIEW_PROJECT_LAYER_HEADING,
-            _CODE_REVIEW_DEFER_CRITERIA_HEADING,
-            _CODE_REVIEW_INVALID_DEFER_HEADING,
+        for holding_path, cited_phrase in (
+            (_CODE_REVIEW_DISPOSITION_PATH, "mandatory **Fix route:** line"),
+            (_CODE_REVIEW_CHANGE_TYPES_PATH, _CODE_REVIEW_DIFF_ARTIFACT_LEAD),
+            (skill_md_path, _CODE_REVIEW_PROJECT_LAYER_HEADING),
+            (_CODE_REVIEW_DEFER_PATH, _CODE_REVIEW_DEFER_CRITERIA_HEADING),
+            (_CODE_REVIEW_DEFER_PATH, _CODE_REVIEW_INVALID_DEFER_HEADING),
         ):
-            assert skill_phrase in skill_text, (
-                f"{skill_md_path}: the disposition-challenge region cites {skill_phrase!r}, "
+            assert cited_phrase in " ".join(holding_path.read_text().split()), (
+                f"{holding_path}: the disposition-challenge region cites {cited_phrase!r}, "
                 "which is no longer in the file"
             )
         fix_strategy_paragraphs = _fix_strategy_paragraphs()
@@ -353,7 +357,7 @@ class TestCodeReviewDispositionChallengeRegionPin:
             )
         spawn_decisions_paragraphs = [
             paragraph
-            for paragraph in _code_review_paragraphs()
+            for paragraph in skill_md_path.read_text().split("\n\n")
             if paragraph.startswith("The **Spawn decisions:** line also states")
         ]
         assert spawn_decisions_paragraphs, f"{skill_md_path}: the Spawn decisions scope paragraph is gone"
@@ -362,18 +366,23 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 f"{skill_md_path}: the Spawn decisions scope paragraph no longer carries {scope_tag!r}, "
                 "which the region's <scope> tag copies"
             )
-        contradiction_text = _normalized_anchor_text(skill_md_path, _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR)
+        contradiction_text = _normalized_anchor_text(
+            _CODE_REVIEW_DISPOSITION_PATH, _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR
+        )
         for contradiction_phrase in (
             "A human keep is logged",
-            "Every stop-and-ask in this section whose keep is logged this way first tells the engineer",
+            f"Every stop-and-ask in this section and in {_CODE_REVIEW_DEFER_CITATION} whose keep is logged this way "
+            "first tells the engineer",
         ):
             assert contradiction_phrase in contradiction_text, (
-                f"{skill_md_path}: the contradiction-route region must still contain "
+                f"{_CODE_REVIEW_DISPOSITION_PATH}: the contradiction-route region must still contain "
                 f"{contradiction_phrase!r}, which the disposition-challenge region reuses by reference"
             )
-        heavier_mechanism_text = _normalized_anchor_text(skill_md_path, _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR)
+        heavier_mechanism_text = _normalized_anchor_text(
+            _CODE_REVIEW_DISPOSITION_PATH, _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR
+        )
         assert heavier_mechanism_text.startswith(_CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING), (
-            f"{skill_md_path}: the heavier-mechanism region must open with "
+            f"{_CODE_REVIEW_DISPOSITION_PATH}: the heavier-mechanism region must open with "
             f"{_CODE_REVIEW_HEAVIER_MECHANISM_RULE_OPENING!r}"
         )
         review_pr_path = _skill_file("review-pr")
@@ -616,13 +625,14 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="no-verdict-leaves-address-row-address-and-stops-defer-rows",
             ),
             pytest.param(
-                "Re-evaluate the row once under the rules above and a loaded project layer's bar from DEFER, "
+                f"Re-evaluate the row once under the rules above, those in {_CODE_REVIEW_DISPOSITION_CITATION} "
+                "included, and a loaded project layer's bar from DEFER, "
                 "with the architect's argument in front of you, and concede, applying the flip, "
                 "only when you then reach its result.",
                 id="the-concession-gate-is-never-weakened-to-agreement",
             ),
             pytest.param(
-                "and an ADDRESS row with its fix from the **Fix strategy.** paragraph above",
+                f"and an ADDRESS row with its fix from the **Fix strategy.** paragraph in {_CODE_REVIEW_DISPOSITION_CITATION}",
                 id="the-challenge-prompt-carries-each-address-rows-fix",
             ),
             pytest.param(
@@ -683,7 +693,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="a-heavier-mechanism-fix-passes-the-concession-tests",
             ),
             pytest.param(
-                "It edits only where the **Fix strategy.** paragraph above lets its row's fix edit.",
+                f"It edits only where the **Fix strategy.** paragraph in {_CODE_REVIEW_DISPOSITION_CITATION} "
+                "lets its row's fix edit.",
                 id="the-concession-bounds-a-fix-to-where-its-row-may-edit",
             ),
             pytest.param(
@@ -703,7 +714,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="a-revision-names-only-upheld-address-rows",
             ),
             pytest.param(
-                "giving each row that became ADDRESS here its fix under the **Fix strategy.** paragraph above",
+                "giving each row that became ADDRESS here its fix under the **Fix strategy.** paragraph in "
+                f"{_CODE_REVIEW_DISPOSITION_CITATION}",
                 id="a-row-that-became-address-takes-a-strategy-fix",
             ),
             pytest.param(
@@ -795,7 +807,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="a-row-lands-only-with-every-edit-its-finding-needs",
             ),
             pytest.param(
-                "When a row whose finding the enforcement-invariant rule below or a loaded project layer bars from "
+                f"When a row whose finding the enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} or a "
+                "loaded project layer bars from "
                 "DEFER, counting a finding as barred when unsure, cannot land every edit its finding needs this "
                 "round, it takes the stop-and-ask the rule that bars it prescribes, and an answer to fix there lands "
                 "those edits, reopening any row whose keep held one back.",
@@ -807,8 +820,8 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 id="each-fix-is-the-simplest-that-closes-its-finding",
             ),
             pytest.param(
-                "Each fix meets the bar set above for a reviewer's **Suggested fix**, and is concrete enough that "
-                "`code-writer` makes no design choice.",
+                'Each fix meets the bar `code-review/SKILL.md` § "Output format" sets for a reviewer\'s '
+                "**Suggested fix**, and is concrete enough that `code-writer` makes no design choice.",
                 id="each-fix-meets-the-suggested-fix-bar",
             ),
             pytest.param(
@@ -830,10 +843,10 @@ class TestCodeReviewDispositionChallengeRegionPin:
         """Wiring-presence tripwire: each param names one rule, so a change that rewrites the whole-text pin
         and drops that rule still fails here."""
         disposition_section = _heading_section_text(
-            _skill_file("code-review"), _CODE_REVIEW_FINDING_DISPOSITION_HEADING
+            _CODE_REVIEW_DISPOSITION_PATH, _CODE_REVIEW_FINDING_DISPOSITION_HEADING
         )
         assert clause in disposition_section, (
-            f"code-review/SKILL.md's {_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r} section no longer carries {clause!r}"
+            f"parts/DISPOSITION.md's {_CODE_REVIEW_FINDING_DISPOSITION_HEADING!r} section no longer carries {clause!r}"
         )
 
     def test_region_stance_token_in_consult_stance_line(self) -> None:
@@ -857,7 +870,7 @@ def test_round_cap_consult_prompt_excludes_ledger_output_files_from_the_findings
     """The previous round's findings files are picked by the `agent-reviews/` name filter. Without
     the exclusion list, a digest or history file would pass as a reviewer's findings file."""
     round_cap_text = _normalized_anchor_text(
-        _skill_file("code-review"), "DISPOSITION_RULE:code-review-round-cap-consult-verdict"
+        _CODE_REVIEW_ROUND_CAP_PATH, "DISPOSITION_RULE:code-review-round-cap-consult-verdict"
     )
     assert (
         "never a `review-ledger-`, `review-history-`, `code-review-dispositions-` or `pr-body-` file"
@@ -896,7 +909,7 @@ _PINNED_RIPPLE_CARRY_FORWARD_CLAUSE = (
 
 
 class TestCodeReviewRippleCarryForwardPin:
-    """Pin code-review/SKILL.md's re-review carry-forward paragraph, so
+    """Pin parts/SPAWNING.md's re-review carry-forward paragraph, so
     inverting the record-never-suppresses trust rule, dropping the hand-off
     of record paths to every spawn prompt, or dropping the any-reviewer
     partial-fix rule fails a test instead of drifting silently.
@@ -904,13 +917,13 @@ class TestCodeReviewRippleCarryForwardPin:
 
     def test_carry_forward_paragraph_matches_live_text(self) -> None:
         raw_section = _raw_heading_section_text(
-            _skill_file("code-review"), _CODE_REVIEW_RIPPLE_HEADING
+            _CODE_REVIEW_SPAWNING_PATH, _CODE_REVIEW_RIPPLE_HEADING
         )
         pinned_text = " ".join(_PINNED_RIPPLE_CARRY_FORWARD_CLAUSE.split())
         _assert_pinned_clause_right_bounded(
             pinned_text,
             raw_section,
-            context="code-review/SKILL.md: Ripple effect triage's carry-forward paragraph no longer matches.",
+            context="parts/SPAWNING.md: Ripple effect triage's carry-forward paragraph no longer matches.",
         )
 
 

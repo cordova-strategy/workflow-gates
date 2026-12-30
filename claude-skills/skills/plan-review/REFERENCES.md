@@ -45,7 +45,7 @@ What the declaration block's four fields rest on, and what they do not, is recor
 
 Output format's positive enumeration requirement ("Every finding a spawned
 reviewer returns must appear in the rendered output") is plan-review's
-counterpart to `code-review/SKILL.md`'s Finding disposition step ("walk
+counterpart to `code-review/parts/DISPOSITION.md`'s Finding disposition step ("walk
 *every* reviewer-spawned finding and tag it ADDRESS or DEFER"). Unlike
 code-review's ADDRESS/DEFER disposition, plan-review's requirement only
 guarantees every finding is enumerated. The gap this closes is a finding
@@ -56,7 +56,7 @@ requirement only guarantees the merged or standalone entry is present at
 all.
 
 The same-decision rule sits in `plan-review/SKILL.md` § "Output format"
-rather than in the Reconciliation block that `code-review/SKILL.md`
+rather than in the Reconciliation block that `code-review/parts/DISPOSITION.md`
 shares. Code-review logs one ledger row per finding against one site, so
 an entry folded across sites would collapse those rows.
 
