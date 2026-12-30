@@ -219,6 +219,15 @@ Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it af
     - If the log gains no before-run line or gains one of those outcomes, or the command runs with no `postToolUse` line, quit Cursor and run `check`. Follow each fix it prints and repeat this check. If it still fails, do not use the agent on that Cursor version, because the gates may not be running or payload text may run as shell.
     - If the command is denied for any other reason, follow that deny's entry under Recovery.
 
+## Conversation transcripts
+
+To read back what a conversation did, look under `~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`. There, `<slug>` is the workspace path without its leading `/`, with each other `/` replaced by `-`. This was observed for one Cursor IDE conversation on macOS, app version 3.36.19:
+
+- `~/.cursor/projects/` held no directory for that workspace.
+- On the same machine, some other conversations had a transcript under `~/.cursor/projects/` only, so search there too.
+- The file held the user prompt, the tool call and the replies, but no tool result.
+- How the slug writes other path characters was not observed.
+
 ## Parity with Claude Code
 
 Under the adapter, Cursor behaves as Claude Code does wherever the vendor allows. This doc and `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` together list each known difference. The file holds each harness registration, permission deny, adapter gate or Cursor tool that the adapter does not carry, with its reason. This doc notes any other difference, including a newly found one.
