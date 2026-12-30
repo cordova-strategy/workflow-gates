@@ -655,26 +655,6 @@ class TestOutputSplitting:
     def test_output_lines_keep_a_carriage_return_inside_a_line(self, preflight) -> None:
         assert preflight._output_lines("a\rb\r\nc\n") == ["a\rb\r", "c"]
 
-    def test_output_value_drops_exactly_one_trailing_newline(self, preflight) -> None:
-        assert preflight._output_value("origin\n\n") == "origin\n"
-        assert preflight._output_value("origin\n") == "origin"
-
-
-def _child_that_writes(payload: bytes) -> list[str]:
-    return [sys.executable, "-c", "import sys; sys.stdout.buffer.write(" + repr(payload) + ")"]
-
-
-class TestRun:
-    def test_child_output_keeps_a_lone_cr_and_a_crlf_untranslated(self, preflight) -> None:
-        completed = preflight._run(_child_that_writes(b"a\rb\r\nc\n"), dict(os.environ))
-
-        assert completed.stdout == "a\rb\r\nc\n"
-
-    def test_child_output_that_is_not_utf8_decodes_with_replacement_characters(self, preflight) -> None:
-        completed = preflight._run(_child_that_writes(b"a\xffb"), dict(os.environ))
-
-        assert completed.stdout == "a\ufffdb"
-
 
 class TestSanitizerAndLine:
     def test_sanitize_drops_control_format_and_line_separator_characters(self, preflight) -> None:

@@ -42,6 +42,8 @@ import unicodedata
 import urllib.parse
 from typing import NamedTuple
 
+from _preflight_common import _emit, _output_value, _run
+
 _PLAN_PATH_PATTERN = r"\.claude/plans/[A-Za-z0-9][A-Za-z0-9._-]*\.md"
 _BRANCH_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
 _REMOTE_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]*"
@@ -137,33 +139,12 @@ def _line(key: str, value: str) -> str:
     return key + ": " + _sanitize(value)
 
 
-def _output_value(text: str) -> str:
-    return text.removesuffix("\n")
-
-
 def _output_lines(text: str) -> list[str]:
     """Splits on "\\n" only. Empty output is zero lines, where "".split("\\n") would be one."""
     body = text.removesuffix("\n")
     if body == "":
         return []
     return body.split("\n")
-
-
-def _emit(lines: list[str]) -> None:
-    # One write of UTF-8 bytes, so an encoding error never leaves a partial ask on stdout.
-    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
-    sys.stdout.buffer.flush()
-
-
-def _run(argv: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
-    """The only place a child process starts. Child stderr is captured and never relayed.
-
-    Output is decoded here, not by text mode, because text mode turns a lone CR or CRLF into "\\n".
-    """
-    completed = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    return subprocess.CompletedProcess(
-        argv, completed.returncode, stdout=completed.stdout.decode("utf-8", errors="replace"), stderr=""
-    )
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
