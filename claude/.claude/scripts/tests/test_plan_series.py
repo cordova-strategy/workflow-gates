@@ -94,7 +94,6 @@ def _view_reply(branch: str, login: str = _ACCOUNT) -> tuple[int, str]:
 
 
 def _pull_request(number: object, state: str, owner: dict | None = None) -> dict:
-    """A `gh pr list` entry, from the merged PR's account unless `owner` says otherwise."""
     return {"number": number, "state": state, "headRepositoryOwner": owner or {"login": _ACCOUNT}}
 
 
@@ -456,10 +455,11 @@ def test_a_series_that_ships_from_a_fork_is_followed(tmp_path: Path) -> None:
         (0, "not JSON"),
         (0, "{}"),
         _list_reply(_pull_request("7", "OPEN")),
+        _list_reply(_pull_request(True, "OPEN")),
         _list_reply(_pull_request(7, "DRAFT")),
         _list_reply(*(_pull_request(number, "OPEN", {"login": "another-account"}) for number in range(100))),
     ],
-    ids=["failed-call", "not-json", "wrong-shape", "number-as-string", "unknown-state", "full-page"],
+    ids=["failed-call", "not-json", "wrong-shape", "number-as-string", "number-as-boolean", "unknown-state", "full-page"],
 )
 def test_a_listed_lookup_that_fails_is_unknown_and_ends_the_lookups(
     tmp_path: Path, failing_reply: tuple[int, str]

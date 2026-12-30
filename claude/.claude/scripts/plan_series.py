@@ -107,12 +107,6 @@ _EXIT_USAGE = 2
 
 
 class SeriesList(NamedTuple):
-    """A plan's `Series:` list.
-
-    `series_line` is None when the plan records no list. A list that breaks the format has `bad_lines`
-    and no `branches`.
-    """
-
     series_line: int | None
     branches: tuple[str, ...]
     bad_lines: tuple[int, ...]
@@ -125,7 +119,6 @@ class _Result(NamedTuple):
 
 
 def parse_series(lines: list[str]) -> SeriesList:
-    """Reads the list from a plan's lines, numbering them from 1."""
     approach_index = lines.index(APPROACH_HEADING) if APPROACH_HEADING in lines else len(lines)
     opening_lines = [
         number for number, line in enumerate(lines[:approach_index], start=1) if line.startswith(_SERIES_OPENING)
@@ -186,7 +179,7 @@ def _gh_json(*arguments: str) -> object:
 
 
 def _account_login(pull_request: dict) -> str | None:
-    """The account that owns the PR's branch, or None, as after a fork was deleted."""
+    """None, as after a fork was deleted."""
     owner = pull_request.get("headRepositoryOwner")
     login = owner.get("login") if isinstance(owner, dict) else None
     return login if isinstance(login, str) and login else None
