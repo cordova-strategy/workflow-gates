@@ -104,7 +104,7 @@ def test_accepts_a_good_install_log(tmp_path: Path, function: str, log_text: str
         ),
         pytest.param(
             "check_install_log_has_no_warning",
-            f"migrate-legacy-config.sh: {INSTALL_WARNING} could not write x\n",
+            f"_config.sh: {INSTALL_WARNING} schema file not found or unreadable: x\n",
             id="first-warning-without-the-install-prefix",
         ),
         pytest.param("check_install_log_has_no_warning", "", id="first-empty-log"),

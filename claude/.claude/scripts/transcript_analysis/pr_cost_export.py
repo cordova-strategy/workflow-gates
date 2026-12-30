@@ -215,8 +215,6 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
             # account-N, not account_config_dir, to avoid a resolved
             # home-rooted path in output -- same discipline as pr-cost's own
             # --all-accounts skip message.
-            # Worded generically for the same reason as pr-cost's
-            # --all-accounts skip message in pr_cost.py.
             print(
                 f"pr-cost-export: account-{ordinal} is not opted in (pr_cost_recording) --"
                 " skipped, see docs/pr-cost.md",

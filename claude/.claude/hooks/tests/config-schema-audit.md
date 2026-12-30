@@ -5,7 +5,7 @@ actual current call site(s) and records the current fail-direction on a
 `_lib_config_dir`/`config_dir()` resolution failure. The four
 enforcement-critical keys (`worktree_required`, `round_consult_gate`,
 `commit_stall_block`, `authorization_boundary_restore`)
-are each confirmed individually below, not asserted only in aggregate.
+are each confirmed individually below.
 
 Legend:
 - **Call site(s)**: where the key is read today, file plus function or section.
