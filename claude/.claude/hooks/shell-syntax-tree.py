@@ -147,11 +147,9 @@ EXPANSION_PLACEHOLDER = "$(expansion)"
 SHFMT_ARGV = ("shfmt", "-ln", "bash", "--to-json")
 MAX_COMMAND_BYTES = 65536
 
-# The ASCII Unit Separator between the fields of a `git-records` line.
 FIELD_SEP = "\x1f"
 
-# Global flags that consume the next word. Mirrors the value-taking global-flag
-# list `_LIB_GIT_GLOBAL_VALUE_FLAGS` in `_lib.sh`; keep the two in step.
+# Mirrors the value-taking global-flag list `_LIB_GIT_GLOBAL_VALUE_FLAGS` in `_lib.sh`; keep the two in step.
 # Deliberately duplicated, not shared — see require-worktree-for-git-writes.sh's
 # "Scope boundary" header section for the named two-parsers-coexist exception.
 GIT_FLAGS_WITH_ARG = {
@@ -508,7 +506,6 @@ def _flatten_double_quoted_parts(parts):
 
 
 def flatten_word(word):
-    """`word` as `words` writes it: a newline inside it becomes a space."""
     return _word_text(word).replace("\n", " ")
 
 
@@ -550,15 +547,8 @@ def project_words(tree):
 
 
 def _contains_wire_delimiter(value):
-    """True if `value` contains the field separator or newline byte used
-    by this script's stdout protocol (field separator within a record,
-    newline between records). Any token interpolated into an emitted
-    record must be checked against this — an unchecked value could forge
-    extra fields or record lines (a `git` subcommand token containing a
-    literal delimiter/newline can fabricate a fake CD/GIT record that the
-    bash consumer would parse as if it were real). A literal tab is also
-    rejected, though it is no longer a wire delimiter, as defense in depth
-    — an unusual character for a real path or subcommand token."""
+    """Any token interpolated into an emitted record must be checked against this. A literal tab is also
+    rejected as defense in depth — an unusual character for a real path or subcommand token."""
     return FIELD_SEP in value or "\n" in value or "\t" in value
 
 
@@ -581,20 +571,15 @@ def _is_git_token(token):
 
 
 def _is_literal_git_version_query(tokens):
-    """True for a segment whose tokens are exactly `git --version`.
-    Matches words, not command text, so it accepts different spellings than
+    """Matches words, not command text, so it accepts different spellings than
     `_lib_fragment_is_git_version_query` in `_lib.sh`, which matches a text regex.
     TestGitVersionLiteral in tests/test_shell_syntax_tree_git_records.py pins the spellings that match."""
     return tokens == ["git", "--version"]
 
 
 def classify_git_segment(tokens):
-    """Returns None if not a git-invoking segment, "SENTINEL" if a git
-    invocation has no discoverable subcommand, else a dict with subcmd,
-    c_path, c_status. A segment of exactly `git --version` returns the
-    synthesized subcmd `version`, because git runs `--version` as its `version`
-    builtin and the shell consumer's read-only allowlist keys on subcommand
-    names."""
+    """A segment of exactly `git --version` returns the synthesized subcmd `version`, because git runs
+    `--version` as its `version` builtin and the shell consumer's read-only allowlist keys on subcommand names."""
     if _is_literal_git_version_query(tokens):
         return {"subcmd": "version", "c_path": "", "c_status": "NONE"}
     git_idx = None
@@ -670,8 +655,6 @@ def emit_segment(tokens, preceding_op, in_group_flag, records):
 
 
 class _Site:
-    """What the walk knows about one place in the tree."""
-
     __slots__ = ("preceding_op", "in_group", "cd_reach")
 
     def __init__(self, preceding_op, in_group, cd_reach):
@@ -684,11 +667,7 @@ class _Site:
 
 
 class _GitRecordsWalk:
-    """One walk of a checked tree that collects the CD and GIT records.
-
-    Steps still to run sit on a stack, so tree depth cannot reach the recursion limit.
-    A step is a tuple of a method and its arguments.
-    """
+    """Steps still to run sit on a stack, so tree depth cannot reach the recursion limit."""
 
     def __init__(self):
         self.records = []
@@ -705,11 +684,9 @@ class _GitRecordsWalk:
             method(*arguments)
 
     def _run_next(self, *steps):
-        """Run `steps` in order, ahead of every step already waiting."""
         self._pending_steps.extend(reversed(steps))
 
     def _statement_steps(self, statements, site, walk_statement):
-        """One step per statement of a list: the first carries `site`'s operator, a later one the separator before it."""
         steps = []
         for index, statement in enumerate(statements):
             statement_site = site
@@ -719,7 +696,6 @@ class _GitRecordsWalk:
         return steps
 
     def _child_steps(self, node, struct_name, site):
-        """One step per node directly under `node`, field by field in NODE_FIELDS order."""
         steps = []
         for field_name, field_kind in NODE_FIELDS[struct_name].items():
             if field_kind in ("pos", "scalar") or field_name not in node:
@@ -753,7 +729,6 @@ class _GitRecordsWalk:
         if command is None:
             self._run_next(*redirect_steps)
         elif command["Type"] == "CallExpr":
-            # The command's own record follows those of the commands nested in its words and redirects.
             self.visited_counts["CallExpr"] += 1
             word_steps = self._child_steps(command, "CallExpr", redirect_site)
             self._run_next(*word_steps, *redirect_steps, (self._emit_command, command, site))
@@ -822,7 +797,6 @@ class _GitRecordsWalk:
             self.records[first_record_index:first_record_index] = cwd_unresolved
 
     def _emit_word_list(self, for_clause, site):
-        """The segment a loop header spells: `for` or `select`, the variable, `in` if written, and the words."""
         word_iter = for_clause["Loop"]
         keyword = "select" if for_clause.get("Select") else "for"
         in_keyword = ["in"] if "InPos" in word_iter else []
@@ -852,7 +826,6 @@ class _GitRecordsWalk:
 
 
 def project_git_records(tree):
-    """Return (output text, number of objects visited of each WORD_GROUPS kind) for the `git-records` projection."""
     if "Pos" not in tree:
         raise TreeNotRecognized("the root File carries no Pos, so shfmt read no token and no comment")
     records_walk = _GitRecordsWalk()
@@ -867,10 +840,7 @@ PROJECTIONS = {"words": project_words, "git-records": project_git_records}
 
 
 def project_tree(tree, projection_name):
-    """The named projection's text for a parsed tree. Raises TreeNotRecognized.
-
-    The one home of the check order: the strict check, the projection, then the conservation count.
-    """
+    """The one home of the check order."""
     raw_counts = check_tree(tree)
     output, visited_counts = PROJECTIONS[projection_name](tree)
     for kind, raw_count in raw_counts.items():

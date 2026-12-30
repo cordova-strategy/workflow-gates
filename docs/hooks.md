@@ -641,7 +641,7 @@ A Bash hook dispatched without an `if`-condition that forks `sed`/`tr`/`awk` on 
 The redaction gates parse a command with shfmt and deny it when the parse fails, and the deny names the cause.
 They parse a `git commit` in a work tree, a `git rebase`, `merge`, `cherry-pick` or `revert` with `--continue`, and `gh pr create` and `gh pr edit`, in every repository.
 In a repository with `.claude/private-projects-optin` at its toplevel, which claude-config commits, they also parse `gh issue create`, `comment` and `edit`, and a mutating `gh api` call.
-Where worktree enforcement is on, the worktree gate also parses commands holding `git`, reads included.
+Where worktree enforcement is on, the worktree gate also parses commands holding `git`, reads included, unless its fast path allows them.
 
 - Run `shfmt --version` in a separate terminal, from the shell that launches Claude Code and in the session's working directory. If it does not print the version `README.md` § "Requirements" names, install that one by a route there, re-run `./install.sh` and restart Claude Code. Under Cursor, quit Cursor, re-run the adapter's `install` with the same `--config-dir` and relaunch Cursor, as `docs/cursor-adapter.md` § "Commands" describes. Under Cursor, run the adapter's `check` even when the terminal prints that version, and remove any shfmt of another version it names, because the hooks find it first.
 - Replace another version even when nothing denies, because under it the gates can miss a file a command passes by a flag, or a git write.

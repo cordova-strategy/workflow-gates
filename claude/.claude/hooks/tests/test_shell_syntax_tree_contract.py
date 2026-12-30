@@ -385,8 +385,6 @@ def test_the_module_byte_cap_equals_the_one_lib_sh_enforces():
 
 # `_lib_shell_parse` and the self-review evaluator's closure each test the byte cap and the carriage return with
 # their own predicate, so one list runs through both.
-# Each row is the command's bytes, the status `_lib_shell_parse` returns, the closure's (outcome, reason),
-# and how many times each side starts shfmt.
 CARRIAGE_RETURN_PARITY = {
     "carriage-return": (b"git diff\r", 3, ("withheld", "carriage-return"), 0),
     "carriage-return-free-twin": (b"git diff", 0, None, 1),
@@ -406,7 +404,7 @@ CARRIAGE_RETURN_PARITY = {
 def test_lib_sh_and_the_evaluator_closure_stop_at_the_same_check(
     tmp_path, monkeypatch, command_bytes, shell_status, closure_unparsed, shfmt_starts
 ):
-    diff_tree = tree_json({**file_tree(stmt(call_expr("git", "diff"))), "Pos": position()}).decode()
+    diff_tree = tree_json(file_tree(stmt(call_expr("git", "diff")))).decode()
     shell_path, shell_stub = path_with_stub_shfmt(tmp_path / "shell-stub", tree=diff_tree)
     closure_path, closure_stub = path_with_stub_shfmt(tmp_path / "closure-stub", tree=diff_tree)
 
@@ -479,7 +477,7 @@ class TestDroppedKeyLimit:
         ],
     )
     def test_the_statement_projects_nothing_and_the_tree_is_recognized(self, drop_the_key, projection):
-        tree = {**file_tree(stmt(call_expr("git", "push", "origin", "HEAD"))), "Pos": position()}
+        tree = file_tree(stmt(call_expr("git", "push", "origin", "HEAD")))
         drop_the_key(tree["Stmts"][0])
         result = run_module(tree_json(tree), projection)
         assert (result.returncode, result.stdout) == (0, b"")
@@ -1379,7 +1377,6 @@ OUTCOME_SPELLINGS = {
 
 
 def _every_outcome(template: str) -> list[str]:
-    """`template` with each outcome-deciding word spelled each way, independently of the others."""
     pieces = re.split("(" + "|".join(rf"\b{re.escape(spelled)}" for spelled in OUTCOME_SPELLINGS) + ")", template)
     choices = [OUTCOME_SPELLINGS[piece] if index % 2 else (piece,) for index, piece in enumerate(pieces)]
     return ["".join(chosen) for chosen in itertools.product(*choices)]

@@ -50,7 +50,7 @@ from ._shell_syntax_tree_runners import (
     UNGUARDED_DIVERGENCE_MEMBERS,
     call_expr,
     file_tree,
-    position,
+    printed_record,
     shell_syntax_tree,
     stmt,
     tree_json,
@@ -305,7 +305,6 @@ class TestRequireWorktreeForGitWrites:
         assert_denies("git status | head && git commit -m x", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_background_write_denied(self, opted_in_repo):
-        """A backgrounded `git push &` is still judged as a push."""
         assert_denies("git push &", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_empty_command_allowed(self, isolated_home, opted_in_repo):
@@ -635,8 +634,7 @@ class TestRequireWorktreeForGitWrites:
         this hook's code path actually invokes before ever reaching the
         python3 check (`cat` via _lib_parse_tool_input_or_deny, `dirname`
         to locate _lib.sh, `git`, `jq`, `timeout`), plus `shfmt` so python3 is
-        the only parse tool missing — not sha256sum/awk, which only
-        _marker_lib_repo_hash uses and this hook never calls. Mirrors
+        the only parse tool missing. Mirrors
         test_lib.py's pytest.skip precedent: skip (don't silently
         under-symlink) when a required tool isn't found on the test machine."""
         require_shfmt()
@@ -772,7 +770,7 @@ class TestRequireWorktreeForGitWrites:
         """A parser that exits 0 but prints a record this hook does not know how to judge must fail closed.
         The record is `\\x1f`-separated, as the parser emits it."""
         stub_bin = self._stub_bin_with_python3_parser_exit(
-            tmp_path, parser_exit_code=0, parser_records="\x1f".join(parser_record_fields) + "\n"
+            tmp_path, parser_exit_code=0, parser_records=printed_record(*parser_record_fields) + "\n"
         )
         reason = run_hook_reason(
             WORKTREE_HOOK,
@@ -1742,8 +1740,6 @@ exec "{real_git}" "$@"
     def test_shfmt_absent_allows_write_when_lock_already_self_held(
         self, isolated_home, opted_in_with_worktree, tmp_path
     ):
-        """A plain git write from a worktree this session already locked allows through the fast path with no
-        shfmt on PATH."""
         _, worktree = opted_in_with_worktree
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
         assert _worktree_lock_reason(worktree) is not None, "fixture's first write must self-lock the worktree"
@@ -2108,7 +2104,7 @@ exec "{real_git}" "$@"
 
 
 def _with_paths(command: str, main_tree, worktree) -> str:
-    """`command` with `<main>` and `<wt>` replaced by the two trees. `str.format` would read a shell `{ }`."""
+    """`str.format` would read a shell `{ }`."""
     return command.replace("<main>", str(main_tree)).replace("<wt>", str(worktree))
 
 
@@ -2385,6 +2381,17 @@ class TestParseFailureDenies:
     def test_over_cap_command_denies(self, opted_in_repo):
         assert_denies("git status " + "#" * MAX_PARSE_BYTES, opted_in_repo, OVERSIZE_CLAUSE)
 
+    def test_unread_parser_records_deny(self, opted_in_repo):
+        """A failed here-string redirect skips the record loop. The exported `read` shim stands in for that failure."""
+        require_shfmt()
+        shim = {"BASH_FUNC_read%%": '() { [[ "${2-}" == rec_type ]] && return 1; builtin read "$@"; }'}
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo, extra_env=shim)
+
+        assert reason is not None and "the parsed records of this command could not be read" in reason, reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert run_hook(WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo) == "allow"
+
     @pytest.mark.parametrize(
         "command", ["git status " + "#" * MAX_PARSE_BYTES, "git status\r"], ids=["over-cap", "carriage-return"]
     )
@@ -2427,7 +2434,7 @@ class TestParseFailureDenies:
         docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key" records the limit.
         """
         statement = stmt(call_expr("git", "push"))
-        tree = {**file_tree(statement), "Pos": position()}
+        tree = file_tree(statement)
         path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=tree_json(tree).decode())
         assert_denies("git push", opted_in_repo, MAIN_TREE_WRITE, extra_env={"PATH": path})
 

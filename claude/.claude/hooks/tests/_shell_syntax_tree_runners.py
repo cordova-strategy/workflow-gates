@@ -40,7 +40,6 @@ PRINTED_FIELD_SEPARATOR = "\x1f"
 
 
 def printed_record(*fields: str) -> str:
-    """One `git-records` line as the module prints it."""
     return PRINTED_FIELD_SEPARATOR.join(fields)
 
 
@@ -70,7 +69,7 @@ def stmt(command: dict) -> dict:
 
 
 def file_tree(*stmts: dict) -> dict:
-    return {"Type": "File", "Stmts": list(stmts)}
+    return {"Type": "File", "Pos": position(), "Stmts": list(stmts)}
 
 
 def tree_json(tree: dict) -> bytes:
@@ -214,14 +213,12 @@ def project_words(command: str | bytes, *, env: dict | None = None) -> subproces
 
 
 def project_git_records(command: str) -> subprocess.CompletedProcess:
-    """`command` through real shfmt and then the `git-records` projection. Fails the test when shfmt rejects it."""
     parsed = run_shfmt(command)
     assert parsed.returncode == 0, f"{shfmt_exit_note(parsed)} on {command!r}"
     return run_module(parsed.stdout, "git-records")
 
 
 def git_records(command: str) -> list[str]:
-    """The `git-records` lines of `command`."""
     projected = project_git_records(command)
     assert projected.returncode == 0, (projected.returncode, projected.stderr)
     return projected.stdout.decode("utf-8").split("\n")[:-1]

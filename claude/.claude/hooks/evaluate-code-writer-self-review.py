@@ -53,11 +53,9 @@ LEDGER_CONTENT_REQUEST = "<each applied angle, its finding and what you fixed, o
 # code-writer's dedicated editing tools; pinned to its frontmatter by test_send_back_skipped_self_review.py.
 EDIT_TOOLS = ("Edit", "Write")
 
-SHELL_SYNTAX_TREE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shell-syntax-tree.py")
+SHELL_SYNTAX_TREE_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shell-syntax-tree.py")
 
-# What a Bash command's git records are, and why the parse did not read it, if it did not.
 GitRecordsResult = namedtuple("GitRecordsResult", "records unparsed")
-# A withheld command earns no re-read credit and a credited one earns it unread.
 UnparsedReread = namedtuple("UnparsedReread", "outcome reason")
 REREAD_WITHHELD = "withheld"
 REREAD_CREDITED = "credited"
@@ -408,7 +406,6 @@ def _unparsed_result(outcome, reason):
 
 
 def load_git_record_builder():
-    """Return `(build_records, field_separator)`, where `build_records(command)` returns a GitRecordsResult."""
     spec = importlib.util.spec_from_file_location("shell_syntax_tree", SHELL_SYNTAX_TREE_PATH)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load the shell syntax tree module at {SHELL_SYNTAX_TREE_PATH}")

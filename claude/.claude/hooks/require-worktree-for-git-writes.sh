@@ -104,17 +104,16 @@
 #     the cooperative tier waives.
 #     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
 #   - A shfmt that stops writing a key a valid command can omit, or that writes
-#     the same words another way, can hide a write or its `cd` without this gate
-#     denying.
+#     the same words another way, can hide a write or its `cd`, or have a write
+#     judged in the wrong directory, without this gate denying.
 #     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
 #   - A git write inside a quoted string a builtin evaluates as shell, such as
 #     `eval`, `trap` or `bash -c`, sits in a word no parser reads.
 #     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
 #   - The `_lib_capped`-wrapped git calls in this file and `_lib_shell_parse`'s
-#     two capped calls, which run together in one pipeline, run uncapped on a
-#     machine lacking both timeout(1) and gtimeout(1), so a stalled call
-#     (locked index, network mount) hangs this gate rather than degrading
-#     gracefully.
+#     two capped calls run uncapped on a machine lacking both timeout(1) and
+#     gtimeout(1), so a stalled call (locked index, network mount) hangs this
+#     gate rather than degrading gracefully.
 #   - The collision guard's liveness check (`kill -0` on a stored PID) can
 #     rarely false-deny if that PID is reused by an unrelated process after
 #     the original session exited. For the guard's own lock, the false deny is
@@ -412,7 +411,9 @@ emit_deny_folding_fresh_lock_context() {
 # The main-tree and ambiguous-write-cwd denies share this condition on the session's own working tree.
 SESSION_MAIN_TREE_CREATE_STEP="your session's working directory is in the main working tree, ${_LIB_WORKTREE_CREATE_STEP}"
 
+walked=false
 while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
+  walked=true
   [ -z "$rec_type" ] && continue
   case "$rec_type" in
     SENTINEL)
@@ -532,6 +533,12 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       ;;
   esac
 done <<< "$RECORDS"
+
+# A here-string always supplies at least one line (bash appends a newline, even for empty input), so an unentered loop means its redirect failed.
+if ! $walked; then
+  emit_deny "the parsed records of this command could not be read, so it was not checked. Ask the engineer to free disk space or set a writable TMPDIR. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
+  exit 0
+fi
 
 if [ -n "$FRESH_LOCK_CONTEXT" ]; then
   _lib_emit_allow_with_context "$FRESH_LOCK_CONTEXT"

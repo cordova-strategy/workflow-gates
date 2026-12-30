@@ -26,7 +26,6 @@ from ._shell_syntax_tree_runners import (
     PRINTED_EXPANSION_PLACEHOLDER,
     call_expr,
     file_tree,
-    position,
     run_shfmt,
     stmt,
     tree_json,
@@ -142,7 +141,7 @@ def assert_unexpanded_path_reason(reason: str | None, surface: str, flags: str) 
 
 
 TREE_WITHOUT_A_COMMAND = '{"Type":"File"}'
-TREE_WITH_AN_UNKNOWN_TYPE = tree_json({**file_tree(stmt({"Type": "Mystery"})), "Pos": position()}).decode()
+TREE_WITH_AN_UNKNOWN_TYPE = tree_json(file_tree(stmt({"Type": "Mystery"}))).decode()
 CLEAN_COMMAND_TREE = tree_json(file_tree(stmt(call_expr("git", "status")))).decode()
 CLEAN_COMMAND_TREE_WORDS = "git\nstatus\n"
 # Larger than a pipe buffer, so shfmt is still writing when the reader has gone.

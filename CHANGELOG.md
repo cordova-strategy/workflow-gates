@@ -54,8 +54,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 ### Changed
 
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
-  - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Install shfmt first, by the Migration steps in this section's shfmt 3.14.0 entry.
-  - The gate now judges a git write on every line of a multi-line command, so `git status` with `git commit` on the next line denies in the main tree.
+  - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
+  - The gate now reads a newline as a command separator, so `git status` with `git commit` on the next line denies in the main tree.
   - `git diff` written only in a comment no longer counts as the writer's re-read.
   - A write after a `cd` or `pushd` that the gate reads but does not follow now denies, in a linked-worktree session too: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push`, `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
   - The gate denies a command it parses that holds a carriage return, and the self-review check does not count one as a re-read. Remove the carriage return.

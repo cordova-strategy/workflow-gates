@@ -2,7 +2,7 @@
 
 The module docstring states the record grammar.
 A case about classifying one command's words or encoding its record calls the module's functions on word lists.
-Every other case runs real shfmt, and skips locally when shfmt is not installed and fails under GITHUB_ACTIONS.
+A case that runs real shfmt skips locally when shfmt is not installed and fails under GITHUB_ACTIONS.
 """
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ from ._shell_syntax_tree_runners import printed_record as printed
 
 
 def records_for_words(words: list[str]) -> list[str]:
-    """The records of one command's words, as the first command of a line and in no group."""
     records: list[str] = []
     shell_syntax_tree.emit_segment(words, "START", False, records)
     return records
@@ -592,7 +591,6 @@ class TestGitRecordsDelimitersAndOperators:
 
 
 def _with_reversed_keys(value):
-    """A copy of a JSON value with the keys of every object in reverse order."""
     if isinstance(value, dict):
         return {key: _with_reversed_keys(child) for key, child in reversed(value.items())}
     if isinstance(value, list):

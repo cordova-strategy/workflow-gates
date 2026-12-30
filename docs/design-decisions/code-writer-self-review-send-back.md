@@ -125,7 +125,7 @@ These notes apply to the log as a whole.
 
 - The log gets one line per `code-writer` hook invocation that reaches a verdict, except an evaluator error, which logs the pair below. A normal auto-mode run logs `clean` from the PreToolUse arm, then `not-owned` from the SubagentStop arm.
 - An evaluator error logs `allowed-evaluator-error=<class>` from the evaluator, then `allowed-evaluator-exit=1` from the hook script.
-- A `reread-…-unparsed` line is extra: it comes before the same run's verdict line, one for each command it names, with every count field `-`.
+- A `reread-…-unparsed` line is extra: it comes before the same run's verdict line, one line per unread command that the re-read check reached, with every count field `-`.
 - `allowed-evaluator-exit=1` with no preceding `allowed-evaluator-error=` line means the evaluator failed before its handler ran. The hook discards the evaluator's stderr, so run the evaluator by hand to see the error.
 - `allowed-evaluator-exit=2` means the evaluator file is missing or unlinked. A real-directory hooks layout needs `./install.sh`.
 - `allowed-evaluator-exit=127` means `python3` is not on the harness PATH.

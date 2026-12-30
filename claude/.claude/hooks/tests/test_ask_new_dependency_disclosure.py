@@ -1,7 +1,7 @@
 """Tests for ask-new-dependency-disclosure.sh and its helper,
 parse-manifest-dependencies.py.
 
-Three tiers, mirroring test_shell_syntax_tree_git_records.py:
+Three tiers:
   1. Unit, against compute_new_dependency_names (pure, no I/O) — imported
      via importlib, since the helper's filename is not a valid Python
      identifier and this avoids a subprocess spawn per case.

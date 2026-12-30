@@ -2012,7 +2012,7 @@ def _module_source_without(missing_name):
 
 
 def test_a_module_that_defines_every_required_name_loads(monkeypatch, tmp_path):
-    """Control for the load failures below: each of them differs from this source in one respect."""
+    """Control for the `no-<name>` and suffix cases below: each differs from this source in one respect."""
     module_path = tmp_path / "shell-syntax-tree.py"
     module_path.write_text(_COMPLETE_MODULE_SOURCE)
     monkeypatch.setattr(evaluator, "SHELL_SYNTAX_TREE_PATH", str(module_path))
@@ -2020,6 +2020,18 @@ def test_a_module_that_defines_every_required_name_loads(monkeypatch, tmp_path):
     _build_records, field_separator = evaluator.load_git_record_builder()
 
     assert field_separator == "|"
+
+
+def test_a_symlinked_evaluator_loads_the_module_beside_its_target(tmp_path):
+    link_path = tmp_path / EVALUATOR_PATH.name
+    link_path.symlink_to(EVALUATOR_PATH)
+    spec = importlib.util.spec_from_file_location("symlinked_evaluator", link_path)
+    symlinked_evaluator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(symlinked_evaluator)
+
+    _build_records, field_separator = symlinked_evaluator.load_git_record_builder()
+
+    assert field_separator == PRINTED_FIELD_SEPARATOR
 
 
 @pytest.mark.parametrize(

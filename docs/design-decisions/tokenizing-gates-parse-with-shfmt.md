@@ -32,7 +32,7 @@ A gate check on either verdict was set aside. The probe judges the build and not
 
 ## Dropped key
 
-The strict check cannot see a shfmt that stops writing a key a valid command can omit, such as `CaseItem.Stmts`, `CmdSubst.Stmts`, `Stmt.Cmd`, `CallExpr.Args`, `ArrayExpr.Elems`, `DblQuoted.Parts` or `SglQuoted.Value`. In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4. In the worktree gate, whose tier lists `irreversible`, a drop that empties the record list reads as nothing to judge and allows. A dropped `Stmt.Background` keeps the records, so that gate judges a write in the wrong directory and nothing names the drop.
+The strict check cannot see a shfmt that stops writing a key a valid command can omit, such as `CaseItem.Stmts`, `CmdSubst.Stmts`, `Stmt.Cmd`, `CallExpr.Args`, `ArrayExpr.Elems`, `DblQuoted.Parts` or `SglQuoted.Value`. In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4. In the worktree gate, whose tier lists `irreversible`, a drop that empties the record list reads as nothing to judge and allows. A dropped `Stmt.Background` keeps the records, so that gate judges a write after a backgrounded `cd` in the wrong directory and nothing names the drop.
 
 Two checks narrow the window at the pinned build: the child-position matrix asserts that a flag surfaces from each command-bearing position it lists, and the SessionStart probe compares the expected words of each construct it holds. Neither reaches a key that holds no command, such as `SglQuoted.Value`. The drift this limit exists for is a consumer's build at another version, which no gate rejects and CI does not run.
 
@@ -50,7 +50,7 @@ The Bash tool can run a command as zsh, and the gates parse bash only. A zsh-onl
 
 ## Cut residual
 
-Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag, a file that bash reads or a git write can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The redaction gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates and the worktree gate unless its line says otherwise.
+Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag, a file that bash reads or a git write can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The redaction gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates and the worktree gate unless this section says otherwise.
 
 - **Delimiter mismatch.** shfmt decides a heredoc delimiter's quoting from its last part and keeps a backslash in a double-quoted delimiter where bash's quote removal drops it.
   - A delimiter quoted in a part other than its last, as in `E"O"F`: bash keeps the body as written, and shfmt reads it as unquoted.
@@ -90,7 +90,17 @@ Which members are a regression against the `xargs` and `shlex` tokenizers, and t
 - The engineer accepted the delimiter, backtick-heredoc, extglob, standard-input and backslash-newline members as classes. The engineer accepted the flush-comment class as a recorded gap, cut by its mechanism, and accepted the single-quoted spelling of the `$\<LF>` quoted-part flag. No engineer answer names the double-quoted spelling, and none put the counter-reading to the engineer for the flush-comment class or the `$\<LF>` quoted-part flag.
 - The record accepts the flush-comment class as a gap with no deny, by its mechanism and so triggers not yet found included. It claims no acceptance of the counter-reading's risk for the flush-comment class or the `$\<LF>` quoted-part flag.
 
-For the worktree gate, each member the `shlex` tokenizer denied is a regression, and the acceptances above cover it. Seven heredoc members are such regressions under an engineer acceptance of their own: the double-quoted, ANSI-C and locale delimiters, the two backtick forms that close on the opener line, the lone backslash and the comment on the opener line. The delimiter quoted in a non-last part and the single-quoted word split inside backticks deny under that gate. `git -$\<LF>'C' <dir> push` reads as the `shlex` tokenizer read it.
+For the worktree gate, each member the `shlex` tokenizer denied is a regression, and the acceptances above cover it. Seven heredoc members are such regressions under an engineer acceptance of their own:
+
+- The double-quoted delimiter.
+- The ANSI-C delimiter.
+- The locale delimiter.
+- The backtick substitution that closes on its heredoc's opener line.
+- The backtick heredoc whose quoted delimiter is itself a command line.
+- The lone backslash.
+- The comment on the opener line.
+
+The delimiter quoted in a non-last part and the single-quoted word split inside backticks deny under that gate. The gate judges `git -$\<LF>'C' <dir> push` in the session's directory and not in `<dir>`, as the `shlex` tokenizer did, so it is no regression.
 
 For `deny-pii-in-commits.sh` and `deny-private-project-refs.sh`, the bar is no regression in the forms private data takes. Each member is a way a Bash command is written and not such a form, so the record keeps the members as documented gaps under those two gates' bar. The flush-comment class rests on the same basis.
 
@@ -154,7 +164,7 @@ A long chain of `&&`, pipes or `elif` branches deepens the tree the same way, an
 - shfmt peaked at 3.05 GiB when the 5-second cap killed it on a chain of 4,000 operators (12,001 bytes).
 - Across two sets of five runs of the 2,000-operator chain through both stages under the 5-second cap, three runs killed the python3 stage and one of those also killed shfmt.
 
-Each peak is one stage's, so a command's total can be higher. The ceiling grows with the machine's speed and with how many gates parse at once, which is up to three in one `Bash` group, and one input's peak varies between runs.
+Each peak is one stage's, so a command's total can be higher. The ceiling grows with the machine's speed and with how many gates parse at once, which is up to four in one `Bash` group, and one input's peak varies between runs.
 
 A parse that fails or that the cap kills denies, and a parse that finishes is scanned as usual, so the cost is availability and not a bypass. The acceptance stands on the shape: a cooperative agent does not write a chain that long. That basis does not cover a steered agent. The 5-second cap bounds the memory only indirectly, and only with `timeout` or `gtimeout` on `PATH`. A count of operators in the command text, taken before shfmt runs, would reverse it. A bound on shfmt's output would not limit shfmt's memory, and a byte cap low enough to matter would deny ordinary gated commands whose heredoc message runs to several KB.
 
