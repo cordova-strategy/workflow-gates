@@ -91,6 +91,14 @@ No adapter entry was registered during this capture. A first attempt with them r
 - **A subagent's Read of a file its parent had already read returned the whole file.**
 - **A subagent's own compaction** fired `PreCompact`, `PostCompact` and `SessionStart` with source `compact`, each carrying the subagent's `agent_id` and `agent_type`. The subagent's second Read of its first file, after its compaction, returned the whole file. The compaction fell at about 199,600 tokens on a 200,000-token window. Its `SessionStart` `compact` event carried the same `session_id` as that subagent's Reads and the main context's Read.
 
+### One compaction of real skill parts
+
+This is a separate observation that did not use the nonce method above, so it does not move the re-verify date. It comes from one interactive session on Claude Code 2.1.358 with `claude-sonnet-5-6`, 2026-12-30 (UTC), and one manual `/compact`.
+
+- **Two of ten Read files were re-attached, both by path alone.** The ten were `code-review/SKILL.md`, its eight parts and one other skill file. The two were `parts/SPAWNING.md`, 12,755 characters, and the other skill file, 6,731 characters.
+- **The 6,731-character file was under 5,000 tokens.** The turn that Read it raised the context by 5,940 tokens, and that rise also covered other loaded text.
+- **A re-Read of each of the eight parts returned it whole.** Each returned text, line-number prefixes aside, had the part's full character count, 4,297 to 18,060. No result was an unchanged-file stub.
+
 ### Session events
 
 - **`clear`:** `SessionStart` with source `clear` and a new session id. The Read after it returned the whole file.
