@@ -83,7 +83,7 @@ SOURCE=$(printf '%s' "$INPUT" | _lib_jq -r '.source // empty' 2>/dev/null)
 
 # An unresolvable config dir gives the same exit-0 outcome as the kill
 # switch being present (today's auto-titler runs unchanged). Delegates to
-# _config_enabled's session_title_from_branch schema row (presence-disables).
+# _config_enabled's session_title_from_branch schema row.
 _config_enabled session_title_from_branch || exit 0
 
 # --- authoritative cwd -----------------------------------------------------

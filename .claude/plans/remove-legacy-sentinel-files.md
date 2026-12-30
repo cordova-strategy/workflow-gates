@@ -88,6 +88,7 @@ Given: `claude/.claude/**` goes live on `git pull`, with no `install.sh` run, be
     - The file was created after the last import.
 24. Today's install writes a default row only for the six keys that have no legacy file. `[verified: _config.sh:1424-1431; config-keys.psv:84, 99-103]` anchors: row6
 25. `docs/pr-cost.md:360` says that under `--record` branch names are sent only for opted-in accounts. The links in row 12 break that too, because every branch name the scan finds is looked up on the `origin` host. `[verified: read of pr_cost.py:397-417, 929, 984-993; not run]` anchors: row12
+26. `claude/.claude/hooks/tests/test_marker_lib.py` and `claude/.claude/scripts/config-get.sh` join this plan's Critical files. `[engineer-verified: "Keep both (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -131,6 +132,7 @@ Production:
   - `:138`: the notice drops "once nothing else overrides this row".
   - `:154-168`: only the "another writer" cause stays. Keep `§ "Resolution precedence"` in the message, which a test pins.
 - `claude/.claude/scripts/_named_tests.py:136`: remove the deleted test file's entry.
+- `claude/.claude/scripts/config-get.sh:12-14, 85`: correct two comments, the exit 3 clause and the exit-4 branch, to cover an illegal `default` as well as an empty one. No logic changes.
 - `scripts/dev/lib-source-cost-clusters.psv:16`: the span's end anchor becomes `_config_set`.
 - Comments or help strings that name a legacy file or its polarity, cut or corrected with no logic change:
   - `claude/.claude/hooks/_lib.sh:6181` (`:5546` is an unrelated guard and stays)
@@ -157,6 +159,7 @@ Reader and schema tests:
   - The default fall-through test expects one schema pass (`:972`).
   - The column lists go to six (`:2474-2589`).
   - The docstring at `:1420` stops naming the migrator tests.
+- HT`test_marker_lib.py:34`: import `_installed_utf8_locale_names` from `helpers`, because `test_config_lib.py` no longer imports it. No test changes.
 - ST`test_config_py.py`: the same deletions and the same mid-word case for the Python reader. The hand-typed defaults test covers all 20 keys.
 - ST`test_config_parser_parity.py`:
   - Delete `TestUnionKeyWithoutResolutionFailureProbe` and the legacy-file fixtures.

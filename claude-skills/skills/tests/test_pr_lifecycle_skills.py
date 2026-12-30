@@ -552,7 +552,7 @@ class TestPrDescriptionCostSectionWiring:
 
     def test_declares_account_scoped_mode_gate(self):
         body = self._body()
-        assert "pr-cost-disclosure" in body
+        assert "pr_cost_disclosure" in body
         assert "~/.claude/scripts/pr-cost-section.sh" in body
 
     def test_declares_cost_heading_literal(self):

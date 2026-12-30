@@ -279,17 +279,9 @@ class TestConsumeDurableContinuityFileOnRead:
         assert fixture.exists()
         assert result.stdout == "", "no destination to report — must emit no systemMessage"
 
-    @pytest.mark.parametrize(
-        "disable_consumption",
-        [
-            lambda claude_dir: append_config_rows(claude_dir, "consume_durable_continuity = false\n"),
-            lambda claude_dir: (claude_dir / ".consume-durable-continuity-disabled").touch(),
-        ],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_kill_switch_disables_consumption(self, isolated_home, disable_consumption):
+    def test_kill_switch_disables_consumption(self, isolated_home):
         install_resume_context_script(isolated_home)
-        disable_consumption(isolated_home / ".claude")
+        append_config_rows(isolated_home / ".claude", "consume_durable_continuity = false\n")
         fixture = _write_fixture(isolated_home, ".claude/handoffs/example-handoff.md")
         result = _run_hook_raw(CONSUME_HOOK, read_input(str(fixture)), home=isolated_home)
         assert fixture.exists()

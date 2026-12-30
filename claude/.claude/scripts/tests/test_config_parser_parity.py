@@ -16,10 +16,7 @@ from helpers import HOOKS_DIR
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from _config import schema  # noqa: E402
-from hooks.tests.test_config_lib import (  # noqa: E402
-    _isolated_hooks_dir_with_truncated_key_row,
-    _isolated_hooks_dir_with_union_resolution,
-)
+from hooks.tests.test_config_lib import _isolated_hooks_dir_with_truncated_key_row  # noqa: E402
 
 CONFIG_SH = HOOKS_DIR / "_config.sh"
 CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
@@ -281,80 +278,14 @@ class TestPartialFileFixtureParity:
         assert values["commit_stall_block"] == "true"
 
 
-# ---------------------------------------------------------------------------
-# Legacy-file fixtures -- state file absent entirely (or, for the union
-# test, present at a different location), only a legacy sentinel file
-# present, run through the same byte-identical _assert_parity() check as the
-# state-file fixtures above. Union/legacy-probe/legacy-polarity logic is
-# independently implemented in each reader (_config.sh's
-# _config_location_value/_config_value, _config.py's _location_value/
-# config_value); test_config_lib.py (bash) and test_config_py.py (python)
-# each separately pin their own reader's expected value against a fixture
-# shape like this, but neither runs both readers against ONE shared fixture
-# the way this class does.
-# ---------------------------------------------------------------------------
-
 _SCHEMA = schema()
 
 
-def _write_legacy_file(directory: Path, key: str, content: str | None = None) -> None:
-    """Writes KEY's own config-keys.psv-declared legacy file at DIRECTORY --
-    content=None touches an empty file (presence-enables/presence-disables
-    polarity, where only presence matters); a content-matches key
-    (pr_cost_disclosure) passes its intended raw content instead."""
-    legacy_filename = _SCHEMA[key].legacy_filename
-    assert legacy_filename, f"{key} declares no legacy file, so there is nothing to write"
-    directory.mkdir(parents=True, exist_ok=True)
-    legacy_path = directory / legacy_filename
-    if content is None:
-        legacy_path.touch()
-    else:
-        legacy_path.write_text(content)
-
-
-class TestLegacyFileFixtureParity:
-    def test_presence_enables_legacy_file_present(self, tmp_path, monkeypatch):
-        home = _make_home(tmp_path, monkeypatch)
-        _write_legacy_file(home / ".claude", "permission_prompt_tracking")
-        values = _assert_parity()
-        assert values["permission_prompt_tracking"] == "true"
-
-    def test_presence_enables_legacy_file_absent(self, tmp_path, monkeypatch):
-        _make_home(tmp_path, monkeypatch)
-        values = _assert_parity()
-        assert values["permission_prompt_tracking"] == "false"
-
-    def test_presence_disables_legacy_file_present(self, tmp_path, monkeypatch):
-        home = _make_home(tmp_path, monkeypatch)
-        _write_legacy_file(home / ".claude", "handoff_nudge")
-        values = _assert_parity()
-        assert values["handoff_nudge"] == "false"
-
-    def test_presence_disables_legacy_file_absent(self, tmp_path, monkeypatch):
-        _make_home(tmp_path, monkeypatch)
-        values = _assert_parity()
-        assert values["handoff_nudge"] == "true"
-
-    @pytest.mark.parametrize(
-        "content,expected",
-        [
-            ("dollars\n", "dollars"),
-            ("DOLLARS\n", "dollars"),
-            ("garbled-not-dollars\n", "false"),
-        ],
-        ids=["valid", "case-folded", "invalid"],
-    )
-    def test_content_matches_legacy_file(self, tmp_path, monkeypatch, content, expected):
-        home = _make_home(tmp_path, monkeypatch)
-        _write_legacy_file(home / ".claude", "pr_cost_disclosure", content=content)
-        values = _assert_parity()
-        assert values["pr_cost_disclosure"] == expected
-
+class TestConfigDirAloneDecides:
     def test_worktree_required_resolves_from_the_config_dir_alone(self, tmp_path, monkeypatch):
         """worktree_required defaults to true, and the resolved config dir decides alone, in both readers.
         With no row there it stays `true` even beside a `false` row at $HOME/.claude. A `false` row there is
-        not defeated by a `true` row or the legacy worktree-required file at $HOME/.claude. The legacy file
-        is spelled as a literal because the schema's legacy-filename for this key is empty."""
+        not defeated by a `true` row at $HOME/.claude."""
         home = _make_home(tmp_path, monkeypatch)
         config_dir = tmp_path / "altconfig"
         config_dir.mkdir()
@@ -366,7 +297,6 @@ class TestLegacyFileFixtureParity:
 
         (config_dir / "claude-config.toml").write_text("worktree_required = false\n")
         (home / ".claude" / "claude-config.toml").write_text("worktree_required = true\n")
-        (home / ".claude" / "worktree-required").touch()
         assert _assert_parity()["worktree_required"] == "false"
 
 
@@ -384,8 +314,7 @@ class TestConfigDirEnvironmentVariants:
         _make_home(tmp_path, monkeypatch)
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
         values = _assert_parity()
-        # round_consult_gate has no legacy-probe-on-resolution-failure, so a
-        # relative CLAUDE_CONFIG_DIR must resolve to unresolvable (None) in
+        # A relative CLAUDE_CONFIG_DIR must resolve to unresolvable (None) in
         # both readers.
         assert values["round_consult_gate"] is None
 
@@ -401,59 +330,6 @@ class TestConfigDirEnvironmentVariants:
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
         values = _assert_parity()
         assert values["round_consult_gate"] is None
-
-
-class TestUnionKeyWithoutResolutionFailureProbe:
-    """No real row combines `config-dir-or-home` with
-    legacy-probe-on-resolution-failure `false`, so these cases rewrite
-    permission_prompt_tracking's resolution column in an isolated schema."""
-
-    _KEY = "permission_prompt_tracking"
-
-    def _bash_value(self, isolated_hooks_dir: Path) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            ["bash", "-c", f'. "{isolated_hooks_dir / "_config.sh"}"; _config_value {self._KEY}'],
-            capture_output=True, text=True,
-        )
-
-    def test_relative_claude_config_dir_is_unresolvable_in_both_readers_despite_a_home_legacy_file(
-        self, tmp_path, monkeypatch
-    ):
-        home = _make_home(tmp_path, monkeypatch)
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, self._KEY)
-        import _config
-
-        monkeypatch.setattr(_config, "_SCHEMA_FILE", isolated_hooks_dir / "config-keys.psv")
-        _write_legacy_file(home / ".claude", self._KEY)
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-
-        bash_result = self._bash_value(isolated_hooks_dir)
-
-        assert bash_result.returncode == 2, bash_result.stderr
-        assert bash_result.stdout == ""
-        assert _config.config_value(self._KEY) is None
-
-    def test_absolute_claude_config_dir_resolves_the_home_legacy_file_to_true_in_both_readers(
-        self, tmp_path, monkeypatch
-    ):
-        """Positive control for the test above: with a resolvable config dir
-        that differs from $HOME/.claude, "true" comes only from the union's
-        read of the $HOME/.claude legacy file."""
-        home = _make_home(tmp_path, monkeypatch)
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, self._KEY)
-        import _config
-
-        monkeypatch.setattr(_config, "_SCHEMA_FILE", isolated_hooks_dir / "config-keys.psv")
-        _write_legacy_file(home / ".claude", self._KEY)
-        diverged_config_dir = tmp_path / "altconfig"
-        diverged_config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(diverged_config_dir))
-
-        bash_result = self._bash_value(isolated_hooks_dir)
-
-        assert bash_result.returncode == 0, bash_result.stderr
-        assert bash_result.stdout == "true"
-        assert _config.config_value(self._KEY) == "true"
 
 
 class TestConfigDirOverrideEmptyString:
@@ -494,8 +370,8 @@ class TestSchemaRowParsingEdgeCases:
         isolated_hooks_dir.mkdir()
         (isolated_hooks_dir / "_config.sh").symlink_to(CONFIG_SH)
         fixture_schema = (
-            "handoff_nudge|bool|false|config-dir|false||||Handoff nudge||\n"
-            "handoff_nudge|bool|true|config-dir|false||||Handoff nudge (duplicate)||\n"
+            "handoff_nudge|bool|false|Handoff nudge||\n"
+            "handoff_nudge|bool|true|Handoff nudge (duplicate)||\n"
         )
         (isolated_hooks_dir / "config-keys.psv").write_text(fixture_schema)
 
@@ -520,7 +396,7 @@ class TestSchemaRowParsingEdgeCases:
         isolated_hooks_dir = tmp_path / "isolated-hooks"
         isolated_hooks_dir.mkdir()
         (isolated_hooks_dir / "_config.sh").symlink_to(CONFIG_SH)
-        (isolated_hooks_dir / "config-keys.psv").write_text("|bool|false|config-dir|false||||Blank key row||\n")
+        (isolated_hooks_dir / "config-keys.psv").write_text("|bool|false|Blank key row||\n")
 
         bash_result = subprocess.run(
             ["bash", "-c", f'. "{isolated_hooks_dir / "_config.sh"}"; _config_schema_known_keys'],
@@ -612,65 +488,39 @@ class TestReadableButEmptySchemaFile:
 
 
 class TestSchemaRowTruncatedMidRow:
-    """Security regression: a config-keys.psv row present but cut off after
-    the key/type fields (an interrupted stow-relink/git-pull caught mid-row,
-    rather than mid-file) must not resolve as an empty string that
+    """Security regression: a config-keys.psv row present but cut off (an
+    interrupted stow-relink/git-pull caught mid-row, rather than mid-file)
+    must not resolve as the fragment or as an empty string, which
     config_enabled's any-value-but-false rule would then read as enabled.
-    permission_prompt_tracking is a default-`false` key, so a silent empty
-    resolution/default here would silently enable it. Bash-side
-    counterpart: test_config_lib.py's
-    test_mid_row_truncation_returns_exit_4_not_a_silent_enable."""
+    Both keys used here default to `false`."""
 
-    def test_truncated_row_raises_row_truncated_error_not_a_silent_enable(self, tmp_path, monkeypatch) -> None:
+    @pytest.mark.parametrize(
+        ("key", "bad_row"),
+        [
+            ("permission_prompt_tracking", "permission_prompt_tracking|bool"),
+            ("permission_prompt_tracking", "permission_prompt_tracking|bool|fal"),
+            ("pr_cost_disclosure", "pr_cost_disclosure|enum:"),
+            ("permission_prompt_tracking", "permission_prompt_tracking|boo|false|Name||"),
+        ],
+        ids=["ends-before-default", "default-cut-mid-word", "cut-just-after-an-enum-type", "unrecognized-type"],
+    )
+    def test_bad_row_is_refused_by_both_readers(self, tmp_path, monkeypatch, key, bad_row) -> None:
         _make_home(tmp_path, monkeypatch)
-        isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(
-            tmp_path, "permission_prompt_tracking", "permission_prompt_tracking|bool"
-        )
+        isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(tmp_path, key, bad_row)
 
         bash_result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_hooks_dir / "_config.sh"}"; _config_value permission_prompt_tracking'],
+            ["bash", "-c", f'. "{isolated_hooks_dir / "_config.sh"}"; _config_value {key}'],
             capture_output=True, text=True,
         )
         assert bash_result.returncode == 4
         assert bash_result.stdout == ""
-        assert "permission_prompt_tracking" in bash_result.stderr
+        assert key in bash_result.stderr
 
         import _config
 
         monkeypatch.setattr(_config, "_SCHEMA_FILE", isolated_hooks_dir / "config-keys.psv")
         with pytest.raises(_config.ConfigSchemaRowTruncatedError):
-            _config.config_value("permission_prompt_tracking")
-
-    def test_truncation_after_resolution_column_still_raises_row_truncated_error(
-        self, tmp_path, monkeypatch
-    ) -> None:
-        """Security regression: a row truncated one column later than the
-        case above -- key/type/default/resolution all intact, only
-        legacy-probe-on-resolution-failure and beyond missing -- must still
-        raise ConfigSchemaRowTruncatedError. A naive bool coercion of the
-        truncated (empty) legacy-probe-on-resolution-failure column is
-        indistinguishable from a legitimate `false` unless the raw string is
-        checked instead. Bash-side
-        counterpart: test_config_lib.py's
-        test_truncation_after_resolution_column_still_returns_exit_4."""
-        _make_home(tmp_path, monkeypatch)
-        isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(
-            tmp_path, "worktree_required", "worktree_required|bool|false|config-dir-or-home"
-        )
-
-        bash_result = subprocess.run(
-            ["bash", "-c", f'. "{isolated_hooks_dir / "_config.sh"}"; _config_value worktree_required'],
-            capture_output=True, text=True,
-        )
-        assert bash_result.returncode == 4
-        assert bash_result.stdout == ""
-        assert "worktree_required" in bash_result.stderr
-
-        import _config
-
-        monkeypatch.setattr(_config, "_SCHEMA_FILE", isolated_hooks_dir / "config-keys.psv")
-        with pytest.raises(_config.ConfigSchemaRowTruncatedError):
-            _config.config_value("worktree_required")
+            _config.config_value(key)
 
 
 class TestGenuineToml:

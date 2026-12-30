@@ -1,11 +1,9 @@
 """Tests for _config.sh's config-key reader/writer primitives.
 
-Covers _config_enabled/_config_value's resolution semantics (schema
-default, legacy-file fallback per legacy-polarity, the config-dir-or-home
-union, and the state-file-row-is-authoritative precedence over a
-disagreeing legacy file), _config_set's comment/key-order-preserving
-rewrite and refuse-on-malformed-content contract, and _config_scaffold's
-additive-only and exclude-list contracts.
+Covers _config_enabled/_config_value's resolution semantics (state-file
+row, else schema default) and exit codes, _config_set's
+comment/key-order-preserving rewrite and refuse-on-malformed-content
+contract, and per-process memoization.
 
 Drives the real _config.sh via a bash subprocess that sources _lib.sh (the
 canonical caller pattern -- _lib.sh sources _config.sh transitively, see
@@ -29,7 +27,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, _installed_utf8_locale_names, locale_that_widens_ascii_ranges
+from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, locale_that_widens_ascii_ranges
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
@@ -40,20 +38,6 @@ _REPO_LOCAL_SETTINGS_PATH = REPO_ROOT / ".claude" / "settings.json"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
 from _config import schema  # noqa: E402
-
-
-def _first_available_non_c_utf8_locale() -> str | None:
-    """Returns the first non-C/POSIX UTF-8 locale name `locale -a` reports
-    as installed, or None if none is -- a minimal container image may ship
-    only the C/POSIX locale. Used to skip (not silently no-op) the
-    ambient-locale guard test below on a machine that can't exercise it."""
-    for name in _installed_utf8_locale_names():
-        if name.lower() not in ("c", "posix"):
-            return name
-    return None
-
-
-_NON_C_UTF8_LOCALE = _first_available_non_c_utf8_locale()
 
 
 def _locale_that_widens_ascii_ranges() -> str:
@@ -97,9 +81,9 @@ def _write_state_file(home, content: str, config_dir=None) -> None:
 def _schema_row_call_count_wrapper(count_file: Path) -> str:
     """A shell prefix that renames the real _config_schema_row aside, then
     redefines it to count into `count_file` before delegating. Counts into
-    a file rather than a shell variable because _config_location_value can
-    run inside a `$(...)` subshell capture, whose variable mutations don't
-    propagate back to the counting caller's shell."""
+    a file rather than a shell variable so a call inside a `$(...)` subshell
+    capture, whose variable mutations don't propagate back, is still
+    counted."""
     return (
         'eval "$(declare -f _config_schema_row | '
         "sed '1s/.*/_config_schema_row_real ()/')\"; "
@@ -109,13 +93,10 @@ def _schema_row_call_count_wrapper(count_file: Path) -> str:
 
 def _run_with_schema(hooks_dir: Path, script: str) -> subprocess.CompletedProcess:
     """Source an isolated _config.sh symlink from `hooks_dir` (which carries
-    its own config-keys.psv), bypassing _lib.sh entirely -- _config_scaffold
-    needs only _config.sh's own functions, matching
+    its own config-keys.psv), bypassing _lib.sh entirely, matching
     test_config_parser_parity.py's TestMissingSchemaFile isolation
-    technique. Used for schema shapes (e.g. a key with no legacy-polarity
-    value) that few or none of the real keys carry. The real keys with
-    no legacy-polarity are exercised directly against the real schema by
-    TestConfigScaffold."""
+    technique. Used for degraded schema shapes the real file does not
+    have."""
     return subprocess.run(
         ["bash", "-c", f'set -uo pipefail; . "{hooks_dir / "_config.sh"}"; {script}'],
         capture_output=True,
@@ -154,67 +135,12 @@ def _isolated_hooks_dir_with_truncated_key_row(tmp_path: Path, key: str, truncat
     return isolated_hooks_dir
 
 
-def _isolated_hooks_dir_with_legacy_polarity_override(tmp_path: Path, key: str, polarity: str) -> Path:
-    """Copies the real config-keys.psv into an isolated hooks dir, replacing
-    KEY's own legacy-polarity column (field 8 of 11) with POLARITY --
-    every other row and field is left untouched, so this exercises the
-    corrupted-single-row shape a config-keys.psv typo would produce, not a
-    wholly synthetic schema."""
-    isolated_hooks_dir = tmp_path / "isolated-hooks"
-    isolated_hooks_dir.mkdir()
-    (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-    lines = []
-    for line in _CONFIG_KEYS_PSV.read_text().splitlines():
-        if line.startswith(f"{key}|"):
-            fields = line.split("|")
-            fields[7] = polarity
-            line = "|".join(fields)
-        lines.append(line)
-    (isolated_hooks_dir / "config-keys.psv").write_text("\n".join(lines) + "\n")
-    return isolated_hooks_dir
-
-
-def _isolated_hooks_dir_with_union_resolution(tmp_path: Path, key: str) -> Path:
-    """Copies the real config-keys.psv into an isolated hooks dir, rewriting
-    KEY's own resolution column (field 4 of 11) to `config-dir-or-home` --
-    every other column, including legacy-probe-on-resolution-failure, is left
-    untouched. No real row combines `config-dir-or-home` with
-    legacy-probe-on-resolution-failure `false`, so a test of that
-    combination rewrites a real `false`-probe row (e.g.
-    permission_prompt_tracking) instead of reading one off the real schema.
-    Raises if KEY's row is absent or its resolution column is not
-    `config-dir-or-home` afterwards, so a test cannot pass against an
-    unrewritten config-dir row."""
-    isolated_hooks_dir = tmp_path / "isolated-hooks"
-    isolated_hooks_dir.mkdir()
-    (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-    lines = []
-    for line in _CONFIG_KEYS_PSV.read_text().splitlines():
-        if line.startswith(f"{key}|"):
-            fields = line.split("|")
-            fields[3] = "config-dir-or-home"
-            line = "|".join(fields)
-        lines.append(line)
-    (isolated_hooks_dir / "config-keys.psv").write_text("\n".join(lines) + "\n")
-    written_rows = [
-        written.split("|")
-        for written in (isolated_hooks_dir / "config-keys.psv").read_text().splitlines()
-        if written.startswith(f"{key}|")
-    ]
-    if len(written_rows) != 1 or len(written_rows[0]) < 4 or written_rows[0][3] != "config-dir-or-home":
-        raise AssertionError(f"resolution rewrite for {key!r} did not take effect: {written_rows!r}")
-    return isolated_hooks_dir
-
-
 def _isolated_hooks_dir_with_empty_default_column(tmp_path: Path, key: str) -> Path:
     """Copies the real config-keys.psv into an isolated hooks dir, blanking
-    KEY's own default column (field 3 of 11).
-    Every other column, including resolution and
-    legacy-probe-on-resolution-failure, is left intact.
-    Every other row is left untouched.
+    KEY's own default column (field 3 of 6).
+    Every other column and row is left untouched.
     _isolated_hooks_dir_with_truncated_key_row drops trailing columns
-    wholesale and so also empties resolution/legacy-probe-on-resolution-
-    failure. This exercises a single mid-row column blanked out on its own,
+    wholesale. This exercises a single mid-row column blanked out on its own,
     the shape a bad find-and-replace or merge-conflict resolution would
     produce."""
     isolated_hooks_dir = tmp_path / "isolated-hooks"
@@ -231,33 +157,9 @@ def _isolated_hooks_dir_with_empty_default_column(tmp_path: Path, key: str) -> P
     return isolated_hooks_dir
 
 
-def _isolated_hooks_dir_with_legacy_probe_override(tmp_path: Path, key: str, legacy_probe: str) -> Path:
-    """Copies the real config-keys.psv into an isolated hooks dir, replacing
-    KEY's own legacy-probe-on-resolution-failure column (field 5 of 11)
-    with LEGACY_PROBE.
-    Every other row and field is left untouched.
-    This exercises a synthetic opt-in to the legacy-probe fail-safe arm on
-    a key that doesn't carry it today.
-    Same field-index-override technique
-    _isolated_hooks_dir_with_legacy_polarity_override uses for a different
-    column."""
-    isolated_hooks_dir = tmp_path / "isolated-hooks"
-    isolated_hooks_dir.mkdir()
-    (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-    lines = []
-    for line in _CONFIG_KEYS_PSV.read_text().splitlines():
-        if line.startswith(f"{key}|"):
-            fields = line.split("|")
-            fields[4] = legacy_probe
-            line = "|".join(fields)
-        lines.append(line)
-    (isolated_hooks_dir / "config-keys.psv").write_text("\n".join(lines) + "\n")
-    return isolated_hooks_dir
-
-
 def _write_write_attempt_shims(bin_dir: Path, marker: Path) -> None:
     """Shadow mkdir/mktemp/mv on PATH with stubs that touch `marker` then
-    exit 1, so a broken _config_set/_config_scaffold root guard is caught by
+    exit 1, so a broken _config_set root guard is caught by
     the marker's existence regardless of the test runner's own filesystem
     privileges against the real `/` -- unlike relying on a real write to `/`
     failing, which only happens for a non-root runner."""
@@ -268,7 +170,7 @@ def _write_write_attempt_shims(bin_dir: Path, marker: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# _config_value / _config_enabled: default resolution (no state file, no legacy)
+# _config_value / _config_enabled: default resolution (no state file)
 # ---------------------------------------------------------------------------
 
 
@@ -296,8 +198,9 @@ class TestDefaultResolution:
 
 
 class TestExitCodeContract:
-    def test_unresolvable_config_dir_returns_exit_2(self, isolated_home, monkeypatch):
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
+    @pytest.mark.parametrize("config_dir", ["relative/not-absolute", "/"], ids=["relative", "filesystem-root"])
+    def test_unresolvable_config_dir_returns_exit_2(self, isolated_home, monkeypatch, config_dir):
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", config_dir)
         result = _run("_config_enabled round_consult_gate")
         assert result.returncode == 2
         assert result.stdout == ""
@@ -362,8 +265,8 @@ class TestExitCodeContract:
         caught mid-row, rather than mid-file) must not resolve as an empty
         string that _config_enabled's any-value-but-false rule would then
         read as enabled. permission_prompt_tracking is a default-`false` key,
-        so a silent exit 0 with an empty resolution/default here would
-        silently enable it."""
+        so a silent exit 0 with an empty default here would silently enable
+        it."""
         isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(
             tmp_path, "permission_prompt_tracking", "permission_prompt_tracking|bool"
         )
@@ -375,33 +278,35 @@ class TestExitCodeContract:
         assert enabled_result.returncode == 4
         assert enabled_result.stdout == ""
 
-    def test_truncation_after_resolution_column_still_returns_exit_4(self, tmp_path):
-        """A row truncated one column later than the case above --
-        key/type/default/resolution all intact, only
-        legacy-probe-on-resolution-failure and beyond missing -- must still
-        return exit 4, not fall through to exit 2 (config-dir-resolution-
-        failure). The fixture truncates worktree_required's row at that
-        column, and truncation reads none of the cut columns."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(
-            tmp_path, "worktree_required", "worktree_required|bool|false|config-dir-or-home"
-        )
-        value_result = _run_with_schema(isolated_hooks_dir, "_config_value worktree_required")
+    @pytest.mark.parametrize(
+        ("key", "torn_row"),
+        [
+            ("permission_prompt_tracking", "permission_prompt_tracking|bool|fal"),
+            ("pr_cost_disclosure", "pr_cost_disclosure|enum:"),
+        ],
+        ids=["default-cut-mid-word", "row-cut-just-after-an-enum-type"],
+    )
+    def test_torn_row_returns_exit_4_not_a_silent_enable(self, tmp_path, key, torn_row):
+        """A row cut by an interrupted `git pull` must not resolve as the
+        fragment or as an empty string: _config_enabled reads anything but
+        "false" as enabled. Both keys default to `false`. The `enum:` row is
+        its own case because that type accepts an empty value."""
+        isolated_hooks_dir = _isolated_hooks_dir_with_truncated_key_row(tmp_path, key, torn_row)
+        value_result = _run_with_schema(isolated_hooks_dir, f"_config_value {key}")
         assert value_result.returncode == 4
         assert value_result.stdout == ""
-        assert "worktree_required" in value_result.stderr
-        enabled_result = _run_with_schema(isolated_hooks_dir, "_config_enabled worktree_required")
+        assert key in value_result.stderr
+        enabled_result = _run_with_schema(isolated_hooks_dir, f"_config_enabled {key}")
         assert enabled_result.returncode == 4
         assert enabled_result.stdout == ""
 
     def test_empty_default_column_returns_exit_4_not_a_silent_enable(self, tmp_path):
         """Security regression: a config-keys.psv row can have its default
-        column alone blanked. Resolution and legacy-probe-on-resolution-
-        failure stay intact. That row must not resolve as an empty string.
+        column alone blanked. That row must not resolve as an empty string.
         _config_enabled's any-value-but-false rule would then read that
         empty string as enabled. permission_prompt_tracking is a
         default-`false` key, so a silent exit 0 with an empty default here
-        would silently enable it. This is the very failure path
-        _config_resolve_fail_safe's own default fallback exists to close."""
+        would silently enable it."""
         isolated_hooks_dir = _isolated_hooks_dir_with_empty_default_column(
             tmp_path, "permission_prompt_tracking"
         )
@@ -420,7 +325,7 @@ class TestExitCodeContract:
         row is read -- before any state-file lookup -- matching
         _config.py's config_value(), which raises ConfigSchemaRowTruncatedError
         the same way regardless of whether the key's own resolution would
-        ever consume default (claude/.claude/scripts/_config.py:376-386).
+        ever consume default.
         handoff_nudge has a real, valid claude-config.toml entry here and
         would resolve fine on its own -- default is never on its resolution
         path -- but a truncated schema row is still a truncated schema row.
@@ -469,66 +374,6 @@ class TestConfigDirOverrideArgument:
 
 
 # ---------------------------------------------------------------------------
-# legacy-probe-on-resolution-failure `false` on a config-dir-or-home key. No
-# real row has that combination, so these tests run against
-# permission_prompt_tracking's row rewritten to config-dir-or-home.
-# ---------------------------------------------------------------------------
-
-
-class TestLegacyProbeOnResolutionFailure:
-    def test_union_key_with_probe_false_does_not_probe_on_resolution_failure(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        (isolated_home / ".claude" / "track-permission-prompts").touch()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
-        result = _run_with_schema(isolated_hooks_dir, "_config_value permission_prompt_tracking")
-        assert result.returncode == 2
-        assert result.stdout == ""
-
-    def test_union_key_with_probe_false_honors_the_legacy_file_when_resolution_succeeds(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """Positive control for the test above: the same legacy file is read
-        when the config dir resolves, so the exit 2 there comes from the
-        resolution failure and not from the file being ignored. The config
-        dir diverges from $HOME/.claude, so "true" is reachable only through
-        the union's read of the $HOME/.claude legacy file."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        (isolated_home / ".claude" / "track-permission-prompts").touch()
-        diverged_config_dir = isolated_home / "altconfig"
-        diverged_config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(diverged_config_dir))
-        result = _run_with_schema(isolated_hooks_dir, "_config_value permission_prompt_tracking")
-        assert result.returncode == 0
-        assert result.stdout == "true"
-
-
-# ---------------------------------------------------------------------------
-# State-file-row precedence over a disagreeing legacy file, for a
-# content-matches key (pr_cost_disclosure) -- not just a boolean presence
-# check, since content-matches resolution compares trimmed file content
-# against an expected literal rather than mere file existence.
-# ---------------------------------------------------------------------------
-
-
-class TestLegacyPrecedence:
-    def test_state_file_value_wins_over_disagreeing_legacy_file(self, isolated_home):
-        _write_state_file(isolated_home, 'pr_cost_disclosure = "dollars"\n')
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text("notdollars\n")
-
-        result = _run("_config_value pr_cost_disclosure")
-        assert result.stdout == "dollars"
-
-    def test_legacy_file_only_consulted_when_key_entirely_absent_from_state_file(self, isolated_home):
-        _write_state_file(isolated_home, "handoff_nudge = true\n")
-        (isolated_home / ".claude" / ".commit-stall-block-disabled").touch()
-
-        result = _run("_config_value commit_stall_block")
-        assert result.stdout == "false"
-
-
-# ---------------------------------------------------------------------------
 # The enum literal's own quoting requirement -- genuine TOML writes a
 # boolean bare and any other scalar quoted, so pr_cost_disclosure's own
 # literal ("dollars") must be quoted to parse; a bare literal is malformed,
@@ -562,167 +407,6 @@ class TestEnumValueQuotingGrammar:
         assert result.stdout == "false"
         assert "malformed line" in result.stderr
         assert "pr_cost_disclosure = true" in result.stderr
-
-
-# ---------------------------------------------------------------------------
-# Legacy-polarity coverage: presence-enables, presence-disables,
-# content-matches.
-# ---------------------------------------------------------------------------
-
-
-class TestLegacyPolarity:
-    def test_presence_enables(self, isolated_home):
-        assert _run("_config_value permission_prompt_tracking").stdout == "false"
-        (isolated_home / ".claude" / "track-permission-prompts").touch()
-        assert _run("_config_value permission_prompt_tracking").stdout == "true"
-
-    def test_presence_disables(self, isolated_home):
-        assert _run("_config_value round_consult_gate").stdout == "true"
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
-        assert _run("_config_value round_consult_gate").stdout == "false"
-
-    def test_content_matches_wrong_content_resolves_default(self, isolated_home):
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text("euros\n")
-        assert _run("_config_value pr_cost_disclosure").stdout == "false"
-
-    def test_content_matches_crlf_authored_file_still_resolves(self, isolated_home):
-        """A CRLF-authored one-line sentinel must resolve identically to an
-        LF one -- [:space:] trimming (not [:blank:]) strips the trailing
-        CR."""
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_bytes(b"dollars\r\n")
-        assert _run("_config_value pr_cost_disclosure").stdout == "dollars"
-
-    @pytest.mark.parametrize("content", ["DOLLARS", "Dollars", "DoLLaRs\n"])
-    def test_content_matches_case_folded(self, isolated_home, content):
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text(content)
-        assert _run("_config_value pr_cost_disclosure").stdout == "dollars"
-
-    @pytest.mark.skipif(
-        _NON_C_UTF8_LOCALE is None,
-        reason="no non-C UTF-8 locale installed on this machine to exercise the ambient-locale guard",
-    )
-    @pytest.mark.parametrize("content", ["DOLLARS", "Dollars", "DoLLaRs\n"])
-    def test_content_matches_case_folded_under_non_c_ambient_locale(self, isolated_home, content, monkeypatch):
-        """Targets _config_location_value's own `local LC_ALL=C`, which
-        scopes its `[A-Z]` guard to ASCII regardless of the caller's
-        ambient locale.
-        This class's other cases run under the test runner's own
-        (typically C or POSIX) ambient locale, so only a real non-C UTF-8
-        locale here can exercise that scoping.
-        Distinct from test_config_parser_parity.py's U+212A fixture, which
-        targets _config_line_key_value's own (already-locale-scoped) guard
-        instead."""
-        monkeypatch.setenv("LC_ALL", _NON_C_UTF8_LOCALE)
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text(content)
-        assert _run("_config_value pr_cost_disclosure").stdout == "dollars"
-
-    def test_content_matches_whitespace_only_resolves_default(self, isolated_home):
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text(" \n")
-        assert _run("_config_value pr_cost_disclosure").stdout == "false"
-
-    def test_content_matches_second_line_of_junk_resolves_default(self, isolated_home):
-        """Fail-open shape: reading only the first line would treat
-        "dollars\\nallowance" as a match -- the whole (trimmed) content must
-        equal the expected literal, not just its first line."""
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text("dollars\nallowance\n")
-        assert _run("_config_value pr_cost_disclosure").stdout == "false"
-
-    @pytest.mark.parametrize("content", ["dollars123", "xdollars"])
-    def test_content_matches_glued_extra_characters_resolves_default(self, isolated_home, content):
-        """Fail-open shape: an unanchored substring compare would match
-        extra characters glued onto either end of the expected literal --
-        the compare must be an anchored equality test."""
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text(content)
-        assert _run("_config_value pr_cost_disclosure").stdout == "false"
-
-    @pytest.mark.skipif(
-        hasattr(os, "geteuid") and os.geteuid() == 0,
-        reason="root bypasses discretionary file-permission bits (CAP_DAC_OVERRIDE on Linux), "
-        "so chmod(0o000) does not make the file unreadable and this would resolve enabled instead of default",
-    )
-    def test_content_matches_unreadable_legacy_file_resolves_default(self, isolated_home):
-        """Proves the guarded read (`|| raw=""`) degrades to the schema
-        default rather than aborting or resolving as enabled."""
-        sentinel_path = isolated_home / ".claude" / "pr-cost-disclosure"
-        sentinel_path.write_text("dollars\n")
-        sentinel_path.chmod(0o000)
-        try:
-            result = _run("_config_value pr_cost_disclosure")
-        finally:
-            sentinel_path.chmod(0o644)
-        assert result.stdout == "false"
-
-
-class TestUnrecognizedLegacyPolarityFallback:
-    """An unrecognized config-keys.psv legacy-polarity value (a schema-file
-    typo, since this column has no other writer) falls through to the
-    key's schema default for three of the four enforcement-critical keys --
-    already that key's fail-closed direction, pinned here explicitly.
-    worktree_required resolves to "true" here too, but its own arm in
-    _config_location_value returns the same value as its schema default,
-    so the arm is redundant and stays until the legacy read tier is removed.
-    permission_prompt_tracking is not enforcement-critical; it is the
-    default-false witness that the fallback to the schema default does not
-    force "true" for every key."""
-
-    @pytest.mark.parametrize(
-        "key,expected",
-        [
-            ("worktree_required", "true"),
-            ("commit_stall_block", "true"),
-            ("round_consult_gate", "true"),
-            ("authorization_boundary_restore", "true"),
-            ("permission_prompt_tracking", "false"),
-        ],
-    )
-    def test_unrecognized_legacy_polarity_fails_closed_for_critical_and_noncritical_keys(self, tmp_path, key, expected):
-        isolated_hooks_dir = _isolated_hooks_dir_with_legacy_polarity_override(
-            tmp_path, key, "not-a-real-polarity"
-        )
-        target_dir = tmp_path / "cfgdir"
-        target_dir.mkdir()
-        result = _run_with_schema(isolated_hooks_dir, f'_config_location_value {key} "{target_dir}"')
-        assert result.stdout == expected
-        assert "unrecognized legacy-polarity value" in result.stderr
-
-    @pytest.mark.parametrize(
-        "key,schema_default",
-        [
-            ("worktree_required", "true"),
-            ("commit_stall_block", "true"),
-            ("round_consult_gate", "true"),
-            ("authorization_boundary_restore", "true"),
-            ("permission_prompt_tracking", "false"),
-        ],
-    )
-    def test_empty_legacy_polarity_falls_through_silently(self, tmp_path, key, schema_default):
-        """An empty legacy-polarity is the pre-existing, tested schema shape
-        for a plain key with no legacy file to protect (see
-        TestConfigScaffold::test_plain_key_with_no_legacy_polarity_still_gets_its_default_row),
-        not a corrupted schema value -- it must resolve to the key's own
-        schema default with no warning, worktree_required included."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_legacy_polarity_override(tmp_path, key, "")
-        target_dir = tmp_path / "cfgdir"
-        target_dir.mkdir()
-        result = _run_with_schema(isolated_hooks_dir, f'_config_location_value {key} "{target_dir}"')
-        assert result.stdout == schema_default
-        assert result.stderr == ""
-
-
-class TestPrCostDisclosureDoesNotUnion:
-    """pr_cost_disclosure's `resolution` column is `config-dir`, not
-    `config-dir-or-home`, so a legacy file present only at $HOME/.claude
-    must never activate it once CLAUDE_CONFIG_DIR diverges from
-    $HOME/.claude, since there is no union for this key to fall back on."""
-
-    def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(self, isolated_home, monkeypatch):
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        (isolated_home / ".claude" / "pr-cost-disclosure").write_text("dollars\n")
-
-        result = _run("_config_value pr_cost_disclosure")
-        assert result.stdout == "false"
 
 
 # ---------------------------------------------------------------------------
@@ -792,7 +476,7 @@ class TestUnrecognizedKeyWarning:
     def test_unrecognized_key_does_not_shadow_a_similarly_named_real_key(self, isolated_home):
         """A typo'd key (missing the trailing 'e') never matches the real
         key it was meant to be, so the real key still falls through to its
-        own legacy-file-then-default chain undisturbed."""
+        own default undisturbed."""
         _write_state_file(isolated_home, 'pr_cost_disclosur = "dollars"\n')
         result = _run("_config_value pr_cost_disclosure")
         assert result.stdout == "false"
@@ -811,9 +495,9 @@ class TestUnrecognizedKeyWarning:
 class TestReadKeyFromFileSchemaUnreadable:
     def test_existing_row_still_resolves_when_schema_is_unreadable(self, tmp_path):
         """Calls _config_read_key_from_file directly, not _config_value --
-        _config_value's own earlier _config_schema_field("resolution") call
-        already short-circuits before reaching this function, so it can't
-        exercise this code path."""
+        _config_value's own earlier _config_schema_row call already
+        short-circuits before reaching this function, so it can't exercise
+        this code path."""
         isolated_hooks_dir = tmp_path / "isolated-hooks"
         isolated_hooks_dir.mkdir()
         # config-keys.psv deliberately never created here, matching
@@ -853,10 +537,9 @@ class TestReadKeyFromFileSchemaUnreadable:
 
     def test_type_invalid_value_is_rejected_not_accepted_when_schema_unreadable(self, tmp_path):
         """Regression test for a latent gap (not reachable by any current
-        caller -- _config_value's own earlier _config_schema_field call
+        caller -- _config_value's own earlier _config_schema_row call
         already short-circuits on an unreadable schema before ever reaching
-        this function, and migrate-legacy-config.sh's own `set -euo
-        pipefail` schema read aborts first too): with the schema
+        this function): with the schema
         unreadable, key_type is left empty, and a bool key's own
         semantically-invalid value ("banana", not "true"/"false") must not
         resolve as authoritative just because its type couldn't be
@@ -888,10 +571,10 @@ class TestReadKeyFromFileSchemaUnreadable:
 
 
 # ---------------------------------------------------------------------------
-# _config_read_key_from_file/_config_location_value dispatch on argument
-# COUNT between a base 2-arg form and a full precomputed-args form. An
-# intermediate count is a caller-side bug, not "no optional args passed",
-# and must be rejected rather than silently self-deriving.
+# _config_read_key_from_file dispatches on argument COUNT between a base
+# 2-arg form and a full precomputed-args form. An intermediate count is a
+# caller-side bug, not "no optional args passed", and must be rejected rather
+# than silently self-deriving.
 # ---------------------------------------------------------------------------
 
 
@@ -904,21 +587,6 @@ class TestPrecomputedArgsArityGuard:
         )
         assert result.returncode == 1
         assert "expected 2 or 4 args, got 3" in result.stderr
-
-    def test_location_value_rejects_three_args(self, isolated_home):
-        result = _run(
-            f'_config_location_value commit_stall_block "{isolated_home}" some_known_keys'
-        )
-        assert result.returncode == 1
-        assert "expected 2 or 6 args, got 3" in result.stderr
-
-    def test_location_value_rejects_five_args(self, isolated_home):
-        result = _run(
-            f'_config_location_value commit_stall_block "{isolated_home}" '
-            "known_keys bool worktree-required"
-        )
-        assert result.returncode == 1
-        assert "expected 2 or 6 args, got 5" in result.stderr
 
     def test_read_key_from_file_with_full_arity_and_empty_known_keys_skips_membership_check(
         self, tmp_path
@@ -938,21 +606,15 @@ class TestPrecomputedArgsArityGuard:
         assert "unrecognized key" not in result.stderr
 
 
-class TestSingleLocationBranchSchemaRowCallCount:
-    """Pins the call-count reduction the single-location branch gets from
-    threading known_keys/key_type/legacy_filename/legacy_polarity into
-    _config_location_value's 6-arg precomputed form. Wraps
-    _config_schema_row via the declare-f-plus-sed rename technique used
-    elsewhere in this file. Counts into a tmp_path file, not a shell
-    variable, because _config_location_value runs inside _config_resolve's
-    own `$(...)` subshell capture, whose variable mutations don't propagate
-    back."""
+class TestSchemaRowCallCount:
+    """Pins that resolving a key reads config-keys.psv's row once:
+    _config_resolve passes the type and known keys it already read to
+    _config_read_key_from_file. Wraps _config_schema_row via the
+    declare-f-plus-sed rename technique and counts into a tmp_path file."""
 
     def test_schema_row_called_once_for_a_state_file_backed_key(self, isolated_home, tmp_path):
-        """commit_stall_block's row is present in the state file, so
-        _config_location_value's state-file read resolves it directly --
-        the only schema pass is _config_resolve's own front-of-function
-        _config_schema_row call."""
+        """commit_stall_block's row is present in the state file, so the
+        state-file read resolves it directly."""
         _write_state_file(isolated_home, "commit_stall_block = true\n")
         count_file = tmp_path / "schema_row_calls"
 
@@ -962,106 +624,29 @@ class TestSingleLocationBranchSchemaRowCallCount:
 
         assert result.stdout == "true", f"stderr={result.stderr!r}"
         assert count_file.read_text() == "x", (
-            "a single-location key whose row is present in the state file "
-            "must call _config_schema_row exactly once -- a second call "
-            "means _config_location_value re-derived schema state instead "
-            "of using the locals _config_resolve already threaded through: "
+            "a key whose row is present in the state file must call "
+            "_config_schema_row exactly once -- a second call means the "
+            "state-file read re-derived schema state: "
             f"{count_file.read_text()!r}"
         )
 
-    def test_schema_row_called_twice_when_falling_through_to_the_schema_default(self, tmp_path):
-        """Counterpart for the path that reaches _config_location_value's
-        closing _config_schema_field "$key" default call (_config.sh:644),
-        which is not one of the four threaded locals, so it still makes its
-        own _config_schema_row pass. No real config-keys.psv row reaches
-        this path today: every real legacy-polarity value
-        (presence-enables/presence-disables/content-matches) resolves
-        definitively regardless of legacy-file presence. Exercising the
-        fallback needs a synthetic empty legacy-polarity
-        (TestUnrecognizedLegacyPolarityFallback's own
-        test_empty_legacy_polarity_falls_through_silently shape, via
-        _isolated_hooks_dir_with_legacy_polarity_override)."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_legacy_polarity_override(
-            tmp_path, "commit_stall_block", ""
-        )
-        target_dir = tmp_path / "cfgdir"
-        target_dir.mkdir()
+    def test_schema_row_called_once_when_falling_through_to_the_schema_default(self, isolated_home, tmp_path):
         count_file = tmp_path / "schema_row_calls"
 
-        result = _run_with_schema(
-            isolated_hooks_dir,
-            f'{_schema_row_call_count_wrapper(count_file)}_config_value commit_stall_block "{target_dir}"',
+        result = _run(
+            f"{_schema_row_call_count_wrapper(count_file)}_config_value commit_stall_block"
         )
 
         assert result.stdout == "true", f"stderr={result.stderr!r}"
-        assert count_file.read_text() == "xx", (
-            "a single-location key falling through to the schema default "
-            "must call _config_schema_row exactly twice: once from "
-            "_config_resolve's own lookup, once from "
-            "_config_location_value's closing _config_schema_field default "
-            f"call: {count_file.read_text()!r}"
+        assert count_file.read_text() == "x", (
+            "the default comes off the row _config_resolve already read: "
+            f"{count_file.read_text()!r}"
         )
-
-
-# ---------------------------------------------------------------------------
-# _config_resolve's union branch must check _config_location_value's own exit
-# status before treating its captured stdout as authoritative. The
-# `_config_location_value() { return 1; }` override stub below forces a
-# nonzero status on both union-branch calls, proving the fold fails closed
-# to its per-key fail-safe value instead of reading the resulting empty
-# stdout as "enabled".
-# ---------------------------------------------------------------------------
-
-
-class TestUnionBranchLocationValueFailure:
-    def test_location_value_failure_resolves_probe_false_union_key_to_its_schema_default(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """Simulates an arity-guard trip (nonzero status, empty stdout) to
-        confirm the union branch falls back to the schema default "false"
-        instead of reading the empty output as enabled. The legacy file
-        planted under $HOME/.claude, with the config dir diverged, resolves
-        the key to "true" without the stub only through the union's home
-        read (see
-        test_union_key_with_probe_false_resolves_its_legacy_file_without_the_stub),
-        so the "false" is the fail-safe and not the key's real value."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        diverged_config_dir = isolated_home / "altconfig"
-        diverged_config_dir.mkdir()
-        (isolated_home / ".claude" / "track-permission-prompts").touch()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(diverged_config_dir))
-        override = "_config_location_value() { return 1; }; "
-
-        value_result = _run_with_schema(isolated_hooks_dir, f"{override}_config_value permission_prompt_tracking")
-        assert value_result.stdout == "false"
-        assert value_result.returncode == 0
-
-        enabled_result = _run_with_schema(
-            isolated_hooks_dir, f"{override}_config_enabled permission_prompt_tracking"
-        )
-        assert enabled_result.returncode == 1
-
-    def test_union_key_with_probe_false_resolves_its_legacy_file_without_the_stub(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """Positive control for the test above: the same setup with no
-        `_config_location_value` stub resolves the legacy file planted under
-        $HOME/.claude, which a plain config-dir key would not read once the
-        config dir diverges."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        diverged_config_dir = isolated_home / "altconfig"
-        diverged_config_dir.mkdir()
-        (isolated_home / ".claude" / "track-permission-prompts").touch()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(diverged_config_dir))
-
-        value_result = _run_with_schema(isolated_hooks_dir, "_config_value permission_prompt_tracking")
-        assert value_result.stdout == "true"
-        assert value_result.returncode == 0
 
 
 # ---------------------------------------------------------------------------
 # A grammar-conforming but schema-invalid `bool` value must warn and fall
-# through to the legacy-file-then-default chain, not resolve as authoritative
+# through to the default, not resolve as authoritative
 # -- otherwise a typo (or a value a hand-editor would believe disables it,
 # e.g. "off") on a default-false key would silently enable it, since
 # _config_enabled treats any value other than the literal "false" as enabled.
@@ -1096,13 +681,11 @@ class TestSchemaTypeValidationOnRead:
         "key",
         ["round_consult_gate", "commit_stall_block", "authorization_boundary_restore"],
     )
-    def test_presence_disables_key_non_boolean_value_falls_closed_without_legacy_file(
+    def test_enforcement_key_non_boolean_value_falls_closed_to_its_default(
         self, isolated_home, key
     ):
-        """A malformed row for a presence-disables key is skipped exactly
-        like a fully-absent row, falling through to its own legacy-file
-        check -- absent here, so it resolves "true" (armed), the same as
-        the key's own fail-closed schema default."""
+        """A malformed row is skipped exactly like a fully-absent row, so the
+        key resolves "true" (armed), its own fail-closed schema default."""
         _write_state_file(isolated_home, f'{key} = "notabool"\n')
         result = _run(f"_config_value {key}")
         assert result.stdout == "true"
@@ -1110,30 +693,6 @@ class TestSchemaTypeValidationOnRead:
         assert "malformed line" in result.stderr
         assert f'{key} = "notabool"' in result.stderr
         assert _run(f"_config_enabled {key}").returncode == 0
-
-    @pytest.mark.parametrize(
-        "key,legacy_filename",
-        [
-            ("round_consult_gate", ".round-consult-gate-disabled"),
-            ("commit_stall_block", ".commit-stall-block-disabled"),
-            ("authorization_boundary_restore", ".authorization-boundary-disabled"),
-        ],
-    )
-    def test_presence_disables_key_non_boolean_value_resolves_legacy_opt_out(
-        self, isolated_home, key, legacy_filename
-    ):
-        """The same malformed row, with its coexisting legacy opt-out file
-        also present, resolves "false" (disarmed) -- the malformed row
-        never becomes authoritative just because a legacy file happens to
-        coexist with it."""
-        _write_state_file(isolated_home, f'{key} = "notabool"\n')
-        (isolated_home / ".claude" / legacy_filename).touch()
-        result = _run(f"_config_value {key}")
-        assert result.stdout == "false"
-        assert result.returncode == 0
-        assert "malformed line" in result.stderr
-        assert _run(f"_config_enabled {key}").returncode == 1
-
 
 # ---------------------------------------------------------------------------
 # _config_set's atomic, comment/order-preserving rewrite, and its
@@ -1417,7 +976,7 @@ class TestConfigSetAskRules:
 
 
 class TestConfigSetterEngineerOnlyQualifier:
-    """The qualifier's wording is pinned here once; the Stop hook and the migrator tests read it from the library."""
+    """The qualifier's wording is pinned here once; the Stop hook's tests read it from the library."""
 
     @pytest.mark.parametrize(
         "required_clause",
@@ -1583,10 +1142,7 @@ _REFUSED_STATE_PATHS = [
     pytest.param(_dangling_chain, id="dangling-chain"),
     pytest.param(_symlink_into_unsearchable_directory, id="symlink-into-unsearchable-directory", marks=_SKIP_UNDER_ROOT),
 ]
-_WRITER_CALLS = [
-    pytest.param("_config_set handoff_nudge true", id="config-set"),
-    pytest.param("_config_scaffold", id="config-scaffold"),
-]
+_WRITER_CALL = "_config_set handoff_nudge true"
 
 
 def _entry_identity(path: Path) -> tuple[int, int, str | None]:
@@ -1594,10 +1150,6 @@ def _entry_identity(path: Path) -> tuple[int, int, str | None]:
     entry = path.lstat()
     link_target = os.readlink(path) if stat.S_ISLNK(entry.st_mode) else None
     return (stat.S_IFMT(entry.st_mode), entry.st_ino, link_target)
-
-
-def _row_a_writer_leaves(writer_call: str) -> str:
-    return "handoff_nudge = true" if writer_call.startswith("_config_set") else _no_legacy_polarity_default_rows()[0]
 
 
 _PREDICATE_SHELL_MODES = [
@@ -1647,13 +1199,12 @@ class TestConfigStateFileUnreadable:
         assert result.stdout == "refused\nreached\n", f"returncode={result.returncode} stderr={result.stderr!r}"
 
 
-class TestWritersAgainstEveryStatePathKind:
+class TestConfigSetAgainstEveryStatePathKind:
     """The 10 s timeout turns a read of a FIFO, which blocks while it has no writer, into a failure."""
 
-    @pytest.mark.parametrize("writer_call", _WRITER_CALLS)
     @pytest.mark.parametrize("build_state_path", _PROCEEDING_STATE_PATHS)
     def test_proceeds_and_leaves_a_regular_file_holding_the_row(
-        self, isolated_home, writer_call: str, build_state_path: _StatePathBuilder
+        self, isolated_home, build_state_path: _StatePathBuilder
     ) -> None:
         config_dir = isolated_home / ".claude"
         state_path = config_dir / "claude-config.toml"
@@ -1661,17 +1212,16 @@ class TestWritersAgainstEveryStatePathKind:
         elsewhere.mkdir()
         with ExitStack() as cleanup:
             build_state_path(state_path, elsewhere, cleanup)
-            result = _run(writer_call, timeout=10)
+            result = _run(_WRITER_CALL, timeout=10)
 
         assert result.returncode == 0, result.stderr
         assert stat.S_ISREG(state_path.lstat().st_mode)
-        assert _row_a_writer_leaves(writer_call) in state_path.read_text().splitlines()
+        assert "handoff_nudge = true" in state_path.read_text().splitlines()
         assert list(config_dir.glob(".claude-config.*")) == []
 
-    @pytest.mark.parametrize("writer_call", _WRITER_CALLS)
     @pytest.mark.parametrize("build_state_path", _REFUSED_STATE_PATHS)
     def test_refuses_with_3_and_leaves_the_entry_unchanged(
-        self, isolated_home, writer_call: str, build_state_path: _StatePathBuilder
+        self, isolated_home, build_state_path: _StatePathBuilder
     ) -> None:
         config_dir = isolated_home / ".claude"
         state_path = config_dir / "claude-config.toml"
@@ -1680,7 +1230,7 @@ class TestWritersAgainstEveryStatePathKind:
         with ExitStack() as cleanup:
             build_state_path(state_path, elsewhere, cleanup)
             identity_before = _entry_identity(state_path)
-            result = _run(writer_call, timeout=10)
+            result = _run(_WRITER_CALL, timeout=10)
 
         assert result.returncode == 3, result.stderr
         assert _entry_identity(state_path) == identity_before
@@ -1689,11 +1239,10 @@ class TestWritersAgainstEveryStatePathKind:
             assert os.listdir(state_path) == [], "a temp file must not be moved into the directory"
 
 
-class TestWritersCleanUpWhenTheFinalMoveFails:
-    @pytest.mark.parametrize("writer_call", _WRITER_CALLS)
-    def test_returns_1_and_removes_the_temp_file(self, isolated_home, monkeypatch, tmp_path, writer_call: str) -> None:
+class TestConfigSetCleansUpWhenTheFinalMoveFails:
+    def test_returns_1_and_removes_the_temp_file(self, isolated_home, monkeypatch, tmp_path) -> None:
         """A `mv` that fails after `mktemp` must not leave a copy of the whole config behind, and its
-        own status must not leak into the writers' 0-3 return set."""
+        own status must not leak into the writer's 0-3 return set."""
         original = "handoff_nudge = false\n"
         _write_state_file(isolated_home, original)
         bin_dir = tmp_path / "failing-mv-bin"
@@ -1703,7 +1252,7 @@ class TestWritersCleanUpWhenTheFinalMoveFails:
         shim.chmod(0o755)
         monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
 
-        result = _run(writer_call)
+        result = _run(_WRITER_CALL)
 
         config_dir = isolated_home / ".claude"
         assert result.returncode == 1
@@ -1712,213 +1261,7 @@ class TestWritersCleanUpWhenTheFinalMoveFails:
 
 
 # ---------------------------------------------------------------------------
-# _config_scaffold is additive-only, honors an exclude-list, and -- for a
-# key whose legacy-polarity is presence-enables/presence-disables/
-# content-matches -- never backfills a default row over an absent one, so
-# that key's own legacy file stays reachable via _config_location_value's
-# read-time fallback for as long as the key has no state-file row of its
-# own.
-# ---------------------------------------------------------------------------
-
-
-def _no_legacy_polarity_default_rows() -> list[str]:
-    """`<key> = <default>` for every real-schema key with an empty
-    legacy-polarity, in config-keys.psv order -- the rows _config_scaffold
-    backfills into an empty state file. Derived from the schema so a newly
-    added no-legacy key needs no test edit.
-    Rendering is the bare form, which holds for bool keys only."""
-    return [f"{row.key} = {row.default}" for row in schema().values() if not row.legacy_polarity]
-
-
-class TestConfigScaffold:
-    def test_existing_hand_edited_row_survives_unchanged(self, isolated_home):
-        _write_state_file(isolated_home, "handoff_nudge = false\n")
-        result = _run("_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        # Every key with no legacy-polarity (see
-        # test_presence_and_content_matches_polarity_keys_stay_absent's own
-        # docstring) gets its default row backfilled alongside the
-        # untouched hand-edited one.
-        assert state_file.read_text() == "\n".join(
-            ["handoff_nudge = false", *_no_legacy_polarity_default_rows()]
-        ) + "\n"
-
-    @pytest.mark.parametrize("key", [row.key for row in schema().values() if not row.legacy_polarity and row.type == "bool"])
-    def test_hand_written_non_default_row_for_a_no_legacy_key_survives_unchanged(self, isolated_home, key):
-        """The non-default value is spelled out, not derived from a legacy
-        file the key does not have, so the row stays distinguishable from the
-        default row scaffold would otherwise write. Bool keys only, like
-        _no_legacy_polarity_default_rows."""
-        non_default_value = "true" if schema()[key].default == "false" else "false"
-        _write_state_file(isolated_home, f"{key} = {non_default_value}\n")
-        result = _run("_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert f"{key} = {non_default_value}" in state_file.read_text().splitlines()
-        assert f"{key} = {schema()[key].default}" not in state_file.read_text().splitlines()
-
-    def test_row_for_a_retired_key_with_no_schema_row_survives_unchanged(self, isolated_home):
-        """Scaffold only appends missing defaults, so the retired key's row
-        stays a byte-for-byte prefix of the file, listed exactly once."""
-        original = "autonomous_shipping = true\n"
-        _write_state_file(isolated_home, original)
-        (isolated_home / ".claude" / "autonomous-shipping-required").touch()
-        result = _run("_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert state_file.read_text() == original + "\n".join(_no_legacy_polarity_default_rows()) + "\n"
-
-    def test_presence_and_content_matches_polarity_keys_stay_absent(self, isolated_home):
-        """Every key with a legacy-polarity value stays absent (backfilling
-        would shadow its legacy file); every key with none gets its default
-        row backfilled, and nothing else is written."""
-        result = _run("_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert state_file.read_text() == "\n".join(_no_legacy_polarity_default_rows()) + "\n"
-
-    def test_legacy_file_created_after_scaffold_still_takes_effect(self, isolated_home):
-        """A legacy kill switch touched after `install.sh`/
-        migrate-legacy-config.sh has already scaffolded the state file must
-        still flip its key's resolved value."""
-        assert _run("_config_scaffold").returncode == 0
-        assert _run("_config_value round_consult_gate").stdout == "true"
-        (isolated_home / ".claude" / ".round-consult-gate-disabled").touch()
-        assert _run("_config_value round_consult_gate").stdout == "false"
-
-    def test_excluded_no_legacy_key_stays_absent_while_every_other_no_legacy_key_is_backfilled(self, isolated_home):
-        excluded_no_legacy_keys = ["worktree_required", "test_selection_tracking"]
-        result = _run(f"_config_scaffold '{' '.join(excluded_no_legacy_keys)}'")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        # Every excluded no-legacy key stays absent, and every other
-        # no-legacy key still gets its default row.
-        expected_rows = [
-            row
-            for row in _no_legacy_polarity_default_rows()
-            if not any(row.startswith(f"{key} = ") for key in excluded_no_legacy_keys)
-        ]
-        assert len(expected_rows) < len(_no_legacy_polarity_default_rows())
-        assert expected_rows, "needs a second no-legacy key for the exclusion to discriminate"
-        assert state_file.read_text() == "\n".join(expected_rows) + "\n"
-
-    def test_plain_key_with_no_legacy_polarity_still_gets_its_default_row(self, isolated_home, tmp_path):
-        """A key with an empty legacy-polarity column has no legacy file to
-        protect, so scaffold's original additive-only default-fill contract
-        still applies to it. The real keys with this shape are covered
-        directly against the real schema by TestConfigScaffold. This test
-        exercises the same shape via an isolated config-keys.psv fixture."""
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-        (isolated_hooks_dir / "config-keys.psv").write_text(
-            "brand_new_capability|bool|true|config-dir|false||||Brand new capability|docs/x.md\n"
-        )
-        result = _run_with_schema(isolated_hooks_dir, "_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert state_file.read_text() == "brand_new_capability = true\n"
-
-    def test_plain_key_with_no_legacy_polarity_can_still_be_excluded(self, isolated_home, tmp_path):
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-        (isolated_hooks_dir / "config-keys.psv").write_text(
-            "brand_new_capability|bool|true|config-dir|false||||Brand new capability|docs/x.md\n"
-        )
-        result = _run_with_schema(isolated_hooks_dir, "_config_scaffold brand_new_capability")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert not state_file.exists() or state_file.read_text() == ""
-
-    def test_enum_key_with_no_legacy_polarity_gets_a_quoted_default_row(self, isolated_home, tmp_path):
-        """An enum-typed key with an empty legacy-polarity column (a schema
-        shape none of today's real enum:* rows carry -- see
-        test_every_enum_row_has_false_default in test_config_py.py for why
-        that's currently true) reaches the default-fill loop, so its default
-        must be quoted the same way _config_set quotes its own writes --
-        _config_quote_value_for_write is the shared helper both call."""
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-        (isolated_hooks_dir / "config-keys.psv").write_text(
-            "brand_new_enum|enum:widgets|widgets|config-dir|false||||Brand new enum|docs/x.md\n"
-        )
-        result = _run_with_schema(isolated_hooks_dir, "_config_scaffold")
-        assert result.returncode == 0
-
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert state_file.read_text() == 'brand_new_enum = "widgets"\n'
-
-    def test_write_failure_leaves_state_file_untouched_and_cleans_up_temp_file(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """Mirrors TestConfigSet's identical test: the write block's own
-        exit status is checked before `mv` in _config_scaffold too."""
-        _write_state_file(isolated_home, "handoff_nudge = false\n")
-        bin_dir = tmp_path / "readonly-mktemp-bin"
-        bin_dir.mkdir()
-        fixed_tmp_file = tmp_path / "pre-existing-readonly-tmp"
-        shim = bin_dir / "mktemp"
-        shim.write_text(
-            "#!/bin/bash\n"
-            f'touch "{fixed_tmp_file}"\n'
-            f'chmod 400 "{fixed_tmp_file}"\n'
-            f'printf "%s\\n" "{fixed_tmp_file}"\n'
-        )
-        shim.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-        result = _run("_config_scaffold")
-        assert result.returncode == 1
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert state_file.read_text() == "handoff_nudge = false\n"
-        assert not fixed_tmp_file.exists()
-
-    def test_write_failure_leaves_state_file_untouched_when_a_default_row_would_be_emitted(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """Mirrors `test_plain_key_with_no_legacy_polarity_still_gets_its_default_row`'s
-        fixture: a key with no legacy-polarity, so this run's write appends
-        a default row. The sibling failure test above also reaches an
-        unconditional write against the real schema, but its write fails
-        before persisting anything -- not because every row carries a
-        legacy-polarity value. This test pins that the failure check still
-        fires on this different, row-appending path."""
-        isolated_hooks_dir = tmp_path / "isolated-hooks"
-        isolated_hooks_dir.mkdir()
-        (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
-        (isolated_hooks_dir / "config-keys.psv").write_text(
-            "brand_new_capability|bool|true|config-dir|false||||Brand new capability|docs/x.md\n"
-        )
-        bin_dir = tmp_path / "readonly-mktemp-bin"
-        bin_dir.mkdir()
-        fixed_tmp_file = tmp_path / "pre-existing-readonly-tmp"
-        shim = bin_dir / "mktemp"
-        shim.write_text(
-            "#!/bin/bash\n"
-            f'touch "{fixed_tmp_file}"\n'
-            f'chmod 400 "{fixed_tmp_file}"\n'
-            f'printf "%s\\n" "{fixed_tmp_file}"\n'
-        )
-        shim.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-        result = _run_with_schema(isolated_hooks_dir, "_config_scaffold")
-        assert result.returncode == 1
-        state_file = isolated_home / ".claude" / "claude-config.toml"
-        assert not state_file.exists()
-        assert not fixed_tmp_file.exists()
-
-
-# ---------------------------------------------------------------------------
-# _config_set/_config_scaffold's empty-or-`/`-resolved config dir guard --
+# _config_set's empty-or-`/`-resolved config dir guard --
 # the first write in this repo routed through _lib_config_dir's resolver,
 # which validates its own output no further than "absolute."
 # ---------------------------------------------------------------------------
@@ -1943,19 +1286,6 @@ class TestConfigDirGuard:
         assert result.returncode == 2
         assert not write_attempted.exists()
         assert not Path("/claude-config.toml").exists()
-
-    def test_config_scaffold_refuses_when_config_dir_resolves_to_root(self, isolated_home, monkeypatch, tmp_path):
-        bin_dir = tmp_path / "guard-bin"
-        bin_dir.mkdir()
-        write_attempted = tmp_path / "write-attempted"
-        _write_write_attempt_shims(bin_dir, write_attempted)
-        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/")
-        result = _run("_config_scaffold")
-        assert result.returncode == 2
-        assert not write_attempted.exists()
-        assert not Path("/claude-config.toml").exists()
-
 
 # ---------------------------------------------------------------------------
 # _CONFIG_MEMO_CACHE: per-process memoization of an already-resolved key.
@@ -2003,24 +1333,23 @@ class TestMemoization:
             f"the second bare call must reflect _config_set's write: stdout={result.stdout!r}"
         )
 
-    def test_legacy_file_created_mid_process_does_not_affect_memoized_value(self, isolated_home):
-        """A same-process legacy-file creation between two bare
-        _config_value calls for one key does not flip the second call's
-        result. This is the documented per-process memo contract, not a
-        bug: _config_value has no way to know a legacy sentinel file
-        changed underneath it without re-reading the filesystem, which is
-        exactly the cost memoization exists to skip. Only
-        _config_set/_config_scaffold invalidate the memo."""
-        legacy_path = isolated_home / ".claude" / "track-permission-prompts"
+    def test_direct_state_file_write_mid_process_does_not_affect_memoized_value(self, isolated_home):
+        """A claude-config.toml write that skips _config_set, between two bare
+        _config_value calls for one key, does not flip the second call's
+        result. This is the documented per-process memo contract, not a bug:
+        re-reading the file is exactly the cost memoization exists to skip,
+        and only _config_set invalidates the memo."""
+        state_file = isolated_home / ".claude" / "claude-config.toml"
         result = _run(
             "_config_value permission_prompt_tracking; "
             "printf '|'; "
-            f'touch "{legacy_path}"; '
+            f"printf 'permission_prompt_tracking = true\\n' > {shlex.quote(str(state_file))}; "
             "_config_value permission_prompt_tracking"
         )
+        assert state_file.read_text() == "permission_prompt_tracking = true\n"
         assert result.stdout == "false|false", (
             "the second bare call must still return the value memoized before "
-            f"the legacy file appeared, per the per-process memo contract: stdout={result.stdout!r}"
+            f"the direct write, per the per-process memo contract: stdout={result.stdout!r}"
         )
 
     def test_two_different_keys_memoized_without_cross_key_corruption(self, isolated_home):
@@ -2069,20 +1398,14 @@ class TestMemoization:
     ):
         """Companion to the exit-3 test above, for _config_value's other
         transient-failure call site: a truncated resolution-critical
-        column (empty `resolution`) is a different check at a different
+        column (`default` cut mid-word) is a different check at a different
         point in _config_value than a missing schema file, and is
         otherwise unexercised by any memo test."""
         isolated_hooks_dir = tmp_path / "isolated-hooks-truncated"
         isolated_hooks_dir.mkdir()
         (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
         schema_path = isolated_hooks_dir / "config-keys.psv"
-        # Empty `resolution` (the 4th field) is the truncation _config_value
-        # itself checks; built via join rather than a hand-counted literal
-        # so the field count (11, matching config-keys.psv's own grammar)
-        # can't silently drift from a miscounted `|`.
-        truncated_row = "|".join(
-            ["commit_stall_block", "bool", "false", "", "false", "", "", "", "", "", ""]
-        )
+        truncated_row = "|".join(["commit_stall_block", "bool", "fal", "", "", ""])
         schema_path.write_text(truncated_row + "\n")
         result = _run_with_schema(
             isolated_hooks_dir,
@@ -2176,8 +1499,8 @@ class TestMemoization:
         dir_b = isolated_home / "X"
         dir_b.mkdir()
         # home_a/home_b are plain strings, not paths under isolated_home --
-        # handoff_nudge is a resolution=config-dir key, so $HOME is never
-        # read for its value resolution, only for the memo fingerprint.
+        # CLAUDE_CONFIG_DIR is set, so $HOME is never read for value
+        # resolution, only for the memo fingerprint.
         # Nesting them under isolated_home too would prepend an identical
         # "isolated_home/" prefix to both dir and home before the pipe,
         # which breaks the collision this test needs to construct.
@@ -2199,98 +1522,12 @@ class TestMemoization:
         )
 
 
-# ---------------------------------------------------------------------------
-# The union-active branch (_config_value's config-dir-or-home path with
-# CLAUDE_CONFIG_DIR diverged from $HOME). TestMemoization's own isolated_home
-# fixture always collapses primary_dir to $HOME, so none of those tests
-# exercise this branch; this class does, through a probe-false union row
-# synthesized by _isolated_hooks_dir_with_union_resolution. It covers the
-# fail-safe paths only.
-# ---------------------------------------------------------------------------
-
-
-class TestMemoizationUnionBranch:
-    def test_probe_false_union_key_fail_safe_is_not_memoized(self, isolated_home, monkeypatch, tmp_path):
-        """The union fold's internal-failure fail-safe path (both
-        _config_location_value calls fail) must not be memoized, for a union row
-        whose legacy-probe-on-resolution-failure is `false`, so the fail-safe
-        value is the schema default "false". A same-process retry after the
-        forced failure is lifted re-resolves fresh instead of replaying the
-        stale fail-safe value. Moving the `_CONFIG_RESOLVED_MEMOIZABLE` clear in
-        `_config_resolve_fail_safe` inside the probe-true arm would memoize that
-        "false" and replay it instead of re-resolving to the state file's real
-        "true"."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "permission_prompt_tracking = true\n", config_dir=config_dir)
-
-        result = _run_with_schema(
-            isolated_hooks_dir,
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            "_config_location_value() { return 1; }; "
-            "_config_value permission_prompt_tracking; "
-            "printf '|'; "
-            "_config_enabled permission_prompt_tracking; "
-            "printf 'enabled1=%d|' \"$?\"; "
-            '_config_location_value() { _config_location_value_real "$@"; }; '
-            "_config_value permission_prompt_tracking; "
-            "printf '|'; "
-            "_config_enabled permission_prompt_tracking; "
-            "printf 'enabled2=%d' \"$?\"",
-        )
-        assert result.stdout == "false|enabled1=1|true|enabled2=0", (
-            "the first call's union-fold fail-safe 'false' must not be memoized, "
-            "so the second call re-resolves against the state file's 'true', and "
-            "_config_enabled must agree at both the fail-safe point and after the "
-            f"state change: stdout={result.stdout!r}"
-        )
-
-    def test_probe_false_union_key_fail_safe_when_only_primary_location_fails(
-        self, isolated_home, monkeypatch, tmp_path
-    ):
-        """With the primary location failing alone, the fail-safe value is the
-        schema default "false", so home's real "true" must not leak past it.
-        Union-branch failure tests that fail both locations uniformly cannot
-        distinguish `||` from an accidentally-flipped `&&`, so this stubs only
-        the primary location's failure (keyed on `_config_location_value`'s own
-        `$2` dir argument, delegating to the real implementation for the home
-        branch)."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_union_resolution(tmp_path, "permission_prompt_tracking")
-        config_dir = isolated_home / "altconfig"
-        config_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        _write_state_file(isolated_home, "permission_prompt_tracking = true\n")
-
-        result = _run_with_schema(
-            isolated_hooks_dir,
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            f'_config_location_value() {{ [ "$2" = "{config_dir}" ] && return 1; '
-            '_config_location_value_real "$@"; }; '
-            "_config_value permission_prompt_tracking; "
-            "printf '|'; "
-            "_config_enabled permission_prompt_tracking; "
-            "printf 'enabled=%d' \"$?\"",
-        )
-        assert result.stdout == "false|enabled=1", (
-            "a primary-location-only failure must still take the union's "
-            "fail-safe path ('false', the schema default for a probe-false row) "
-            "rather than falling through to home's real 'true': "
-            f"stdout={result.stdout!r}"
-        )
-
-
-class TestMemoizationSingleLocationBranch:
+class TestMemoizationOverrideAndSharing:
     def test_override_call_before_a_real_memoized_lookup_does_not_pollute_it(
         self, isolated_home, monkeypatch
     ):
-        """The single-location branch is _config.sh's non-union path.
-        Every CONFIG_DIR_OVERRIDE call reaches it, since union_active
-        requires an empty override.
-        It gates its own _config_memo_store call on override-emptiness.
+        """_config_lookup gates its _config_memo_store call on
+        override-emptiness.
         The override call below must run first.
         Memo lookup is leftmost-match, so writing the real entry first
         would mask a later polluting write instead of exposing it."""
@@ -2312,98 +1549,6 @@ class TestMemoizationSingleLocationBranch:
             "the override call's own 'false' must not leak into the "
             "shared no-override memo entry: a broken guard would make the "
             f"second call also read 'false': stdout={result.stdout!r}"
-        )
-
-    def test_internal_failure_is_not_memoized(self, isolated_home):
-        """The single-location branch's own _config_location_value failure
-        must not be memoized -- a same-process retry after the forced
-        failure is lifted re-resolves fresh instead of replaying the first
-        call's fail-safe value.
-
-        commit_stall_block's own schema default ("true") is already its
-        fail-closed direction, so an internal failure resolves to "true"
-        (see _config_resolve_fail_safe). The state file below drives the
-        real, post-recovery value to "false" instead, genuinely different
-        from the fail-safe -- the discriminating property a broken
-        _CONFIG_RESOLVED_MEMOIZABLE gate would fail.
-
-        Same declare-f-plus-sed rename technique as
-        TestMemoizationUnionBranch's own fail-safe test, so the forced
-        failure can be lifted for the second call alone.
-        Also checks _config_enabled's own exit code at both points, not
-        just _config_value's printed string -- _config_enabled is the real
-        enforcement call site in _lib.sh."""
-        _write_state_file(isolated_home, "commit_stall_block = false\n")
-
-        result = _run(
-            "eval \"$(declare -f _config_location_value | "
-            "sed '1s/.*/_config_location_value_real ()/')\"; "
-            "_config_location_value() { return 1; }; "
-            "_config_value commit_stall_block; "
-            "printf '|'; "
-            "_config_enabled commit_stall_block; "
-            "printf 'enabled1=%d|' \"$?\"; "
-            '_config_location_value() { _config_location_value_real "$@"; }; '
-            "_config_value commit_stall_block; "
-            "printf '|'; "
-            "_config_enabled commit_stall_block; "
-            "printf 'enabled2=%d' \"$?\""
-        )
-        assert result.stdout == "true|enabled1=0|false|enabled2=1", (
-            "the first call's fail-safe 'true' must not be memoized, so "
-            "the second call re-resolves fresh against the real state "
-            "file's 'false', and _config_enabled must agree at both the "
-            f"fail-safe point and after the state change: stdout={result.stdout!r}"
-        )
-
-    @pytest.mark.parametrize(
-        "key, expected_value, expected_enabled_returncode",
-        [
-            # round_consult_gate, authorization_boundary_restore, and
-            # commit_stall_block are structurally identical (config-dir,
-            # presence-disables, default "true") -- see this repo's own
-            # "audit structural siblings" convention.
-            ("round_consult_gate", "true", 0),
-            ("authorization_boundary_restore", "true", 0),
-            ("commit_stall_block", "true", 0),
-            # worktree_required is config-dir with no legacy file and
-            # default "true", so its fail-safe is the schema default too.
-            ("worktree_required", "true", 0),
-            # permission_prompt_tracking is not enforcement-critical. Its
-            # fail-safe value is "false", unlike every other row here, so
-            # its exit code (1) is the only one that discriminates a raw
-            # empty passthrough (exit 0) from a resolved fail-safe.
-            ("permission_prompt_tracking", "false", 1),
-        ],
-    )
-    def test_internal_failure_resolves_value_and_exit_code_for_critical_and_noncritical_keys(
-        self, isolated_home, key, expected_value, expected_enabled_returncode
-    ):
-        """Asserts both the resolved value and the _config_enabled exit code
-        on a forced _config_location_value failure through the single-
-        location branch. test_internal_failure_is_not_memoized above already
-        covers commit_stall_block's escape from memoization. This test adds
-        the exit-code check. The four enforcement-critical rows all expect
-        exit 0, which a raw empty passthrough also produces, so for them the
-        _config_value stdout assertion is what discriminates (a passthrough
-        prints ""). permission_prompt_tracking's exit 1 discriminates
-        additionally. Every key here is resolution=config-dir, so each lands
-        on this branch's own code path."""
-        override = "_config_location_value() { return 1; }; "
-
-        value_result = _run(f"{override}_config_value {key}")
-        assert value_result.stdout == expected_value, (
-            f"an internal _config_location_value failure for {key!r} must "
-            f"fail safe to {expected_value!r}, not an empty passthrough: "
-            f"stdout={value_result.stdout!r}"
-        )
-        assert value_result.returncode == 0
-
-        enabled_result = _run(f"{override}_config_enabled {key}")
-        assert enabled_result.returncode == expected_enabled_returncode, (
-            f"an empty passthrough would always read as enabled (exit 0) "
-            f"under _config_enabled's any-value-but-false rule -- {key!r} "
-            f"must resolve to exit {expected_enabled_returncode}"
         )
 
     def test_config_enabled_and_bare_config_value_share_one_memo_entry(self, isolated_home):
@@ -2474,27 +1619,15 @@ _SCHEMA_ROWS_BY_KEY = schema()
 _SCHEMA_ROW_GLOBALS = [
     "_CONFIG_ROW_TYPE",
     "_CONFIG_ROW_DEFAULT",
-    "_CONFIG_ROW_RESOLUTION",
-    "_CONFIG_ROW_LEGACY_PROBE",
-    "_CONFIG_ROW_LEGACY_IMPORT",
-    "_CONFIG_ROW_LEGACY_FILENAME",
-    "_CONFIG_ROW_LEGACY_POLARITY",
     "_CONFIG_ROW_HUMAN_NAME",
     "_CONFIG_ROW_DOCS_ANCHOR",
     "_CONFIG_ROW_PROMPT_DESCRIPTION",
 ]
 
 # Same order as _SCHEMA_ROW_GLOBALS, mapped to SchemaRow's own field names.
-# legacy_probe_on_resolution_failure_raw is the raw column string (not the
-# coerced bool), matching _CONFIG_ROW_LEGACY_PROBE's own raw string value.
 _SCHEMA_ROW_PY_FIELDS = [
     "type",
     "default",
-    "resolution",
-    "legacy_probe_on_resolution_failure_raw",
-    "legacy_import_locations",
-    "legacy_filename",
-    "legacy_polarity",
     "human_name",
     "docs_anchor",
     "prompt_description",
@@ -2512,8 +1645,8 @@ class TestSchemaRowMatchesIndependentPsvParse:
         result = _run(script)
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         lines = result.stdout.splitlines()
-        assert len(lines) == 11, f"expected 11 lines, got {len(lines)}: {lines!r}"
-        row_values, known_keys = lines[:10], lines[10]
+        assert len(lines) == 6, f"expected 6 lines, got {len(lines)}: {lines!r}"
+        row_values, known_keys = lines[:5], lines[5]
         expected_row = _SCHEMA_ROWS_BY_KEY[key]
         expected_values = [getattr(expected_row, field) for field in _SCHEMA_ROW_PY_FIELDS]
         assert row_values == expected_values, (
@@ -2534,14 +1667,14 @@ class TestConfigKeysPsvGrammarInvariants:
     truncation leniency to a malformed row, so a row-shape bug is invisible
     to TestSchemaRowMatchesIndependentPsvParse's comparison above."""
 
-    def test_every_row_has_exactly_eleven_fields(self):
+    def test_every_row_has_exactly_six_fields(self):
         offending_lines = [
             (lineno, line)
             for lineno, line in enumerate(_CONFIG_KEYS_PSV.read_text().splitlines(), start=1)
-            if line.strip() and not line.strip().startswith("#") and line.count("|") != 10
+            if line.strip() and not line.strip().startswith("#") and line.count("|") != 5
         ]
         assert offending_lines == [], (
-            "a config-keys.psv row does not have exactly 11 pipe-separated "
+            "a config-keys.psv row does not have exactly 6 pipe-separated "
             f"fields: {offending_lines!r}"
         )
 
@@ -2558,11 +1691,6 @@ class TestConfigKeysPsvGrammarInvariants:
         expected_fields = [
             "type",
             "default",
-            "resolution",
-            "legacy-probe-on-resolution-failure",
-            "legacy-import-locations",
-            "legacy-filename",
-            "legacy-polarity",
             "human-name",
             "docs-anchor",
             "prompt-description",
@@ -2573,103 +1701,16 @@ class TestConfigKeysPsvGrammarInvariants:
             f"hand-typed expected order ({expected_fields!r})"
         )
         # Normalizes _SCHEMA_ROW_PY_FIELDS's order to the grammar comment's
-        # hyphenated spelling (dropping the one "_raw" suffix) and checks it
-        # against expected_fields too.
+        # hyphenated spelling and checks it against expected_fields too.
         # This is the leg that ties _SCHEMA_ROW_PY_FIELDS/_SCHEMA_ROW_GLOBALS
         # to the independent oracle -- without it, a lockstep reorder of both
         # real lists would go undetected.
-        normalized_py_fields = [
-            field.removesuffix("_raw").replace("_", "-") for field in _SCHEMA_ROW_PY_FIELDS
-        ]
+        normalized_py_fields = [field.replace("_", "-") for field in _SCHEMA_ROW_PY_FIELDS]
         assert normalized_py_fields == expected_fields, (
             f"_SCHEMA_ROW_PY_FIELDS's own order ({_SCHEMA_ROW_PY_FIELDS!r}, "
             f"normalized to {normalized_py_fields!r}) no longer matches "
             f"expected_fields ({expected_fields!r}) -- update whichever "
             f"one drifted so all three stay in agreement"
-        )
-
-
-class TestSingleLocationBranchNeverExercisesLegacyProbeArm:
-    def test_no_config_dir_only_row_opts_into_legacy_probe_on_resolution_failure(self):
-        """_config_resolve's single-location branch (resolution=config-dir)
-        threads legacy_probe into the shared _config_resolve_fail_safe
-        helper the same way the union and home-only branches do.
-        No real key exercises that helper's legacy_probe="true" arm today.
-        This pins that assumption directly
-        against config-keys.psv via the independent parser oracle above, so
-        a future config-dir row that opts into legacy-probe-on-resolution-
-        failure=true flags the gap in the single-location branch's own test
-        coverage instead of silently inheriting it."""
-        offending_rows = [
-            row.key
-            for row in _SCHEMA_ROWS_BY_KEY.values()
-            if row.resolution == "config-dir" and row.legacy_probe_on_resolution_failure_raw == "true"
-        ]
-        assert offending_rows == [], (
-            "a resolution=config-dir row now has legacy-probe-on-resolution-"
-            "failure=true -- add a TestMemoizationSingleLocationBranch case "
-            "driving that key's own legacy_probe=true fail-safe arm before "
-            f"landing this schema change: {offending_rows!r}"
-        )
-
-    def test_synthetic_config_dir_row_with_legacy_probe_true_overrides_its_own_default(
-        self, tmp_path
-    ):
-        """The tripwire above only inspects config-keys.psv's current rows.
-        It can't discriminate a call-site regression in _config_resolve's
-        single-location branch (_config.sh's
-        `_config_resolve_fail_safe "$legacy_probe" "$default"` call) from
-        correct behavior, since no real config-dir-only key exercises that
-        call's legacy_probe="true" arm today.
-
-        Exercises it directly instead, via a synthetic schema row.
-        Overrides permission_prompt_tracking's own
-        legacy-probe-on-resolution-failure column to "true". Its real
-        default stays "false" -- the opposite direction. Forces a
-        _config_location_value failure to reach the fail-safe path.
-
-        A call-site argument swap or a hardcoded fail-safe would resolve
-        "false" here instead of "true", since permission_prompt_tracking's
-        own default never overrides to "true" on its own."""
-        isolated_hooks_dir = _isolated_hooks_dir_with_legacy_probe_override(
-            tmp_path, "permission_prompt_tracking", "true"
-        )
-        override = "_config_location_value() { return 1; }; "
-        value_result = _run_with_schema(
-            isolated_hooks_dir, f"{override}_config_value permission_prompt_tracking"
-        )
-        assert value_result.stdout == "true", (
-            "legacy_probe=true must override permission_prompt_tracking's "
-            "own default ('false') on an internal resolution failure: "
-            f"stdout={value_result.stdout!r}"
-        )
-        enabled_result = _run_with_schema(
-            isolated_hooks_dir, f"{override}_config_enabled permission_prompt_tracking"
-        )
-        assert enabled_result.returncode == 0, (
-            "_config_enabled must agree with _config_value's fail-safe "
-            f"value: returncode={enabled_result.returncode}"
-        )
-
-
-class TestConfigDirOrHomeRowsAreAllBoolTyped:
-    def test_no_config_dir_or_home_row_has_a_non_bool_type(self):
-        """_config_resolve's union branch (_config.sh:824-827) compares
-        each location's resolved value against the literal "true" to decide
-        the OR, which only works for a bool-typed key. Pins that assumption
-        against config-keys.psv via the independent parser oracle above, so
-        a future non-bool config-dir-or-home row flags here instead of
-        silently miscomputing the union."""
-        offending_rows = [
-            row.key
-            for row in _SCHEMA_ROWS_BY_KEY.values()
-            if row.resolution == "config-dir-or-home" and row.type != "bool"
-        ]
-        assert offending_rows == [], (
-            "a resolution=config-dir-or-home row is not bool-typed -- "
-            "_config_resolve's union branch's 'true'-literal comparison "
-            "does not generalize to an enum value; update that branch "
-            f"before landing this schema change: {offending_rows!r}"
         )
 
 

@@ -31,7 +31,6 @@ from ._gh_lookup_helpers import (
     _raise_on_gh_auth_status,
 )
 from ._pr_cost_helpers import (
-    _LEGACY_PR_COST_OPT_IN_FILENAME,
     _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
     _NOW,
     _SEEDED_MACHINE_IDENTITY,
@@ -888,15 +887,14 @@ class TestPrCostAllAccounts:
         assert "account-1/branch-1" in pr1_line
         assert "account-2/branch-1" in pr2_line
 
-    def test_symlinked_sentinel_opts_both_accounts_in_together(self, tmp_path, monkeypatch, capsys):
-        """Pins docs/pr-cost.md's documented caveat: the sentinel check is a
-        plain Path.exists(), which follows symlinks -- an account whose
-        .pr-cost-enabled is a symlink to another account's real sentinel is
-        opted in too, with no separate consent of its own."""
+    def test_symlinked_config_file_opts_both_accounts_in_together(self, tmp_path, monkeypatch, capsys):
+        """The opt-in read follows symlinks -- an account whose
+        claude-config.toml is a symlink to another account's is opted in too,
+        with no separate consent of its own."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
-        os.symlink(acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME, acct_b / _LEGACY_PR_COST_OPT_IN_FILENAME)
+        _opt_in_pr_cost(acct_a)
+        os.symlink(acct_a / "claude-config.toml", acct_b / "claude-config.toml")
         for root in roots:
             proj = root / "-home-user-testrepo"
             proj.mkdir(parents=True)

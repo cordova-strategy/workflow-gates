@@ -122,8 +122,6 @@ Set it back to `true` to re-enable — see [`docs/config-file.md`](config-file.m
 The hook checks this key before any filesystem scan. The grammar:
 
 - `memory_audit_nudge = false` disables the nudge.
-- With no row for the key, the legacy `<config-dir>/.memory-audit-nudge-disabled` file disables it.
-- An explicit `memory_audit_nudge = true` row beats the legacy file, so the re-enable recipe above (which writes a `true` row) also switches the legacy file off.
 - A non-bare value such as `"false"` is a malformed line, and the nudge keeps firing.
 - A schema-read failure (unreadable, absent, or truncated `config-keys.psv` row) keeps the nudge enabled.
 

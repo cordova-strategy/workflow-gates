@@ -671,7 +671,7 @@ its package dependencies by module (attribute access), matching
 
 The cost-ledger command family: `cmd_cost_ledger` and its real implementation,
 `_cost_ledger_report` — read (default) or append (`--record`) one row of the local per-week
-cost/efficiency ledger. The sentinel opt-in check and the git-tracked-destination refusal both run
+cost/efficiency ledger. The opt-in check and the git-tracked-destination refusal both run
 inline in `_cost_ledger_report`, before the write, per the governing decomposition plan's rule that
 a ledger's guard checks stay in the same function as its write; the git-tracked check itself calls
 the already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `cost`, `ledger_common`,

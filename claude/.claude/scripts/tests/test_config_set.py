@@ -35,11 +35,8 @@ _WROTE_LINE_PREFIX = "config-set.sh: wrote "
 _FIFO_TIMEOUT_SECONDS = 10
 _AGENT_REPORTS_TO_ENGINEER = "An agent reports this to the engineer and "
 
-# config-keys.psv's column order, as SchemaRow declares it. The coerced bool duplicates the raw
-# legacy-probe column, so only the raw field stands for a column.
-_SCHEMA_COLUMN_FIELDS = [
-    field.name for field in dataclasses.fields(SchemaRow) if field.name != "legacy_probe_on_resolution_failure"
-]
+# config-keys.psv's column order, as SchemaRow declares it.
+_SCHEMA_COLUMN_FIELDS = [field.name for field in dataclasses.fields(SchemaRow)]
 _HUMAN_NAME_COLUMN_INDEX = _SCHEMA_COLUMN_FIELDS.index("human_name")
 _ADJACENT_SCHEMA_KEYS = " ".join(list(schema())[:2])
 
@@ -245,7 +242,7 @@ class TestRejectedArgumentsExitTwo:
         assert not _state_file(tmp_path).exists()
 
     def test_key_whose_schema_type_is_not_writable_names_the_type_and_creates_no_file(self, tmp_path: Path) -> None:
-        unwritable_row = "handoff_nudge|text|true|config-dir|false|config-dir|nudge|presence-disables|Handoff nudge|docs/x.md|d"
+        unwritable_row = "handoff_nudge|text|true|Handoff nudge|docs/x.md|d"
         scripts_dir = _scripts_dir(tmp_path, _schema_lines_with_row_replaced("handoff_nudge", unwritable_row))
 
         result = _set(scripts_dir, tmp_path, "handoff_nudge", "true")
@@ -346,7 +343,6 @@ class TestWriteRefusedExitsOne:
         assert "still resolves to 'true' -- another writer may have replaced the row, so re-run the command to check" in (
             result.stderr
         )
-        assert "$HOME/.claude" not in result.stderr
         assert "Resolution precedence" in result.stderr
 
 
@@ -378,11 +374,11 @@ class TestEnvironmentFailuresExitThree:
         assert "filesystem root" in result.stderr
         assert _WROTE_LINE_PREFIX not in result.stderr
 
-    def test_schema_row_truncated_after_the_resolution_column_is_written_then_fails_the_read_back(
+    def test_schema_row_with_default_cut_mid_word_is_written_then_fails_the_read_back(
         self, tmp_path: Path
     ) -> None:
         scripts_dir = _scripts_dir(
-            tmp_path, _schema_lines_with_row_replaced("worktree_required", "worktree_required|bool|false|config-dir-or-home")
+            tmp_path, _schema_lines_with_row_replaced("worktree_required", "worktree_required|bool|fal")
         )
 
         result = _set(scripts_dir, tmp_path, "worktree_required", "false")
@@ -516,7 +512,7 @@ class TestEnforcementCriticalNotice:
         assert result.stdout == "false\n"
         config_dir = tmp_path / "home" / ".claude"
         assert "notice:" in result.stderr
-        assert f"for every session that uses {config_dir} " in result.stderr
+        assert f"for every session that uses {config_dir}. " in result.stderr
         assert f"false relaxes {_human_name(key)} for every session" in result.stderr
         restore_value = ENFORCEMENT_CRITICAL_SAFE_VALUES[key]
         assert f"To restore it: {scripts_dir / _CONFIG_SET_SH_NAME} {key} {restore_value}" in result.stderr

@@ -34,22 +34,11 @@ _STATE_FILENAME = "claude-config.toml"
 @dataclass(frozen=True)
 class SchemaRow:
     """One config-keys.psv row -- see that file's header comment for what
-    each column means.
-
-    legacy_probe_on_resolution_failure_raw carries the column's raw string
-    ("true"/"false"/"") alongside the coerced bool, since the bool alone
-    cannot distinguish a legitimate "false" from a truncated-empty column --
-    config_value() uses the raw form for that truncation check."""
+    each column means."""
 
     key: str
     type: str
     default: str
-    resolution: str
-    legacy_probe_on_resolution_failure: bool
-    legacy_probe_on_resolution_failure_raw: str
-    legacy_import_locations: str
-    legacy_filename: str
-    legacy_polarity: str
     human_name: str
     docs_anchor: str
     prompt_description: str
@@ -61,7 +50,7 @@ def schema() -> dict[str, SchemaRow]:
     (e.g. a stray leading pipe), matching _config.sh's _config_schema_field /
     _config_schema_known_keys's `case "$row_key" in ''|'#'*) continue ;;
     esac` / install.sh:479's own IFS='|' read -r idiom. A row with fewer
-    than 11 fields is padded with empty strings, and one with more has its
+    than 6 fields is padded with empty strings, and one with more has its
     trailing pipes absorbed into the last field -- the same leniency bash's
     own `IFS='|' read -r` gives a schema row with the wrong field count. A
     duplicate key row keeps its first occurrence, matching
@@ -85,34 +74,16 @@ def schema() -> dict[str, SchemaRow]:
         line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
         if not line or line.startswith("#"):
             continue
-        fields = line.split("|", 10)
-        while len(fields) < 11:
+        fields = line.split("|", 5)
+        while len(fields) < 6:
             fields.append("")
-        (
-            key,
-            type_,
-            default,
-            resolution,
-            legacy_probe,
-            legacy_import,
-            legacy_filename,
-            legacy_polarity,
-            human_name,
-            docs_anchor,
-            prompt_description,
-        ) = fields
+        key, type_, default, human_name, docs_anchor, prompt_description = fields
         if not key or key in rows:
             continue
         rows[key] = SchemaRow(
             key=key,
             type=type_,
             default=default,
-            resolution=resolution,
-            legacy_probe_on_resolution_failure=(legacy_probe == "true"),
-            legacy_probe_on_resolution_failure_raw=legacy_probe,
-            legacy_import_locations=legacy_import,
-            legacy_filename=legacy_filename,
-            legacy_polarity=legacy_polarity,
             human_name=human_name,
             docs_anchor=docs_anchor,
             prompt_description=prompt_description,
@@ -138,13 +109,10 @@ class ConfigSchemaEmptyError(KeyError):
 
 class ConfigSchemaRowTruncatedError(KeyError):
     """Raised by config_value()/config_enabled() when KEY's config-keys.psv
-    row is present but one of its resolution-critical columns (type,
-    default, resolution, or legacy-probe-on-resolution-failure) is empty --
-    a row present but truncated after an earlier column.
+    row is present but its `type` is unrecognized, or its `default` is empty
+    or not a legal value of that type, as in a row truncated mid-line.
     This is the same interrupted-stow-relink/git-pull race _config.sh's own
-    _config_schema_field guards against with its own exit 4 (see that
-    function's docstring for why only these columns, not every empty
-    column, signal truncation).
+    _config_resolve guards against with its own exit 4.
     Still a KeyError subtype, for the same reason ConfigSchemaEmptyError is."""
 
 
@@ -280,78 +248,25 @@ def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: froz
     return result
 
 
-def _location_value(key: str, row: SchemaRow, directory: Path, known_keys: frozenset[str]) -> str:
-    """KEY's effective value as seen from DIRECTORY alone -- mirrors
-    _config.sh's _config_location_value exactly. DIRECTORY/claude-config.toml
-    is checked first (any conforming row there for KEY is authoritative);
-    only when KEY is entirely absent from that file does DIRECTORY's own
-    legacy file get consulted (per KEY's legacy-polarity); only when that
-    legacy file is also absent does the schema default apply.
-    """
-    state_file = directory / _STATE_FILENAME
-    value = _read_key_from_file(key, row.type, state_file, known_keys)
-    if value is not None:
-        return value
-
-    legacy_path = directory / row.legacy_filename
-    if row.legacy_polarity == "presence-enables":
-        return "true" if legacy_path.exists() else "false"
-    if row.legacy_polarity == "presence-disables":
-        return "false" if legacy_path.exists() else "true"
-    if row.legacy_polarity == "content-matches":
-        if legacy_path.exists():
-            try:
-                raw = legacy_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                raw = ""
-            # [:space:]-equivalent trim (ASCII whitespace, incl. CR), not a
-            # [:blank:]-equivalent one -- install.sh:531-547 and
-            # pr-cost-section.sh:20-26 diverge on this trim class.
-            mode = raw.strip(_ASCII_WHITESPACE).lower()
-            expected = row.type.removeprefix("enum:")
-            if mode == expected:
-                return expected
-        return "false"
-    if not row.legacy_polarity:
-        # An empty legacy-polarity means KEY has no legacy file to protect.
-        # Fall through to the schema default below with no warning.
-        return row.default
-    # A non-empty legacy-polarity value outside the three literals above is
-    # config-keys.psv corruption, since this git-tracked, code-reviewed file
-    # has no other writer.
-    # Warn loudly rather than silently trusting the schema default below.
-    # worktree_required fails closed to "true" here.
-    print(
-        f"_config.py: warning: unrecognized legacy-polarity value for {key}: "
-        f"{row.legacy_polarity} -- falling back to schema default",
-        file=sys.stderr,
-    )
-    if key == "worktree_required":
-        return "true"
-    return row.default
-
-
 def config_value(key: str, config_dir_override: Path | str | None = None) -> str | None:
-    """KEY's effective value ("true", "false", or an enum literal), or None
-    if the config dir could not be resolved and KEY's schema row does not
-    authorize a raw $HOME/.claude fallback on that failure
-    (legacy_probe_on_resolution_failure). This None case is this module's
-    counterpart to _config.sh's exit code 2.
+    """KEY's effective value ("true", "false", or an enum literal): KEY's row
+    in the one config dir's claude-config.toml, else the schema default.
+    None if the config dir could not be resolved -- this module's counterpart
+    to _config.sh's exit code 2.
 
     Raises KeyError if KEY has no schema row (see module docstring).
     Raises ConfigSchemaEmptyError (a KeyError subtype) if config-keys.psv
     was read successfully but produced zero rows at all -- see that
     class's own docstring.
     Raises ConfigSchemaRowTruncatedError (also a KeyError subtype) if
-    KEY's own row is present but missing one of its resolution-critical
-    columns.
+    KEY's own row is present but its `type` or `default` is unusable -- see
+    that class's own docstring.
 
     config_dir_override lets a caller that already has its own config dir
     (e.g. transcript-analysis.py's --all-accounts loop, one
-    account_config_dir per iteration) skip re-resolving it and skip the
-    config-dir-or-home union below entirely -- mirrors _config.sh's own
-    CONFIG_DIR_OVERRIDE parameter. An empty-string override is treated the
-    same as no override at all, matching _config.sh's `[ -n
+    account_config_dir per iteration) skip re-resolving it -- mirrors
+    _config.sh's own CONFIG_DIR_OVERRIDE parameter. An empty-string override
+    is treated the same as no override at all, matching _config.sh's `[ -n
     "$config_dir_override" ]` test -- but only for a `str` argument. A
     `Path("")` argument is NOT treated as "no override".
     pathlib normalizes `Path("")` to the truthy `PosixPath('.')`, so the
@@ -359,71 +274,31 @@ def config_value(key: str, config_dir_override: Path | str | None = None) -> str
     This is not currently reachable -- no call site in this repo constructs
     a `Path("")` override. A future caller that does would silently get
     cwd instead of "no override".
-
-    Union semantics: for a config-dir-or-home key, the value is
-    OR'd across BOTH locations' own independently-resolved effective value
-    (each going through its own state-file-then-legacy-then-default chain
-    via _location_value) -- not "first location found wins." An explicit
-    `false` row in the config dir's state file must not defeat a `true`
-    produced by $HOME/.claude's legacy file.
     """
     all_rows = schema()
     if not all_rows and os.access(_SCHEMA_FILE, os.R_OK):
         raise ConfigSchemaEmptyError(key)
     row = all_rows[key]
+    # A `default` that an interrupted git pull cut mid-word, such as `fal`,
+    # would read as enabled. The other tests cover what
+    # _value_matches_schema_type accepts: any value for an unrecognized type,
+    # and an empty one for a row cut just after `enum:`.
     if (
-        not row.type
-        or not row.default
-        or not row.resolution
-        or not row.legacy_probe_on_resolution_failure_raw
+        not row.default
+        or not (row.type == "bool" or row.type.startswith("enum:"))
+        or not _value_matches_schema_type(row.default, row.type)
     ):
-        # A row present but truncated after an earlier column (type,
-        # default, resolution, and legacy-probe-on-resolution-failure are
-        # never legitimately empty -- see config-keys.psv's own header) --
-        # the same interrupted-stow-relink/git-pull race ConfigSchemaEmptyError
-        # covers for a whole-file truncation, just caught mid-row. An empty
-        # value here must not resolve as an authoritative "" that
-        # config_enabled's any-value-but-false rule would then read as
-        # enabled. The raw string form is checked here, not the coerced
-        # legacy_probe_on_resolution_failure bool, since a legitimate "false"
-        # also coerces to a falsy bool and would otherwise be
-        # indistinguishable from truncation.
         raise ConfigSchemaRowTruncatedError(key)
-    known_keys = frozenset(all_rows)
-    override = str(config_dir_override) if config_dir_override else None
 
-    primary_dir: Path | None
-    if override is not None:
-        primary_dir = Path(override)
+    if config_dir_override:
+        directory = Path(config_dir_override)
     else:
         try:
-            primary_dir = config_dir()
+            directory = config_dir()
         except ValueError:
-            primary_dir = None
-
-    if primary_dir is not None:
-        primary_value = _location_value(key, row, primary_dir, known_keys)
-        home_env = os.environ.get("HOME")
-        if override is None and row.resolution == "config-dir-or-home" and home_env:
-            home_dir_str = home_env.rstrip("/") + "/.claude"
-            if home_dir_str != str(primary_dir).rstrip("/"):
-                home_value = _location_value(key, row, Path(home_dir_str), known_keys)
-                if primary_value == "true" or home_value == "true":
-                    return "true"
-                return primary_value
-        return primary_value
-
-    # Primary resolution failed. No current row carries
-    # legacy_probe_on_resolution_failure: true.
-    home_env = os.environ.get("HOME")
-    if (
-        override is None
-        and row.resolution == "config-dir-or-home"
-        and row.legacy_probe_on_resolution_failure
-        and home_env
-    ):
-        return _location_value(key, row, Path(home_env.rstrip("/") + "/.claude"), known_keys)
-    return None
+            return None
+    value = _read_key_from_file(key, row.type, directory / _STATE_FILENAME, frozenset(all_rows))
+    return row.default if value is None else value
 
 
 def config_enabled(key: str, config_dir_override: Path | str | None = None) -> bool | None:

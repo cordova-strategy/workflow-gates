@@ -418,7 +418,7 @@ run_check_mode() {
 
   local nudge_disabled=false
   # Delegates to _config_enabled's handoff_nudge schema row
-  # (presence-disables, default true). Exit code 2 (unresolvable) can't
+  # (default true). Exit code 2 (unresolvable) can't
   # reach here -- this function's own top-of-body guard already refused on
   # an unresolved CONFIG_DIR. Exit code 3 (config-keys.psv missing or
   # unreadable) CAN reach here independently of that guard, and falls
@@ -539,8 +539,8 @@ _lib_valid_session_id_component "$SESSION_ID" || exit 0
 [ -n "$CONFIG_DIR" ] || exit 0
 
 # Kill-switch: suppress nudge for automated pipelines or user opt-out.
-# Delegates to _config_enabled's handoff_nudge schema row (presence-disables,
-# default true). Exit code 2 (unresolvable) can't reach here either, same
+# Delegates to _config_enabled's handoff_nudge schema row (default true).
+# Exit code 2 (unresolvable) can't reach here either, same
 # reason as run_check_mode's call site above. Exit code 3 (config-keys.psv
 # missing or unreadable) is independent of CONFIG_DIR resolution and CAN
 # reach here; it falls through the same `case` as exit 2 (neither matches

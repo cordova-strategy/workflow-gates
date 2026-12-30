@@ -176,20 +176,6 @@ class TestNudgeMemoryStoreAudit:
 
     # -- Kill-switch and source filter -------------------------------------
 
-    def test_kill_switch_suppresses_before_scan(self, tmp_path):
-        """The kill-switch check precedes the scan: no stdout, no log line,
-        and no state file, even with a store well past threshold."""
-        _config_dir(tmp_path).mkdir(parents=True, exist_ok=True)
-        (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
-        _write_memory_file(
-            tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-killswitch", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 5
-        )
-        result = _run_hook(_base_payload(), tmp_path)
-        assert result.returncode == 0
-        assert result.stdout.strip() == ""
-        assert not _log_path(tmp_path).exists()
-        assert not _state_file(tmp_path).exists()
-
     def test_unreadable_config_keys_psv_keeps_nudge_enabled(self, tmp_path):
         """The kill-switch check's own fail direction (comment above its
         _config_enabled call): exit 3 (config-keys.psv unreadable) falls
@@ -278,31 +264,6 @@ class TestNudgeMemoryStoreAudit:
         _write_shim(shim_dir, "find", f'echo invoked >> "{invocation_record}"\nexit 0')
         _run_hook(_base_payload(), tmp_path, extra_env={"PATH": _path_with_shims(shim_dir)})
         assert invocation_record.exists()
-
-    def test_explicit_true_row_beats_legacy_disabled_file(self, tmp_path):
-        """An explicit memory_audit_nudge = true row wins over the legacy
-        sentinel file, so the documented re-enable recipe also switches the
-        legacy file off."""
-        append_config_rows(_config_dir(tmp_path), "memory_audit_nudge = true\n")
-        (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
-        _write_memory_file(
-            tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-true-over-legacy", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 2
-        )
-        result = _run_hook(_base_payload(), tmp_path)
-        assert result.returncode == 0
-        assert result.stdout.strip() != ""
-
-    def test_legacy_disabled_file_alone_suppresses(self, tmp_path):
-        """With no memory_audit_nudge row in the config file, the legacy
-        sentinel file alone disables the nudge."""
-        append_config_rows(_config_dir(tmp_path), "# no memory_audit_nudge row\n")
-        (_config_dir(tmp_path) / ".memory-audit-nudge-disabled").touch()
-        _write_memory_file(
-            tmp_path, f"{SYNTHETIC_PROJECT_PREFIX}-legacy-only", "MEMORY.md", DEFAULT_PER_PROJECT_BYTES * 2
-        )
-        result = _run_hook(_base_payload(), tmp_path)
-        assert result.returncode == 0
-        assert result.stdout.strip() == ""
 
     def test_non_bare_false_value_is_malformed_and_nudge_fires(self, tmp_path):
         """A quoted "false" is a malformed line for a bool key, so the nudge

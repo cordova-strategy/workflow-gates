@@ -171,9 +171,7 @@ def _pr_cost_export_rows(roots: Sequence[Path]) -> tuple[list[str], int, int, in
         account_config_dir = root_by_resolved[resolved_root].parent
 
         # Same call, and the same error handling, as --record's own opt-in
-        # gate in pr_cost.py (see _config.py's _location_value for how
-        # claude-config.toml and the legacy sentinel resolve against
-        # each other).
+        # gate in pr_cost.py.
         try:
             pr_cost_recording_enabled = _config.config_enabled(
                 "pr_cost_recording", config_dir_override=account_config_dir

@@ -21,8 +21,8 @@ set -uo pipefail
 #   - KEY's row has an empty `type` column.
 #   - the state path exists and is not a readable regular file, or is a
 #     symlink that does not resolve to one (including a dangling one).
-#   - KEY's row is truncated after the `type` column. The script writes the
-#     row first and exits 3 at the read-back.
+#   - KEY's row has a `type` and an empty or illegal `default`. The script
+#     writes the row first and exits 3 at the read-back.
 #
 # Exits 1 and 3 do not imply an unchanged file. The stderr `wrote` line marks
 # every run that replaced the file. No nonzero exit prints anything on stdout.
@@ -135,7 +135,7 @@ if _config_enforcement_critical_safe_value "$KEY" && [ "$VALUE" != "$_CONFIG_SAF
   if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
     RESTORE_COMMAND="CLAUDE_CONFIG_DIR=$(printf '%q' "$CLAUDE_CONFIG_DIR") $RESTORE_COMMAND"
   fi
-  echo "config-set.sh: notice: $KEY is enforcement-critical, and $VALUE relaxes $HUMAN_NAME for every session that uses $CONFIG_DIR once nothing else overrides this row. To restore it: $RESTORE_COMMAND" >&2
+  echo "config-set.sh: notice: $KEY is enforcement-critical, and $VALUE relaxes $HUMAN_NAME for every session that uses $CONFIG_DIR. To restore it: $RESTORE_COMMAND" >&2
 fi
 
 RESOLVED=$(_config_value "$KEY")
@@ -152,20 +152,7 @@ case "$RESOLVE_STATUS" in
 esac
 
 if [ "$RESOLVED" != "$VALUE" ]; then
-  KEY_RESOLUTION=$(_config_schema_field "$KEY" resolution) || KEY_RESOLUTION=""
-  case "$KEY_RESOLUTION" in
-    config-dir-or-home)
-      HOME_CLAUDE_DIR="${HOME:-}/.claude"
-      OVERRIDE_CAUSE="a \`true\` in either $CONFIG_DIR or \$HOME/.claude wins, so check for a \`true\` row in $HOME_CLAUDE_DIR/$_CONFIG_STATE_FILENAME"
-      LEGACY_FILENAME=$(_config_schema_field "$KEY" legacy-filename) || LEGACY_FILENAME=""
-      if [ -n "$LEGACY_FILENAME" ]; then
-        OVERRIDE_CAUSE="$OVERRIDE_CAUSE, or for the legacy file $HOME_CLAUDE_DIR/$LEGACY_FILENAME, which counts only while that $_CONFIG_STATE_FILENAME has no row for '$KEY'"
-      fi
-      OVERRIDE_CAUSE="$OVERRIDE_CAUSE. An agent reports this to the engineer and does not edit or remove either file"
-      ;;
-    *) OVERRIDE_CAUSE="another writer may have replaced the row, so re-run the command to check" ;;
-  esac
-  echo "config-set.sh: the row was written, but '$KEY' still resolves to '$RESOLVED' -- $OVERRIDE_CAUSE; see docs/config-file.md § \"Resolution precedence\"" >&2
+  echo "config-set.sh: the row was written, but '$KEY' still resolves to '$RESOLVED' -- another writer may have replaced the row, so re-run the command to check; see docs/config-file.md § \"Resolution precedence\"" >&2
   exit 1
 fi
 
