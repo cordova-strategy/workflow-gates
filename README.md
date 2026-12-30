@@ -91,8 +91,12 @@ cd ~/claude-config
 ./install.sh
 ```
 
-This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json` with no backup. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key. See "Updating after git pull" for what a later pull needs.
+This links the entries of `claude/.claude/` one by one into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json`. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set, plus the `env` names the overlay does not accept. When that file differs from `settings.base.json`, `./install.sh` first saves a mode-600 copy of it as `~/.claude/settings.json.before-install.<suffix>` and prints the path. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key. See "Updating after git pull" for what a later pull needs.
 
+If you already have a `~/.claude/settings.json`:
+
+- A symlinked `settings.json` becomes a regular file. The file it pointed at is neither changed nor copied, so later edits to that file have no effect.
+- The saved copy can hold credentials, and nothing deletes it. Changing or removing a credential in `settings.json` leaves the old value in the copy.
 ### Updating after git pull
 
 Edits to existing files, and new files nested under a directory `~/.claude` already links into this checkout, are on disk after `git pull`. A running session may need a restart to read them.
@@ -524,7 +528,7 @@ To customize response tone, formatting, and communication style, create `<config
 
 ### Machine-specific overrides
 
-Personal permission allow and deny rules belong in a repository's own `.claude/settings.local.json` (untracked, gitignored automatically) — Claude Code scopes this file to the repository root, not the user's home directory, so there is no single file that covers every repo on the machine at once. `<config-dir>/settings.overlay.json` is the machine-wide file for the settings it accepts; see [What to put in `settings.overlay.json`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson). An environment variable exported from your shell profile also applies everywhere — see the `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL` example in [Configuration files](#configuration-files) above. This does not apply to `disableArtifact`/`disableWorkflows`, which are a shared repo-wide default rather than a personal preference — see the next section for how to override those two specifically.
+Personal permission allow and deny rules belong in a repository's own `.claude/settings.local.json` (untracked, gitignored automatically) — Claude Code scopes this file to the repository root, not the user's home directory, so there is no single file that covers every repo on the machine at once. `<config-dir>/settings.overlay.json` is the per-profile file for the settings it accepts; see [What to put in `settings.overlay.json`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson). An environment variable exported from your shell profile applies everywhere — see the `ANTHROPIC_MODEL`/`CLAUDE_CODE_EFFORT_LEVEL` example in [Configuration files](#configuration-files) above. This does not apply to `disableArtifact`/`disableWorkflows`, which are a shared repo-wide default rather than a personal preference — see the next section for how to override those two specifically.
 
 ### Artifact and Workflow disabled by default
 

@@ -475,6 +475,38 @@ fi
 # INSTALL_TEST_FIXTURE: skills-package-migration — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them under an isolated $HOME. Keep both markers on
+# their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: pre-install-settings-copy — start
+# The render keeps no backup, so a first install (settings.base.json not linked yet) copies settings.json before the render can replace it.
+if [[ -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" &&
+  ! -e "$HOME/.claude/settings.base.json" && ! -L "$HOME/.claude/settings.base.json" ]] &&
+  ! cmp -s -- "$HOME/.claude/settings.json" "$REPO_DIR/claude/.claude/settings.base.json"; then
+  settings_copy=""
+  for earlier_copy in "$HOME/.claude/settings.json.before-install."*; do
+    if [[ -f "$earlier_copy" ]] && cmp -s -- "$HOME/.claude/settings.json" "$earlier_copy"; then
+      settings_copy="$earlier_copy"
+      break
+    fi
+  done
+  if [[ -n "$settings_copy" ]]; then
+    settings_copy_report="$settings_copy already holds a copy of $HOME/.claude/settings.json"
+  else
+    # A failed or refused copy ends the run, because once stow links settings.base.json a re-run takes no copy.
+    if ! { "$REPO_DIR/claude/.claude/scripts/render-settings.sh" --check-config-dir-owner "$EUID" "$HOME/.claude" &&
+      settings_copy=$(mktemp "$HOME/.claude/settings.json.before-install.XXXXXX") &&
+      cp -- "$HOME/.claude/settings.json" "$settings_copy"; }; then
+      rm -f -- "$settings_copy"
+      printf '%s\n' "[install] error: could not save a copy of $HOME/.claude/settings.json, which the render can replace, so this run stopped before stow. Fix the error above, then re-run ./install.sh." >&2
+      exit 1
+    fi
+    settings_copy_report="saved a copy of $HOME/.claude/settings.json to $settings_copy before the render can replace that file"
+  fi
+  printf '%s\n' "[install] $settings_copy_report. The copy can hold credentials, and nothing deletes it."
+fi
+# INSTALL_TEST_FIXTURE: pre-install-settings-copy — end
+
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them against a real `stow` binary. Keep both markers
 # on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: stow-adopt-ignore — start

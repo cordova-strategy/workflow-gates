@@ -43,6 +43,18 @@ def extract_install_sh_block(start_marker: str, end_marker: str, required_substr
     return block
 
 
+def extract_install_sh_span(start_marker: str, end_marker: str) -> str:
+    """The text of install.sh from start_marker through end_marker, inclusive of both.
+    Unlike extract_install_sh_block, it keeps the other fixture blocks and the unwrapped statements between them,
+    in their file order."""
+    install_text = INSTALL_SH.read_text()
+    start = install_text.find(start_marker)
+    assert start != -1, f"{start_marker!r} not found in {INSTALL_SH}"
+    end = install_text.find(end_marker, start)
+    assert end != -1, f"{end_marker!r} not found after start marker in {INSTALL_SH}"
+    return install_text[start : end + len(end_marker)]
+
+
 def run_extracted_install_blocks(
     block_script_body: str, pkg_root: Path, home: Path, *, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess:

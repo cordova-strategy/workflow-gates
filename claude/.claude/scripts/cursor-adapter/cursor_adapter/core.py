@@ -375,7 +375,7 @@ def checkout_claude_directory():
 
 
 def settings_base_json_path():
-    """The tracked source of every hook registration. `settings.json` is rendered from it and gitignored."""
+    """`settings.json` is rendered from this file and gitignored."""
     return os.path.join(checkout_claude_directory(), "settings.base.json")
 
 

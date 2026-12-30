@@ -439,7 +439,12 @@ class TestOverlayAllowlist:
         script_names = _print_mode_json_from_render_settings("--print-env-allowed-names")
 
         assert len(script_names) == len(set(script_names)), f"duplicate allowed names: {script_names}"
-        assert set(script_names) == ENV_ALLOWED_NAMES
+        assert set(script_names) == ENV_ALLOWED_NAMES, (
+            "A PR that changes OVERLAY_ENV_ALLOWED_NAMES_JSON must give users one step in CHANGELOG.md. "
+            "Added name: before `git pull`, copy its value from settings.json into settings.overlay.json. "
+            "Each render then refuses until the pull, and leaves settings.json alone. "
+            "Removed name: delete it from settings.overlay.json and then from settings.json, before or after the pull."
+        )
 
     def test_env_mixing_an_allowed_name_with_a_disallowed_one_is_rejected_and_keeps_prior_render(
         self, tmp_path: Path
@@ -2084,6 +2089,89 @@ class TestShallowCarryForward:
         assert rendered["modelSettings"] == {"claude-opus-5-5": {"effortLevel": "xhigh"}}
 
 
+class TestEnvCarryForward:
+    def test_prior_env_name_outside_the_allowlist_survives_the_render(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(
+            config_dir / "settings.json",
+            {"otherKey": "v", "env": {"HTTPS_PROXY": "http://proxy.example"}},
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        rendered = json.loads((config_dir / "settings.json").read_text())
+        assert rendered["env"] == {"HTTPS_PROXY": "http://proxy.example"}
+        assert result.stderr == ""
+
+    def test_allowlisted_prior_name_the_overlay_does_not_set_is_dropped_beside_a_carried_one(
+        self, tmp_path: Path
+    ) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(
+            config_dir / "settings.json",
+            {"otherKey": "v", "env": {"ANTHROPIC_MODEL": "old-pin", "HTTPS_PROXY": "http://proxy.example"}},
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        rendered = json.loads((config_dir / "settings.json").read_text())
+        assert rendered["env"] == {"HTTPS_PROXY": "http://proxy.example"}
+        assert "dropped env keys: env.ANTHROPIC_MODEL" in result.stderr
+
+    def test_overlay_value_wins_over_the_prior_value_and_merges_with_carried_names(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(config_dir / "settings.overlay.json", {"env": {"DISABLE_TELEMETRY": "from-overlay"}})
+        _write_json(
+            config_dir / "settings.json",
+            {"otherKey": "v", "env": {"DISABLE_TELEMETRY": "from-prior", "HTTPS_PROXY": "http://proxy.example"}},
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        rendered = json.loads((config_dir / "settings.json").read_text())
+        assert rendered["env"] == {"DISABLE_TELEMETRY": "from-overlay", "HTTPS_PROXY": "http://proxy.example"}
+
+    def test_disclosure_names_a_carried_env_name_without_its_value(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "new"})
+        _write_json(
+            config_dir / "settings.json",
+            {"otherKey": "old", "env": {"HTTPS_PROXY": "http://value-never-printed.example"}},
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert "carried forward env keys: env.HTTPS_PROXY" in result.stderr
+        assert "value-never-printed" not in result.stderr
+
+    @pytest.mark.parametrize(
+        "prior_env",
+        [{"HTTPS_PROXY": None}, "not-an-object", ["HTTPS_PROXY"]],
+        ids=["null-value", "string-env", "array-env"],
+    )
+    def test_prior_env_holding_nothing_to_carry_renders_without_env(self, tmp_path: Path, prior_env: object) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(config_dir / "settings.json", {"otherKey": "v", "env": prior_env})
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((config_dir / "settings.json").read_text()) == {"otherKey": "v"}
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
     keys = [key for key, _ in pairs]
     duplicates = sorted({key for key in keys if keys.count(key) > 1})
@@ -2205,8 +2293,8 @@ class TestBaseOwnedKeysBinding:
 
 class TestGeneratedFilesAreGitignored:
     """The rendered settings.json and the overlay (which can hold env values)
-    sit inside the stow package directory when a session writes through a
-    dangling symlink, so neither may be stageable from there."""
+    can sit inside the stow package directory, so neither may be stageable
+    from there."""
 
     @pytest.mark.parametrize(
         "ignored_path",
@@ -2794,21 +2882,21 @@ class TestStderrDisclosure:
         assert "overlay keys applied or changed" not in result.stderr
 
     def test_dropped_top_level_key_is_named_without_its_value(self, tmp_path: Path) -> None:
-        """Rule 2: the overlay no longer carries env, so the prior render's
-        env is dropped. The drop is named by key, never by value."""
+        """Rule 2: the overlay no longer carries autoMode, so the prior render's
+        autoMode is dropped. The drop is named by key, never by value."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
         _write_json(
             config_dir / "settings.json",
-            {"otherKey": "v", "env": {"DISABLE_TELEMETRY": "https://dropped-marker.example"}},
+            {"otherKey": "v", "autoMode": {"environment": ["dropped-marker"]}},
         )
 
         result = _run_script(config_dir=config_dir)
 
         assert result.returncode == 0, result.stderr
-        assert "dropped top-level keys: env" in result.stderr
-        assert "dropped-marker.example" not in result.stderr
+        assert "dropped top-level keys: autoMode" in result.stderr
+        assert "dropped-marker" not in result.stderr
 
     def test_dropped_permissions_entries_are_named(self, tmp_path: Path) -> None:
         """Rule 1 replaces permissions wholesale, so a user-added entry in the
@@ -2910,7 +2998,7 @@ class TestStderrDisclosure:
         assert result.returncode == 0, result.stderr
         assert "dropped env keys" not in result.stderr
 
-    def test_a_wholly_dropped_env_object_is_named_once_as_a_top_level_key(
+    def test_a_wholly_dropped_env_object_names_each_key_and_not_env_itself(
         self, tmp_path: Path
     ) -> None:
         config_dir = tmp_path / "cfg"
@@ -2918,14 +3006,29 @@ class TestStderrDisclosure:
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
         _write_json(
             config_dir / "settings.json",
-            {"otherKey": "v", "env": {"DISABLE_TELEMETRY": "1"}},
+            {"otherKey": "v", "env": {"DISABLE_TELEMETRY": "first-marker", "ANTHROPIC_MODEL": "second-marker"}},
         )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert "dropped env keys: env.ANTHROPIC_MODEL, env.DISABLE_TELEMETRY" in result.stderr
+        assert "dropped top-level keys" not in result.stderr
+        assert "first-marker" not in result.stderr
+        assert "second-marker" not in result.stderr
+
+    def test_a_dropped_non_object_env_is_named_once_as_a_top_level_key(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
+        _write_json(config_dir / "settings.json", {"otherKey": "v", "env": "string-marker"})
 
         result = _run_script(config_dir=config_dir)
 
         assert result.returncode == 0, result.stderr
         assert "dropped top-level keys: env" in result.stderr
         assert "dropped env keys" not in result.stderr
+        assert "string-marker" not in result.stderr
 
     def test_a_wholly_dropped_permissions_object_is_named_once_as_a_top_level_key(
         self, tmp_path: Path
@@ -2947,13 +3050,16 @@ class TestStderrDisclosure:
         assert "dropped permissions entries" not in result.stderr
         assert "user-added-allow" not in result.stderr
 
-    def test_an_empty_prior_env_object_is_not_reported_as_dropped(self, tmp_path: Path) -> None:
-        """An empty env object holds nothing to lose, so reporting it would
+    @pytest.mark.parametrize("prior_env", [{}, {"DISABLE_TELEMETRY": None}], ids=["empty", "only-nulls"])
+    def test_a_prior_env_object_holding_no_value_is_not_reported_as_dropped(
+        self, tmp_path: Path, prior_env: dict
+    ) -> None:
+        """Such an env object holds nothing to lose, so reporting it would
         dilute the drop lines that matter."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "v"})
-        _write_json(config_dir / "settings.json", {"otherKey": "v", "env": {}})
+        _write_json(config_dir / "settings.json", {"otherKey": "v", "env": prior_env})
 
         result = _run_script(config_dir=config_dir)
 

@@ -707,8 +707,9 @@ def settings_render_findings(record):
         return [f"{error} The rendered settings.json files cannot be compared with it."]
     bare_path = os.path.join(home_directory(), ".claude", "settings.json")
     routed_path = os.path.join(record["routed_config_dir"], "settings.json")
+    quoted_routed_config_dir = shlex.quote(record["routed_config_dir"])
     routed_fix_sentence = (
-        f"Run `CLAUDE_CONFIG_DIR={record['routed_config_dir']} claude/.claude/scripts/render-settings.sh` from the checkout. "
+        f"Run `CLAUDE_CONFIG_DIR={quoted_routed_config_dir} claude/.claude/scripts/render-settings.sh` from the checkout. "
         "`./install.sh` renders only the bare ~/.claude."
     )
     findings = []

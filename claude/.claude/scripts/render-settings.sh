@@ -9,9 +9,11 @@ set -euo pipefail
 # since a base-owned key that base does not define is deleted on every render.
 BASE_OWNED_KEYS_JSON='["permissions", "hooks", "statusLine", "skillOverrides"]'
 
-# An overlay env key must be one of these exact names: the telemetry variables
-# listed in docs/security-hardening.md, plus the model and effort variables an
-# operator may pin.
+# The env names the render owns: the telemetry variables listed in
+# docs/security-hardening.md, plus the model and effort variables an operator may
+# pin.
+# An overlay env key must be one of these exact names.
+# A live value under one of them that the overlay does not set is removed.
 # A name pattern would also admit variables that run commands, redirect
 # requests, or carry credentials.
 OVERLAY_ENV_ALLOWED_NAMES_JSON='["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_ENABLE_TELEMETRY", "DISABLE_BUG_COMMAND", "DISABLE_FEEDBACK_COMMAND", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_TELEMETRY"]'
@@ -50,8 +52,8 @@ if [[ "${1:-}" == "--print-overlay-allowed-keys" ]]; then
   printf '%s\n' "$OVERLAY_ALLOWED_KEYS_JSON"
   exit 0
 fi
-# install.sh calls this mode before it copies settings.base.json into place.
-# Tests pass it a uid, since a test cannot become root.
+# install.sh calls this mode before either settings copy it writes into ~/.claude.
+# The uid is an argument because a test cannot become root.
 # Usage: --check-config-dir-owner EUID DIR
 if [[ "${1:-}" == "--check-config-dir-owner" ]]; then
   refuse_foreign_owned_config_dir "${2:?euid}" "${3:?dir}"
@@ -257,6 +259,8 @@ fi
 # Rule 1: base-owned keys always win.
 # Rule 2: overlay-allowed keys never carry forward at the top level, so
 #   deleting one from the overlay takes effect.
+#   Within `env`, the overlay owns only OVERLAY_ENV_ALLOWED_NAMES_JSON, so a
+#   prior name outside it does carry forward.
 # Rule 3: every other top-level key absent from the merged result carries
 #   forward from the prior render, because Claude Code writes keys such as
 #   theme directly into the live file.
@@ -269,8 +273,8 @@ fi
 # of rule 1's wholesale permissions merge, not a general reopening of
 # `permissions`.
 #
-# Carry-forward preserves whatever top-level key it finds, so it is a
-# functionality mechanism rather than an integrity control.
+# Carry-forward preserves whatever top-level key or env name it finds, so it
+# is a functionality mechanism rather than an integrity control.
 # Anything able to plant a key in settings.json can equally rewrite the rc
 # block that invokes this script, so no rule here bounds such a writer.
 # The inputs reach jq as single --argjson arguments, so on Linux a prior
@@ -283,6 +287,7 @@ if ! render_output="$(jq -n \
     --argjson prev "$prev_json" \
     --argjson baseOwned "$BASE_OWNED_KEYS_JSON" \
     --argjson overlayAllowed "$OVERLAY_ALLOWED_KEYS_JSON" \
+    --argjson envAllowed "$OVERLAY_ENV_ALLOWED_NAMES_JSON" \
     '
     # $overlay comes from a later read of the file than the validation checks, which do not re-run on it.
     # This strip keeps base-owned keys from that read out of the merge if the file changed between the reads.
@@ -294,13 +299,17 @@ if ! render_output="$(jq -n \
     | ($prevKeys - ($baseOwned + $overlayAllowed) - $m12Keys) as $rule3Keys
     | ($prev | with_entries(select(.key as $k | ($rule3Keys | index($k) != null) and (.value != null)))) as $rule3Contribution
     | ($m12 + $rule3Contribution) as $m123
+    | (if ($prev.env | type) == "object"
+       then $prev.env | with_entries(select(.value != null and (.key as $k | $envAllowed | index($k)) == null))
+       else {} end) as $carriedEnv
+    | (if $carriedEnv == {} then $m123 else $m123 + {env: ($carriedEnv + ($m123.env // {}))} end) as $withEnv
     | (if ($overlay | has("permissions")) and ($overlay.permissions | has("defaultMode"))
-       then ($m123 | .permissions.defaultMode = $overlay.permissions.defaultMode)
-       else $m123 end) as $final
+       then ($withEnv | .permissions.defaultMode = $overlay.permissions.defaultMode)
+       else $withEnv end) as $final
     | ([$prevKeys[] | select(. as $k
           | ($prev[$k] != null)
           and (($final | has($k)) | not)
-          and (($k == "env" and $prev[$k] == {}) | not))] | sort) as $droppedKeys
+          and (($k == "env" and ($prev[$k] | type) == "object") | not))] | sort) as $droppedKeys
     | (if ($prev.permissions | type) == "object" then $prev.permissions else {} end) as $prevPermissions
     | (if ($final.permissions | type) == "object" then $final.permissions else {} end) as $finalPermissions
     | (if ($final.permissions | type) == "object"
@@ -313,9 +322,7 @@ if ! render_output="$(jq -n \
           end]
        else [] end) as $droppedPermissionEntries
     | (if ($prev.env | type) == "object" then $prev.env else {} end) as $prevEnv
-    | (if ($final.env | type) == "object"
-       then [$prevEnv | keys[] | select(. as $k | ($prevEnv[$k] != null) and (($final.env | has($k)) | not))]
-       else [] end) as $droppedEnvKeys
+    | [$prevEnv | keys[] | select(. as $k | ($prevEnv[$k] != null) and (($final.env // {} | has($k)) | not))] as $droppedEnvKeys
     | (if ($overlay | has("env")) then
          [$overlay.env | keys[] as $k | select(
             ($prevEnv | has($k) | not) or ($prevEnv[$k] != $overlay.env[$k])
@@ -326,6 +333,7 @@ if ! render_output="$(jq -n \
         result: $final,
         changed: ($final != $prev),
         carried: ($rule3Contribution | keys | sort),
+        carriedEnvKeys: ($carriedEnv | keys),
         droppedKeys: $droppedKeys,
         droppedPermissionEntries: $droppedPermissionEntries,
         droppedEnvKeys: ($droppedEnvKeys | sort),
@@ -355,6 +363,11 @@ if [[ "$render_changed" == "true" ]]; then
   carried_list="$(jq -r '.carried | join(", ")' <<<"$render_output")"
   if [[ -n "$carried_list" ]]; then
     segments+=("carried forward top-level keys: $carried_list")
+  fi
+
+  carried_env_list="$(jq -r '.carriedEnvKeys | map("env." + .) | join(", ")' <<<"$render_output")"
+  if [[ -n "$carried_env_list" ]]; then
+    segments+=("carried forward env keys: $carried_env_list")
   fi
 
   dropped_keys_list="$(jq -r '.droppedKeys | join(", ")' <<<"$render_output")"

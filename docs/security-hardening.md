@@ -667,8 +667,9 @@ credential read gates cover no shell profile, overlay, or rendered
 `settings.json`. A credential exported into the shell environment is readable
 by any Bash call (`printenv`, `env`, `/proc/self/environ`).
 `ensure-settings-render.sh` re-renders on every new bash or zsh shell that
-reads an rc file with the render block installed, which overwrites an `env`
-value hand-edited into the generated `~/.claude/settings.json`; see its
+reads an rc file with the render block installed. The render overwrites or
+removes a hand edit to an `env` name the overlay accepts in the generated
+`~/.claude/settings.json`, and carries every other `env` name forward; see its
 entry in [`docs/scripts.md`](scripts.md).
 
 **`permissions.allow` review.** Audit the allow rules and `permissions.defaultMode` in every
@@ -688,8 +689,9 @@ maintain a **private fork** of claude-config. All four config files
 (`pii-patterns.md`, `data-file-read-guard.md`, `credential-file-guard.md`,
 `credential-value-patterns.md`) stay user-local in either case and are
 never part of the repo. A fork lets the adopter also pin `settings.base.json`
-`permissions` entries without contributing them back. `env` values already
-have a private, non-fork home in `<config-dir>/settings.overlay.json` (see
+`permissions` entries without contributing them back. The `env` names the
+overlay accepts already have a private, non-fork home in
+`<config-dir>/settings.overlay.json` (see
 [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson)). Pull
 upstream changes into the fork on the adopter's own cadence.
 
@@ -778,9 +780,15 @@ to hold PII/PHI or live credentials:
   `settings.base.json` nor the overlay owns the key.
   [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson)
   states which keys each owns. Such a key can be `disableAllHooks`, which turns off every hook, gates included,
-  or a key that runs a command, such as `apiKeyHelper`. A render names such a
-  key only when it changes the file for another reason. `git status` does not
-  show it, because `settings.json` is gitignored.
+  or a key that runs a command, such as `apiKeyHelper`. An `env` name the
+  overlay does not accept persists the same way. Such a name can redirect
+  requests, as `ANTHROPIC_BASE_URL` does, or run commands, as `BASH_ENV` can.
+  Claude Code's docs say settings `env` values reach every subprocess it starts,
+  so a `BASH_ENV` file that exits 0 would end each bash hook, gates included,
+  before it checks anything. A render names
+  such a key or `env` name only when it changes the file for another reason, so
+  no render announces it when it is added. `git status` does not show it,
+  because `settings.json` is gitignored.
 - An Edit, Write or MultiEdit of `settings.json` in a profile directory whose
   path has no `.claude/` segment gets an ask from `ask-review-permissions.sh`,
   in a session of any profile, when that profile holds a

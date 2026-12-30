@@ -37,6 +37,7 @@ from ._install_sh_blocks import (
     STOW_ADOPT_IGNORE_END,
     STOW_ADOPT_IGNORE_START,
     extract_install_sh_block,
+    extract_install_sh_span,
     git_init_and_stage_without_commit,
     run_extracted_install_blocks,
     write_stow_packages_stub,
@@ -57,24 +58,6 @@ _DANGLING_REPLACEMENT_END = "# INSTALL_TEST_FIXTURE: dangling-settings-replaceme
 
 def _dangling_replacement_block() -> str:
     return extract_install_sh_block(_DANGLING_REPLACEMENT_START, _DANGLING_REPLACEMENT_END, "settings.base.json")
-
-
-def _extract_span(start_marker: str, end_marker: str) -> str:
-    """Return install.sh's raw text from start_marker's own line through the
-    end of end_marker's line, inclusive of both markers and everything
-    between them. Unlike _install_sh_blocks.extract_install_sh_block, which returns only
-    the content *between* one marker pair, this spans across several fixture
-    blocks plus whatever bare statements sit between them (e.g. the
-    ensure_settings_render call site, deliberately left unwrapped by any
-    fixture marker -- see TestRcInvocationPrecedesRenderCall below),
-    preserving their original relative order rather than concatenating
-    separately-extracted strings that would drop it."""
-    install_text = INSTALL_SH.read_text()
-    start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {INSTALL_SH}"
-    end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {INSTALL_SH}"
-    return install_text[start : end + len(end_marker)]
 
 
 def _make_package(pkg_root: Path, base_content: dict) -> None:
@@ -730,7 +713,7 @@ class TestRecoveryToolingPrecedesRenderAbort:
         (home / ".claude").mkdir(parents=True)
         (home / ".local" / "bin").mkdir(parents=True)
 
-        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(extract_install_sh_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert (home / ".claude-config-source").read_text().strip() == str(repo_dir)
@@ -749,7 +732,7 @@ class TestRelocateWrapperCopyFailureDoesNotBlockTheRender:
         # No $HOME/.local/bin, so `install` cannot create the destination.
         assert not (home / ".local").exists()
 
-        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(extract_install_sh_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "warning: could not install relocate-claude-config" in result.stderr
@@ -769,7 +752,7 @@ class TestRelocationManifestWriteFailureDoesNotBlockTheRender:
         # A directory at the manifest path fails the write even when the suite runs as root.
         (home / ".claude-config-source").mkdir()
 
-        result = _run_blocks(_extract_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(extract_install_sh_span(REPO_RELOCATION_MANIFEST_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "warning: could not write" in result.stderr
@@ -790,7 +773,7 @@ class TestStraySettingsJsonIsLeftInPlace:
         repo_dir = _make_render_repo(tmp_path / "repo")
         home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
         stray = repo_dir / "claude" / ".claude" / "settings.json"
-        stray_text = json.dumps({"theme": "dark", "env": {"KEEP_ME": "1"}})
+        stray_text = json.dumps({"theme": "dark", "env": {"KEEP_ME": "1", "DISABLE_TELEMETRY": "1"}})
         stray.write_text(stray_text)
         (home / ".claude" / "settings.json").symlink_to(stray)
 
@@ -799,9 +782,10 @@ class TestStraySettingsJsonIsLeftInPlace:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         rendered = home / ".claude" / "settings.json"
         assert not rendered.is_symlink()
-        assert json.loads(rendered.read_text()) == {"otherKey": "base-value", "theme": "dark"}
+        assert json.loads(rendered.read_text()) == {"otherKey": "base-value", "theme": "dark", "env": {"KEEP_ME": "1"}}
         assert "carried forward top-level keys: theme" in result.stderr
-        assert "dropped top-level keys: env" in result.stderr
+        assert "carried forward env keys: env.KEEP_ME" in result.stderr
+        assert "dropped env keys: env.DISABLE_TELEMETRY" in result.stderr
         assert stray.read_text() == stray_text
 
 
@@ -864,7 +848,7 @@ class TestAbortsOnRenderFailure:
         claude_json.write_text("{}")
         claude_json.chmod(0o664)
 
-        result = _run_blocks(_extract_span(CONTINUITY_HARDENING_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(extract_install_sh_span(CONTINUITY_HARDENING_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert "settings.base.json not found" in result.stderr
@@ -884,7 +868,7 @@ class TestUnstowedClaudeSkillsExitFollowsTheRender:
         settings_path.symlink_to(tmp_path / "missing-tracked-settings.json")
 
         result = _run_blocks(
-            _extract_span(STOW_ADOPT_IGNORE_END, SKILLS_BLOCKED_EXIT_END),
+            extract_install_sh_span(STOW_ADOPT_IGNORE_END, SKILLS_BLOCKED_EXIT_END),
             home,
             repo_dir,
             extra_env={"skills_migration_blocks_adopt": "1"},
@@ -917,7 +901,7 @@ class TestRcInvocationPrecedesRenderCall:
         # check fails the render.
         repo_dir = _make_render_repo(tmp_path / "repo")
 
-        result = _run_blocks(_extract_span(RC_HELPERS_START, _RENDER_END), home, repo_dir)
+        result = _run_blocks(extract_install_sh_span(RC_HELPERS_START, _RENDER_END), home, repo_dir)
 
         assert result.returncode != 0, "the render step must still abort"
         assert "settings.base.json not found" in result.stderr

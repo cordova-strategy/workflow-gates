@@ -179,9 +179,12 @@ What a render does with each key:
 
 - `permissions`, `hooks`, `statusLine`, and `skillOverrides` come from
   `settings.base.json` alone.
-- `autoMode`, `env`, and `skillListingBudgetFraction` come from the overlay
-  alone, so deleting one from the overlay clears it on the next render. That
-  includes an `env.ANTHROPIC_MODEL` or `env.CLAUDE_CODE_EFFORT_LEVEL` pin.
+- `autoMode` and `skillListingBudgetFraction` come from the overlay alone, so
+  deleting one from the overlay clears it on the next render.
+- The `env` names the overlay accepts follow the same rule, an
+  `env.ANTHROPIC_MODEL` or `env.CLAUDE_CODE_EFFORT_LEVEL` pin included.
+- Every other `env` name in the live `settings.json`, such as `HTTPS_PROXY`,
+  carries forward.
 - `permissions.defaultMode` is the one nested exception to base's ownership of
   `permissions`. An overlay value, checked against the `default`/`plan` set
   documented above, replaces base's. With no overlay value, the render keeps
@@ -215,24 +218,26 @@ What a render does with each key:
   the next render reverts that write too.
 - An in-app edit to `autoMode`, including `claude auto-mode reset`, is
   reverted on the next render whether or not the overlay carries `autoMode`.
-- A render that changes the file names on stderr each key it carried forward
-  and each top-level key, `permissions` entry, and `env` key it dropped.
-  When the whole `env` object is dropped, the line names `env` once, not each
-  key in it. It also names each overlay `env` key and each other overlay key
-  it applied or changed, and the `permissions.defaultMode` value when the
-  overlay sets one. The line names its config directory when that directory is
-  not `~/.claude`.
+- A render that changes the file names on stderr each top-level key and `env`
+  key it carried forward, and each top-level key, `permissions` entry, and
+  `env` key it dropped. It also names each overlay `env` key and each other
+  overlay key it applied or changed, and the `permissions.defaultMode` value
+  when the overlay sets one. The line names its config directory when that
+  directory is not `~/.claude`.
 - Top-level keys and `env` keys are named by key only, never by value. A
   dropped `permissions` entry prints its rule text, which lets you recover a
   dropped rule. The scripts in this repo print that text to stderr and never
   write it to a file, but a caller's own logging may collect it.
 - The render keeps no backup of the prior `settings.json`, so that stderr line
-  is the only record of a drop. Only the render that makes the change prints
-  it, so a drop has no record when nobody reads that render's stderr.
+  is the only record it leaves of a drop. Only the render that makes the change
+  prints it, so the render leaves no record when nobody reads its stderr.
+  `README.md` § "Quickstart" states when `./install.sh` saves a copy of
+  `~/.claude/settings.json` first. `./install.sh` copies no other profile's
+  `settings.json`.
 
 Removing `env.CLAUDE_CODE_EFFORT_LEVEL` or `env.ANTHROPIC_MODEL` from the
 overlay removes it from the rendered `settings.json`. The disclosure names the
-drop as that `env` key, or as `env` when the whole object goes.
+drop as that `env` key.
 
 Create `settings.overlay.json` with `umask 077` in effect, or run `chmod 600`
 on it immediately after creation, rather than relying on your editor's or

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 
 import pytest
@@ -193,6 +194,18 @@ class TestSettingsRenderFindings:
         assert findings[0].endswith(world.adapter.RENDER_FIX_SENTENCE)
         assert findings[1].startswith(f"the routed config dir's settings.json at {routed_path} {lacks}")
         assert f"CLAUDE_CONFIG_DIR={world.config_dir} " in findings[1]
+
+    def test_the_suggested_render_command_quotes_a_routed_config_dir_with_a_space(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        use_settings(world, monkeypatch, {"hooks": {}})
+        (world.home / ".claude" / "settings.json").write_text(json.dumps({"hooks": {}}))
+        routed_dir = world.home / "routed profile"
+
+        [finding] = world.adapter.settings_render_findings({"routed_config_dir": str(routed_dir)})
+
+        suggested_command = finding.split("`")[1]
+        assert shlex.split(suggested_command)[0] == f"CLAUDE_CONFIG_DIR={routed_dir}"
 
     def test_entries_only_the_rendered_file_holds_are_not_reported(self, world: World, monkeypatch: pytest.MonkeyPatch) -> None:
         use_settings(world, monkeypatch, {"hooks": {}, "permissions": {"deny": ["Bash(denied-one *)"]}})
