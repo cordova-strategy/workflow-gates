@@ -267,8 +267,7 @@ class TestConfigureMachineLevelOptInsNonInteractiveSnapshot:
     ) -> None:
         """report_sentinel_inventory is read-only by design, and
         configure_machine_level_opt_ins must still no-op under closed
-        stdin now that both are schema-driven. A file the run creates,
-        claude-config.toml included, shows up in the snapshot."""
+        stdin now that both are schema-driven."""
         home = tmp_path / "home"
         home.mkdir()
         (home / ".claude").mkdir()

@@ -152,7 +152,7 @@ case "$RESOLVE_STATUS" in
 esac
 
 if [ "$RESOLVED" != "$VALUE" ]; then
-  echo "config-set.sh: the row was written, but '$KEY' still resolves to '$RESOLVED' -- another writer may have replaced the row, so re-run the command to check; see docs/config-file.md § \"Resolution precedence\"" >&2
+  echo "config-set.sh: the row was written, but '$KEY' still resolves to '$RESOLVED' -- another writer may have replaced the row, so re-run the command to check; see docs/config-file.md § \"Concurrency\"" >&2
   exit 1
 fi
 

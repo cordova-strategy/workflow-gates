@@ -89,6 +89,7 @@ Given: `claude/.claude/**` goes live on `git pull`, with no `install.sh` run, be
 24. Today's install writes a default row only for the six keys that have no legacy file. `[verified: _config.sh:1424-1431; config-keys.psv:84, 99-103]` anchors: row6
 25. `docs/pr-cost.md:360` says that under `--record` branch names are sent only for opted-in accounts. The links in row 12 break that too, because every branch name the scan finds is looked up on the `origin` host. `[verified: read of pr_cost.py:397-417, 929, 984-993; not run]` anchors: row12
 26. `claude/.claude/hooks/tests/test_marker_lib.py` and `claude/.claude/scripts/config-get.sh` join this plan's Critical files. `[engineer-verified: "Keep both (Recommended)"]` anchors: root
+27. `claude/.claude/scripts/tests/_config_script_helpers.py` stays in this plan's scope. `[engineer-verified: "Delete them (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -174,6 +175,7 @@ Reader and schema tests:
   - The row at `:385` cuts `default` mid-word, and the case keeps its expectations.
   - The empty `human-name` test (`:581`) keeps its expectations.
   - The assertion at `:519` expects a space after the config dir, so it changes with the shorter notice.
+- ST`_config_script_helpers.py`: delete `STOW_SOURCE_SETTINGS_PATH`, `stow_source_ask_rules` and `engineer_only_qualifier`, which only the deleted migrator test used.
 - ST`test_branch_records_lib.py:534`: cut the synthetic row to six columns.
 - HT`test_record_session_config_keys.py`:
   - Cut the column list (`:79-91`) and the synthetic row (`:166-169`) to six columns.

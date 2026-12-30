@@ -343,7 +343,7 @@ class TestWriteRefusedExitsOne:
         assert "still resolves to 'true' -- another writer may have replaced the row, so re-run the command to check" in (
             result.stderr
         )
-        assert "Resolution precedence" in result.stderr
+        assert 'docs/config-file.md § "Concurrency"' in result.stderr
 
 
 class TestEnvironmentFailuresExitThree:

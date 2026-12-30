@@ -609,12 +609,9 @@ class TestPrecomputedArgsArityGuard:
 class TestSchemaRowCallCount:
     """Pins that resolving a key reads config-keys.psv's row once:
     _config_resolve passes the type and known keys it already read to
-    _config_read_key_from_file. Wraps _config_schema_row via the
-    declare-f-plus-sed rename technique and counts into a tmp_path file."""
+    _config_read_key_from_file."""
 
     def test_schema_row_called_once_for_a_state_file_backed_key(self, isolated_home, tmp_path):
-        """commit_stall_block's row is present in the state file, so the
-        state-file read resolves it directly."""
         _write_state_file(isolated_home, "commit_stall_block = true\n")
         count_file = tmp_path / "schema_row_calls"
 
@@ -1337,8 +1334,7 @@ class TestMemoization:
         """A claude-config.toml write that skips _config_set, between two bare
         _config_value calls for one key, does not flip the second call's
         result. This is the documented per-process memo contract, not a bug:
-        re-reading the file is exactly the cost memoization exists to skip,
-        and only _config_set invalidates the memo."""
+        re-reading the file is exactly the cost memoization exists to skip."""
         state_file = isolated_home / ".claude" / "claude-config.toml"
         result = _run(
             "_config_value permission_prompt_tracking; "

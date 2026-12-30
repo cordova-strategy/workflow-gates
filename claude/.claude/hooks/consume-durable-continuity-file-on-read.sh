@@ -104,7 +104,6 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
 fi
 CONFIG_DIR=$(_lib_config_dir) || exit 0
 
-# Delegates to _config_enabled's consume_durable_continuity schema row.
 # Exit code 2 (unresolvable) can't reach here — the resolution failure above
 # already exited.
 _config_enabled consume_durable_continuity || exit 0

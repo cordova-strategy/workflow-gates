@@ -743,8 +743,6 @@ _config_resolve() {
 # Returns whatever _config_resolve returns unchanged (see its own docstring
 # for the 0/2/3/4 contract).
 # A memo hit returns 0 without calling _config_resolve at all.
-# Memoizes only when CONFIG_DIR_OVERRIDE is empty and _config_resolve returned
-# 0.
 #
 # Resolves a key at most once per process for either of these two cases:
 # - A bare (uncaptured) call.

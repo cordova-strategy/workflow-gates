@@ -44,7 +44,6 @@ INPUT=$(cat 2>/dev/null)
 SOURCE=$(printf '%s' "$INPUT" | _lib_jq -r 'if (.source | type) == "string" then .source else empty end' 2>/dev/null)
 [ "$SOURCE" = "compact" ] || exit 0
 
-# Delegates to _config_enabled's authorization_boundary_restore schema row.
 # Exit code 1 (disabled) or 2 (config dir unresolvable) skips the boundary text.
 # Exit code 3 (config-keys.psv unreadable) or 4 (this key's row missing) keeps
 # it, because a schema failure must not silence the restatement.

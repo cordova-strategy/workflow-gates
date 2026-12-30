@@ -314,8 +314,6 @@ class TestConfigDirEnvironmentVariants:
         _make_home(tmp_path, monkeypatch)
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", "relative/not-absolute")
         values = _assert_parity()
-        # A relative CLAUDE_CONFIG_DIR must resolve to unresolvable (None) in
-        # both readers.
         assert values["round_consult_gate"] is None
 
     def test_absolute_claude_config_dir(self, tmp_path, monkeypatch):

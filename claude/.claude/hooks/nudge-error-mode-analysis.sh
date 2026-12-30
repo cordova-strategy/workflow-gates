@@ -82,8 +82,8 @@ TRANSCRIPT_PATH=""
 ) 2>/dev/null || true
 
 # 2. Opt-in gate: dormant unless the contributor has explicitly armed the
-# hook, exiting before any transcript work. Delegates to _config_enabled's
-# error_mode_nudge schema row; exit code 2 (unresolvable) also exits here.
+# hook, exiting before any transcript work. Exit code 2 (unresolvable) also
+# exits here.
 _config_enabled error_mode_nudge || exit 0
 
 # 3. Subagent gate: only nudge in the main session, not in subagents.

@@ -691,7 +691,7 @@ configure_machine_level_opt_ins() {
 # rows. Schema (no
 # surrounding whitespace around any `|` -- IFS='|' read -r would otherwise
 # bake leading/trailing spaces into every field): path-template|human-name|
-# docs-anchor. Every row reports `disabled` until its file exists.
+# docs-anchor.
 REPO_MARKER_INVENTORY=(
   ".claude/worktree-required|Worktree enforcement (committed, this repo)|README.md § Worktree enforcement"
   ".claude/worktree-optout|Worktree enforcement opt-out (this repo)|README.md § Worktree enforcement"
@@ -720,8 +720,6 @@ _report_repo_sentinel() {
   fi
 }
 
-# KEY's source this run: "config file" when claude-config.toml itself
-# carries a conforming row, else "default".
 _config_key_source() {
   local key="$1" dir="$2"
   local state_file="$dir/$_CONFIG_STATE_FILENAME"

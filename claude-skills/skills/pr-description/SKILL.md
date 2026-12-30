@@ -110,7 +110,6 @@ Resolve the section with one foreground Bash call with `timeout: 600000`:
   to generate, unlike exit 1's silent deletion.
 
 The `pr_cost_disclosure` check (exactly `dollars`) is per Claude account, not per repo: cost is an organizational fact, and each account is its own billing entity.
-Resolves that one config dir only — never unions it with `$HOME/.claude`, or one account's opt-in would activate disclosure under another.
 Do not pre-check the key yourself; the script performs that check internally.
 Session/turn counts, per-model-ID dollars, per-review-skill round counts, and per-agent-type dispatch counts are not
 neutral — they signal engagement scale, model mix, and review cadence. That is the intended read
