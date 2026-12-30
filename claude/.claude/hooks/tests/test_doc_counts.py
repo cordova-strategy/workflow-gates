@@ -37,14 +37,9 @@ from typing import NamedTuple
 import pytest
 import yaml
 from _config import schema
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, PLUGINS_DIR, REPO_ROOT, SKILLS_DIR, skill_file
 
 from .test_agent_roster import REVIEWER_AGENTS
-
-# CLAUDE_DIR is defined in helpers.py as Path(__file__).resolve().parent.parent,
-# anchored to the stow-source path, not the symlink target (~/.claude/).
-# Chain: CLAUDE_DIR (claude/.claude/) → .parent (claude/) → .parent (repo root).
-REPO_ROOT = CLAUDE_DIR.parent.parent
 
 # English number words keyed lowercase, one through twenty.
 _ENGLISH_NUMBERS: dict[str, int] = {
@@ -137,25 +132,18 @@ def _repo_name_only_skills() -> list[str]:
     return [
         name
         for name, value in settings.get("skillOverrides", {}).items()
-        if value == "name-only"
-        and (
-            (REPO_ROOT / "claude-skills" / "skills" / name / "SKILL.md").is_file()
-            or any(REPO_ROOT.glob(f"plugins/*/skills/{name}/SKILL.md"))
-        )
+        if value == "name-only" and skill_file(name, SKILLS_DIR, PLUGINS_DIR).is_file()
     ]
 
 
 def _count_name_only_skills() -> int:
-    """Return the count of repo skills set to "name-only" in settings.json."""
     return len(_repo_name_only_skills())
 
 
 def _name_only_skills_carrying_trigger_blocks() -> list[bool]:
-    """Per name-only repo skill, whether its SKILL.md description carries a
-    TRIGGER block."""
     flags = []
     for name in _repo_name_only_skills():
-        skill_md = REPO_ROOT / "claude-skills" / "skills" / name / "SKILL.md"
+        skill_md = SKILLS_DIR / name / "SKILL.md"
         flags.append(_description_carries_trigger_block(skill_md))
     return flags
 

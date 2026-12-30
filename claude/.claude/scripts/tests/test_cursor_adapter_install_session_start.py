@@ -40,7 +40,7 @@ from ._cursor_install_helpers import (
 )
 from ._cursor_shim_helpers import _scratch, _workspace
 
-# claude/.claude/ itself, so `hooks.tests...` below resolves, as in _cursor_shim_helpers.py.
+# claude/.claude/ itself, so `hooks.tests...` below resolves.
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import build_fake_process_tree, install_ps_stub
 from hooks.tests._cursor_payloads import (
