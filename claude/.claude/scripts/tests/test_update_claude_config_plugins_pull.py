@@ -53,9 +53,7 @@ def _clone_with_upstream(tmp_path: Path, versions: dict[str, str]) -> tuple[Path
 
 
 def _in_place_install(folder: Path, name: str = "alpha") -> dict:
-    entry = _make_installed_plugin(name, "1.0.0", scope="user")
-    entry["readFromFolder"] = str(folder / "plugins" / name)
-    return entry
+    return _make_installed_plugin(name, "1.0.0", scope="user", read_from_folder=folder)
 
 
 def _run_with_installs(
@@ -252,12 +250,14 @@ def test_folder_not_tracking_the_default_branch_is_not_pulled_and_copied_install
 
 
 def test_dry_run_over_a_refused_folder_reports_the_refusal(tmp_path: Path) -> None:
-    upstream, folder = _clone_with_upstream(tmp_path, {"alpha": "1.0.0"})
+    upstream, folder = _clone_with_upstream(tmp_path, {"alpha": "1.0.0", "beta": "1.0.0"})
     _check_out_feature_branch_with_new_commits(upstream, folder)
+    copied = _make_installed_plugin("beta", "0.9.0", scope="user")
 
-    result = _run_with_installs(tmp_path, folder, [_in_place_install(folder)], "--dry-run")
+    result = _run_with_installs(tmp_path, folder, [_in_place_install(folder), copied], "--dry-run")
 
     assert result.returncode == 1
+    assert "Outdated @claude-config plugins:" in result.stdout
     assert f"Not pulled: {folder}" in result.stderr
     assert "would run git pull" not in result.stdout
 

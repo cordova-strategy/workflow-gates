@@ -38,7 +38,7 @@ class TestDryRun:
             update_log,
         )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=repo)
+        result = _run_script("--dry-run", "--yes", bin_dir=bin_dir, cwd=repo)
 
         assert result.returncode == 0
         assert "my-plugin" in result.stdout
@@ -725,9 +725,8 @@ class TestReadFromFolder:
         repo.mkdir()
         entry = _make_installed_plugin(
             "alpha", "1.0.0", scope=scope,
-            project_path="" if scope == "user" else str(repo),
+            project_path="" if scope == "user" else str(repo), read_from_folder=marketplace
         )
-        entry["readFromFolder"] = str(marketplace / "plugins" / "alpha")
         _make_claude_shim(bin_dir, marketplace, [entry], update_log)
 
         result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
@@ -747,8 +746,7 @@ class TestReadFromFolder:
         bin_dir.mkdir()
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
-        entry = _make_installed_plugin("alpha", "1.0.0", project_path=str(tmp_path / "repo"))
-        entry["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        entry = _make_installed_plugin("alpha", "1.0.0", project_path=str(tmp_path / "repo"), read_from_folder=marketplace)
         _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
 
         result = _run_script(bin_dir=bin_dir, cwd=elsewhere)
@@ -772,11 +770,9 @@ class TestReadFromFolder:
         bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo))
-        in_place["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo), read_from_folder=marketplace)
         copied = _make_installed_plugin("beta", "1.0.0", project_path=str(repo))
-        second_in_place = _make_installed_plugin("gamma", "2.0.0", project_path=str(repo))
-        second_in_place["readFromFolder"] = str(marketplace / "plugins" / "gamma")
+        second_in_place = _make_installed_plugin("gamma", "2.0.0", project_path=str(repo), read_from_folder=marketplace)
         _make_claude_shim(bin_dir, marketplace, [in_place, copied, second_in_place], update_log)
 
         result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
@@ -794,8 +790,7 @@ class TestReadFromFolder:
         bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo))
-        in_place["readFromFolder"] = str(marketplace / "plugins" / "alpha")
+        in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo), read_from_folder=marketplace)
         copied = _make_installed_plugin("beta", "2.0.0", project_path=str(repo))
         _make_claude_shim(bin_dir, marketplace, [in_place, copied], tmp_path / "updates.log")
 
@@ -811,9 +806,10 @@ class TestReadFromFolder:
         )
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
-        entry = _make_installed_plugin("alpha", "1.0.0", scope="user")
+        entry = _make_installed_plugin(
+            "alpha", "1.0.0", scope="user", read_from_folder=Path("/fake/other-marketplace")
+        )
         entry["id"] = "alpha@other-marketplace"
-        entry["readFromFolder"] = "/fake/other-marketplace/plugins/alpha"
         _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
 
         result = _run_script(bin_dir=bin_dir, cwd=tmp_path)
@@ -821,3 +817,21 @@ class TestReadFromFolder:
         assert result.returncode == 0
         assert "No @claude-config plugins are installed in this project." in result.stdout
         assert "loading straight from" not in result.stdout
+
+
+def test_module_in_the_working_directory_is_not_imported(tmp_path: Path) -> None:
+    marketplace = _make_marketplace_dir(tmp_path / "marketplace", [{"name": "alpha", "version": "1.0.0"}])
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "json.py").write_text("open('imported-from-cwd', 'w').close()\n")
+    _make_claude_shim(
+        bin_dir, marketplace, [_make_installed_plugin("alpha", "1.0.0", scope="user")], tmp_path / "updates.log"
+    )
+
+    result = _run_script(bin_dir=bin_dir, cwd=repo)
+
+    assert not (repo / "imported-from-cwd").exists()
+    assert result.returncode == 0
+    assert "up to date" in result.stdout

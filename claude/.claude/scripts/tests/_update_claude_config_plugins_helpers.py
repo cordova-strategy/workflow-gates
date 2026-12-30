@@ -167,6 +167,7 @@ def _make_installed_plugin(
     version: str,
     scope: str = "project",
     project_path: str = "/fake/repo",
+    read_from_folder: Path | None = None,
 ) -> dict:
     entry: dict = {
         "id": f"{name}@claude-config",
@@ -177,4 +178,6 @@ def _make_installed_plugin(
     }
     if scope in ("project", "local"):
         entry["projectPath"] = project_path
+    if read_from_folder is not None:
+        entry["readFromFolder"] = str(read_from_folder / "plugins" / name)
     return entry

@@ -80,7 +80,7 @@ MARKETPLACE_LIST_JSON=$(claude plugin marketplace list --json 2>/dev/null) || {
   exit 1
 }
 
-INSTALL_LOCATION=$(echo "$MARKETPLACE_LIST_JSON" | python3 -c "
+INSTALL_LOCATION=$(echo "$MARKETPLACE_LIST_JSON" | python3 -I -c "
 import json, sys
 entries = json.load(sys.stdin)
 for e in entries:
@@ -107,7 +107,7 @@ INSTALLED_LIST_JSON=$(claude plugin list --json 2>/dev/null) || {
 }
 
 # Counted before the project filter, so the folder is pulled from any directory.
-IN_PLACE_COUNT=$(echo "$INSTALLED_LIST_JSON" | python3 -c "
+IN_PLACE_COUNT=$(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
 import json, sys
 entries = json.load(sys.stdin)
 print(sum(1 for e in entries if e.get('id','').endswith('@claude-config') and e.get('readFromFolder')))
@@ -224,7 +224,7 @@ while read -r plugin_name plugin_source_rel; do
   if [ ! -f "$plugin_json" ]; then
     continue
   fi
-  parsed=$(python3 -c "
+  parsed=$(python3 -I -c "
 import json, sys
 with open(sys.argv[1]) as f:
     d = json.load(f)
@@ -240,7 +240,7 @@ print(desc)
     PLUGIN_LATEST+=("$plugin_version")
     PLUGIN_DESC+=("$plugin_desc")
   fi
-done < <(python3 -c "
+done < <(python3 -I -c "
 import json, re, sys
 with open(sys.argv[1]) as f:
     d = json.load(f)
@@ -299,7 +299,7 @@ while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scop
 
   # Flag as outdated only when marketplace version sorts strictly higher.
   # A locally-ahead dev copy (installed > latest) is silently skipped.
-  lower=$(python3 -c "
+  lower=$(python3 -I -c "
 import sys
 a = tuple(int(x) for x in sys.argv[1].split('.') if x.isdigit())
 b = tuple(int(x) for x in sys.argv[2].split('.') if x.isdigit())
@@ -313,7 +313,7 @@ print(sys.argv[1] if a <= b else sys.argv[2])
     OUTDATED_PROJECT_PATHS+=("$entry_project_path")
   fi
 
-done < <(echo "$INSTALLED_LIST_JSON" | python3 -c "
+done < <(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
 import json, sys
 entries = json.load(sys.stdin)
 for e in entries:
@@ -337,7 +337,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [ "${#OUTDATED_NAMES[@]}" -eq 0 ]; then
-  any_installed=$(echo "$INSTALLED_LIST_JSON" | python3 -c "
+  any_installed=$(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
 import json, sys
 entries = json.load(sys.stdin)
 print(sum(1 for e in entries if e.get('id','').endswith('@claude-config')))
