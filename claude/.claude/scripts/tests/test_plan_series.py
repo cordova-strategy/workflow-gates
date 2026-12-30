@@ -103,9 +103,6 @@ def _list_reply(*pull_requests: dict) -> tuple[int, str]:
 
 
 def _gh_shim_source(replies_dir: Path, calls_log: Path) -> str:
-    """A `gh` that answers `pr list --head=<branch>` from the reply named for that branch, and any other call from the
-    `view` reply. A reply's first line is the exit status and the rest is stdout. A call with no reply exits 99, and a
-    call with a non-empty color-forcing variable exits 98."""
     color_forcing_is_off = " && ".join(f"-z ${{{name}:-}}" for name in _COLOR_FORCING_ENVIRONMENT)
     return (
         "#!/usr/bin/env bash\n"

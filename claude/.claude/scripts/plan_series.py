@@ -40,7 +40,8 @@ States:
   owner cannot be read, or the branch is not on the list.
 
 Output: `PLAN_SERIES_RESULT: <state>[ <branch>][ <pr-url>] -- <instruction>` on stdout, exit status 0.
-Wrong arguments print a usage line on stderr and exit 2. Nothing gh wrote reaches stdout or stderr.
+Wrong arguments print a usage line on stderr and exit 2. Of what gh wrote, only a PR number reaches
+stdout, and nothing reaches stderr.
 """
 from __future__ import annotations
 

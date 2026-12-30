@@ -40,7 +40,9 @@ Series:
 1. `<branch>`: <scope>
 ```
 
-This plan's own branch, after any `/`, is the plan file's name without `.md`. In plan mode, list the branch you will create, not that file name. Whenever the split changes or the file moves, update the list. Then, if the file has a `## Approach` heading, run Step 5's `check`.
+This plan's own branch, after any `/`, is the plan file's name without `.md`. In plan mode, list the branch you will create, not that name.
+
+Whenever the split changes or the file moves, update the list. Then, if the file has a `## Approach` heading, run Step 5's `check`.
 
 ## Step 2.5 — Load project-specific layer
 
