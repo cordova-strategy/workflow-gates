@@ -1,4 +1,3 @@
-"""Direct tests for _ci-fresh-install-lib.sh: README blocks, install logs, gate decisions and the uv digest."""
 from __future__ import annotations
 
 import hashlib
@@ -203,7 +202,6 @@ def test_uv_is_extracted_only_from_an_archive_with_the_pinned_digest(tmp_path: P
     destination.mkdir()
     pinned = hashlib.sha256(served.read_bytes()).hexdigest() if digest_is_pinned else "0" * 64
 
-    # A shell function stands in for curl, writing the served archive to the path after -o.
     result = run_fresh_install_lib(
         'served="$1"; CI_UV_SHA256="$3"; curl() { while [[ "$1" != -o ]]; do shift; done; cp "$served" "$2"; }; '
         'fetch_pinned_uv "$2" || exit 1',

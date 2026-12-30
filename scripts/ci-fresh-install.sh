@@ -64,7 +64,7 @@ run_in_login_shell() {
   bash --login -eo pipefail "$@" </dev/null
 }
 
-# Puts python3 in ~/.local/bin, which a login shell's PATH holds ahead of /usr/bin.
+# A login shell's PATH holds ~/.local/bin ahead of /usr/bin.
 install_python() {
   local found
   [[ "$(uname -m)" == x86_64 ]] || die "the pinned uv release is for x86_64 only: $(uname -m)"

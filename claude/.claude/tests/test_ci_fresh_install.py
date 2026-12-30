@@ -65,9 +65,9 @@ def test_the_readme_package_block_extracts() -> None:
 
 
 def test_the_script_installs_the_python_minor_the_suite_runs_on() -> None:
-    pins = [step["with"]["python-version"] for _, step in setup_python_steps(ci_tests_workflow())]
+    pins = {step["with"]["python-version"] for _, step in setup_python_steps(ci_tests_workflow())}
 
-    assert [_lib_value("CI_PYTHON_VERSION")] == pins
+    assert pins == {_lib_value("CI_PYTHON_VERSION")}
 
 
 def test_the_readme_quickstart_clones_the_url_the_script_redirects_to_the_bundle() -> None:

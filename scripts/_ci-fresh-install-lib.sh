@@ -15,11 +15,11 @@ CI_PYTHON_VERSION="3.14"
 CI_UV_VERSION="0.13.7"
 CI_UV_SHA256="c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
 
-# Leaves <dir>/uv only when the release archive matches the pinned digest.
 fetch_pinned_uv() {
   local dir="$1" release="uv-x86_64-unknown-linux-gnu" archive digest
   archive="$dir/uv.tar.gz"
-  curl -fsSL --proto '=https' -o "$archive" "https://github.com/astral-sh/uv/releases/download/$CI_UV_VERSION/$release.tar.gz" || return 1
+  # scripts/ci-install-pinned-shfmt.sh gives the basis for the retry and time limits.
+  curl -fsSL --proto '=https' --retry 3 --retry-max-time 180 --max-time 60 -o "$archive" "https://github.com/astral-sh/uv/releases/download/$CI_UV_VERSION/$release.tar.gz" || return 1
   if ! digest=$(sha256sum < "$archive") || [[ "${digest%% *}" != "$CI_UV_SHA256" ]]; then
     echo "ERROR: the uv $CI_UV_VERSION download does not match its pinned digest." >&2
     return 1
