@@ -33,6 +33,7 @@ from ._shell_syntax_tree_runners import (
     PRINTED_EXPANSION_PLACEHOLDER,
     RENAMED_FLAG,
     SHOWN,
+    SMOKE_COMMANDS,
     UNGUARDED_DIVERGENCE_AGREEMENT_CASES,
     UNGUARDED_DIVERGENCE_FIXTURES,
     UNGUARDED_DIVERGENCE_MEMBERS,
@@ -408,28 +409,6 @@ class TestAttachedFlagForms:
 
     def test_placeholder_inside_double_quotes_keeps_the_literal_text_around_it(self):
         assert flat_words('tool "pre-$X-post"') == ["tool", f"pre-{PLACEHOLDER}-post"]
-
-
-# Each realistic command, and the gated commands whose words its projection must carry.
-SMOKE_COMMANDS = {
-    "heredoc-body-substitution": (
-        "gh pr create --title t --body \"$(cat <<'EOF'\n## Summary\n- one `x`\n\nIt's done.\nEOF\n)\"",
-        [["gh", "pr", "create", "--title", "t", "--body", PLACEHOLDER]],
-    ),
-    "heredoc-commit-message": ("git commit -F - <<'EOF'\nsubject\n\nbody line\nEOF", [["git", "commit", "-F", "-"]]),
-    "and-chain": (
-        "git add -A && git commit -m 'msg' && git push origin HEAD",
-        [["git", "add", "-A"], ["git", "commit", "-m", "msg"], ["git", "push", "origin", "HEAD"]],
-    ),
-    "for-loop": (
-        "for f in a b c; do gh pr create --body-file \"$f\"; done",
-        [["gh", "pr", "create", "--body-file", PLACEHOLDER]],
-    ),
-    "double-bracket-guard": (
-        "[[ -f notes.md ]] && gh pr create --body-file notes.md",
-        [["gh", "pr", "create", "--body-file", "notes.md"]],
-    ),
-}
 
 
 @pytest.mark.parametrize(("command", "gated_commands"), SMOKE_COMMANDS.values(), ids=SMOKE_COMMANDS.keys())

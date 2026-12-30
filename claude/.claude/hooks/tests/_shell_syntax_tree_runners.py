@@ -1,5 +1,5 @@
-"""Shared by the shell-syntax-tree.py tests: the module, shfmt, real bash, hand-built trees, the unguarded divergences,
-the position matrix and the word-position table."""
+"""Shared by the shell-syntax-tree.py tests: the module, shfmt, real bash, hand-built trees, the smoke commands,
+the unguarded divergences, the position matrix and the word-position table."""
 from __future__ import annotations
 
 import functools
@@ -34,8 +34,14 @@ def load_module():
 
 shell_syntax_tree = load_module()
 
-# shell-syntax-tree.py prints this text, so it is spelled out here and not read from the module.
+# shell-syntax-tree.py prints these two, so they are spelled out here and not read from the module.
 PRINTED_EXPANSION_PLACEHOLDER = "$(expansion)"
+PRINTED_FIELD_SEPARATOR = "\x1f"
+
+
+def printed_record(*fields: str) -> str:
+    """One `git-records` line as the module prints it."""
+    return PRINTED_FIELD_SEPARATOR.join(fields)
 
 
 def position() -> dict:
@@ -205,6 +211,42 @@ def project_words(command: str | bytes, *, env: dict | None = None) -> subproces
     parsed = run_shfmt(command, env=env)
     assert parsed.returncode == 0, f"{shfmt_exit_note(parsed)} on {command!r}"
     return run_module(parsed.stdout, env=env)
+
+
+def project_git_records(command: str) -> subprocess.CompletedProcess:
+    """`command` through real shfmt and then the `git-records` projection. Fails the test when shfmt rejects it."""
+    parsed = run_shfmt(command)
+    assert parsed.returncode == 0, f"{shfmt_exit_note(parsed)} on {command!r}"
+    return run_module(parsed.stdout, "git-records")
+
+
+def git_records(command: str) -> list[str]:
+    """The `git-records` lines of `command`."""
+    projected = project_git_records(command)
+    assert projected.returncode == 0, (projected.returncode, projected.stderr)
+    return projected.stdout.decode("utf-8").split("\n")[:-1]
+
+
+# Each realistic command, and the gated commands whose words its projection must carry.
+SMOKE_COMMANDS = {
+    "heredoc-body-substitution": (
+        "gh pr create --title t --body \"$(cat <<'EOF'\n## Summary\n- one `x`\n\nIt's done.\nEOF\n)\"",
+        [["gh", "pr", "create", "--title", "t", "--body", PRINTED_EXPANSION_PLACEHOLDER]],
+    ),
+    "heredoc-commit-message": ("git commit -F - <<'EOF'\nsubject\n\nbody line\nEOF", [["git", "commit", "-F", "-"]]),
+    "and-chain": (
+        "git add -A && git commit -m 'msg' && git push origin HEAD",
+        [["git", "add", "-A"], ["git", "commit", "-m", "msg"], ["git", "push", "origin", "HEAD"]],
+    ),
+    "for-loop": (
+        "for f in a b c; do gh pr create --body-file \"$f\"; done",
+        [["gh", "pr", "create", "--body-file", PRINTED_EXPANSION_PLACEHOLDER]],
+    ),
+    "double-bracket-guard": (
+        "[[ -f notes.md ]] && gh pr create --body-file notes.md",
+        [["gh", "pr", "create", "--body-file", "notes.md"]],
+    ),
+}
 
 
 def simple_commands(command: str) -> list[list[str]]:
@@ -548,38 +590,45 @@ def iter_objects(tree) -> Iterator[dict]:
 
 
 class ChildPosition(NamedTuple):
-    """One place a command can sit: a template with a `{command}` site, and the node types it exercises as holders."""
+    """One place a command can sit: a template with a `{command}` site, and the node types it exercises as holders.
+
+    `git_in_group` and `cd_in_group` are the in-group `git-records` gives a git write and a `cd` in that place.
+    """
 
     construct: str
     template: str
     holder_types: frozenset
+    git_in_group: bool
+    cd_in_group: bool
 
 
-def _row(construct: str, template: str, *holder_types: str) -> ChildPosition:
-    return ChildPosition(construct, template, frozenset(holder_types))
+def _row(
+    construct: str, template: str, *holder_types: str, git_in_group: bool = False, cd_in_group: bool = True
+) -> ChildPosition:
+    return ChildPosition(construct, template, frozenset(holder_types), git_in_group, cd_in_group)
 
 
 # Each row puts a command into one child position of a construct. A row's holder types are the node
 # types the command sits under, on the path from the tree's root to it.
 CHILD_POSITION_MATRIX = [
-    _row("top-level statement", "{command}", "File", "CallExpr"),
-    _row("left of &&", "{command} && true", "BinaryCmd"),
-    _row("right of &&", "true && {command}", "BinaryCmd"),
-    _row("left of ||", "{command} || true", "BinaryCmd"),
+    _row("top-level statement", "{command}", "File", "CallExpr", cd_in_group=False),
+    _row("left of &&", "{command} && true", "BinaryCmd", cd_in_group=False),
+    _row("right of &&", "true && {command}", "BinaryCmd", cd_in_group=False),
+    _row("left of ||", "{command} || true", "BinaryCmd", cd_in_group=False),
     _row("right of ||", "true || {command}", "BinaryCmd"),
     _row("left of a pipe", "{command} | cat", "BinaryCmd"),
     _row("right of a pipe", "cat | {command}", "BinaryCmd"),
     _row("right of |&", "cat |& {command}", "BinaryCmd"),
-    _row("after a semicolon", "true; {command}", "File"),
+    _row("after a semicolon", "true; {command}", "File", cd_in_group=False),
     _row("backgrounded statement", "{command} &", "File"),
     _row("negated statement", "! {command}", "File"),
-    _row("subshell", "( {command} )", "Subshell"),
+    _row("subshell", "( {command} )", "Subshell", git_in_group=True),
     _row("brace group", "{ {command}; }", "Block"),
     _row("time", "time {command}", "TimeClause"),
-    _row("coprocess", "coproc {command}", "CoprocClause"),
-    _row("named coprocess", "coproc N { {command}; }", "CoprocClause", "Block"),
-    _row("function body", "f() { {command}; }", "FuncDecl", "Block"),
-    _row("function body subshell", "f() ( {command} )", "FuncDecl", "Subshell"),
+    _row("coprocess", "coproc {command}", "CoprocClause", git_in_group=True),
+    _row("named coprocess", "coproc N { {command}; }", "CoprocClause", "Block", git_in_group=True),
+    _row("function body", "f() { {command}; }", "FuncDecl", "Block", git_in_group=True),
+    _row("function body subshell", "f() ( {command} )", "FuncDecl", "Subshell", git_in_group=True),
     _row("if condition", "if {command}; then true; fi", "IfClause"),
     _row("if body", "if true; then {command}; fi", "IfClause"),
     _row("elif condition", "if true; then true; elif {command}; then true; fi", "IfClause"),
@@ -588,45 +637,72 @@ CHILD_POSITION_MATRIX = [
     _row("while body", "while true; do {command}; done", "WhileClause"),
     _row("until condition", "until {command}; do true; done", "WhileClause"),
     _row("for body", "for i in 1; do {command}; done", "ForClause"),
-    _row("for word list", "for i in $({command}); do true; done", "ForClause", "WordIter", "CmdSubst"),
+    _row("for word list", "for i in $({command}); do true; done", "ForClause", "WordIter", "CmdSubst", git_in_group=True),
     _row("select body", "select i in 1; do {command}; done", "ForClause"),
-    _row("c-style for condition", "for ((i=0; i<$({command}); i++)); do true; done", "CStyleLoop", "CmdSubst", "BinaryArithm"),
-    _row("case subject", "case $({command}) in a) true;; esac", "CaseClause", "CmdSubst"),
-    _row("case pattern", "case x in $({command})) true;; esac", "CaseClause", "CmdSubst"),
+    _row(
+        "c-style for condition", "for ((i=0; i<$({command}); i++)); do true; done",
+        "CStyleLoop", "CmdSubst", "BinaryArithm", git_in_group=True,
+    ),
+    _row("case subject", "case $({command}) in a) true;; esac", "CaseClause", "CmdSubst", git_in_group=True),
+    _row("case pattern", "case x in $({command})) true;; esac", "CaseClause", "CmdSubst", git_in_group=True),
     _row("case body", "case x in a) {command};; esac", "CaseClause"),
-    _row("double-bracket operand", "[[ $({command}) == x ]]", "TestClause", "BinaryTest", "Word", "CmdSubst"),
-    _row("double-bracket unary operand", "[[ -n $({command}) ]]", "TestClause", "UnaryTest", "Word", "CmdSubst"),
+    _row(
+        "double-bracket operand", "[[ $({command}) == x ]]",
+        "TestClause", "BinaryTest", "Word", "CmdSubst", git_in_group=True,
+    ),
+    _row(
+        "double-bracket unary operand", "[[ -n $({command}) ]]",
+        "TestClause", "UnaryTest", "Word", "CmdSubst", git_in_group=True,
+    ),
     _row(
         "double-bracket parenthesized operand", "[[ ( -n $({command}) ) ]]",
-        "TestClause", "ParenTest", "UnaryTest", "Word", "CmdSubst",
+        "TestClause", "ParenTest", "UnaryTest", "Word", "CmdSubst", git_in_group=True,
     ),
-    _row("arithmetic command", "(( $({command}) + 1 ))", "ArithmCmd", "BinaryArithm", "Word", "CmdSubst"),
-    _row("arithmetic unary operand", "(( -$({command}) ))", "ArithmCmd", "UnaryArithm", "Word", "CmdSubst"),
-    _row("arithmetic parenthesized operand", "(( ($({command})) ))", "ArithmCmd", "ParenArithm", "Word", "CmdSubst"),
-    _row("let", "let x=$({command})", "LetClause", "Word", "CmdSubst"),
-    _row("arithmetic expansion", "echo $(( $({command}) ))", "ArithmExp", "Word", "CmdSubst"),
-    _row("bracket arithmetic expansion", "echo $[ $({command}) ]", "ArithmExp", "Word", "CmdSubst"),
-    _row("command substitution", "echo $({command})", "CmdSubst"),
-    _row("backticks", "echo `{command}`", "CmdSubst"),
-    _row("double-quoted substitution", 'echo "$({command})"', "DblQuoted", "CmdSubst"),
-    _row("input process substitution", "cat <({command})", "ProcSubst"),
-    _row("output process substitution", "tee >({command})", "ProcSubst"),
-    _row("assignment value", "x=$({command})", "CallExpr", "CmdSubst"),
-    _row("assignment prefix of a command", "X=$({command}) true", "CallExpr", "CmdSubst"),
-    _row("array element", "x=($({command}))", "CallExpr", "CmdSubst"),
-    _row("indexed array element", "x=([1]=$({command}))", "CallExpr", "CmdSubst"),
-    _row("declaration argument", "declare x=$({command})", "DeclClause", "CmdSubst"),
-    _row("redirect target", "true > $({command})", "CallExpr", "CmdSubst"),
-    _row("unquoted heredoc body substitution", "cat <<EOF\n$({command})\nEOF\n", "CallExpr", "CmdSubst"),
-    _row("unquoted heredoc body backticks", "cat <<EOF\n`{command}`\nEOF\n", "CallExpr", "CmdSubst"),
-    _row("command argument", "echo $({command})", "CallExpr", "CmdSubst"),
-    _row("parameter default", "echo ${x:-$({command})}", "ParamExp", "CmdSubst"),
-    _row("parameter replacement", "echo ${x/$({command})/y}", "ParamExp", "CmdSubst"),
-    _row("parameter slice offset", "echo ${x:$({command}):1}", "ParamExp", "CmdSubst", "Word"),
-    _row("parameter index", "echo ${a[$({command})]}", "ParamExp", "CmdSubst", "Word"),
+    _row(
+        "arithmetic command", "(( $({command}) + 1 ))",
+        "ArithmCmd", "BinaryArithm", "Word", "CmdSubst", git_in_group=True,
+    ),
+    _row(
+        "arithmetic unary operand", "(( -$({command}) ))",
+        "ArithmCmd", "UnaryArithm", "Word", "CmdSubst", git_in_group=True,
+    ),
+    _row(
+        "arithmetic parenthesized operand", "(( ($({command})) ))",
+        "ArithmCmd", "ParenArithm", "Word", "CmdSubst", git_in_group=True,
+    ),
+    _row("let", "let x=$({command})", "LetClause", "Word", "CmdSubst", git_in_group=True),
+    _row("arithmetic expansion", "echo $(( $({command}) ))", "ArithmExp", "Word", "CmdSubst", git_in_group=True),
+    _row("bracket arithmetic expansion", "echo $[ $({command}) ]", "ArithmExp", "Word", "CmdSubst", git_in_group=True),
+    _row("command substitution", "echo $({command})", "CmdSubst", git_in_group=True),
+    _row("backticks", "echo `{command}`", "CmdSubst", git_in_group=True),
+    _row("double-quoted substitution", 'echo "$({command})"', "DblQuoted", "CmdSubst", git_in_group=True),
+    _row("input process substitution", "cat <({command})", "ProcSubst", git_in_group=True),
+    _row("output process substitution", "tee >({command})", "ProcSubst", git_in_group=True),
+    _row("assignment value", "x=$({command})", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("assignment prefix of a command", "X=$({command}) true", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("array element", "x=($({command}))", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("indexed array element", "x=([1]=$({command}))", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("declaration argument", "declare x=$({command})", "DeclClause", "CmdSubst", git_in_group=True),
+    _row("redirect target", "true > $({command})", "CallExpr", "CmdSubst", git_in_group=True),
+    _row(
+        "unquoted heredoc body substitution", "cat <<EOF\n$({command})\nEOF\n", "CallExpr", "CmdSubst", git_in_group=True
+    ),
+    _row("unquoted heredoc body backticks", "cat <<EOF\n`{command}`\nEOF\n", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("command argument", "echo $({command})", "CallExpr", "CmdSubst", git_in_group=True),
+    _row("parameter default", "echo ${x:-$({command})}", "ParamExp", "CmdSubst", git_in_group=True),
+    _row("parameter replacement", "echo ${x/$({command})/y}", "ParamExp", "CmdSubst", git_in_group=True),
+    _row("parameter slice offset", "echo ${x:$({command}):1}", "ParamExp", "CmdSubst", "Word", git_in_group=True),
+    _row("parameter index", "echo ${a[$({command})]}", "ParamExp", "CmdSubst", "Word", git_in_group=True),
 ]  # fmt: skip
 
 COMMAND_HOLDING_TYPES = frozenset().union(*(row.holder_types for row in CHILD_POSITION_MATRIX))
+
+# Cells two constructs deep, which the real-bash `cd` check runs beside the matrix rows.
+DEPTH_TWO_CD_NESTINGS = {
+    "an && list inside braces": "{ true && {command}; }",
+    "a cd in an if condition inside a function body": "f() { if {command}; then true; fi; }; f",
+    "a cd list inside a subshell inside braces": "{ ( {command} && true ); }",
+}
 
 
 class WordPosition(NamedTuple):

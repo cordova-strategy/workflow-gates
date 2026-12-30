@@ -15,10 +15,15 @@ module's filename is not a valid Python identifier) rather than paying a
 subprocess-spawn cost per case. A handful of TestCliContract cases still
 shell out to pin the actual stdin-read / one-record-per-line-stdout / exit-
 code contract that only a real subprocess invocation can verify.
+
+The `TestGitRecords*` classes call the `git-records` projection of shell-syntax-tree.py,
+which prints the same record grammar, on real shfmt. A test that runs shfmt skips
+locally when shfmt is not installed and fails under GITHUB_ACTIONS.
 """
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -27,6 +32,15 @@ import pytest
 from helpers import HOOKS_DIR
 
 from ._lib_sh_helpers import _run_lib_call
+from ._shell_syntax_tree_runners import (
+    SMOKE_COMMANDS,
+    git_records,
+    project_git_records,
+    run_module,
+    run_shfmt,
+    shfmt_exit_note,
+)
+from ._shell_syntax_tree_runners import printed_record as printed
 
 PARSER_PATH = HOOKS_DIR / "parse-git-command.py"
 
@@ -495,3 +509,359 @@ class TestCliContract:
         result = self._run_cli("ls -la")
         assert result.returncode == 0
         assert result.stdout == ""
+
+
+class TestGitRecordsRootPos:
+    """A tree whose root `File` has no `Pos` is what shfmt writes for input holding no token and no comment."""
+
+    @pytest.mark.parametrize("command", ["", "   ", "\\\n"], ids=["empty", "blank", "continuation-only"])
+    def test_input_with_no_token_exits_5_with_nothing_on_stdout(self, command):
+        projected = project_git_records(command)
+        assert (projected.returncode, projected.stdout) == (5, b""), projected.stderr
+
+    def test_a_comment_only_command_has_a_root_pos_and_no_records(self):
+        assert git_records("# git push") == []
+
+
+class TestGitRecordsArraysAndLists:
+    def test_an_array_literal_is_an_in_group_segment(self):
+        assert git_records("c=(git push)") == [printed("GIT", "push", "", "NONE", "START", "1")]
+
+    def test_a_for_word_list_is_a_segment_at_the_loop_statements_in_group(self):
+        assert git_records("for c in git push; do :; done") == [printed("GIT", "push", "", "NONE", "START", "0")]
+
+    def test_a_cd_in_a_word_list_threads_nothing(self):
+        assert git_records("for d in cd /x; do :; done") == []
+
+    def test_a_list_loop_and_cd_records_come_out_in_order_after_an_or(self):
+        assert git_records("cd /x || for c in git push; do cd ..; done") == [
+            printed("CD", "/x", "START", "0"),
+            printed("GIT", "push", "", "NONE", "||", "0"),
+            printed("CD", "", "||", "1"),
+            printed("CD", "..", "||", "1"),
+        ]
+
+    def test_a_substitution_in_a_word_list_comes_before_the_lists_segment(self):
+        assert git_records("for c in git push $(git fetch); do :; done") == [
+            printed("GIT", "fetch", "", "NONE", "START", "1"),
+            printed("GIT", "push", "", "NONE", "START", "0"),
+        ]
+
+    def test_a_substitution_in_an_array_comes_before_the_arrays_segment(self):
+        assert git_records("c=(git push $(git fetch))") == [
+            printed("GIT", "fetch", "", "NONE", "START", "1"),
+            printed("GIT", "push", "", "NONE", "START", "1"),
+        ]
+
+    def test_a_select_word_list_reads_like_a_for_list(self):
+        assert git_records("select c in git push; do :; done") == [printed("GIT", "push", "", "NONE", "START", "0")]
+
+
+class TestGitRecordsGitWords:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "$HOME/bin/git push",
+            "\\git push",
+            "g\\it push",
+            'gi""t push',
+            '"git" push',
+            "'git' push",
+            '"$HOME"/bin/git push',
+            "$(brew --prefix)/bin/git push",
+        ],
+        ids=[
+            "home-variable-path",
+            "backslash-first",
+            "backslash-inside",
+            "quote-split",
+            "double-quoted",
+            "single-quoted",
+            "quoted-variable-path",
+            "substitution-path",
+        ],
+    )
+    def test_each_spelling_yields_a_push_record(self, command):
+        assert git_records(command) == [printed("GIT", "push", "", "NONE", "START", "0")]
+
+    @pytest.mark.parametrize(
+        "command", ["command git push", "env X=1 git push", "xargs git push"], ids=["command", "env", "xargs"]
+    )
+    def test_each_wrapper_keeps_a_push_record(self, command):
+        assert git_records(command) == [printed("GIT", "push", "", "NONE", "START", "0")]
+
+
+class TestGitRecordsPlaceholders:
+    """No expansion placeholder puts a field separator or a newline inside a record."""
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ('git -C "$X" push', [printed("GIT", "push", "", "UNRESOLVED", "START", "0")]),
+            ('git -C /a"$X" push', [printed("GIT", "push", "", "UNRESOLVED", "START", "0")]),
+            ('cd /a"$X" && git push', [printed("CD", "", "START", "0"), printed("GIT", "push", "", "NONE", "&&", "0")]),
+            ('git "$X" push', [printed("GIT", "$(expansion)", "", "NONE", "START", "0")]),
+            ("git $X", [printed("GIT", "$(expansion)", "", "NONE", "START", "0")]),
+        ],
+        ids=["dash-C-variable", "dash-C-suffixed-variable", "cd-suffixed-variable", "quoted-subcommand", "subcommand"],
+    )
+    def test_the_records_hold_the_placeholder_or_an_unresolved_value(self, command, expected):
+        assert git_records(command) == expected
+
+    def test_a_git_path_held_in_a_variable_is_an_accepted_miss(self):
+        assert git_records("GIT=/usr/bin/git; $GIT commit -m x") == []
+
+
+class TestGitRecordsDelimitersAndOperators:
+    def test_a_newline_inside_a_subcommand_word_is_a_sentinel(self):
+        assert git_records('git "status\nCD"') == [printed("SENTINEL", "could not determine the git subcommand")]
+
+    def test_a_newline_inside_a_cd_target_leaves_the_target_unresolved(self):
+        assert git_records('cd "/a\nb"') == [printed("CD", "", "START", "0")]
+
+    def test_a_sentinel_is_the_only_record_when_others_precede_it(self):
+        assert git_records("cd /wt && git commit; git -C /x") == [
+            printed("SENTINEL", "could not determine the git subcommand")
+        ]
+
+    def test_statements_take_the_separator_before_them(self):
+        assert git_records("git fetch; git push\ngit status & git add .") == [
+            printed("GIT", "fetch", "", "NONE", "START", "0"),
+            printed("GIT", "push", "", "NONE", ";", "0"),
+            printed("GIT", "status", "", "NONE", ";", "0"),
+            printed("GIT", "add", "", "NONE", "&", "0"),
+        ]
+
+    def test_a_pipe_that_joins_stderr_reads_as_a_pipe(self):
+        assert git_records("cat x |& git push") == [printed("GIT", "push", "", "NONE", "|", "0")]
+
+    @pytest.mark.parametrize(
+        ("command", "commit_operator"),
+        [
+            ("true || { git push; git commit; }", ";"),
+            ("true || if git push; then git commit; fi", "||"),
+            ("true || for i in 1; do git push; git commit; done", ";"),
+        ],
+        ids=["braces", "if", "for"],
+    )
+    def test_the_first_statement_of_each_nested_list_carries_the_compounds_operator(self, command, commit_operator):
+        """A later statement of the same list reads `;`, although it too runs only when the left side fails."""
+        assert git_records(command) == [
+            printed("GIT", "push", "", "NONE", "||", "0"),
+            printed("GIT", "commit", "", "NONE", commit_operator, "0"),
+        ]
+
+
+def _with_reversed_keys(value):
+    """A copy of a JSON value with the keys of every object in reverse order."""
+    if isinstance(value, dict):
+        return {key: _with_reversed_keys(child) for key, child in reversed(value.items())}
+    if isinstance(value, list):
+        return [_with_reversed_keys(child) for child in value]
+    return value
+
+
+class TestGitRecordsKeyOrder:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "cd /wt && git commit -m x",
+            "if true; then cd /wt; git push; fi; git commit -m x",
+            "for i in 1; do cd /wt; git push; done",
+            "case x in x) cd /wt; git push;; esac",
+            "x=$(cd /a) git push $(git fetch) > $(git commit) < <(git pull)",
+        ],
+        ids=["and-list", "if", "loop", "case", "assignment-argument-and-redirect-substitutions"],
+    )
+    def test_reversing_the_key_order_of_every_object_changes_no_record(self, command):
+        parsed = run_shfmt(command)
+        assert parsed.returncode == 0, shfmt_exit_note(parsed)
+        tree = json.loads(parsed.stdout)
+        reversed_tree = _with_reversed_keys(tree)
+        assert list(reversed_tree) != list(tree), "vacuous case: the key order did not change"
+
+        as_written = run_module(parsed.stdout, "git-records")
+        as_reversed = run_module(json.dumps(reversed_tree).encode("utf-8"), "git-records")
+
+        assert as_written.returncode == 0, as_written.stderr
+        assert as_written.stdout != b""
+        assert (as_reversed.returncode, as_reversed.stdout) == (0, as_written.stdout), as_reversed.stderr
+
+
+def _push_after_a_top_level_cd(connector: str) -> list[str]:
+    return [printed("CD", "/wt", "START", "0"), printed("GIT", "push", "", "NONE", connector, "0")]
+
+
+def _unthreaded_cd(operator: str = "START", target: str = "/wt") -> str:
+    return printed("CD", target, operator, "1")
+
+
+class TestGitRecordsInGroup:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "{ git push; }",
+            "time git push",
+            "! git push",
+            "git push | cat",
+            "cat | git push",
+            "if git push; then :; fi",
+            "if true; then git push; fi",
+            "while git push; do :; done",
+            "until git push; do :; done",
+            "while true; do git push; done",
+            "for i in 1; do git push; done",
+            "select i in 1; do git push; done",
+            "case x in x) git push;; esac",
+        ],
+    )
+    def test_a_git_command_in_a_parent_shell_construct_keeps_in_group_0(self, command):
+        pushes = [record for record in git_records(command) if record.startswith(printed("GIT", "push", ""))]
+        assert len(pushes) == 1
+        assert pushes[0].endswith(printed("", "0"))
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("cd /wt", [printed("CD", "/wt", "START", "0")]),
+            ("cd /wt && git push", _push_after_a_top_level_cd("&&")),
+            ("cd /wt || git push", _push_after_a_top_level_cd("||")),
+            ("cd /wt; git push", _push_after_a_top_level_cd(";")),
+            ("cd /wt\ngit push", _push_after_a_top_level_cd(";")),
+        ],
+        ids=["alone", "leftmost-of-and", "leftmost-of-or", "before-a-semicolon", "before-a-newline"],
+    )
+    def test_a_top_level_or_leftmost_cd_threads(self, command, expected):
+        assert git_records(command) == expected
+
+    def test_a_cd_that_is_a_later_and_operand_threads_to_the_end_of_its_list(self):
+        assert git_records("[ -d /wt ] && cd /wt && git push; git commit -m x") == [
+            printed("CD", "/wt", "&&", "0"),
+            printed("GIT", "push", "", "NONE", "&&", "0"),
+            printed("CD", "", ";", "1"),
+            printed("GIT", "commit", "", "NONE", ";", "0"),
+        ]
+
+    def test_a_cd_that_is_a_later_and_operand_stops_threading_at_the_lists_next_or(self):
+        # `true` sits between the `cd` and the `||`, and `&& true` leaves the `||` below the list's root.
+        assert git_records("true && cd /wt && true || { echo x; git push; } && true") == [
+            printed("CD", "/wt", "&&", "0"),
+            printed("CD", "", "||", "1"),
+            printed("GIT", "push", "", "NONE", ";", "0"),
+        ]
+
+    def test_an_or_inside_a_group_leaves_a_later_and_operand_cd_threaded(self):
+        assert git_records("true && cd /wt && { false || git push; }") == [
+            printed("CD", "/wt", "&&", "0"),
+            printed("GIT", "push", "", "NONE", "||", "0"),
+            printed("CD", "", ";", "1"),
+        ]
+
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("true || cd /wt", [_unthreaded_cd("||")]),
+            ("cd /wt | cat", [_unthreaded_cd()]),
+            ("cat | cd /wt", [_unthreaded_cd("|")]),
+            ("cd /wt &", [_unthreaded_cd()]),
+            ("{ cd /wt; } &", [_unthreaded_cd()]),
+            ("{ cd /wt; }", [_unthreaded_cd()]),
+            ("time cd /wt", [_unthreaded_cd()]),
+            ("! cd /wt", [_unthreaded_cd()]),
+            ("if cd /wt; then :; fi", [_unthreaded_cd()]),
+            ("if true; then cd /wt; fi", [_unthreaded_cd()]),
+            ("if false; then :; elif cd /wt; then :; fi", [_unthreaded_cd()]),
+            ("if false; then :; else cd /wt; fi", [_unthreaded_cd()]),
+            ("case $(cd /wt) in x) :;; esac", [_unthreaded_cd()]),
+            ("case x in x) cd /wt;; esac", [_unthreaded_cd()]),
+        ],
+        ids=[
+            "right-of-or",
+            "left-of-a-pipe",
+            "right-of-a-pipe",
+            "backgrounded",
+            "nested-in-backgrounded-braces",
+            "braces",
+            "time",
+            "negated",
+            "if-condition",
+            "if-body",
+            "elif-condition",
+            "else-body",
+            "case-subject",
+            "case-item",
+        ],
+    )
+    def test_a_cd_that_bash_may_not_run_in_the_parent_shell_is_in_group_1(self, command, expected):
+        assert git_records(command) == expected
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "while cd /wt; do :; done",
+            "while :; do cd /wt; done",
+            "until cd /wt; do :; done",
+            "until false; do cd /wt; done",
+            "for i in 1; do cd /wt; done",
+            "select i in 1; do cd /wt; done",
+            "for ((;;)); do cd /wt; done",
+        ],
+        ids=["while-condition", "while-body", "until-condition", "until-body", "for-body", "select-body", "c-style-body"],
+    )
+    def test_a_loop_holding_a_cd_marks_the_cwd_before_its_first_record(self, command):
+        assert git_records(command) == [_unthreaded_cd(target=""), _unthreaded_cd()]
+
+    def test_a_loop_whose_body_ends_with_a_cd_marks_the_cwd_before_its_first_git_record(self):
+        assert git_records("for i in 1 2; do git commit -qm x; cd /wt; done") == [
+            _unthreaded_cd(target=""),
+            printed("GIT", "commit", "", "NONE", "START", "0"),
+            _unthreaded_cd(";"),
+        ]
+
+    def test_a_nested_loops_cd_marks_the_cwd_before_each_enclosing_loops_records(self):
+        assert git_records("while git fetch; do for i in 1; do cd /wt; done; done") == [
+            _unthreaded_cd(target=""),
+            printed("GIT", "fetch", "", "NONE", "START", "0"),
+            _unthreaded_cd(target=""),
+            _unthreaded_cd(),
+        ]
+
+    def test_a_loop_without_a_cd_adds_no_cwd_record(self):
+        assert git_records("for i in 1; do git push; done") == [printed("GIT", "push", "", "NONE", "START", "0")]
+
+    @pytest.mark.parametrize(
+        ("command", "target"),
+        [
+            ("FOO=x cd /wt", "/wt"),
+            ("builtin cd /wt", ""),
+            ("command cd /wt", ""),
+            ("pushd /wt", ""),
+            ("popd", ""),
+        ],
+        ids=["assignment-prefix", "builtin", "command", "pushd", "popd"],
+    )
+    def test_a_wrapped_or_stack_directory_change_is_in_group_1(self, command, target):
+        assert git_records(command) == [_unthreaded_cd(target=target)]
+
+
+SMOKE_GIT_RECORDS = {
+    "heredoc-body-substitution": [],
+    "heredoc-commit-message": [printed("GIT", "commit", "", "NONE", "START", "0")],
+    "and-chain": [
+        printed("GIT", "add", "", "NONE", "START", "0"),
+        printed("GIT", "commit", "", "NONE", "&&", "0"),
+        printed("GIT", "push", "", "NONE", "&&", "0"),
+    ],
+    "for-loop": [],
+    "double-bracket-guard": [],
+}
+
+
+class TestGitRecordsSmokeCommands:
+    def test_every_smoke_command_states_its_records(self):
+        assert set(SMOKE_GIT_RECORDS) == set(SMOKE_COMMANDS)
+
+    @pytest.mark.parametrize("smoke_id", SMOKE_COMMANDS)
+    def test_each_realistic_command_exits_0_with_the_gated_git_commands(self, smoke_id):
+        command, _ = SMOKE_COMMANDS[smoke_id]
+        assert git_records(command) == SMOKE_GIT_RECORDS[smoke_id]

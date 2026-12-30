@@ -4,15 +4,18 @@ The classes up to `TestKnownSetsAreConsistent` need no shfmt, so a run without s
 module's behavior on hand-built trees. Only one case there can skip: the locale case, which skips
 when no installed locale gives the interpreter a non-UTF-8 stdio. The classes below that line run real shfmt,
 with `_LIB_SHFMT_ARGV`: the conformance corpus that confirms every set in the module against
-real output, the dialect-only samples, the dialect pin and the child-position matrix. Each skips
-locally when shfmt is not installed and fails under GITHUB_ACTIONS.
+real output, the dialect-only samples, the dialect pin, the child-position matrix and the real-bash
+check of the `cd` records. Each skips locally when shfmt is not installed and fails under GITHUB_ACTIONS.
 """
 from __future__ import annotations
 
 import ast
 import io
+import itertools
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -28,17 +31,23 @@ from ._lib_sh_helpers import _run_lib_call
 from ._shell_syntax_tree_runners import (
     CHILD_POSITION_MATRIX,
     COMMAND_HOLDING_TYPES,
+    DEPTH_TWO_CD_NESTINGS,
     MODULE_PATH,
     PRINTED_EXPANSION_PLACEHOLDER,
+    PRINTED_FIELD_SEPARATOR,
     SUBPROCESS_HANG_GUARD_SECONDS,
     call_expr,
     file_tree,
+    git_records,
     iter_objects,
     lit,
     position,
+    printed_record,
     project_words,
+    real_bash_version_line,
     real_shfmt_identity,
     run_module,
+    run_real_bash,
     run_shfmt,
     shell_syntax_tree,
     shfmt_exit_note,
@@ -149,21 +158,39 @@ class TestWordsOnHandBuiltTrees:
         assert (result.returncode, result.stdout) == (0, "echo\né日本\n\n".encode()), result.stderr
 
     def test_a_tree_nested_far_deeper_than_the_recursion_limit_projects(self):
-        """The JSON text is built by hand because `json.dumps` recurses and would hit the limit first."""
-        depth = 10_000
-        position_text = json.dumps(position())
-        statement_open = f'{{"Position":{position_text},"Cmd":'
-        block_open = f'{{"Type":"Block","Lbrace":{position_text},"Rbrace":{position_text},"Stmts":[{statement_open}'
-        block_close = "}]}"
-        document = (
-            '{"Type":"File","Stmts":['
-            + statement_open
-            + block_open * depth
-            + json.dumps(call_expr("deep"))
-            + block_close * (depth + 1)
-        )
-        result = run_module(document.encode("utf-8"))
+        result = run_module(_deeply_nested_tree_json(call_expr("deep")))
         assert (result.returncode, result.stdout) == (0, b"deep\n\n")
+
+
+def _deeply_nested_tree_json(command: dict) -> bytes:
+    """A tree with a root `Pos` that holds `command` inside 10,000 brace groups.
+
+    The JSON text is built by hand because `json.dumps` recurses and would hit the recursion limit first.
+    """
+    depth = 10_000
+    position_text = json.dumps(position())
+    statement_open = f'{{"Position":{position_text},"Cmd":'
+    block_open = f'{{"Type":"Block","Lbrace":{position_text},"Rbrace":{position_text},"Stmts":[{statement_open}'
+    block_close = "}]}"
+    document = (
+        f'{{"Type":"File","Pos":{position_text},"Stmts":['
+        + statement_open
+        + block_open * depth
+        + json.dumps(command)
+        + block_close * (depth + 1)
+    )
+    return document.encode("utf-8")
+
+
+class TestGitRecordsOnHandBuiltTrees:
+    def test_a_write_nested_far_deeper_than_the_recursion_limit_projects(self):
+        result = run_module(_deeply_nested_tree_json(call_expr("git", "push")), "git-records")
+        expected = printed_record("GIT", "push", "", "NONE", "START", "0") + "\n"
+        assert (result.returncode, result.stdout) == (0, expected.encode()), result.stderr
+
+    def test_a_root_without_a_pos_exits_5_with_nothing_on_stdout(self):
+        result = run_module(tree_json({"Type": "File"}), "git-records")
+        assert (result.returncode, result.stdout) == (5, b""), result.stderr
 
 
 def _installed_locale_with_non_utf8_stdio() -> str:
@@ -344,6 +371,16 @@ def test_the_shell_placeholder_constant_equals_the_printed_expansion_text():
     assert (printed.returncode, printed.stdout) == (0, PLACEHOLDER), printed.stderr
 
 
+def test_the_module_shfmt_argv_equals_the_one_lib_sh_runs():
+    assert list(TREE.SHFMT_ARGV) == production_shfmt_argv()
+
+
+def test_the_module_byte_cap_equals_the_one_lib_sh_enforces():
+    printed = _run_lib_call('printf %s "$_LIB_SHELL_PARSE_MAX_BYTES"', env=dict(os.environ))
+
+    assert (printed.returncode, printed.stdout) == (0, str(TREE.MAX_COMMAND_BYTES)), printed.stderr
+
+
 def _lit_with(**changes) -> dict:
     return {**lit("x"), **changes}
 
@@ -386,22 +423,22 @@ class TestHandBuiltRejectionsNameTheirCondition:
 class TestDroppedKeyLimit:
     """Pins the dropped-key limit stated at ALWAYS_PRESENT_KEYS in shell-syntax-tree.py.
 
-    Each case drops such a key from a statement holding a git write, and the module exits 0 with no words.
+    Each case drops such a key from a statement holding a git write, and the module exits 0 with nothing on stdout.
     A case flips when the check starts detecting the drop.
     """
 
+    @pytest.mark.parametrize("projection", ["words", "git-records"])
     @pytest.mark.parametrize(
         "drop_the_key",
         [
-            lambda statement: statement.pop("Cmd"),
-            lambda statement: statement["Cmd"].pop("Args"),
+            pytest.param(lambda statement: statement.pop("Cmd"), id="Stmt.Cmd"),
+            pytest.param(lambda statement: statement["Cmd"].pop("Args"), id="CallExpr.Args"),
         ],
-        ids=["Stmt.Cmd", "CallExpr.Args"],
     )
-    def test_the_statement_projects_no_words_and_the_tree_is_recognized(self, drop_the_key):
-        tree = file_tree(stmt(call_expr("git", "push", "origin", "HEAD")))
+    def test_the_statement_projects_nothing_and_the_tree_is_recognized(self, drop_the_key, projection):
+        tree = {**file_tree(stmt(call_expr("git", "push", "origin", "HEAD"))), "Pos": position()}
         drop_the_key(tree["Stmts"][0])
-        result = run_module(tree_json(tree))
+        result = run_module(tree_json(tree), projection)
         assert (result.returncode, result.stdout) == (0, b"")
 
 
@@ -792,6 +829,16 @@ class TestConformanceCorpus:
         tree = corpus_trees[command]
         raw_count = TREE.check_tree(tree)
         _, visited = TREE.project_words(tree)
+        assert visited == raw_count
+
+    # The empty command's tree has no `Pos`, which `git-records` refuses.
+    @pytest.mark.parametrize(
+        "command", [command for command in CONFORMANCE_CORPUS if command], ids=[repr(c) for c in CONFORMANCE_CORPUS if c]
+    )
+    def test_the_git_records_walk_visits_every_node_of_each_counted_kind(self, corpus_trees, command):
+        tree = corpus_trees[command]
+        raw_count = TREE.check_tree(tree)
+        _, visited = TREE.project_git_records(tree)
         assert visited == raw_count
 
     def test_known_node_types_equal_the_types_the_corpus_produces(self, corpus_trees):
@@ -1233,6 +1280,20 @@ class TestChildPositionMatrix:
         paths = _types_above_the_command(tree)
         assert any(row.holder_types <= types_above for types_above in paths), (row.holder_types, [sorted(p) for p in paths])
 
+    @pytest.mark.parametrize("row", CHILD_POSITION_MATRIX, ids=[row.construct for row in CHILD_POSITION_MATRIX])
+    def test_a_git_write_in_the_position_carries_the_rows_in_group(self, row):
+        records = git_records(row.template.replace("{command}", "git commit -qm x"))
+        commit_prefix = printed_record("GIT", "commit", "")
+        in_groups = [record.split(PRINTED_FIELD_SEPARATOR)[-1] for record in records if record.startswith(commit_prefix)]
+        assert in_groups == ["1" if row.git_in_group else "0"], records
+
+    @pytest.mark.parametrize("row", CHILD_POSITION_MATRIX, ids=[row.construct for row in CHILD_POSITION_MATRIX])
+    def test_a_cd_in_the_position_carries_the_rows_in_group(self, row):
+        records = git_records(row.template.replace("{command}", "cd /wt"))
+        cd_prefix = printed_record("CD", "/wt", "")
+        in_groups = [record.split(PRINTED_FIELD_SEPARATOR)[-1] for record in records if record.startswith(cd_prefix)]
+        assert in_groups == ["1" if row.cd_in_group else "0"], records
+
     def test_every_known_node_type_is_in_the_matrix_or_holds_no_command_or_is_denied_for_its_text(self):
         accounted_for = (
             COMMAND_HOLDING_TYPES
@@ -1252,3 +1313,68 @@ class TestChildPositionMatrix:
     @pytest.mark.parametrize("node_type", sorted(NODE_TYPES_DENIED_WHEN_THEIR_TEXT_HOLDS_A_SUBSTITUTION))
     def test_a_type_denied_for_its_text_has_only_position_scalar_and_literal_fields(self, node_type):
         assert set(TREE.NODE_FIELDS[node_type].values()) <= {"pos", "scalar", "Lit"}
+
+
+# Each word of a cell that decides which of its parts run, with the spellings that give each outcome.
+# The spelling that skips more of the cell comes first, so a wrong record fails before a loop could spin.
+OUTCOME_SPELLINGS = {
+    "true": ("false", "true"),
+    "case x in": ("case x in", "case a in"),
+    "in 1;": ("in ;", "in 1;"),
+}
+
+
+def _every_outcome(template: str) -> list[str]:
+    """`template` with each outcome-deciding word spelled each way, independently of the others."""
+    pieces = re.split("(" + "|".join(rf"\b{re.escape(spelled)}" for spelled in OUTCOME_SPELLINGS) + ")", template)
+    choices = [OUTCOME_SPELLINGS[piece] if index % 2 else (piece,) for index, piece in enumerate(pieces)]
+    return ["".join(chosen) for chosen in itertools.product(*choices)]
+
+
+def _resolves_the_commit_at(records: list[str], target: str) -> bool:
+    """Whether the records send their `commit` write to `target` with nothing that makes the worktree gate distrust it."""
+    threaded_cwd = None
+    resolvable = True
+    for record in records:
+        fields = record.split(PRINTED_FIELD_SEPARATOR)
+        if fields[0] == "CD":
+            _, cd_target, _, in_group = fields
+            if in_group == "1" or not cd_target:
+                resolvable = False
+            elif resolvable:
+                threaded_cwd = cd_target
+        elif fields[1] == "commit":
+            _, _, _, _, operator, in_group = fields
+            return resolvable and in_group == "0" and operator not in ("||", "&") and threaded_cwd == target
+    return False
+
+
+CD_CELLS = {row.construct: row.template for row in CHILD_POSITION_MATRIX} | DEPTH_TWO_CD_NESTINGS
+
+
+class TestThreadedCdCellsAgainstRealBash:
+    """Checks the cells whose `cd` record threads against bash itself, not against the rules that wrote the records."""
+
+    @pytest.mark.parametrize("template", CD_CELLS.values(), ids=CD_CELLS.keys())
+    def test_each_write_resolved_to_the_cd_target_runs_there_in_every_outcome(self, template, tmp_path):
+        target_directory = tmp_path / "target"
+        target_directory.mkdir()
+        target = str(target_directory.resolve())
+        cd_command = f"cd {shlex.quote(target)}"
+        cell = template.replace("{command}", cd_command)
+        threaded_prefix = printed_record("CD", target, "")
+        records = git_records(cell)
+        if not any(r.startswith(threaded_prefix) and r.endswith(printed_record("", "0")) for r in records):
+            return  # With no threaded `cd`, no write can resolve to the target.
+
+        resolved_placements = 0
+        # A later `&&` operand threads only to the end of its list, so the write goes both inside and after it.
+        for separator in (" && ", "\n"):
+            if not _resolves_the_commit_at(git_records(f"{cell}{separator}git commit -m x"), target):
+                continue
+            resolved_placements += 1
+            for outcome in _every_outcome(template):
+                script = f"{outcome.replace('{command}', cd_command)}{separator}pwd -P"
+                printed_directories = run_real_bash(script, isolated=True, check=False).stdout.decode().splitlines()
+                assert printed_directories in ([], [target]), (real_bash_version_line(), script)
+        assert resolved_placements, "vacuous case: the cd threads and no write placement resolved to its target"
