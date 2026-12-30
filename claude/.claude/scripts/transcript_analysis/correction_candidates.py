@@ -25,7 +25,6 @@ from transcript_analysis import (
     pricing,
     redaction,
     render,
-    review_rounds,
     scope,
     skill_invocation,
     user_input,
@@ -45,15 +44,6 @@ KIND_PROMPT = "prompt"
 KIND_QUESTION = "question"
 KIND_SCOPE = "scope"
 
-VERDICT_TYPED = "typed"
-SKIP_INTERRUPT = "interrupt"
-SKIP_SLASH_COMMAND = "slash_command"
-SKIP_LOCAL_COMMAND = "local_command"
-SKIP_BASH_MODE = "bash_mode"
-SKIP_NON_HUMAN_ORIGIN = "non_human_origin"
-SKIP_HEADLESS = "headless"
-SKIP_NO_ORIGIN_AFTER_ORIGIN = "no_origin_after_origin"
-SKIP_NOTIFICATION_TEXT = "notification_text"
 SKIP_MALFORMED_QUESTION = "malformed_question"
 SKIP_UNANSWERED_QUESTION = "unanswered_question"
 SKIP_DUPLICATE_PROMPT = "duplicate_prompt"
@@ -61,29 +51,18 @@ SKIP_DUPLICATE_QUESTION = "duplicate_question"
 SKIP_UNDATED = "undated"
 SKIP_UNINTERPRETABLE = "uninterpretable"
 SKIP_KINDS = (
-    SKIP_INTERRUPT, SKIP_SLASH_COMMAND, SKIP_LOCAL_COMMAND, SKIP_BASH_MODE, SKIP_NON_HUMAN_ORIGIN, SKIP_HEADLESS,
-    SKIP_NO_ORIGIN_AFTER_ORIGIN, SKIP_NOTIFICATION_TEXT, SKIP_MALFORMED_QUESTION, SKIP_UNANSWERED_QUESTION,
-    SKIP_DUPLICATE_PROMPT, SKIP_DUPLICATE_QUESTION, SKIP_UNDATED, SKIP_UNINTERPRETABLE,
+    user_input.SKIP_INTERRUPT, user_input.SKIP_SLASH_COMMAND, user_input.SKIP_LOCAL_COMMAND, user_input.SKIP_BASH_MODE,
+    user_input.SKIP_NON_HUMAN_ORIGIN, user_input.SKIP_HEADLESS, user_input.SKIP_NO_ORIGIN_AFTER_ORIGIN,
+    user_input.SKIP_NOTIFICATION_TEXT, SKIP_MALFORMED_QUESTION, SKIP_UNANSWERED_QUESTION, SKIP_DUPLICATE_PROMPT,
+    SKIP_DUPLICATE_QUESTION, SKIP_UNDATED, SKIP_UNINTERPRETABLE,
 )
 
 _CALLS_COUNT = "ask_user_question_calls"
 
-# A prompt-shaped record that opens with one of these is the harness's record of a command, not typed text.
-_COMMAND_OPENING_VERDICTS = (
-    ("<command-message>", SKIP_SLASH_COMMAND),
-    ("<command-name>", SKIP_SLASH_COMMAND),
-    (render._COMMAND_ARGS_OPENER, SKIP_SLASH_COMMAND),
-    ("<local-command-", SKIP_LOCAL_COMMAND),
-    ("<bash-", SKIP_BASH_MODE),
-)
-_SLASH_COMMAND_OPENINGS = tuple(
-    opening for opening, skip_kind in _COMMAND_OPENING_VERDICTS if skip_kind == SKIP_SLASH_COMMAND
-)
 # An interrupt marker, local-command output and a bash-mode record are harness echoes, so none starts an exchange.
-_NON_OPENING_VERDICTS = frozenset({SKIP_INTERRUPT, SKIP_LOCAL_COMMAND, SKIP_BASH_MODE})
-_INTERRUPT_TEXT_PREFIX = "[Request interrupted by user"
-# compaction-context.py's `_is_prompt_candidate` applies the same literal inline to the same class of record.
-_TASK_NOTIFICATION_CLOSER_FRAGMENT = "task-notification>"
+_NON_OPENING_VERDICTS = frozenset(
+    {user_input.SKIP_INTERRUPT, user_input.SKIP_LOCAL_COMMAND, user_input.SKIP_BASH_MODE}
+)
 
 _ABSENT_RESULT_TYPE = "absent"
 _ASSISTANT_TEXT_SEPARATOR = "\n\n"
@@ -213,50 +192,6 @@ def _in_window(epoch: float | None, since_ts: float | None, until_epoch: float |
     if epoch is None:
         return False
     return (since_ts is None or epoch >= since_ts) and (until_epoch is None or epoch < until_epoch)
-
-
-def _is_prompt_shaped(rec: dict) -> bool:
-    return user_input._is_fresh_user_prompt_for_narrative(rec) and render._is_fresh_user_prompt(rec)
-
-
-def _slash_command_args(text: str) -> tuple[str, str] | None:
-    """A slash prompt's command name, with its leading `/`, and its stripped args, or None when `text` is not one.
-
-    `text` is a prompt-shaped record's stripped text. It is a slash prompt only when it opens with a slash-command
-    tag, names its command in a `<command-name>` tag, and carries non-empty args.
-    """
-    if not text.startswith(_SLASH_COMMAND_OPENINGS):
-        return None
-    name_match = review_rounds._SLASH_COMMAND_RE.search(text)
-    args = render._first_command_args(text).strip()
-    if name_match is None or not args:
-        return None
-    return f"/{name_match.group(1)}", args
-
-
-def _prompt_verdict(rec: dict, origin_seen: bool) -> str:
-    """The verdict for a prompt-shaped record: `typed`, or the skip kind that names why it is not a typed prompt.
-
-    `origin_seen` is whether an earlier record in the same file carried an `origin`.
-    """
-    text = render._content_text(_message_content(rec)).strip()
-    if render._is_interrupt_marker(rec) or text.startswith(_INTERRUPT_TEXT_PREFIX):
-        return SKIP_INTERRUPT
-    for opening, skip_kind in _COMMAND_OPENING_VERDICTS:
-        if text.startswith(opening):
-            is_slash_prompt = (
-                skip_kind == SKIP_SLASH_COMMAND and render._has_human_origin(rec) and _slash_command_args(text) is not None
-            )
-            return VERDICT_TYPED if is_slash_prompt else skip_kind
-    if rec.get("origin") is not None:
-        return VERDICT_TYPED if render._has_human_origin(rec) else SKIP_NON_HUMAN_ORIGIN
-    if render._has_headless_markers(rec):
-        return SKIP_HEADLESS
-    if origin_seen:
-        return SKIP_NO_ORIGIN_AFTER_ORIGIN
-    if _TASK_NOTIFICATION_CLOSER_FRAGMENT in text:
-        return SKIP_NOTIFICATION_TEXT
-    return VERDICT_TYPED
 
 
 def _answer_is_free_text(answer: str | None, labels: Iterable[str], multi_select: bool) -> bool | None:
@@ -451,7 +386,7 @@ def _prompt_candidate(
         timeline.reference_at(index), truncation,
     )
     typed_text = render._content_text(_message_content(rec))
-    slash_prompt = _slash_command_args(typed_text.strip())
+    slash_prompt = user_input._slash_command_args(typed_text.strip())
     command, text = slash_prompt if slash_prompt is not None else (None, typed_text)
     fields["text"] = truncation.head("text", text)
     fields["command"] = truncation.head_or_none("command", command)
@@ -515,14 +450,8 @@ def _session_candidates(
     prompt_shaped: list[tuple[int, dict, str, float | None]] = []
     asking: list[tuple[int, list[tuple[int, dict]], float | None]] = []
     results: dict[str, list[tuple[int, dict, dict]]] = {}
-    origin_seen = False
-    for index, rec in enumerate(records):
-        if not isinstance(rec, dict):
-            counts[SKIP_UNINTERPRETABLE] += 1
-            continue
-        if rec.get("isSidechain"):
-            continue
-        if not render._is_interpretable(rec):
+    for index, rec, verdict in user_input._iter_main_thread_verdicts(records):
+        if rec is None:
             counts[SKIP_UNINTERPRETABLE] += 1
             continue
         record_type = rec.get("type")
@@ -534,15 +463,12 @@ def _session_candidates(
         elif record_type == "user":
             for result_block in _tool_result_blocks(rec):
                 results.setdefault(result_block["tool_use_id"], []).append((index, rec, result_block))
-            if _is_prompt_shaped(rec):
-                verdict = _prompt_verdict(rec, origin_seen)
+            if verdict is not None:
                 prompt_shaped.append((index, rec, verdict, _record_epoch(rec)))
                 if verdict not in _NON_OPENING_VERDICTS:
                     timeline.openings.append(index)
-                if verdict == SKIP_INTERRUPT:
+                if verdict == user_input.SKIP_INTERRUPT:
                     timeline.interrupts.append(index)
-        if rec.get("origin") is not None:
-            origin_seen = True
 
     windowed = since_ts is not None or until_epoch is not None
     candidates: list[_Candidate] = []
@@ -552,7 +478,7 @@ def _session_candidates(
             continue
         if not _in_window(epoch, since_ts, until_epoch):
             continue
-        if verdict != VERDICT_TYPED:
+        if verdict != user_input.VERDICT_TYPED:
             counts[verdict] += 1
             continue
         candidates.append(_prompt_candidate(timeline, index, rec, epoch, session_id, family, truncate_chars))
