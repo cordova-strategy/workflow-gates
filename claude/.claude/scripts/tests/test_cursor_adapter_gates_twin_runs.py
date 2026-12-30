@@ -426,11 +426,9 @@ class TestShimCommandBytes:
         ["call-" + "0" * 36 + "-2\nfc_" + "1" * 36 + "_0", "\n", "\x00", "\x1f", "a\x1fb"],
         ids=["joined-newline", "lf-only", "nul-only", "unit-separator", "embedded-unit-separator"],
     )
-    def test_an_agent_keyed_hook_receives_the_digest_of_an_id_that_the_hook_library_cannot_parse(
-        self, tmp_path: Path, subagent_id: str
-    ) -> None:
-        """The hook library's 0x1f-delimited parse drops an LF-only or NUL-only id and shifts fields on a 0x1f, so the hook
-        gets the digest."""
+    def test_an_agent_keyed_hook_receives_the_digest_of_every_id(self, tmp_path: Path, subagent_id: str) -> None:
+        """The hook library's 0x1f-delimited parse would drop an LF-only or NUL-only id and shift fields on a 0x1f. The
+        joined-newline id is the shape Cursor sends, which that parse reads intact."""
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         record = tmp_path / "received.json"
