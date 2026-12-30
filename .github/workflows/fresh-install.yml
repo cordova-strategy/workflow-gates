@@ -19,6 +19,7 @@ on:
       - claude/.claude/hooks/require-code-review.sh
       - claude/.claude/hooks/config-keys.psv
       - claude/.claude/scripts/_plugin-install-lib.sh
+      - claude/.claude/scripts/_shfmt-install-lib.sh
       - claude/.claude/scripts/_stow_migration_lib.sh
       - claude/.claude/scripts/migrate-legacy-config.sh
       - claude/.claude/scripts/register-marketplace.sh

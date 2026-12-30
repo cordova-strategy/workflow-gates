@@ -56,6 +56,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 ### Changed
 
 - **The Quickstart clones over HTTPS instead of SSH, and `install.sh`'s missing-dependency message no longer sends you to the system package manager for `claude`.**
+- **On Linux amd64 and arm64, `install.sh` now installs shfmt 3.14.0 itself when shfmt is missing or reports another version, where it stopped before.** It downloads the mvdan/sh release binary at v3.14.0, checks its SHA-256 against a digest held in the repo, and installs it as `~/.local/bin/shfmt` without `sudo`. A failed download, a digest mismatch, or a PATH where the shell does not find that file first stops the install. On those two platforms this replaces the exit on another version that the entry "shfmt 3.14.0 exactly is now required" below describes.
 - **A failing `claude plugin ... list` command during install is now reported.**
   - In `register-marketplace.sh`, the command's stderr now shows, followed by an error that names the command, and the script exits 1. Before, the install ended with no message.
   - For `install.sh`'s project-scope plugin listing, the warning that the list could not be read now prints, and the install continues as if no project-scope plugin were installed. Before, the warning was skipped.

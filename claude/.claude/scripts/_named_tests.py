@@ -175,6 +175,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_install_sh_project_scope_plugins.py",
         f"{_SCRIPTS_TESTS}/test_install_dev.py",
     ),
+    # test_shfmt_version.py ties the library's amd64 digest to the CI pin.
+    "claude/.claude/scripts/_shfmt-install-lib.sh": (
+        f"{_HOOKS_TESTS}/test_shfmt_version.py",
+        f"{_HOOKS_TESTS}/test_shfmt_install_lib.py",
+    ),
     "claude/.claude/scripts/_skill_auxiliary_files.py": (
         f"{_SKILLS_TESTS}/test_skill_citation_grammar.py",
         f"{_SKILLS_TESTS}/test_skill_url_placement.py",

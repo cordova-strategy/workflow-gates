@@ -153,12 +153,15 @@ fi
 # INSTALL_TEST_FIXTURE: git-floor-check — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
-# markers below, sources a `_config.sh` ahead of them, and runs them under a
-# stubbed `shfmt` on PATH. Keep both markers on their own line, wrapping the
-# whole block.
+# markers below, sources a `_config.sh` and sets REPO_DIR ahead of them, and runs
+# them under stubbed `shfmt`, `uname` and `curl` on PATH. Keep both markers on
+# their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: shfmt-version-check — start
 # docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Why a parser, and why shfmt" gives the reason for one exact version.
 # Not in the presence check above, whose "system package manager" advice would install whatever version that manager holds.
+# shellcheck source=claude/.claude/scripts/_shfmt-install-lib.sh
+. "$REPO_DIR/claude/.claude/scripts/_shfmt-install-lib.sh"
+install_shfmt_release_if_needed "$_SHFMT_REQUIRED_VERSION"
 shfmt_version_status=0
 # shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
 shfmt_found_version=$(_shfmt_version_status) || shfmt_version_status=$?

@@ -152,6 +152,10 @@ run_install() {
   found=$(env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic 'command -v cleanup-merged-branches' </dev/null) ||
     die "a new interactive shell does not find cleanup-merged-branches."
   [[ "$found" == "$HOME/.local/bin/cleanup-merged-branches" ]] || die "cleanup-merged-branches resolves to: $found"
+  # README.md's package block installs no shfmt, so this is the binary install.sh downloaded.
+  found=$(env -i HOME="$HOME" PATH=/usr/bin:/bin bash -ic 'command -v shfmt' </dev/null) ||
+    die "a new interactive shell does not find shfmt."
+  [[ "$found" == "$HOME/.local/bin/shfmt" ]] || die "shfmt resolves to: $found"
 
   check_gate "$work_dir/gate-repo"
   if [[ -n "$extra_dir" ]]; then
