@@ -22,5 +22,5 @@ Ask the engineer before you do either of these:
 Make the edits in this order:
 
 1. As `/plan-it` describes, `plan-architect` writes the edits from `## Approach` down.
-2. The session writes the rest, including the `Series:` line and any PR list under it, and adds that line if the plan has none.
+2. The session writes the rest, including the `Series:` list in the format that `/plan-it` gives, and adds one if the plan has none.
 3. Once `/plan-review` approves the edits, the session commits them so that the plan's own PR carries them.

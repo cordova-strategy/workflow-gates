@@ -63,6 +63,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `git diff` written only in a comment no longer counts as the writer's re-read.
   - A write after a `cd` or `pushd` that the gate reads but does not follow now denies, in a linked-worktree session too: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push`, `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
   - The gate denies a command it parses that holds a carriage return, and the self-review check does not count one as a re-read. Remove the carriage return.
+- **A plan's `Series:` list now has a fixed format with a branch name for each PR, `plan-shape.py` enforces it, and the post-merge report says from GitHub which PR is next.** A new script, `plan_series.py`, does the lookup, and its docstring gives the format.
+  - `plan-shape.py` refuses a list in any other form, and a list that lacks the plan's own branch.
+  - A list in the old form has to be converted when `/plan-it` reopens the plan or a review round changes it. Until then the report quotes it unchecked.
 - **The Quickstart clones over HTTPS instead of SSH, and `install.sh`'s missing-dependency message no longer sends you to the system package manager for `claude`.**
 - **On Linux amd64 and arm64, `install.sh` now installs shfmt 3.14.0 itself when shfmt is missing or reports another version.** It downloads the mvdan/sh release binary at v3.14.0, checks its SHA-256 against a digest held in the repo, and installs it as `~/.local/bin/shfmt` without `sudo`, replacing any file there. A failed download, a digest mismatch, or a PATH where the shell does not find that file first stops the install. On those two platforms this replaces the exit on another version that the entry "shfmt 3.14.0 exactly is now required" below describes.
 - **A failing `claude plugin ... list` command during install is now reported.**
