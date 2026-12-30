@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from transcript_analysis import corpus, correction_candidates, render
+from transcript_analysis import corpus, correction_candidates, render, user_input
 
 from ._compaction_context_helpers import (
     ABSENT,
@@ -432,7 +432,7 @@ def _prompt_shaped_records_to_account_for(records, window: dict) -> int:
     for rec in records:
         if not isinstance(rec, dict) or rec.get("isSidechain") or not render._is_interpretable(rec):
             continue
-        if rec.get("type") != "user" or not correction_candidates._is_prompt_shaped(rec):
+        if rec.get("type") != "user" or not user_input._is_prompt_shaped(rec):
             continue
         epoch = correction_candidates._record_epoch(rec)
         if (bool(window) and epoch is None) or correction_candidates._in_window(epoch, since_ts, until_epoch):
