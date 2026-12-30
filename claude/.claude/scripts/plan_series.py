@@ -193,7 +193,6 @@ def _account_login(pull_request: dict) -> str | None:
 
 
 def _merged_head(pr_url: str) -> tuple[str, str]:
-    """The merged PR's branch and the account that owns it."""
     reply = _gh_json("pr", "view", pr_url, "--json", "headRefName,headRepositoryOwner")
     branch = reply["headRefName"]
     account = _account_login(reply)
@@ -203,7 +202,6 @@ def _merged_head(pr_url: str) -> tuple[str, str]:
 
 
 def _deciding_pull_request(repository: str, branch: str, account: str) -> tuple[str, int] | None:
-    """The state and number of the PR that decides for a branch, or None when no PR from it counts."""
     # --head matches the exact branch name and returns PRs from forks too.
     reply = _gh_json(
         "pr", "list", "--repo", f"github.com/{repository}", f"--head={branch}", "--state", "all",
