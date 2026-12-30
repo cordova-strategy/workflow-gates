@@ -17,8 +17,6 @@
 #     branch's state file, restarting the gate's count, then writes a
 #     content-free, presence-only latch to
 #     <config-dir>/.architect-consult-latch.d/<key>.
-#     _maybe_write_consult_latch's case list names the first lines that are not
-#     counted, so an absent first line is counted.
 #
 # exits 0 on every path -- an informational hook never denies, and every
 # failure here (no jq, no _lib.sh, unresolvable config dir/repo root,

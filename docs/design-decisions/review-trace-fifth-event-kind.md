@@ -2,7 +2,7 @@
 
 *2026-09-04. Formerly `docs/design-decisions.md` §48.*
 
-**Partially superseded (2026-12-29):** a dispatch led by `MODE=consult-before-asking` also emits no `architect-consult` event, although `plan-architect` runs it as a consult. [round-cap-consult-rearm.md](round-cap-consult-rearm.md) says why.
+**Partially superseded (2026-12-29):** a dispatch led by `MODE=consult-before-asking` also emits no `architect-consult` event, although `plan-architect` runs it as a consult. [round-cap-consult-rearm.md](round-cap-consult-rearm.md) says why such a dispatch does not restart the round-cap count.
 
 **Partially superseded by [architect-disposition-challenge-pilot.md](architect-disposition-challenge-pilot.md) (2026-10-29):** a `MODE=challenge` dispatch, like a `MODE=plan-sections` one, emits no `architect-consult` event. Everything else here stands.
 
