@@ -26,6 +26,7 @@ from ._shell_syntax_tree_runners import (
     PRINTED_EXPANSION_PLACEHOLDER,
     call_expr,
     file_tree,
+    position,
     run_shfmt,
     stmt,
     tree_json,
@@ -48,7 +49,7 @@ PARSE_STEP_FAILED_CLAUSE = (
 PROBE_MISMATCH_CLAUSE = (
     "the parse of a fixed valid command printed other words than expected,"
     " so shfmt or the projection module differs from the build the hooks were written against,"
-    " and the hooks keep running on this build and can miss a file a command passes by a flag"
+    " and the hooks keep running on this build and can miss a file a command passes by a flag, or a git write"
 )
 MODULE_OR_AWK_FAULT_CLAUSE = "the projection module or awk faulted (exit 2)"
 NO_PYTHON3_OR_AWK_CLAUSE = "python3 or awk is not on PATH or not runnable"
@@ -135,11 +136,14 @@ def assert_unexpanded_path_reason(reason: str | None, surface: str, flags: str) 
 
 
 TREE_WITHOUT_A_COMMAND = '{"Type":"File"}'
-TREE_WITH_AN_UNKNOWN_TYPE = tree_json(file_tree(stmt({"Type": "Mystery"}))).decode()
+TREE_WITH_AN_UNKNOWN_TYPE = tree_json({**file_tree(stmt({"Type": "Mystery"})), "Pos": position()}).decode()
 CLEAN_COMMAND_TREE = tree_json(file_tree(stmt(call_expr("git", "status")))).decode()
 CLEAN_COMMAND_TREE_WORDS = "git\nstatus\n"
 # Larger than a pipe buffer, so shfmt is still writing when the reader has gone.
 TREE_LARGER_THAN_A_PIPE_BUFFER = '{"Type":"File","Name":"' + "x" * 100_000 + '"}'
+
+# The reason in a `git-records` SENTINEL record.
+NO_SUBCOMMAND = "could not determine the git subcommand"
 
 MAX_PARSE_BYTES = 65_536
 STDERR_MARKER = "DISTINCTIVE-MARKER-9f3a"

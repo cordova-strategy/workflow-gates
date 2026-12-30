@@ -27,7 +27,8 @@ from helpers import production_shfmt_argv, write_stub_shfmt
 
 from . import _shell_syntax_tree_runners as shell_syntax_tree_runners
 from . import conftest as hooks_conftest
-from ._lib_sh_helpers import _run_lib_call
+from ._lib_sh_helpers import _LIB_SH, _run_lib_call, run_bash_after_sourcing
+from ._shell_parse_expectations import MAX_PARSE_BYTES, path_with_stub_shfmt
 from ._shell_syntax_tree_runners import (
     CHILD_POSITION_MATRIX,
     COMMAND_HOLDING_TYPES,
@@ -57,6 +58,7 @@ from ._shell_syntax_tree_runners import (
     untyped_lit,
     word,
 )
+from .test_send_back_skipped_self_review import evaluator
 
 TREE = shell_syntax_tree
 PLACEHOLDER = PRINTED_EXPANSION_PLACEHOLDER
@@ -379,6 +381,47 @@ def test_the_module_byte_cap_equals_the_one_lib_sh_enforces():
     printed = _run_lib_call('printf %s "$_LIB_SHELL_PARSE_MAX_BYTES"', env=dict(os.environ))
 
     assert (printed.returncode, printed.stdout) == (0, str(TREE.MAX_COMMAND_BYTES)), printed.stderr
+
+
+# `_lib_shell_parse` and the self-review evaluator's closure each test the byte cap and the carriage return with
+# their own predicate, so one list runs through both.
+# Each row is the command's bytes, the status `_lib_shell_parse` returns, the closure's (outcome, reason),
+# and how many times each side starts shfmt.
+CARRIAGE_RETURN_PARITY = {
+    "carriage-return": (b"git diff\r", 3, ("withheld", "carriage-return"), 0),
+    "carriage-return-free-twin": (b"git diff", 0, None, 1),
+    "over-the-byte-cap-with-a-carriage-return": (
+        b"git diff " + b"x" * MAX_PARSE_BYTES + b"\r", 7, ("credited", "oversize"), 0,
+    ),
+    "non-utf8-byte-then-a-carriage-return": (b"git diff \xff\r", 3, ("withheld", "carriage-return"), 0),
+    "continuation-before-a-crlf": (b"git diff \\\r\n --stat", 3, ("withheld", "carriage-return"), 0),
+}
+
+
+@pytest.mark.parametrize(
+    ("command_bytes", "shell_status", "closure_unparsed", "shfmt_starts"),
+    CARRIAGE_RETURN_PARITY.values(),
+    ids=CARRIAGE_RETURN_PARITY.keys(),
+)
+def test_lib_sh_and_the_evaluator_closure_stop_at_the_same_check(
+    tmp_path, monkeypatch, command_bytes, shell_status, closure_unparsed, shfmt_starts
+):
+    diff_tree = tree_json({**file_tree(stmt(call_expr("git", "diff"))), "Pos": position()}).decode()
+    shell_path, shell_stub = path_with_stub_shfmt(tmp_path / "shell-stub", tree=diff_tree)
+    closure_path, closure_stub = path_with_stub_shfmt(tmp_path / "closure-stub", tree=diff_tree)
+
+    shell_side = run_bash_after_sourcing(
+        _LIB_SH, '_lib_shell_parse "$1" git-records', command_bytes, env={**os.environ, "PATH": shell_path}
+    )
+    monkeypatch.setenv("PATH", closure_path)
+    build_records, _field_separator = evaluator.load_git_record_builder()
+    # As the evaluator reads a transcript.
+    closure_side = build_records(command_bytes.decode("utf-8", errors="replace"))
+
+    assert (shell_side.returncode, len(shell_stub.calls())) == (shell_status, shfmt_starts), shell_side.stderr
+    assert (closure_side.unparsed, len(closure_stub.calls())) == (closure_unparsed, shfmt_starts)
+    expected_records = [printed_record("GIT", "diff", "", "NONE", "START", "0")] if closure_unparsed is None else []
+    assert closure_side.records == expected_records
 
 
 def _lit_with(**changes) -> dict:

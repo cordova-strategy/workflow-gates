@@ -638,14 +638,15 @@ The skill-review gate's marker recipe spans two halves that update independently
 
 A Bash hook dispatched without an `if`-condition that forks `sed`/`tr`/`awk` on the command before filtering on it, and does not allow on status 2, denies any Bash call, commit-shaped or not, when that fork fails — missing, killed, or erroring. A deadlock traced to a failed fork rather than `jq` recovers by the user installing or repairing the missing tool in a separate terminal. Status 2 also arises from a failed here-string redirect (an unwritable or full temp directory), which the stowed hooks' deny messages do not name. Its recovery is freeing space or a writable `TMPDIR`, not repairing `sed`/`tr`.
 
-A command the redaction gates parse denies when the parse fails, and the deny names its cause and what to do next.
+A command the redaction gates or the worktree gate parses denies when the parse fails, and the deny names its cause and what to do next.
 The parse is `_lib_shell_parse` in `claude/.claude/hooks/_lib.sh`: it runs `shfmt -ln bash --to-json` under a 5-second cap, then `python3` runs `shell-syntax-tree.py` on the tree, and `awk` extracts the source paths.
 These commands reach it:
 - Every `git commit` inside a work tree, and a `git rebase`, `git merge`, `git cherry-pick` or `git revert` with `--continue`, because the gates treat each as a commit and its deny names `git commit`.
 - `gh pr create` and `gh pr edit`, in every repository.
 - `gh issue create`, `gh issue comment` and `gh issue edit`, and a mutating `gh api` call, only where `deny-private-project-refs.sh` runs its content scans, which is a repository with `.claude/private-projects-optin` at its toplevel; claude-config commits that file. Elsewhere that gate exits before any parse.
+- A command holding `git` that `require-worktree-for-git-writes.sh` parses, a read such as `git status` included, where worktree enforcement is active.
 
-Read-only commands such as `gh pr view` and a GET `gh api` call never reach it. A machine without `python3` denies the same commands.
+Read-only `gh` commands such as `gh pr view` and a GET `gh api` call never reach it. A machine without `python3` denies the same commands.
 
 - Run each diagnostic below in a separate terminal, from the shell that launches Claude Code.
   The reason is that the hooks and `check-hook-dependencies.sh` run whichever shfmt and `python3` that shell's PATH resolves, from the session's working directory.
@@ -654,7 +655,7 @@ Read-only commands such as `gh pr view` and a GET `gh api` call never reach it. 
 - Every item that says to install shfmt means a route in `README.md` § "Requirements", which also gives the prerequisites and the PATH placement.
 - After a fix to shfmt or `python3`, re-run `./install.sh` and restart Claude Code, and under Cursor re-run the adapter's `install` and relaunch Cursor.
 
-`check-hook-dependencies.sh` and the Cursor adapter's report name the same causes at session start. Each item below gives a parse status, the cause its line states, and the fix:
+`check-hook-dependencies.sh` and the Cursor adapter's report name the same causes at session start, except a fault in `git-records` alone, because both parse with `words`. For a worktree-gate deny, run `git-records` wherever an item below runs `words`, and skip its `awk` checks, because that gate's parse runs no `awk`. Each item below gives a parse status, the cause its line states, and the fix:
 - **6, shfmt missing:** run `command -v shfmt`. The outcomes:
   - It prints nothing: install shfmt at the floor.
   - It prints a path, and the hook still denies that shfmt is not on PATH: the hook runs with a PATH that lacks shfmt's directory.
@@ -662,6 +663,7 @@ Read-only commands such as `gh pr view` and a GET `gh api` call never reach it. 
     - Under Claude Code, a session keeps the PATH it launched with. Relaunch it from a shell where `command -v shfmt` finds shfmt.
 - **5, tree not recognized:** run `command -v shfmt`, `shfmt --version` and `printf 'echo a\n' | shfmt -ln bash --to-json`. The outcomes:
   - `shfmt --version` prints a version other than the floor's, or none: install the mvdan/sh release binary at the floor, because Homebrew installs only its current shfmt, or pull a claude-config fix.
+  - The tree command prints only `{"Type":"File"}`: shfmt read no input, so fix the wrapper as the status 4 item says.
   - The diagnostic passes with the floor's version and a full tree: the failure depends on the command, and these are the rare causes.
     - An extglob pattern holding `$(`, a backtick, `<(` or `>(`, which the strict check rejects: write the pattern without it.
     - An unquoted heredoc whose body holds a line-ending backslash continuation followed directly by an expansion: quote the heredoc delimiter, or keep an expansion, such as a dollar sign, a backtick substitution or a braced parameter, off the first character of the continued line.
@@ -691,15 +693,16 @@ Read-only commands such as `gh pr view` and a GET `gh api` call never reach it. 
 - **127, `python3` or `awk` missing or not runnable:** run `command -v python3` and `command -v awk`. § "Python version" gives the `python3` fix.
 - **2, the module or the extraction step's `awk` faulted:** pipe the status 5 diagnostic's output into `python3 -I -S shell-syntax-tree.py words` in the hooks directory, then `echo $?`. A nonzero exit is a module fault, so pull a claude-config fix. Exit 0 points at `awk`.
 - **Any status not listed above** comes from `python3`, its cap wrapper, or the extraction step's `awk` and its here-string: run the status 2 diagnostic, and if it passes, check that `awk` runs and that `TMPDIR` is writable.
-- **9, the session-start probe's words changed:** run the status 5 diagnostic, then install the mvdan/sh release binary at the floor, or pull a claude-config fix. No gate denies on this status, because the probe runs only at session start and in the Cursor report. Until it is fixed, the hooks keep running on this build and can miss a file a command passes by a flag, so fix it before the next gated command.
+- **9, the session-start probe's words changed:** run the status 5 diagnostic, then install the mvdan/sh release binary at the floor, or pull a claude-config fix. No gate denies on this status, because the probe runs only at session start and in the Cursor report. Until it is fixed, the hooks keep running on this build and can miss a file a command passes by a flag, or a git write, so fix it before the next gated command.
 - **10, shfmt below the floor:** this is a version requirement that the same two checks report, and `shfmt --version` shows the build. Install shfmt at or above the floor. What the hooks do on that build:
   - Its parses succeed: no hook denies because of the version.
   - Its parses also fail: each gated command denies under that failure's own status, such as 5 or 8, and the same install fixes both.
 - **The module not linked:** re-run `./install.sh` from the claude-config checkout.
 
 Ways out:
-- A denied command runs from a terminal outside Claude Code. That covers a rebase, merge, cherry-pick or revert already in progress, whose `--continue` the lockout denies too.
-- Rollback is a `git revert` of the commits that added the shell-syntax module and switched the gates to it, newest first, run from such a terminal. `git log --oneline -- claude/.claude/hooks/shell-syntax-tree.py` lists them. Reverting them restores the old `xargs` and `shlex` tokenizers with their documented misses, and also reverts every other change in those commits. A revert that conflicts needs a hand merge.
+- A denied command, `git pull` and `git revert` included, runs from a terminal outside Claude Code. That covers a rebase, merge, cherry-pick or revert already in progress, whose `--continue` the lockout denies too.
+- In a repository with no `.claude/worktree-required`, the engineer can create `.claude/worktree-optout` to lift the worktree gate's machine-level enforcement.
+- Rollback is a `git revert`, run from such a terminal, of the commit that moved the worktree gate to this parse and then of the one that moved the redaction gates. `git log --oneline -- claude/.claude/hooks/shell-syntax-tree.py` lists both, and the commit that added the module can stay. Reverting them restores the old `xargs` and `shlex` tokenizers, and also reverts every other change in those commits. A revert that conflicts needs a hand merge.
 
 Active-bypass markers from sessions that crash before cleanup evict themselves automatically: the hooks check `kill -0` against the stored PID and evict dead entries on the next gate hit. They also evict a marker whose mtime has aged more than 60 minutes past its last gating call even when the PID is still alive, bounding the case of a skill that halts between its activate and deactivate steps without the session process itself dying. This cutoff matches `session-marker-dashboard.sh`'s own staleness threshold (`age_min -ge 60`), so the dashboard's "stale" label and the gate's own eviction agree on the same marker. A capped-out read (the `cat`/`find` calls behind this check exceeding `_lib_capped`'s 5-second timeout, e.g. a stalled NFS mount) is treated the same way: the liveness check returns false and the gate attempts the same eviction as for a dead PID or an aged-out mtime. A skill that aborts before its own deactivate step leaves its marker armed until eviction, and `~/.claude/scripts/marker.sh deactivate <skill>` ends it. For ready-for-review the 60-minute idle bound does not hold, because `marker.sh resume ready-for-review` re-activates a halted run's marker. `require-ready-for-review.sh`'s Known gaps state when.
 

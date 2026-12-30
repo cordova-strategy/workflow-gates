@@ -26,15 +26,24 @@ from helpers import (
     heading_texts,
     init_git_repo_with_commit,
     normalize_heading,
+    require_shfmt,
     symlink_hooks_lib_chain,
 )
 
 from ._lib_sh_helpers import _run_lib_call
+from ._shell_parse_expectations import (
+    MAX_PARSE_BYTES,
+    TREE_WITH_AN_UNKNOWN_TYPE,
+    TREE_WITHOUT_A_COMMAND,
+    path_with_stub_shfmt,
+    path_without_shfmt,
+)
+from ._shell_syntax_tree_runners import PRINTED_FIELD_SEPARATOR, printed_record, shell_syntax_tree
 from .test_agent_roster import _declared_tool_names
 
 HOOK_PATH = HOOKS_DIR / "send-back-skipped-self-review.sh"
 EVALUATOR_PATH = HOOKS_DIR / "evaluate-code-writer-self-review.py"
-PARSE_GIT_COMMAND_PATH = HOOKS_DIR / "parse-git-command.py"
+SHELL_SYNTAX_TREE_PATH = HOOKS_DIR / "shell-syntax-tree.py"
 CODE_WRITER_PATH = CLAUDE_DIR / "agents" / "code-writer.md"
 SETTINGS_PATH = CLAUDE_DIR / "settings.json"
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "code-writer-self-review" / "agent-transcript.jsonl"
@@ -43,9 +52,8 @@ _evaluator_spec = importlib.util.spec_from_file_location("evaluate_code_writer_s
 evaluator = importlib.util.module_from_spec(_evaluator_spec)
 _evaluator_spec.loader.exec_module(evaluator)
 
-_git_spec = importlib.util.spec_from_file_location("parse_git_command", PARSE_GIT_COMMAND_PATH)
-_parse_git_command = importlib.util.module_from_spec(_git_spec)
-_git_spec.loader.exec_module(_parse_git_command)
+# Held from import time, because the `workspace` fixture replaces the module attribute with a fake builder.
+_REAL_LOAD_GIT_RECORD_BUILDER = evaluator.load_git_record_builder
 
 AGENT_ID = "a0123456789abcdef"
 SUCCESS = evaluator.OUTCOME_SUCCESS
@@ -288,6 +296,49 @@ def test_parse_ledger_variants(report, expected_names, expected_lines, expected_
     assert ledger.unrecognized_count == expected_unrecognized
 
 
+def _git_record(subcommand):
+    return printed_record("GIT", subcommand, "", "NONE", "", "0")
+
+
+_WITHHELD_REREAD = evaluator.UnparsedReread(evaluator.REREAD_WITHHELD, "carriage-return")
+_CREDITED_REREAD = evaluator.UnparsedReread(evaluator.REREAD_CREDITED, "shfmt-missing")
+
+
+@pytest.mark.parametrize(
+    ("builder_result", "expected_found"),
+    [
+        (evaluator.GitRecordsResult([_git_record("diff")], None), True),
+        (evaluator.GitRecordsResult([_git_record("version"), _git_record("diff")], None), True),
+        (evaluator.GitRecordsResult([_git_record("status")], None), False),
+        (evaluator.GitRecordsResult([printed_record("CD", "diff", "", "0")], None), False),
+        (evaluator.GitRecordsResult([], None), False),
+        (evaluator.GitRecordsResult([], _WITHHELD_REREAD), False),
+        (evaluator.GitRecordsResult([], _CREDITED_REREAD), True),
+    ],
+    ids=["diff", "version-then-diff", "status", "cd-record", "no-record", "withheld", "credited"],
+)
+def test_runs_git_diff_judges_what_the_builder_returns(builder_result, expected_found):
+    commands_received = []
+
+    def build_records(command):
+        commands_received.append(command)
+        return builder_result
+
+    command = "git diff \\\n  --stat\r"
+
+    reread = evaluator.runs_git_diff(command, build_records, PRINTED_FIELD_SEPARATOR)
+
+    assert reread == evaluator.DiffReread(expected_found, builder_result.unparsed)
+    # The closure reads the text bash runs, so nothing is normalized on the way to it.
+    assert commands_received == [command]
+
+
+def test_runs_git_diff_does_not_call_the_builder_on_a_non_string_command():
+    reread = evaluator.runs_git_diff(None, pytest.fail, PRINTED_FIELD_SEPARATOR)
+
+    assert reread == evaluator.DiffReread(False, None)
+
+
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
@@ -308,19 +359,27 @@ def test_parse_ledger_variants(report, expected_names, expected_lines, expected_
     ],
 )
 def test_runs_git_diff_command_shapes(command, expected):
-    assert (
-        evaluator.runs_git_diff(command, _parse_git_command.build_records, _parse_git_command.FIELD_SEP)
-        is expected
-    )
+    require_shfmt()
+
+    reread = evaluator.runs_git_diff(command, *evaluator.load_git_record_builder())
+
+    assert reread == evaluator.DiffReread(expected, None)
 
 
-@pytest.mark.parametrize(
-    "command", ["# check git diff later", "echo git diff"], ids=["shell-comment", "unquoted-echo"]
-)
-def test_known_gap_records_that_git_diff_in_a_shell_comment_or_unquoted_echo_earns_reread_credit(command):
-    assert (
-        evaluator.runs_git_diff(command, _parse_git_command.build_records, _parse_git_command.FIELD_SEP) is True
-    )
+def test_git_diff_in_a_shell_comment_earns_no_reread_credit():
+    require_shfmt()
+
+    reread = evaluator.runs_git_diff("# check git diff later", *evaluator.load_git_record_builder())
+
+    assert reread == evaluator.DiffReread(False, None)
+
+
+def test_known_gap_records_that_git_diff_in_an_unquoted_echo_earns_reread_credit():
+    require_shfmt()
+
+    reread = evaluator.runs_git_diff("echo git diff", *evaluator.load_git_record_builder())
+
+    assert reread == evaluator.DiffReread(True, None)
 
 
 def _transcript_line(record):
@@ -965,9 +1024,24 @@ def _assert_no_git_entry_above(path):
             pytest.skip("an ancestor of the scratch directory holds a .git entry, so the no-repository case cannot be built")
 
 
+def _fake_build_records(command):
+    """The result the real builder gives the verdict tests' plain commands, with no shfmt."""
+    records = [_git_record("diff")] if command.split()[:2] == ["git", "diff"] else []
+    return evaluator.GitRecordsResult(records, None)
+
+
 @pytest.fixture
-def workspace(tmp_path):
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        evaluator, "load_git_record_builder", lambda: (_fake_build_records, PRINTED_FIELD_SEPARATOR)
+    )
     return Workspace(tmp_path)
+
+
+@pytest.fixture
+def real_builder_workspace(workspace, monkeypatch):
+    monkeypatch.setattr(evaluator, "load_git_record_builder", _REAL_LOAD_GIT_RECORD_BUILDER)
+    return workspace
 
 
 @pytest.fixture
@@ -1922,25 +1996,56 @@ def test_evaluator_error_logs_the_exception_class_and_payload_event_and_exits_on
     assert (logged_event, logged_verdict) == (event, "allowed-evaluator-error=OSError")
 
 
+# One definition of each name the evaluator loads from the module, so a case can leave one out.
+_REQUIRED_MODULE_NAMES = {
+    "SHFMT_ARGV": "SHFMT_ARGV = ('shfmt',)\n",
+    "MAX_COMMAND_BYTES": "MAX_COMMAND_BYTES = 1\n",
+    "project_tree": "def project_tree(tree, projection):\n    return ''\n",
+    "TreeNotRecognized": "class TreeNotRecognized(Exception):\n    pass\n",
+    "FIELD_SEP": "FIELD_SEP = '|'\n",
+}
+_COMPLETE_MODULE_SOURCE = "".join(_REQUIRED_MODULE_NAMES.values())
+
+
+def _module_source_without(missing_name):
+    return "".join(source for name, source in _REQUIRED_MODULE_NAMES.items() if name != missing_name)
+
+
+def test_a_module_that_defines_every_required_name_loads(monkeypatch, tmp_path):
+    """Control for the load failures below: each of them differs from this source in one respect."""
+    module_path = tmp_path / "shell-syntax-tree.py"
+    module_path.write_text(_COMPLETE_MODULE_SOURCE)
+    monkeypatch.setattr(evaluator, "SHELL_SYNTAX_TREE_PATH", str(module_path))
+
+    _build_records, field_separator = evaluator.load_git_record_builder()
+
+    assert field_separator == "|"
+
+
 @pytest.mark.parametrize(
-    ("parser_source", "parser_filename"),
+    ("module_source", "module_filename"),
     [
-        (None, "parse-git-command.py"),
-        ("def broken(:\n", "parse-git-command.py"),
-        ("FIELD_SEP = '|'\n", "parse-git-command.py"),
-        ("def build_records(command):\n    return []\n", "parse-git-command.py"),
-        ("FIELD_SEP = '|'\ndef build_records(command):\n    return []\n", "parse-git-command.txt"),
+        (None, "shell-syntax-tree.py"),
+        ("def broken(:\n", "shell-syntax-tree.py"),
+        *((_module_source_without(name), "shell-syntax-tree.py") for name in _REQUIRED_MODULE_NAMES),
+        (_COMPLETE_MODULE_SOURCE, "shell-syntax-tree.txt"),
     ],
-    ids=["missing-file", "syntax-error", "no-build-records", "no-field-sep", "suffix-without-a-loader"],
+    ids=[
+        "missing-file",
+        "syntax-error",
+        *(f"no-{name}" for name in _REQUIRED_MODULE_NAMES),
+        "suffix-without-a-loader",
+    ],
 )
-def test_git_parser_load_failure_logs_import_error_whatever_the_cause(
-    workspace, monkeypatch, tmp_path, parser_source, parser_filename
+def test_module_load_failure_logs_import_error_whatever_the_cause(
+    real_builder_workspace, monkeypatch, tmp_path, module_source, module_filename
 ):
-    parser_path = tmp_path / "placeholder-parser" / parser_filename
-    if parser_source is not None:
-        parser_path.parent.mkdir()
-        parser_path.write_text(parser_source)
-    monkeypatch.setattr(evaluator, "PARSE_GIT_COMMAND_PATH", str(parser_path))
+    workspace = real_builder_workspace
+    module_path = tmp_path / "placeholder-module" / module_filename
+    if module_source is not None:
+        module_path.parent.mkdir()
+        module_path.write_text(module_source)
+    monkeypatch.setattr(evaluator, "SHELL_SYNTAX_TREE_PATH", str(module_path))
 
     result = workspace.evaluate("PreToolUse", [_edit_call(workspace.make_file("scripts/a.sh"))], "done")
 
@@ -1948,24 +2053,213 @@ def test_git_parser_load_failure_logs_import_error_whatever_the_cause(
     assert result.verdict == "allowed-evaluator-error=ImportError"
 
 
-def test_git_parser_load_failure_logs_import_error_when_the_parser_file_is_unreadable(workspace, monkeypatch, tmp_path):
+def test_module_load_failure_logs_import_error_when_the_module_file_is_unreadable(
+    real_builder_workspace, monkeypatch, tmp_path
+):
     if os.geteuid() == 0:
         pytest.skip("root bypasses file permissions")
-    parser_path = tmp_path / "placeholder-parser" / "parse-git-command.py"
-    parser_path.parent.mkdir()
-    parser_path.write_text("FIELD_SEP = '|'\ndef build_records(command):\n    return []\n")
-    parser_path.chmod(0o000)
+    workspace = real_builder_workspace
+    module_path = tmp_path / "placeholder-module" / "shell-syntax-tree.py"
+    module_path.parent.mkdir()
+    module_path.write_text(_COMPLETE_MODULE_SOURCE)
+    module_path.chmod(0o000)
     try:
         with pytest.raises(PermissionError):
-            parser_path.read_text()
-        monkeypatch.setattr(evaluator, "PARSE_GIT_COMMAND_PATH", str(parser_path))
+            module_path.read_text()
+        monkeypatch.setattr(evaluator, "SHELL_SYNTAX_TREE_PATH", str(module_path))
 
         result = workspace.evaluate("PreToolUse", [_edit_call(workspace.make_file("scripts/a.sh"))], "done")
     finally:
-        parser_path.chmod(0o600)
+        module_path.chmod(0o600)
 
     assert (result.status, result.stdout) == (1, "")
     assert result.verdict == "allowed-evaluator-error=ImportError"
+
+
+# ---- the re-read parse ---------------------------------------------------
+
+
+def _logged_verdicts(result):
+    return [_parse_log_line(line)[1] for line in result.new_log_lines]
+
+
+def _calls_rereading_with(workspace, command):
+    """Calls that satisfy every requirement except R5, which the Bash `command` alone decides."""
+    _script, calls = workspace.sh_script_calls(git_diff=False)
+    calls.append(_call("Bash", {"command": command}))
+    return calls
+
+
+def _stub_shfmt_on_path(monkeypatch, tmp_path, **stub_options):
+    path, stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", **stub_options)
+    monkeypatch.setenv("PATH", path)
+    return stub
+
+
+def test_command_without_both_words_runs_no_shfmt(monkeypatch, tmp_path):
+    stub = _stub_shfmt_on_path(monkeypatch, tmp_path, tree=TREE_WITHOUT_A_COMMAND)
+    build_records, _field_separator = evaluator.load_git_record_builder()
+
+    results = [build_records(command) for command in ("git status", "diff -u a b", "ls")]
+
+    assert results == [evaluator.GitRecordsResult([], None)] * 3
+    assert stub.calls() == []
+
+
+def test_shfmt_receives_the_module_argv(monkeypatch, tmp_path):
+    stub = _stub_shfmt_on_path(monkeypatch, tmp_path, tree=TREE_WITHOUT_A_COMMAND)
+    build_records, _field_separator = evaluator.load_git_record_builder()
+
+    build_records("git diff --stat")
+
+    assert [call.argv for call in stub.calls()] == [list(shell_syntax_tree.SHFMT_ARGV[1:])]
+
+
+@pytest.mark.parametrize(
+    ("command", "reason", "expected_shfmt_calls"),
+    [
+        ("git diff -- a", "shfmt-exit-1", 1),
+        ("git diff\r", "carriage-return", 0),
+        ("git diff \\\r\n --stat", "carriage-return", 0),
+    ],
+    ids=["shfmt-exit-1", "carriage-return", "carriage-return-after-a-backslash"],
+)
+def test_withheld_reread_is_logged_before_the_verdict_and_fails_r5(
+    real_builder_workspace, monkeypatch, tmp_path, command, reason, expected_shfmt_calls
+):
+    workspace = real_builder_workspace
+    stub = _stub_shfmt_on_path(monkeypatch, tmp_path, exit_status=1)
+
+    result = workspace.evaluate("PreToolUse", _calls_rereading_with(workspace, command), LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == [f"reread-withheld-unparsed={reason}", "sent-back"]
+    assert result.fields["failed"] == "R5"
+    assert len(stub.calls()) == expected_shfmt_calls
+
+
+def test_sentinel_and_carriage_return_rereads_are_withheld_and_a_later_diff_still_counts(real_builder_workspace):
+    require_shfmt()
+    workspace = real_builder_workspace
+    _script, calls = workspace.sh_script_calls(git_diff=False)
+    calls.extend(
+        _call("Bash", {"command": command})
+        for command in ("git diff -- a\ncommand -v git", "git diff\r", "git diff -- scripts/a.sh")
+    )
+
+    result = workspace.evaluate("PreToolUse", calls, LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == [
+        "reread-withheld-unparsed=sentinel",
+        "reread-withheld-unparsed=carriage-return",
+        "clean",
+    ]
+
+
+# Past the depth where `json.loads` raises RecursionError: CPython 3.14 parsed 100,000 levels and raised at 300,000.
+_TREE_NESTED_PAST_THE_DECODER_LIMIT = "[" * 1_000_000 + "]" * 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("stub_options", "command", "reason"),
+    [
+        ({"exit_status": 2}, "git diff", "shfmt-exit-2"),
+        ({"exit_status": 126}, "git diff", "shfmt-exit-126"),
+        ({"tree": TREE_WITH_AN_UNKNOWN_TYPE}, "git diff", "tree-unrecognized"),
+        ({"tree": TREE_WITHOUT_A_COMMAND}, "git diff", "tree-unrecognized"),
+        ({"tree": '{"Type":"File"'}, "git diff", "parse-fault"),
+        ({"tree": _TREE_NESTED_PAST_THE_DECODER_LIMIT}, "git diff", "parse-fault"),
+        ({}, "git diff " + "#" * MAX_PARSE_BYTES, "oversize"),
+        ({}, "git diff\r" + "#" * MAX_PARSE_BYTES, "oversize"),
+        ({}, "git diff \ud800", "parse-fault"),
+    ],
+    ids=[
+        "exit-2",
+        "exit-126",
+        "unknown-type",
+        "tree-of-no-input",
+        "truncated-json",
+        "deeply-nested",
+        "over-cap",
+        "over-cap-with-a-carriage-return",
+        "lone-surrogate",
+    ],
+)
+def test_parse_fault_the_writer_cannot_repair_credits_the_reread_and_logs_why(
+    real_builder_workspace, monkeypatch, tmp_path, stub_options, command, reason
+):
+    workspace = real_builder_workspace
+    _stub_shfmt_on_path(monkeypatch, tmp_path, **stub_options)
+
+    result = workspace.evaluate("PreToolUse", _calls_rereading_with(workspace, command), LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == [f"reread-credited-unparsed={reason}", "clean"]
+
+
+@pytest.mark.parametrize(
+    ("shfmt_on_path", "reason"),
+    [(False, "shfmt-missing"), (True, "shfmt-start-failed")],
+    ids=["missing", "not-executable"],
+)
+def test_shfmt_that_cannot_start_credits_the_reread_and_logs_why(
+    real_builder_workspace, monkeypatch, tmp_path, shfmt_on_path, reason
+):
+    workspace = real_builder_workspace
+    path = path_without_shfmt(tmp_path / "_farm")
+    if shfmt_on_path:
+        stub_dir = tmp_path / "_not_executable"
+        stub_dir.mkdir()
+        (stub_dir / "shfmt").write_text("#!/bin/bash\n")
+        path = f"{stub_dir}{os.pathsep}{path}"
+    monkeypatch.setenv("PATH", path)
+
+    result = workspace.evaluate("PreToolUse", _calls_rereading_with(workspace, "git diff"), LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == [f"reread-credited-unparsed={reason}", "clean"]
+
+
+@pytest.mark.parametrize("shfmt_fault", ["missing", "unknown-type"])
+def test_credited_reread_leaves_another_broken_rule_to_send_back(
+    real_builder_workspace, monkeypatch, tmp_path, shfmt_fault
+):
+    workspace = real_builder_workspace
+    if shfmt_fault == "missing":
+        monkeypatch.setenv("PATH", path_without_shfmt(tmp_path / "_farm"))
+        reason = "shfmt-missing"
+    else:
+        _stub_shfmt_on_path(monkeypatch, tmp_path, tree=TREE_WITH_AN_UNKNOWN_TYPE)
+        reason = "tree-unrecognized"
+    _script, calls = workspace.sh_script_calls(reviewer_reads=())
+
+    result = workspace.evaluate("PreToolUse", calls, LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == [f"reread-credited-unparsed={reason}", "sent-back"]
+    assert result.fields["failed"] == "R2,R3,R4"
+
+
+@pytest.mark.parametrize(
+    "command", ["git diff -- scripts/a.sh", "git diff \\\n--stat"], ids=["one-line", "continued-line"]
+)
+def test_real_shfmt_diff_reread_is_clean_and_logs_only_the_verdict(real_builder_workspace, command):
+    require_shfmt()
+    workspace = real_builder_workspace
+
+    result = workspace.evaluate("PreToolUse", _calls_rereading_with(workspace, command), LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == ["clean"]
+
+
+def test_word_split_by_a_continuation_earns_no_credit_and_runs_no_shfmt(
+    real_builder_workspace, monkeypatch, tmp_path
+):
+    """The prefilter reads the raw text, which holds no `diff`."""
+    workspace = real_builder_workspace
+    stub = _stub_shfmt_on_path(monkeypatch, tmp_path, tree=TREE_WITHOUT_A_COMMAND)
+
+    result = workspace.evaluate("PreToolUse", _calls_rereading_with(workspace, "git dif\\\nf"), LEDGER_PLATFORM)
+
+    assert _logged_verdicts(result) == ["sent-back"]
+    assert result.fields["failed"] == "R5"
+    assert stub.calls() == []
 
 
 def test_failed_envelope_write_removes_the_marker_and_logs_the_error_class(workspace):

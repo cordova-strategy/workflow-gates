@@ -922,7 +922,7 @@ _TOOL_FAULT_STATUSES = (*CAP_KILL_STATUSES, 2, 5, 6, 8, 9, 127, 1, 126, 139)
 # Each row is a status and the tail it takes with and without the file workaround.
 _TAILS_BY_STATUS = {
     3: (f"{FILE_WORKAROUND} {VALID_BASH_SENTENCE}", VALID_BASH_SENTENCE),
-    7: (FILE_WORKAROUND, ""),
+    7: (FILE_WORKAROUND, "Split the command into separate Bash calls."),
     _NO_WORDS_STATUS: (NO_WORDS_SENTENCE, NO_WORDS_SENTENCE),
     **{status: (TOOL_FAULT_SENTENCE, TOOL_FAULT_SENTENCE) for status in _TOOL_FAULT_STATUSES},
 }

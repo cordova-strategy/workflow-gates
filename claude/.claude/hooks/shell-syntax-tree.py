@@ -582,7 +582,8 @@ def _is_git_token(token):
 def _is_literal_git_version_query(tokens):
     """True for a segment whose tokens are exactly `git --version`.
     Matches words, not command text, so it accepts different spellings than
-    `_lib_fragment_is_git_version_query` in `_lib.sh`, which matches a text regex."""
+    `_lib_fragment_is_git_version_query` in `_lib.sh`, which matches a text regex.
+    TestGitVersionLiteral in tests/test_shell_syntax_tree_git_records.py pins the spellings that match."""
     return tokens == ["git", "--version"]
 
 

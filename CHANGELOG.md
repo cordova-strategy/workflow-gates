@@ -47,6 +47,13 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
+  - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Install shfmt first, by the Migration steps in this section's shfmt 3.14.0 entry.
+  - The gate now judges a git write on every line of a multi-line command, so `git status` with `git commit` on the next line denies in the main tree.
+  - `git diff` written only in a comment, or split inside a word by a line continuation, no longer counts as the writer's re-read.
+  - A write after a `cd` or `pushd` that the gate reads but does not follow now denies, in a linked-worktree session too: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push`, `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
+  - The gate denies a command it parses that holds a carriage return, and the self-review check does not count one as a re-read. Remove the carriage return.
+
 - **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
   - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
   - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.

@@ -2,7 +2,7 @@
 
 *2026-10-18.*
 
-**Scope note:** `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` now parse with shfmt, as [`tokenizing-gates-parse-with-shfmt.md`](tokenizing-gates-parse-with-shfmt.md) records. The quote-stripping command-text gates this entry covers are unchanged. `split-command-words.py`, which § "Why not a quote-aware tokenizer" names, no longer exists, and the redaction gates read words through `claude/.claude/hooks/shell-syntax-tree.py`. The body below is dated 2026-10-18 and records what held then.
+**Scope note:** `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh`, `deny-private-project-refs.sh`, `require-worktree-for-git-writes.sh` and `evaluate-code-writer-self-review.py` now parse with shfmt, as [`tokenizing-gates-parse-with-shfmt.md`](tokenizing-gates-parse-with-shfmt.md) records. The nested-git argument below does not reach the worktree gate, whose `shlex` parser already kept quoted text whole. The quote-stripping command-text gates this entry covers are unchanged. `split-command-words.py`, which § "Why not a quote-aware tokenizer" names, no longer exists, and the redaction gates read words through `claude/.claude/hooks/shell-syntax-tree.py`. The body below is dated 2026-10-18 and records what held then.
 
 Gates on the Bash tool match command text. Gates that run `_lib_strip_shell_quotes` delete quote characters before matching, so a trigger word, or a `>` that starts a word, inside a quoted argument or a heredoc body can deny a read-only command. For example, `git log --grep 'a > b'` in `deny-reviewer-tree-mutation.sh` reads as a redirect to `b`.
 

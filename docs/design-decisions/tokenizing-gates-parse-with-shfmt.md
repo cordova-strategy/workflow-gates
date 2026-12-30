@@ -1,10 +1,10 @@
-# The redaction gates parse commands with shfmt
+# The tokenizing gates parse commands with shfmt
 
 *2026-12-24.*
 
-`deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` read a Bash command's flags and paths through `_lib_shell_parse` in `claude/.claude/hooks/_lib.sh`. That function runs `shfmt -ln bash --to-json` and projects the tree into words with `claude/.claude/hooks/shell-syntax-tree.py`. The gates' earlier tokenizers were `xargs -n1` and a stdlib `shlex` fallback, and both had documented misses and over-denies. This record calls them the `xargs` and `shlex` tokenizers.
+`deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` read a Bash command's flags and paths through `_lib_shell_parse` in `claude/.claude/hooks/_lib.sh`. That function runs `shfmt -ln bash --to-json` and projects the tree into words with `claude/.claude/hooks/shell-syntax-tree.py`. `require-worktree-for-git-writes.sh` reads a command's git and `cd` records through the same function, and `evaluate-code-writer-self-review.py` runs shfmt and the same module to find a `git diff` re-read. The redaction gates' earlier tokenizers were `xargs -n1` and a stdlib `shlex` fallback, and the worktree gate and the evaluator used a `shlex`-based parser. All had documented misses and over-denies. This record calls them the `xargs` and `shlex` tokenizers.
 
-This record follows `bats-core-adoption-declined.md` as the precedent for a dependency decision, and covers the three redaction gates only. The evidence behind each heading below is in `.claude/plans/shell-parser-for-hook-tokenizers.md`. Each residual through which a gate can miss content has a heading that its gates' header Known-gaps line cites. The over-deny residuals ("Empty literal over-deny" and "Nested-command flag"), the cost residuals ("Memory on nested input and long chains" and "Time of one `deny-private-project-refs.sh` fire"), "No cap tool" and "The SessionStart check's working directory" have no such line.
+This record follows `bats-core-adoption-declined.md` as the precedent for a dependency decision, and covers the three redaction gates, the worktree gate and the self-review evaluator. The evidence behind each heading below is in `.claude/plans/shell-parser-for-hook-tokenizers.md`. Each residual through which a gate can miss content or a git write has a heading that its gates' header Known-gaps line cites. The over-deny residuals ("Empty literal over-deny" and "Nested-command flag"), the cost residuals ("Memory on nested input and long chains" and "Time of one `deny-private-project-refs.sh` fire"), "No cap tool" and "The SessionStart check's working directory" have no such line.
 
 ## Why a parser, and why shfmt
 
@@ -14,7 +14,7 @@ A content scan is the structural alternative: a git-native `commit-msg` hook rem
 
 ## The fail-closed posture and the accepted lockout
 
-A parse that fails denies the command with a reason naming the cause, and nothing falls back to the old tokenizers. A consumer who pulls before installing shfmt is locked out of the commands these gates parse until they install it. The record accepts that lockout over a staged rollout, because consumers already expect to re-run `./install.sh` after a `git pull`, and `CHANGELOG.md` tells them to. `CHANGELOG.md` and `docs/hooks.md` § "Gate deadlock recovery" tell consumers how to avoid and leave it.
+In a gate, a parse that fails denies the command with a reason naming the cause, and nothing falls back to the old tokenizers. A consumer who pulls before installing shfmt is locked out of the commands these gates parse until they install it, and the worktree gate denies every git command it parses, reads included. The record accepts that lockout over a staged rollout, because consumers already expect to re-run `./install.sh` after a `git pull`, and `CHANGELOG.md` tells them to. `CHANGELOG.md` and `docs/hooks.md` § "Gate deadlock recovery" tell consumers how to avoid and leave it.
 
 ## The shfmt binary's provenance
 
@@ -32,11 +32,11 @@ A gate check on either verdict was set aside. The probe judges the build and not
 
 ## Dropped key
 
-The strict check cannot see a shfmt that stops writing a key a valid command can omit, such as `CaseItem.Stmts`, `CmdSubst.Stmts`, `Stmt.Cmd`, `CallExpr.Args`, `ArrayExpr.Elems`, `DblQuoted.Parts` or `SglQuoted.Value`. In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4.
+The strict check cannot see a shfmt that stops writing a key a valid command can omit, such as `CaseItem.Stmts`, `CmdSubst.Stmts`, `Stmt.Cmd`, `CallExpr.Args`, `ArrayExpr.Elems`, `DblQuoted.Parts` or `SglQuoted.Value`. In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4. In the worktree gate, whose tier lists `irreversible`, a drop that empties the record list reads as nothing to judge and allows. A dropped `Stmt.Background` keeps the records, so that gate judges a write in the wrong directory and nothing names the drop.
 
 Two checks narrow the window at the pinned build: the child-position matrix asserts that a flag surfaces from each command-bearing position it lists, and the SessionStart probe compares the expected words of each construct it holds. Neither reaches a key that holds no command, such as `SglQuoted.Value`. The drift this limit exists for is a consumer's newer build, which CI does not run.
 
-The same limit covers a wider class that status 9 reports. A build whose tree passes the strict check can still project other words, as when it writes plain text another way. The redaction gates then keep running on that build and can miss the content of a file a command passes by a flag. They still scan the command's own text and the staged diff. The SessionStart check and the Cursor report name the class when the probe holds the changed construct, and no gate does.
+The same limit covers a wider class that status 9 reports. A build whose tree passes the strict check can still project other words, as when it writes plain text another way. The redaction gates then keep running on that build and can miss the content of a file a command passes by a flag. They still scan the command's own text and the staged diff. The worktree gate keeps running on it too, and can allow a git write it does not see, or judge one in the wrong directory. The SessionStart check and the Cursor report name the class when the probe holds the changed construct, and no gate does.
 
 The record accepts the dropped-key limit for now and not as permanent debt. Open risk: status 9 stays advisory. A build whose parse of the probe command differs from the pinned build can mis-read a command's words, and the notice at session start is the only signal. The revisit condition is a shfmt release that changes its output, and nothing watches for one: no scheduled job tests releases newer than the pin. A `--from-json` round trip would see a dropped key and is the better fix if the class needs one.
 
@@ -50,7 +50,7 @@ The Bash tool can run a command as zsh, and the gates parse bash only. A zsh-onl
 
 ## Cut residual
 
-Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag or a file that bash reads can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates unless its line says otherwise.
+Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag, a file that bash reads or a git write can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The redaction gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates and the worktree gate unless its line says otherwise.
 
 - **Delimiter mismatch.** shfmt decides a heredoc delimiter's quoting from its last part and keeps a backslash in a double-quoted delimiter where bash's quote removal drops it.
   - A delimiter quoted in a part other than its last, as in `E"O"F`: bash keeps the body as written, and shfmt reads it as unquoted.
@@ -78,7 +78,7 @@ Each member below lets shfmt's tree show the gates a command other than the one 
 
 Two joins differ from bash without hiding anything and are not members: `$\<LF>$` and `$\<LF>#`. The module keeps `$$` and `$#` as written while bash expands them, so the gates read the word as needing expansion, an over-deny. Shapes that hide only under a bash below the repo's 5.2 floor are not members either.
 
-A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`, is a backslash-newline member that hides from none of the three redaction gates, because shfmt reads its two lines as one command and the gates still see the next line's flag. `require-worktree-for-git-writes.sh` does not parse with shfmt yet, and the shape would hide from it once a later change migrates it.
+A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`, is a backslash-newline member that hides only from the worktree gate, which the `shlex` tokenizer also missed. shfmt reads its two lines as one command, so the redaction gates still see the next line's flag.
 
 `claude/.claude/hooks/tests/_shell_syntax_tree_runners.py` lists the members as `UNGUARDED_DIVERGENCE_FIXTURES`, each with a committed pin on shfmt's reading of it. A committed case runs every member except two under the real bash. Each case checks that bash makes the flag-and-path call, and the 11 flush-comment members also get a spaced-form control that bash reads as a comment. The one exception to the call is the member whose delimiter is quoted in a non-last part: its case checks that bash makes no such call, with a control that does make it under an unquoted delimiter. The two members no case runs under bash are the extglob member, which needs the `${ }` form only bash 5.3 has, and the member fed to `make`, which runs in another program. Their bash side rests on one-time observations, on bash 5.3.20 for the extglob member and on 5.3.20 and 3.2.57 for the `make` one.
 
@@ -90,7 +90,17 @@ Which members are a regression against the `xargs` and `shlex` tokenizers, and t
 - The engineer accepted the delimiter, backtick-heredoc, extglob, standard-input and backslash-newline members as classes. The engineer accepted the flush-comment class as a recorded gap, cut by its mechanism, and accepted the single-quoted spelling of the `$\<LF>` quoted-part flag. No engineer answer names the double-quoted spelling, and none put the counter-reading to the engineer for the flush-comment class or the `$\<LF>` quoted-part flag.
 - The record accepts the flush-comment class as a gap with no deny, by its mechanism and so triggers not yet found included. It claims no acceptance of the counter-reading's risk for the flush-comment class or the `$\<LF>` quoted-part flag.
 
+For the worktree gate, each member the `shlex` tokenizer denied is a regression, and the acceptances above cover it. Seven heredoc members are such regressions under an engineer acceptance of their own: the double-quoted, ANSI-C and locale delimiters, the two backtick forms that close on the opener line, the lone backslash and the comment on the opener line. The delimiter quoted in a non-last part and the single-quoted word split inside backticks deny under that gate. `git -$\<LF>'C' <dir> push` reads as the `shlex` tokenizer read it.
+
 For `deny-pii-in-commits.sh` and `deny-private-project-refs.sh`, the bar is no regression in the forms private data takes. Each member is a way a Bash command is written and not such a form, so the record keeps the members as documented gaps under those two gates' bar. The flush-comment class rests on the same basis.
+
+## Worktree gate misses
+
+The worktree gate allows these writes, which the `shlex` tokenizer denied. The engineer accepted each.
+
+- `cd <worktree> extra || {` with `git commit` on a later line. bash rejects the extra word, so `cd` fails and the commit runs in the session's directory.
+- `cd <worktree> >/nonexistent/x || {` likewise. The redirect fails, so `cd` never runs.
+- `GIT=/usr/bin/git; $GIT commit`. The command word is an expansion, so no record names git, as with `G=git; $G commit`.
 
 ## Placeholder decoy
 
