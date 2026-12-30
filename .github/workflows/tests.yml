@@ -225,7 +225,7 @@ jobs:
       # 4. Rewrite every hard-coded version row in test_shfmt_version.py, because each row's expected result is written for the current version.
       # 5. Re-derive the tables shell-syntax-tree.py takes from syntax/nodes.go at the new tag, because NODE_FIELDS is read from v3.14.0.
       # 6. Say in the CHANGELOG migration note what the bump does to consumers, because the pin is the one supported version.
-      #    - Always: with the previous shfmt, install.sh fails and the SessionStart check reports the wrong version.
+      #    - Always: with the previous shfmt, install.sh fails and the SessionStart check reports that the version is not the required one.
       #    - When the tables in step 5 change: a command whose tree the previous build writes in the old shape also denies until the consumer upgrades.
       # test_ci_shfmt_equals_the_pin fails when the test steps run without this step.
       - name: Install the pinned shfmt binary
