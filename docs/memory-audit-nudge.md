@@ -141,7 +141,7 @@ not confirm that marker.
   gates use, `_lib_shell_parse` in `claude/.claude/hooks/_lib.sh`, finds
   `--body-file` in any position, so the order does not change what the gate
   reads. A command the parser cannot parse is denied, and `docs/hooks.md`
-  § "Gate deadlock recovery" gives the conditions.
+  § "Gate deadlock recovery" gives the recovery.
 - **Title allowlist.** The title has to sit inside a single-quoted shell
   argument, so allowing only ASCII letters, digits, spaces, and `-_.,:/`
   rules out quote, backtick, `$`, backslash, and control-character injection.

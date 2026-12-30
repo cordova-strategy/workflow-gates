@@ -13,12 +13,10 @@
 #   - A reviewer-persona dispatch appends "<head-sha> <staged-diff-sha256>"
 #     to <config-dir>/.reviewer-round-state.d/<key>, capped at the gate's
 #     threshold (see _lib.sh's _lib_architect_consult_threshold).
-#   - A `plan-architect` dispatch whose prompt's first line is neither
-#     `MODE=plan-sections` nor `MODE=challenge` first deletes that branch's
-#     state file, restarting the gate's count, then writes a content-free,
-#     presence-only latch to <config-dir>/.architect-consult-latch.d/<key>.
-#     As in plan-architect.md's own mode selection, any other first line, an
-#     absent one included, is a consult.
+#   - A `plan-architect` dispatch counted as a consult first deletes that
+#     branch's state file, restarting the gate's count, then writes a
+#     content-free, presence-only latch to
+#     <config-dir>/.architect-consult-latch.d/<key>.
 #
 # exits 0 on every path -- an informational hook never denies, and every
 # failure here (no jq, no _lib.sh, unresolvable config dir/repo root,
@@ -34,8 +32,8 @@
 #       - A state file the consult reset cannot delete can leave the gate
 #         denying again (repair: docs/hooks.md § "Gate deadlock recovery").
 #       - The 30-day latch sweep re-applies the first-firing threshold.
-#       - Any `plan-architect` dispatch led by neither `MODE=plan-sections`
-#         nor `MODE=challenge` restarts the count, whether or not it returns
+#       - Any `plan-architect` dispatch that _maybe_write_consult_latch's case
+#         list does not exclude restarts the count, whether or not it returns
 #         a verdict.
 
 set -uo pipefail
@@ -120,10 +118,11 @@ _maybe_write_consult_latch() {
   local prompt first_line
   prompt=$(printf '%s\n' "$INPUT" | _lib_jq -r '.tool_input.prompt // empty' 2>/dev/null)
   first_line="${prompt%%$'\n'*}"
-  # plan-architect.md runs these two first lines as non-consult modes, and
-  # any other first line, an absent one included, as a consult.
+  # plan-architect.md runs the first two as non-consult modes. It runs the
+  # third as a consult, which is excluded so that the global CLAUDE.md's
+  # consult before a question cannot restart the gate's count.
   case "$first_line" in
-    MODE=plan-sections | MODE=challenge) return 0 ;;
+    MODE=plan-sections | MODE=challenge | MODE=consult-before-asking) return 0 ;;
   esac
 
   _resolve_round_context || return 0

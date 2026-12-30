@@ -2,6 +2,8 @@
 
 *2026-09-04. Formerly `docs/design-decisions.md` §48.*
 
+**Partially superseded (2026-12-29):** a dispatch led by `MODE=consult-before-asking` also emits no `architect-consult` event, although `plan-architect` runs it as a consult. [round-cap-consult-rearm.md](round-cap-consult-rearm.md) says why such a dispatch does not restart the round-cap count.
+
 **Partially superseded by [architect-disposition-challenge-pilot.md](architect-disposition-challenge-pilot.md) (2026-10-29):** a `MODE=challenge` dispatch, like a `MODE=plan-sections` one, emits no `architect-consult` event. Everything else here stands.
 
 A `plan-architect MODE=consult` dispatch prescribed by [§37](plan-architect-consult-mode.md), [§42](code-review-fix-route-plan-architect.md), or [§45](round3-plan-architect-consult-gate.md) produced no artifact either `review-trace` or `skill-fidelity-reviewer` could see. The gap surfaced on a live branch: confirming a prescribed consult had actually run required hand-tracing the raw session transcript, because neither tool surfaced it — and the reviewer's silence was the worse half, since it reported nothing rather than reporting the question as one it could not answer. `_review_trace_session_events`'s existing `elif block_name in ("Agent", "Task")` arm now also classifies a non-reviewer `plan-architect` dispatch whose prompt's first line is not the literal `MODE=plan-sections` (including an absent or empty first line — fail-safe toward "consult") as a new `architect-consult` event kind, and `skill-fidelity-reviewer` gets a mandatory-emission step over it.

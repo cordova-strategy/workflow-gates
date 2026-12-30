@@ -6,7 +6,13 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
-- **A new gate, `require-skill-part-read.sh`, waits for an agent to Read a skill's part files before it records a review round.** It denies `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, until the asking context has Read every file under `code-review/parts/`. `track-skill-part-reads.sh` records the Reads. `code-review` has no part file yet, so every command passes. See `docs/design-decisions/gated-skill-parts.md`.
+- **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, the session now consults `plan-architect`, including for questions a skill prescribes. It skips the consult where a skill bars the dispatch or fixes the question's text. Each consult costs an extra Opus dispatch. An agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes. If an unstated threat model would decide it, the agent names the failure and asks. A reviewer given a `declared:` value follows that value's rules instead.
+
+- **A session now reports its PR's merge and gives one recommendation.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch, and a handoff restarts it while a PR is open. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads. The session then waits for you, or goes on with a turn that the merge interrupted.
+  - The watch runs only in a `cli` session.
+  - A PR on a host other than `github.com` gets no watch and no report.
+  - A running session may need a restart to read the new files.
+- **A new gate, `require-skill-part-read.sh`, waits for an agent to Read a skill's part files before it records a review round.** It denies `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, until the asking context has Read every file under `code-review/parts/`. `track-skill-part-reads.sh` records the Reads. See `docs/design-decisions/gated-skill-parts.md`.
   - Restart running sessions after pulling, because a running session may keep its hook set.
   - Cursor users run the adapter's `check` after pulling. When it reports the new registrations, quit Cursor, re-run `install` and relaunch.
 - **A new script, `ready-for-review-run.py`, tracks where each `/ready-for-review` run is.** The agent reports each step it completes, and the script refuses a report made out of order. Its `next` command names the current step, after a compaction too. No hook or gate reads the run it saves. `settings.json` pre-approves its commands.
@@ -54,6 +60,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - A write after a `cd` or `pushd` that the gate reads but does not follow now denies, in a linked-worktree session too: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push`, `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
   - The gate denies a command it parses that holds a carriage return, and the self-review check does not count one as a re-read. Remove the carriage return.
 
+- **`pr-cost --record` now checks an account's opt-in before it reads that account's transcripts, and exits 1 on an opt-in it cannot use.** See `docs/pr-cost.md` § "Refusals".
+  - `--all-accounts` skips such an account and exits 1, whether the key otherwise reads as on or off.
+  - Under `--record --all-accounts`, an opted-in account whose ledger path is inside a git working tree is still skipped, and the run now exits 1 instead of 0.
 - **`plan-architect` now revises a plan mechanism by mechanism after a review round, and when it reshapes one unasked, records the dropped form.** `docs/design-decisions/plan-architect-revises-by-mechanism.md` records why.
   - A mechanism that has a dropped form from an earlier round, and that the architect cannot keep, goes to the engineer as an `open` decision with a recommendation. One finding that is neither declined nor fixed within the mechanism's current form is enough.
   - An engineer's answer counts as it is worded, conditions included, and lands without being asked again, even while another finding on that mechanism has no answer.
@@ -1177,6 +1186,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **`./install.sh`'s legacy import no longer overwrites a config line whose value has the wrong type.** The kept line still does not decide its key until you correct it, so a value such as `"off"` is not honored.
 - **A merge of the default branch can now be recorded without denying on lines already published there.** `deny-private-project-refs.sh` and `deny-pii-in-commits.sh` scanned the whole staged diff against `HEAD`, which mid-merge holds everything the merge brings in. When the conditions listed above `_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold, both now scan only what differs from git's own merge result: conflict resolutions and hand edits. Every other merge is still scanned in full, and so are cherry-picks, reverts and rebases. A credential or private reference that is already on the default branch is therefore no longer reported by such a merge. See `docs/design-decisions/content-scanners-skip-published-merge-content.md`.
 
 ### Removed
@@ -1216,6 +1226,10 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - **Then, if you use the four hook-bearing plugins,** update each, a new major version, with `claude plugin update <name>@claude-config --scope project` from the consuming repository's root directory, then `/reload-plugins` (or restart Claude Code). For several repositories, `update-claude-config-plugins` offers to update each outdated `@claude-config` plugin in the current repository and at user scope; `--yes` skips the prompts and `--all-projects` sweeps every repository (`docs/scripts.md`).
     - **If you pulled before updating Claude Code,** update it, restart, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules. `install.sh` also warns when `claude --version` is older than 2.1.295.
     - **If you have already pulled** and gates deny with "could not source _lib.sh", run `./install.sh` from a terminal. If it names a below-floor bash, fix that and restart Claude Code. If it passes and gates still deny, Claude Code was started with a different PATH: restart Claude Code from a shell where `command -v bash` is the new bash (`docs/hooks.md` § "Gate deadlock recovery").
+- **shfmt 3.14.0 exactly is now required, where 3.14.0 or newer was accepted.**
+  - With another version, `install.sh` exits before changing anything, and `check-hook-dependencies.sh` and the Cursor adapter's report warn. No gate denies over the version.
+  - A command the gates parse now denies when it holds a `!(` pattern. Write a negated subshell as `! ( cmd )`.
+  - **Migration:** run `shfmt --version`. If it does not print 3.14.0, follow `docs/hooks.md` § "Gate deadlock recovery", even though nothing denies.
 - **shfmt 3.14.0 or newer is now required: the three redaction gates parse each command with it, and `check-python-floor.sh` is now `check-hook-dependencies.sh` and also checks shfmt.**
   - `deny-escaped-backticks-in-pr-body.sh`, `deny-pii-in-commits.sh` and `deny-private-project-refs.sh` read a command's flags and paths from shfmt's parse tree, where they read them with `xargs` and `shlex` before. `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` records the choice and what it leaves open.
   - `install.sh` exits before changing anything when shfmt is missing, cannot run or reports a version below 3.14.0.

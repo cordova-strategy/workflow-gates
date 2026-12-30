@@ -23,10 +23,21 @@ The other ways of delivering the text were set aside:
 
 What it shows about a re-attached Read result has a limited size scope:
 
-- A re-attach by path alone was seen only on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file.
-- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens. Re-attach of a file of 5,000 tokens or less is unmeasured.
+- A re-attach by path alone was seen on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file. A later compaction of real files returned smaller ones by path alone too (`skill-part-loading-behavior.md` § "One compaction of real skill parts").
+- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens.
 - No part's token size is known, so a part may come back after a compaction as a path or with its text. The gate asks for a re-Read either way.
 - What a re-Read returns after a part came back with its text is unmeasured.
+
+In a live run on Claude Code 2.1.358, in interactive sessions on 2026-12-30 (UTC), the installed gate denied a ledger append until every part was Read. After a manual `/compact` it denied again until every part was Read again.
+
+Later on 2026-12-30 (UTC), the session that had driven that run reached an automatic compaction in its main context, on the same version with `claude-sonnet-5-6`:
+
+- Before it, that context had Read all eight `code-review` parts whole, and ledger appends had passed.
+- The transcript's compaction record listed those Reads and their results among the preserved messages. Whether their text reached the model after the compaction was not checked.
+- The next marker write was denied, and the deny named all eight parts.
+- The agent Read all eight again, and the retry passed.
+
+The harness re-attached the `code-review/SKILL.md` body. The agent had been working on the gate, so this does not show how an agent unfamiliar with the gate responds.
 
 ## Liveness
 
@@ -95,8 +106,17 @@ With `code-review` split into a `SKILL.md` and parts:
 - A context reads `SKILL.md` and every part before its first gated action.
 - A later invocation adds the `SKILL.md` note, or `SKILL.md` again when its arguments differ. No part has to be read again until the next compaction, after which every part does.
 - The split trims a context's load only in the different-arguments case. Otherwise it moves text out of the skill re-attach pool, and each compaction a round continues past costs a re-read of the parts.
-- A compaction may also return up to five parts (the vendor's limit, quoted in `docs/handoff-nudge.md` § "Why each criterion") with their text, which the re-read then puts in context twice. This is possible and unmeasured.
+- A compaction may also return up to five parts (the vendor's limit, quoted in `docs/handoff-nudge.md` § "Why each criterion") with their text, which the re-read then puts in context twice. This is possible and unmeasured. The compaction recorded in `skill-part-loading-behavior.md` § "One compaction of real skill parts" did not do it.
+
+Sizes at the split, in characters as `LC_ALL=C tr -d '\200-\277' < <file> | wc -c` counts them:
+
+- `SKILL.md` before the split: 101,625.
+- `SKILL.md` after the split: 15,156.
+- The eight parts: 92,502 together, from 4,297 (`ROUND_CAP.md`) to 18,060 (`DISPOSITION.md`).
+- `SKILL.md` and the parts together: 107,658.
 
 ## What is not tested
 
 The deny names `SKILL.md` first, for a context whose compaction dropped it. Tests check that line as text only. No test drives a compaction that drops `SKILL.md` and watches an agent follow the line.
+
+The prompts of the live run recorded under "Measurements" told the agent when to skip the Reads and when to follow the deny, so that run did not show an unprompted agent's response. That run had no routed round, subagent or automatic compaction.

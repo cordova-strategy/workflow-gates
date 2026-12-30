@@ -12,6 +12,7 @@ from ._cursor_gates_helpers import (
     ACCEPTED_PID_ROW_ENTRY_KEPT,
     ACTIVE_SET_DIR,
     ENTRY_ADDED,
+    ENTRY_FIELD_MAX_CHARS,
     ENTRY_HOST_KEY,
     ENTRY_ID_KEY,
     ENTRY_MALFORMED,
@@ -90,8 +91,13 @@ class TestHostPidWriter:
 
     @pytest.mark.parametrize(
         "malformed",
-        [{"subagent_type": ""}, {"subagent_id": ""}, {"conversation_id": "../x"}, {"subagent_id": "line\nbreak"}],
-        ids=["empty-type", "empty-id", "conversation-id-grammar", "control-character-id"],
+        [
+            {"subagent_type": ""},
+            {"subagent_id": ""},
+            {"conversation_id": "../x"},
+            {"subagent_id": "a" * (ENTRY_FIELD_MAX_CHARS + 1)},
+        ],
+        ids=["empty-type", "empty-id", "conversation-id-grammar", "over-the-cap-id"],
     )
     def test_a_start_its_handler_finds_malformed_makes_no_walk(self, tmp_path: Path, malformed: dict) -> None:
         env = gates_env(tmp_path)

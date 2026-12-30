@@ -21,7 +21,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import corpus, pricing, review_rounds, review_trace, routing_guard
 
-from ._pr_cost_helpers import _enable_pr_cost
+from ._pr_cost_helpers import _LEGACY_PR_COST_OPT_IN_FILENAME, _enable_pr_cost
 from ._review_round_helpers import _SONNET
 from ._routing_guard_helpers import (
     _BANNER_PROVENANCE_SENTENCE,
@@ -2012,7 +2012,7 @@ class TestReadsMadeInComputeMode:
             return True
         resolved = Path(path)
         for account in accounts:
-            if resolved == account / "claude-config.toml" or resolved.name in (".pr-cost-enabled",):
+            if resolved == account / "claude-config.toml" or resolved.name in (_LEGACY_PR_COST_OPT_IN_FILENAME,):
                 return True
             if resolved.parent == account / _CAPTURES_DIR and resolved.name.endswith(".r1.json"):
                 return True

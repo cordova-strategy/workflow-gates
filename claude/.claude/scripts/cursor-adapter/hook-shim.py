@@ -1665,8 +1665,8 @@ def unlink_active_entry(path):
 
 
 def parse_active_entry(data):
-    """The entry's (type, id), or None for bytes that are not an object holding both as non-empty strings that
-    `is_valid_entry_value` accepts, so a planted file meets the rule a publish does."""
+    """The entry's (type, id), or None for bytes that are not an object holding both as non-empty strings, the type
+    passing `is_valid_entry_value` and the id `is_valid_entry_id`, so a planted file meets the rule a publish does."""
     try:
         value = parse_strict_json(data)
     except ValueError:
@@ -1676,7 +1676,7 @@ def parse_active_entry(data):
     agent_type, agent_id = value.get(ENTRY_TYPE_KEY), value.get(ENTRY_ID_KEY)
     if not (isinstance(agent_type, str) and agent_type and isinstance(agent_id, str) and agent_id):
         return None
-    if not (is_valid_entry_value(agent_type) and is_valid_entry_value(agent_id)):
+    if not (is_valid_entry_value(agent_type) and is_valid_entry_id(agent_id)):
         return None
     return agent_type, agent_id
 
@@ -1744,6 +1744,12 @@ def is_valid_entry_value(value):
     return all(unicodedata.category(character) not in ENTRY_REFUSED_CATEGORIES for character in value)
 
 
+def is_valid_entry_id(value):
+    """Whether a non-empty string is within ENTRY_FIELD_MAX_CHARS. Cursor joins two call ids with a newline, so the id
+    takes no character screen."""
+    return len(value) <= ENTRY_FIELD_MAX_CHARS
+
+
 def publish_active_entry(state_dir, parent_id, document):
     """Publishes the entry under its digest name by a temporary file and a replace. Returns "" or the failure's cause."""
     temporary = None
@@ -1780,7 +1786,8 @@ def run_subagent_start(call, payload, record, deadline_at):
     call.outcome = "attribution" if carries_parent(payload) else "no-parent"
     for field in (ENTRY_TYPE_KEY, ENTRY_ID_KEY):
         shape = field_shape(payload, field)
-        if shape is None and not is_valid_entry_value(payload[field]):
+        is_valid = is_valid_entry_id if field == ENTRY_ID_KEY else is_valid_entry_value
+        if shape is None and not is_valid(payload[field]):
             shape = f"{field}:grammar"
         if shape is not None:
             call.entry, call.cause = "malformed", shape
@@ -2145,7 +2152,7 @@ def run_per_type(call, arguments, record, facts, claude_payload, entries, placem
         first_id_of_type.setdefault(agent_type, agent_id)
     mapped = None
     for started, agent_type in enumerate(sorted(first_id_of_type)):
-        document = serialize({**claude_payload, "agent_type": agent_type, "agent_id": first_id_of_type[agent_type]})
+        document = serialize({**claude_payload, "agent_type": agent_type, "agent_id": entry_name(first_id_of_type[agent_type])})
         # A run that cannot start is not counted, so the deny names only the runs that started.
         if deadline_at - time.monotonic() < TIME_LEFT_FLOOR_SECONDS:
             refusal = Refusal("timeout", "The shim's deadline passed before the hook could start.")

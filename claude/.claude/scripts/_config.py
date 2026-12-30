@@ -221,6 +221,10 @@ def _value_matches_schema_type(value: str, type_: str) -> bool:
     return True
 
 
+def _state_file_lines(state_file: Path) -> list[str]:
+    return state_file.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff").split("\n")
+
+
 def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: frozenset[str]) -> str | None:
     """KEY's value from STATE_FILE, or None if the file is absent or has no
     conforming row for KEY. A duplicate KEY row is not rejected -- the LAST
@@ -246,13 +250,11 @@ def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: froz
     _config_read_key_from_file's own distinct unrecognized-key warning.
     """
     try:
-        text = state_file.read_text(encoding="utf-8", errors="replace")
+        lines = _state_file_lines(state_file)
     except OSError:
         return None
-    if text.startswith("\ufeff"):
-        text = text[1:]
     result: str | None = None
-    for raw_line in text.split("\n"):
+    for raw_line in lines:
         try:
             parsed = _parse_state_line(raw_line)
         except _MalformedStateLine:
@@ -435,3 +437,31 @@ def config_enabled(key: str, config_dir_override: Path | str | None = None) -> b
     if value is None:
         return None
     return value != "false"
+
+
+def opt_in_unusable(key: str, directory: Path) -> bool:
+    """True iff DIRECTORY's claude-config.toml exists but cannot be read, or holds a line for KEY that cannot be applied.
+
+    config_value() passes over such a file or line, so its answer can differ from what the file's author meant.
+    A line the parser rejects counts as KEY's when it contains KEY's name, because the parser does not say which key it was.
+    _config.sh has no counterpart.
+    """
+    type_ = schema()[key].type
+    state_file = directory / _STATE_FILENAME
+    try:
+        lines = _state_file_lines(state_file)
+    except FileNotFoundError:
+        # A dangling link is a file that cannot be read, not an absent one.
+        return state_file.is_symlink()
+    except OSError:
+        return True
+    for raw_line in lines:
+        try:
+            parsed = _parse_state_line(raw_line)
+        except _MalformedStateLine:
+            if key in raw_line:
+                return True
+            continue
+        if parsed is not None and parsed[0] == key and not _value_matches_schema_type(parsed[1], type_):
+            return True
+    return False

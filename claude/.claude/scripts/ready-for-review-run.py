@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from _config_dir import config_dir
+from _preflight_common import _emit
 
 
 class Command(StrEnum):
@@ -538,12 +539,6 @@ def _command_lines(argv: list[str]) -> list[str]:
     if argv[0] == Command.NEXT:
         return _next_lines(run_file)
     return _report_lines(run_file, argv[1], argv[2])
-
-
-def _emit(lines: list[str]) -> None:
-    # One write of UTF-8 bytes, so an encoding error never leaves partial output on stdout.
-    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
-    sys.stdout.buffer.flush()
 
 
 def _reason_line(code: str, sentence: str) -> str:

@@ -156,22 +156,19 @@ fi
 # markers below, sources a `_config.sh` ahead of them, and runs them under a
 # stubbed `shfmt` on PATH. Keep both markers on their own line, wrapping the
 # whole block.
-# INSTALL_TEST_FIXTURE: shfmt-floor-check — start
-# README.md § "Requirements" gives the reason for this floor.
-# Not in the presence check above, whose "system package manager" advice would send apt users below the floor.
-shfmt_floor="$_SHFMT_FLOOR_MAJOR.$_SHFMT_FLOOR_MINOR.$_SHFMT_FLOOR_PATCH"
-shfmt_floor_status=0
+# INSTALL_TEST_FIXTURE: shfmt-version-check — start
+# docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Why a parser, and why shfmt" gives the reason for one exact version.
+# Not in the presence check above, whose "system package manager" advice would install whatever version that manager holds.
+shfmt_version_status=0
 # shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
-shfmt_found_version=$(_shfmt_floor_status) || shfmt_floor_status=$?
+shfmt_found_version=$(_shfmt_version_status) || shfmt_version_status=$?
 shfmt_resolved_path=$(command -v shfmt) || shfmt_resolved_path=""
 # A nonzero exit from `shfmt --version` means the resolved binary cannot run, unlike one that runs and prints no readable version.
 shfmt_cannot_run=0
-if (( shfmt_floor_status == 2 )) && [ -n "$shfmt_resolved_path" ] && ! shfmt --version >/dev/null 2>&1; then
+if (( shfmt_version_status == 2 )) && [ -n "$shfmt_resolved_path" ] && ! shfmt --version >/dev/null 2>&1; then
   shfmt_cannot_run=1
 fi
-# The causes a shfmt newer than the floor can raise, worded as the shared parse check words its statuses 5, 8 and 9.
-# The probe behind status 9 runs in no gate, so the causes that deny a command at command time are statuses 5 and 8 alone.
-shfmt_parse_causes="shfmt printing a syntax tree the projection module does not recognize, the parse step failing, or the parse of a fixed valid command printing other words than expected"
+# Worded as the shared parse check words its statuses 5 and 8.
 shfmt_deny_causes="shfmt printing a syntax tree the projection module does not recognize or the parse step failing"
 if [ -n "$shfmt_resolved_path" ]; then
   shfmt_path_placement="ahead of the shfmt on the \`shfmt resolved on PATH:\` line, on the PATH Claude Code starts with"
@@ -179,42 +176,41 @@ else
   shfmt_path_placement="on the PATH Claude Code starts with"
 fi
 shfmt_install_routes=(
-  "- Homebrew: \`brew install shfmt\` installs Homebrew's current shfmt, so if a hook later reports $shfmt_parse_causes, use the v$shfmt_floor release binary instead."
-  "- The mvdan/sh release binary at v$shfmt_floor: download the asset for this machine's OS and architecture, compare its SHA-256 with the digest \`gh release verify v$shfmt_floor -R mvdan/sh\` lists for that asset, save it as \`shfmt\`, and make it executable."
-  "- \`go install mvdan.cc/sh/v3/cmd/shfmt@v$shfmt_floor\`, never \`@latest\`, writes to the directory \`go env GOBIN\` prints, or when that prints nothing to the \`bin\` directory under \`go env GOPATH\`, or under its first entry when that lists several."
+  "- The mvdan/sh release binary at v$_SHFMT_REQUIRED_VERSION: download the asset for this machine's OS and architecture, compare its SHA-256 with the digest \`gh release verify v$_SHFMT_REQUIRED_VERSION -R mvdan/sh\` lists for that asset, save it as \`shfmt\`, and make it executable."
+  "- \`go install mvdan.cc/sh/v3/cmd/shfmt@v$_SHFMT_REQUIRED_VERSION\`, never \`@latest\`, writes to the directory \`go env GOBIN\` prints, or when that prints nothing to the \`bin\` directory under \`go env GOPATH\`, or under its first entry when that lists several."
   "Whichever route you use, put the directory that holds the new shfmt $shfmt_path_placement."
 )
-if (( shfmt_floor_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_cannot_run == 0 )); then
+if (( shfmt_version_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_cannot_run == 0 )); then
   # A build that prints no version, such as a MacPorts one, may still work, so the install goes on.
   {
     printf '%s\n' \
-      "[install] notice: \`shfmt --version\` printed no version this check can read, so it cannot confirm the shfmt $shfmt_floor this repo requires." \
+      "[install] notice: \`shfmt --version\` printed no version this check can read, so it cannot confirm the shfmt $_SHFMT_REQUIRED_VERSION this repo requires." \
       "shfmt resolved on PATH: $shfmt_resolved_path" \
-      "The hooks that parse a command deny it on $shfmt_deny_causes." \
-      "Run \`shfmt --version\` yourself. If it errors or shows a version below $shfmt_floor, install shfmt $shfmt_floor or newer by one of these routes, then re-run ./install.sh. Otherwise restart Claude Code so its hooks resolve the same shfmt." \
+      "The hooks that parse a command deny it on $shfmt_deny_causes. On another version they can also miss a file a command passes by a flag, or a git write." \
+      "Run \`shfmt --version\` yourself. If it errors or shows a version other than $_SHFMT_REQUIRED_VERSION, install shfmt $_SHFMT_REQUIRED_VERSION by one of these routes, then re-run ./install.sh. Otherwise restart Claude Code so its hooks resolve the same shfmt." \
       "${shfmt_install_routes[@]}"
   } >&2
-elif (( shfmt_floor_status != 0 )); then
+elif (( shfmt_version_status != 0 )); then
   {
-    if (( shfmt_floor_status == 1 )); then
-      printf '%s\n' "\`shfmt --version\` reported shfmt $shfmt_found_version, which is older than the shfmt $shfmt_floor this repo requires."
+    if (( shfmt_version_status == 1 )); then
+      printf '%s\n' "\`shfmt --version\` reported shfmt $shfmt_found_version, which is not the shfmt $_SHFMT_REQUIRED_VERSION this repo requires."
     elif (( shfmt_cannot_run == 1 )); then
-      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $shfmt_floor or newer to parse the commands they judge."
+      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     else
-      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $shfmt_floor or newer to parse the commands they judge."
+      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     fi
     printf 'shfmt resolved on PATH: %s\n' "${shfmt_resolved_path:-none found}"
     printf '%s\n' \
-      "Install shfmt $shfmt_floor or newer by one of these routes. A distro package can be older than the floor, so check the version after installing." \
+      "Install shfmt $_SHFMT_REQUIRED_VERSION by one of these routes." \
       "${shfmt_install_routes[@]}" \
       "Confirm with \`shfmt --version\`, re-run ./install.sh, and restart Claude Code so its hooks resolve the same shfmt." \
       "See claude-config's README.md § \"Requirements\"."
   } >&2
   exit 1
 else
-  echo "shfmt floor check passed for shfmt $shfmt_found_version ($shfmt_resolved_path); restart Claude Code so its hooks resolve the same shfmt."
+  echo "shfmt version check passed for shfmt $shfmt_found_version ($shfmt_resolved_path); restart Claude Code so its hooks resolve the same shfmt."
 fi
-# INSTALL_TEST_FIXTURE: shfmt-floor-check — end
+# INSTALL_TEST_FIXTURE: shfmt-version-check — end
 
 mkdir -p "$HOME/.local/bin"
 # Both target directories are created before stow runs so stow links their

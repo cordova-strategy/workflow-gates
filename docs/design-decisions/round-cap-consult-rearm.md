@@ -2,6 +2,8 @@
 
 *2026-10-29.*
 
+**Partially superseded (2026-12-29):** the consult before a question to the engineer (`claude/.claude/CLAUDE.md` § "Model & Effort Routing") does not restart the count, because `log-reviewer-round.sh`'s `_maybe_write_consult_latch` excludes its first line. Counted, those consults could keep resetting the count, so the gate would fire late or not at all. That bears on "A consult from any source restarts the count" below.
+
 **Superseded in part (2026-11-24):** `/code-review` no longer has the fix-plan pilot, so "A narrow consult restarts the count" names one narrow consult that no longer exists, and the "What a run loses" case with that pilot on can no longer arise.
 
 **Partially superseded by [the `review-ledger.sh` entry in the scripts runbook](../scripts.md) (2026-11-06):** the ledger now records the lanes the caller declared, which retires the missing reviewer column below.

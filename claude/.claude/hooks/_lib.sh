@@ -22,9 +22,10 @@
 # _config.sh would let sourcing continue silently instead of tripping every
 # hook's own `if ! . ".../_lib.sh"; then exit 0/deny; fi` guard the same way
 # a syntax-broken _lib.sh itself already does.
-if ! . "$(dirname "${BASH_SOURCE[0]}")/_config.sh"; then
-  return 1
-fi
+case ${BASH_SOURCE[0]} in
+  */*) . "${BASH_SOURCE[0]%/*}/_config.sh" ;;
+  *) . ./_config.sh ;;
+esac || return 1
 
 # Backstop against a hung jq (5s, plus the 2s SIGKILL grace; not a per-fire
 # latency budget).
@@ -2629,9 +2630,9 @@ _LIB_SHELL_PARSE_NO_SHFMT_STATUS=6
 _LIB_SHELL_PARSE_SHFMT_FAULT_STATUS=8
 # The status _lib_shell_parse_probe returns when the probe's words differ from the expected ones.
 _LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS=9
-# The status _lib_shfmt_dependency_cause returns when shfmt reports a version below the floor in _config.sh.
+# The status _lib_shfmt_dependency_cause returns when shfmt reports a version other than the one _config.sh requires.
 # It is a version verdict, not a parse status, so a caller must not map it through the parse clause table.
-_LIB_SHFMT_BELOW_FLOOR_STATUS=10
+_LIB_SHFMT_WRONG_VERSION_STATUS=10
 
 # _lib_shell_parse CMD PROJECTION [CAP_SECONDS]
 # Parses CMD with shfmt and prints the PROJECTION of its syntax tree that shell-syntax-tree.py makes.
@@ -3071,24 +3072,24 @@ _lib_shell_parse_probe() {
 # Prints nothing and returns 0 when shfmt passes. Otherwise prints one cause line and returns the status that decided it.
 # Both caps are required, so each caller states its own.
 # The probe runs first, and a cap-kill status ends the check, so a hung shfmt costs one capped call.
-# A version below the floor then outranks any other probe failure, and a build that prints no version is judged by the probe alone.
+# A version other than the required one then outranks any other probe failure.
+# A build that prints no version is judged by the probe alone.
 # Status 10 is a version-policy verdict independent of the probe, so it can be returned while every gate still parses correctly.
-# The line holds fixed text, a status number, and a digit-validated version and floor, so no tool output reaches it.
+# The line holds fixed text, a status number, a digit-validated version and the required one, so no tool output reaches it.
 # It does not look for a cap tool, which is each caller's concern.
 _lib_shfmt_dependency_cause() {
   local parse_cap="${1:?_lib_shfmt_dependency_cause requires a parse cap argument}"
   local version_cap="${2:?_lib_shfmt_dependency_cause requires a version cap argument}"
-  local probe_status=0 floor_status=0 found_version
+  local probe_status=0 version_status=0 found_version
   _lib_shell_parse_probe "$parse_cap" || probe_status=$?
   if _lib_status_consistent_with_cap_kill "$probe_status"; then
     printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
     return "$probe_status"
   fi
-  found_version=$(_shfmt_floor_status _lib_capped_for "$version_cap") || floor_status=$?
-  if [ "$floor_status" -eq 1 ]; then
-    printf 'shfmt %s is older than the shfmt %s.%s.%s these hooks require\n' \
-      "$found_version" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"
-    return "$_LIB_SHFMT_BELOW_FLOOR_STATUS"
+  found_version=$(_shfmt_version_status _lib_capped_for "$version_cap") || version_status=$?
+  if [ "$version_status" -eq 1 ]; then
+    printf 'shfmt %s is not the shfmt %s these hooks require, so even on a command it parses they can miss a file passed by a flag\n' "$found_version" "$_SHFMT_REQUIRED_VERSION"
+    return "$_LIB_SHFMT_WRONG_VERSION_STATUS"
   fi
   if [ "$probe_status" -ne 0 ]; then
     printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"

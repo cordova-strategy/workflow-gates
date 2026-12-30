@@ -31,6 +31,7 @@ from ._gh_lookup_helpers import (
     _raise_on_gh_auth_status,
 )
 from ._pr_cost_helpers import (
+    _LEGACY_PR_COST_OPT_IN_FILENAME,
     _NO_ACTIVITY_ACCOUNT_SKIP_STEM,
     _NOW,
     _SEEDED_MACHINE_IDENTITY,
@@ -894,8 +895,8 @@ class TestPrCostAllAccounts:
         opted in too, with no separate consent of its own."""
         roots = _two_declared_roots(tmp_path, monkeypatch)
         acct_a, acct_b = roots[0].parent, roots[1].parent
-        (acct_a / ".pr-cost-enabled").touch()
-        os.symlink(acct_a / ".pr-cost-enabled", acct_b / ".pr-cost-enabled")
+        (acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
+        os.symlink(acct_a / _LEGACY_PR_COST_OPT_IN_FILENAME, acct_b / _LEGACY_PR_COST_OPT_IN_FILENAME)
         for root in roots:
             proj = root / "-home-user-testrepo"
             proj.mkdir(parents=True)

@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from helpers import CLAUDE_DIR, SCRIPTS_DIR, SKILLS_DIR
+from helpers import CLAUDE_DIR, SCRIPTS_DIR, SKILLS_DIR, skill_runtime_text
 
 from .conftest import _review_ledger_path, _seed_session
 
@@ -222,10 +222,11 @@ def _decide_then_carry_as_another_session(isolated_home, git_repo, decision_args
 
 
 def _code_review_skill_text() -> str:
-    """code-review/SKILL.md's text, or empty when the file is missing or unreadable. The parity helpers run at
-    import, so a moved skill file must fail only the tests that use them, not collection of the whole test file."""
+    """The text of code-review's SKILL.md and parts, or empty when a file is missing or unreadable. The parity
+    helpers run at import, so a moved skill file must fail only the tests that use them, not collection of the
+    whole test file."""
     try:
-        return (SKILLS_DIR / "code-review" / "SKILL.md").read_text()
+        return skill_runtime_text(SKILLS_DIR / "code-review" / "SKILL.md")
     except OSError:
         return ""
 

@@ -113,9 +113,9 @@ exit "$status"
 
 # Every step in order, with every key it may carry.
 # A `run:` body is left out where another test holds it:
-# - the shfmt pin step's `run:` (test_shfmt_floor.py);
+# - the shfmt pin step's `run:` (test_shfmt_version.py);
 # - the tool and version step bodies execute below.
-# test_shfmt_floor.py checks the pin step's version, platform and digest form, and
+# test_shfmt_version.py checks the pin step's version, platform and digest form, and
 # test_ci_python_matches_dev_interpreter.py holds the Python version.
 _EXPECTED_STEPS = [
     {"uses": "actions/checkout", "with": {"fetch-depth": 0, "persist-credentials": False}},

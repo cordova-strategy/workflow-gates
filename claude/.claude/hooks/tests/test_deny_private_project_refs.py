@@ -4644,6 +4644,18 @@ class TestDenyPrivateProjectRefs:
         assert str(source_file) not in reason
 
     @pytest.mark.usefixtures("real_shfmt")
+    def test_a_pr_command_inside_a_bang_paren_is_denied(self, claude_config_repo):
+        """Bash with `extglob` off runs the command in `!( )`, and shfmt's tree holds no command there."""
+        _stage_clean_file(claude_config_repo)
+
+        reason = run_hook_reason(
+            DENY_PRIVATE_PROJECT_REFS_HOOK, bash_input("!( gh pr create -F body.md )"), cwd=claude_config_repo
+        )
+
+        assert reason is not None
+        assert UNRECOGNIZED_TREE_CLAUSE in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
     @pytest.mark.parametrize("trigger_in_file", [False, True], ids=["clean-file", "tracker-id-in-file"])
     @pytest.mark.parametrize("command_template", ARRAY_HELD_SOURCE_COMMANDS.values(), ids=ARRAY_HELD_SOURCE_COMMANDS.keys())
     def test_a_source_file_held_in_a_multiline_array_is_read(

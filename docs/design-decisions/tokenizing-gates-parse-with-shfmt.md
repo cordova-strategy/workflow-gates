@@ -8,7 +8,7 @@ This record follows `bats-core-adoption-declined.md` as the precedent for a depe
 
 ## Why a parser, and why shfmt
 
-shfmt exits nonzero on invalid bash, ships as one static binary, and writes a tree the module can check against the node types and keys it knows. A hand-written tokenizer keeps its misses, and a parser that returns a tree for broken input gives a gate no failure to deny on. The cost is a required dependency: Debian's and Ubuntu's packages can be older than the floor, so a reader checks `shfmt --version`, and shfmt's JSON carries no stability promise.
+shfmt exits nonzero on invalid bash, ships as one static binary, and writes a tree the module can check against the node types and keys it knows. A hand-written tokenizer keeps its misses, and a parser that returns a tree for broken input gives a gate no failure to deny on. The cost is a required dependency at one exact version, and shfmt's JSON carries no stability promise. The repo supports only the version CI tests, so a newer one is unsupported too. Supporting a second version is complication the project does not take on.
 
 A content scan is the structural alternative: a git-native `commit-msg` hook removes most of the classes this record lists for commits, because those classes hide the commit message and only that hook sees it. A pre-commit hook reads staged bytes before the message exists and removes none of them. The hook does not replace these gates. `git commit --no-verify` skips it, it must be installed per clone or through `core.hooksPath`, and no such primitive exists for `gh` bodies. It is defence in depth, and a future hook of that kind does not retire the parser.
 
@@ -22,19 +22,19 @@ In a gate, a parse that fails denies the command with a reason naming the cause,
 
 ## One place diagnoses the parse path
 
-`check-hook-dependencies.sh` is the one SessionStart check of python3 and shfmt, and the Cursor adapter's sessionStart report runs the same shared shfmt check, `_lib_shfmt_dependency_cause`. The strict tree check in `shell-syntax-tree.py` is the only guard against a re-encoded tree. The version floor and the probe of a fixed command are advisory: no gate calls either, so no gate denies on a below-floor build or on changed probe words.
+`check-hook-dependencies.sh` is the one SessionStart check of python3 and shfmt, and the Cursor adapter's sessionStart report runs the same shared shfmt check, `_lib_shfmt_dependency_cause`. The strict tree check in `shell-syntax-tree.py` is the only guard against a re-encoded tree. The required version and the probe of a fixed command are advisory at command time: no gate calls either, so no gate denies on another version or on changed probe words.
 
-A gate check on either verdict was set aside. The probe judges the build and not the command, so it would deny every gated command after a harmless change, and it adds one parse for each parse a gate makes. The floor compare passes the newer builds that are the drift risk, and the strict check already judges each tree whatever version the build reports.
+A gate check on either verdict was set aside. The probe judges the build and not the command, so it would deny every gated command after a harmless change, and it adds one parse for each parse a gate makes. A version compare would add a `shfmt --version` call to each gate, and the strict check already judges each tree whatever version the build reports.
 
 ## Fidelity guards
 
-`_lib_shell_parse` denies any command holding a carriage return, because shfmt reads a carriage return as a blank where bash does not. The strict check denies an extglob pattern holding `$(`, a backtick, `<(` or `>(`, because shfmt holds a pattern as text and the module cannot reach a command inside it. No other guard covers a text the two read differently. The cut residual below records the shapes left without one.
+`_lib_shell_parse` denies any command holding a carriage return, because shfmt reads a carriage return as a blank where bash does not. The strict check denies an extglob pattern holding `$(`, a backtick, `<(` or `>(`, because shfmt holds a pattern as text and the module cannot reach a command inside it. It also denies every `!(` pattern, because bash with `extglob` off runs `!( cmd )` as a negated subshell. No other guard covers a text the two read differently. The cut residual below records the shapes left without one.
 
 ## Dropped key
 
 The strict check cannot see a shfmt that stops writing a key a valid command can omit, such as `CaseItem.Stmts`, `CmdSubst.Stmts`, `Stmt.Cmd`, `CallExpr.Args`, `ArrayExpr.Elems`, `DblQuoted.Parts` or `SglQuoted.Value`. In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4. In the worktree gate, whose tier lists `irreversible`, a drop that empties the record list reads as nothing to judge and allows. A dropped `Stmt.Background` keeps the records, so that gate judges a write in the wrong directory and nothing names the drop.
 
-Two checks narrow the window at the pinned build: the child-position matrix asserts that a flag surfaces from each command-bearing position it lists, and the SessionStart probe compares the expected words of each construct it holds. Neither reaches a key that holds no command, such as `SglQuoted.Value`. The drift this limit exists for is a consumer's newer build, which CI does not run.
+Two checks narrow the window at the pinned build: the child-position matrix asserts that a flag surfaces from each command-bearing position it lists, and the SessionStart probe compares the expected words of each construct it holds. Neither reaches a key that holds no command, such as `SglQuoted.Value`. The drift this limit exists for is a consumer's build at another version, which no gate rejects and CI does not run.
 
 The same limit covers a wider class that status 9 reports. A build whose tree passes the strict check can still project other words, as when it writes plain text another way. The redaction gates then keep running on that build and can miss the content of a file a command passes by a flag. They still scan the command's own text and the staged diff. The worktree gate keeps running on it too, and can allow a git write it does not see, or judge one in the wrong directory. The SessionStart check and the Cursor report name the class when the probe holds the changed construct, and no gate does.
 
@@ -160,7 +160,7 @@ A parse that fails or that the cap kills denies, and a parse that finishes is sc
 
 ## Time of one `deny-private-project-refs.sh` fire
 
-When a command that chains `git commit`, `gh pr create`, `gh issue create` and a mutating `gh api` near the 65,536-byte parse cap is denied, the way through is to run each gated command in its own Bash call. `deny-private-project-refs.sh` parses the whole command once for each surface it gates, so such a command pays for four parses. A command over that cap denies as status 7, the parse cap, and `docs/hooks.md` § "Gate deadlock recovery" has the status 7 item.
+When a command that chains `git commit`, `gh pr create`, `gh issue create` and a mutating `gh api` near the 65,536-byte parse cap is denied, the way through is to run each gated command in its own Bash call. `deny-private-project-refs.sh` parses the whole command once for each surface it gates, so such a command pays for four parses. A command over that cap denies as status 7, the parse cap, and `docs/hooks.md` § "Gate deadlock recovery" covers it.
 
 On one machine such a command took up to about 14 seconds, and some fires under heavy load denied. The 14-second figure was a timed run of a synthetic near-cap command through the gate on one macOS machine under heavy load, and the measurement script was scratch and is not kept in the repo. The gate's registration sets a 60-second `timeout`, so a fire that long can finish under Claude Code. Under Cursor, a fire that long can finish only in an install that carries the key, and that Cursor honors an entry that long is unverified, as `docs/cursor-adapter.md` § "Limitations" records. Under Claude Code, a fire past 60 seconds ends in one of two ways:
 

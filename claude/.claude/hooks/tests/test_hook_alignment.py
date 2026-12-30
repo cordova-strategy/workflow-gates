@@ -85,6 +85,7 @@ from helpers import (
     assert_cap_engaged,
     bash_input,
     build_path_without,
+    code_review_part_path,
     heading_texts,
     helper_libraries,
     init_git_repo_with_commit,
@@ -556,7 +557,7 @@ def test_architect_consult_deny_message_points_at_a_live_skill_section() -> None
       CommonMark-legal variant this corpus does not currently use.
     """
     hook_file = _MAIN_HOOKS_DIR / "require-architect-consult.sh"
-    skill_file = _SKILLS_DIR / "code-review" / "SKILL.md"
+    skill_file = code_review_part_path("ROUND_CAP.md")
     assert hook_file.is_file(), f"missing hook file: {hook_file}"
     assert skill_file.is_file(), f"missing skill file: {skill_file}"
 
@@ -569,7 +570,7 @@ def test_architect_consult_deny_message_points_at_a_live_skill_section() -> None
     skill_text = skill_file.read_text(encoding="utf-8")
     heading_pattern = re.compile(r"^[ ]{0,3}### Round-cap architect consult\s*$", re.MULTILINE)
     assert heading_pattern.search(skill_text), (
-        "code-review/SKILL.md no longer has a '### Round-cap architect "
+        "code-review/parts/ROUND_CAP.md no longer has a '### Round-cap architect "
         "consult' heading (exact title, level 3), but "
         "require-architect-consult.sh's deny message still points a "
         "denied reviewer spawn at it"

@@ -19,9 +19,11 @@ from helpers import (
     REPO_ROOT,
     SKILLS_DIR,
     change_type_table_rows,
+    code_review_part_path,
     heading_section_bounds,
     heading_texts,
     normalize_heading,
+    skill_runtime_paths,
 )
 
 # Plugins live at the repo root, alongside claude/ and claude-skills/: <repo>/plugins/<name>/skills/<skill>/SKILL.md
@@ -57,6 +59,13 @@ def _skill_file(skill_name: str) -> Path:
 
 
 _CODE_REVIEW_SKILL_PATH = _skill_file("code-review")
+_CODE_REVIEW_CHANGE_TYPES_PATH = code_review_part_path("CHANGE_TYPES.md")
+_CODE_REVIEW_CHECKLIST_PATH = code_review_part_path("CHECKLIST.md")
+_CODE_REVIEW_DEFER_PATH = code_review_part_path("DEFER_AND_CHALLENGE.md")
+_CODE_REVIEW_DISPOSITION_PATH = code_review_part_path("DISPOSITION.md")
+_CODE_REVIEW_DOMAINS_PATH = code_review_part_path("DOMAINS.md")
+_CODE_REVIEW_ROUND_CAP_PATH = code_review_part_path("ROUND_CAP.md")
+_CODE_REVIEW_SPAWNING_PATH = code_review_part_path("SPAWNING.md")
 _PLAN_REVIEW_SKILL_PATH = _skill_file("plan-review")
 _ROUTING_MD_PATH = _skill_file("plan-review").parent / "ROUTING.md"
 _ROUTING_ROLES_HEADING = "## Reviewer roles"
@@ -100,15 +109,20 @@ def _all_skill_md_paths() -> list[Path]:
 
 
 def _with_skill_parts(skill_md_paths: list[Path]) -> list[Path]:
-    return [
-        path
-        for skill_md_path in skill_md_paths
-        for path in (skill_md_path, *sorted(skill_md_path.parent.glob("parts/*.md")))
-    ]
+    return [path for skill_md_path in skill_md_paths for path in skill_runtime_paths(skill_md_path)]
 
 
 def _all_skill_runtime_paths() -> list[Path]:
     return _with_skill_parts(_all_skill_md_paths())
+
+
+def _skill_file_with_heading(skill_name: str, heading: str) -> Path:
+    """The one file among a skill's SKILL.md and parts that carries the heading line `heading`."""
+    holders = [
+        path for path in skill_runtime_paths(_skill_file(skill_name)) if heading in path.read_text().splitlines()
+    ]
+    assert len(holders) == 1, f"{skill_name}: expected exactly one file carrying {heading!r}, found {holders}"
+    return holders[0]
 
 
 def _owning_skill_name(runtime_path: Path) -> str:
@@ -487,7 +501,7 @@ def _scope_exempt_change_type_row_text(skill_md_path: Path) -> str:
     literal string. They need the row's full text, not just the left-column
     shorthand `_change_type_table_left_columns` returns.
     """
-    exempt_shorthand = _extract_scope_anchor_region(skill_md_path, "SCOPE_EXEMPT_ROW")
+    exempt_shorthand = _extract_scope_anchor_region(skill_md_path.parent / "parts" / "SPAWNING.md", "SCOPE_EXEMPT_ROW")
     for line in change_type_table_rows(skill_md_path):
         # line.split("|")[1] truncates at an embedded pipe in the left cell,
         # same caveat as _change_type_table_left_columns's identical parse.
@@ -560,6 +574,14 @@ def _raw_subsection_text(skill_md_path: Path, heading: str) -> str:
     return "".join(lines[start_idx:end_idx])
 
 
+def _assert_phrase_in_section(doc_path: Path, section_heading: str, phrase: str) -> None:
+    section_text = _heading_section_text(doc_path, section_heading)
+    assert " ".join(phrase.split()) in section_text, (
+        f"{doc_path}: {section_heading!r} no longer carries {phrase!r}. "
+        "Restore the phrase, or update this pin only if the new wording keeps the rule."
+    )
+
+
 _LIST_MARKER_RE = re.compile(r"(?:[-*]|\d+\.)\s")
 
 
@@ -618,6 +640,11 @@ _CODE_REVIEW_DEFER_INVARIANT_ANCHOR = "DISPOSITION_RULE:code-review-defer-invari
 
 
 _CODE_REVIEW_FINDING_DISPOSITION_HEADING = "## Finding disposition"
+# The part-qualified citations code-review's parts carry to each other, spelled as the skill text spells them.
+_CODE_REVIEW_DISPOSITION_CITATION = '`code-review/parts/DISPOSITION.md` § "Finding disposition"'
+_CODE_REVIEW_DEFER_CITATION = (
+    '`code-review/parts/DEFER_AND_CHALLENGE.md` § "DEFER criteria and disposition challenge"'
+)
 _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR = "DISPOSITION_RULE:code-review-new-primitive-route"
 
 

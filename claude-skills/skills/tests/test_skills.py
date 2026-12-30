@@ -54,17 +54,17 @@ from _skill_md_helpers import (
     _PLUGINS_DIR,
     _SCALAR_ONLY_SKILL,
     _UNCLOSED_BLOCK_SKILL,
+    _all_skill_md_paths,
     _all_skill_runtime_paths,
     _fence_excluded_by_marker,
     _fenced_code_blocks,
-    _owning_skill_name,
     _skill_file,
     _write_skill_md_fixture,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, SKILLS_DIR, markdown_table_rows
+from helpers import REPO_ROOT, SKILLS_DIR, markdown_table_rows, skill_runtime_text
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -820,7 +820,7 @@ def test_disposition_rule_anchors_present() -> None:
     SKILL.md the live eval harness would then reject with a ValueError, or
     vice versa); calling the production parser here closes that gap. The
     regex below is retained only to discover which anchor *names* exist in
-    each file — extract_governing_rule() needs a name to look up.
+    each skill — extract_governing_rule() needs a name to look up.
 
     The found set is also compared against _EXPECTED_DISPOSITION_RULE_ANCHORS
     exactly, not just "each found anchor is non-trivial." A scan that only
@@ -830,16 +830,15 @@ def test_disposition_rule_anchors_present() -> None:
     MIN_RULE_TEXT_CHARS = 20  # a single stripped char would pass a bare "non-empty" check
 
     found: set[tuple[str, str]] = set()
-    for runtime_path in _all_skill_runtime_paths():
-        text = runtime_path.read_text()
-        skill_name = _owning_skill_name(runtime_path)
+    for skill_md_path in _all_skill_md_paths():
+        text = skill_runtime_text(skill_md_path)
         anchor_names = {m.group(1) for m in _DISPOSITION_RULE_ANCHOR_RE.finditer(text)}
 
         for name in anchor_names:
-            found.add((skill_name, name))
-            enclosed = extract_governing_rule(runtime_path, name)
+            found.add((skill_md_path.parent.name, name))
+            enclosed = extract_governing_rule(skill_md_path, name)
             assert len(enclosed) >= MIN_RULE_TEXT_CHARS, (
-                f"{runtime_path}: DISPOSITION_RULE:{name} encloses only {len(enclosed)} "
+                f"{skill_md_path}: DISPOSITION_RULE:{name} encloses only {len(enclosed)} "
                 f"non-whitespace chars after stripping — looks deleted or gutted"
             )
 
