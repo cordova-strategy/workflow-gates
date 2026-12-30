@@ -30,6 +30,15 @@ What it shows about a re-attached Read result has a limited size scope:
 
 In a live run on Claude Code 2.1.358, in interactive sessions on 2026-12-30 (UTC), the installed gate denied a ledger append until every part was Read. After a manual `/compact` it denied again until every part was Read again.
 
+Later on 2026-12-30 (UTC), the session that had driven that run reached an automatic compaction in its main context, on the same version with `claude-sonnet-5-6`:
+
+- Before it, that context had Read all eight `code-review` parts whole, and ledger appends had passed.
+- The transcript's compaction record listed those Reads and their results among the preserved messages. Whether their text reached the model after the compaction was not checked.
+- The next marker write was denied, and the deny named all eight parts. The recorder removes a context's credit at a compaction, preserved Reads or not.
+- The agent Read all eight again, and the retry passed.
+
+The harness re-attached the `code-review/SKILL.md` body, so this compaction did not drop it. The agent had been working on the gate, so this does not show how an agent unfamiliar with the gate responds.
+
 ## Liveness
 
 ### Unusable ids deny
