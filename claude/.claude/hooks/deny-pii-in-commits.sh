@@ -235,7 +235,7 @@
 #    scanned in place of the variable's real target.
 #    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
 #  - A continuation split of the gated command word or subcommand, such as
-#    `git \<newline>commit`, allows before the parse runs.
+#    `git \<newline>commit`, allows before the parse runs, and so does a command word glued to a paren that does not open its fragment, as in `!(git`, `! (gh` or `if (git`.
 #    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
 #  - A gated command inside a quoted string a builtin evaluates as shell, such
 #    as `eval` or `bash -c`, sits in a word no parser reads.
