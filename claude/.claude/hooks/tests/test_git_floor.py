@@ -46,6 +46,7 @@ _output_of = completed_process_output
 
 _INSTALL_SH = REPO_ROOT / "install.sh"
 _CONFIG_SH_REPO_PATH = Path("claude") / ".claude" / "hooks" / "_config.sh"
+SHFMT_INSTALL_LIB_REPO_PATH = Path("claude") / ".claude" / "scripts" / "_shfmt-install-lib.sh"
 
 _FIXTURE_START = "# INSTALL_TEST_FIXTURE: git-floor-check — start\n"
 _FIXTURE_END = "# INSTALL_TEST_FIXTURE: git-floor-check — end"
@@ -302,6 +303,7 @@ def run_install_sh_in_tmp_repo(
     `shfmt_version_line` is what the stub `shfmt` prints for `--version`, and defaults to the required version.
     `with_shfmt` False leaves no `shfmt` on PATH, whose directories after the stubs mirror the real PATH without shfmt.
     `with_shfmt` False needs `timeout_binary_on_path` True, because the cap-free mirror does not omit a real `shfmt`.
+    A stub `uname` reports Darwin, so install.sh downloads no shfmt on any host.
     `timeout_binary_on_path` True writes a `timeout` stub that exits 0, so a run reaches its floor blocks on a host
     with no `timeout` in `/usr/bin` or `/bin`. False writes no stub and puts a mirror of the real PATH with neither
     `timeout` nor `gtimeout` where `/usr/bin:/bin` would be.
@@ -312,10 +314,13 @@ def run_install_sh_in_tmp_repo(
     (tmp_repo / _CONFIG_SH_REPO_PATH.parent).mkdir(parents=True)
     (tmp_repo / "install.sh").write_text(_INSTALL_SH.read_text())
     (tmp_repo / _CONFIG_SH_REPO_PATH).write_text((REPO_ROOT / _CONFIG_SH_REPO_PATH).read_text())
+    (tmp_repo / SHFMT_INSTALL_LIB_REPO_PATH.parent).mkdir(parents=True)
+    (tmp_repo / SHFMT_INSTALL_LIB_REPO_PATH).write_text((REPO_ROOT / SHFMT_INSTALL_LIB_REPO_PATH).read_text())
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
     for tool in _TOOLS_THAT_JUST_EXIT_ZERO:
         write_prewarmed_stub(stub_dir / tool, "#!/bin/sh\nexit 0\n")
+    write_prewarmed_stub(stub_dir / "uname", "#!/bin/sh\necho Darwin\n")
     write_prewarmed_stub(stub_dir / "python3", python3_stub)
     write_prewarmed_stub(stub_dir / "claude", "#!/bin/sh\necho '2.1.295 (Claude Code)'\n")
     _write_git_stub(stub_dir, version_script=git_version_script)
