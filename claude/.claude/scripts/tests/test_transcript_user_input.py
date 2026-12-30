@@ -1,17 +1,21 @@
 """Tests for transcript_analysis/user_input.py: the typed-prompt rule it shares with correction_candidates.py, and
-cmd_user_input's prompt classification, filters, --typed-only, --redact, truncation, model attribution, session order,
-and --out.
+cmd_user_input.
 """
+import shlex
+
 import pytest
+from helpers import SKILLS_DIR
 from transcript_analysis import cli, user_input
 
 from ._compaction_context_helpers import (
     ABSENT,
+    HUMAN_ORIGIN,
     compaction_context,
     headless_prompt,
     interrupt_marker,
     local_command_stdout,
     pasted_prompt,
+    sidechain,
     slash_invocation,
     task_notification,
     tool_result_record,
@@ -68,6 +72,21 @@ class TestPromptVerdict:
     ):
         assert user_input._prompt_verdict(rec, origin_seen=False) == verdict_without_origin_seen
         assert user_input._prompt_verdict(rec, origin_seen=True) == verdict_with_origin_seen
+
+    @pytest.mark.parametrize(
+        ("earlier_record", "expected"),
+        [
+            pytest.param(
+                {**_asst("claude-sonnet-4-6"), "origin": HUMAN_ORIGIN}, "no_origin_after_origin", id="assistant-record",
+            ),
+            pytest.param(user_prompt(origin=None), "typed", id="null-origin"),
+            pytest.param(sidechain(user_prompt()), "typed", id="sidechain-record"),
+            pytest.param({"type": "user", "message": "not a dict", "origin": HUMAN_ORIGIN}, "typed", id="unreadable-record"),
+        ],
+    )
+    def test_only_a_readable_main_thread_record_with_an_origin_marks_the_file(self, earlier_record, expected):
+        records = [earlier_record, user_prompt(origin=ABSENT)]
+        assert list(user_input._iter_main_thread_verdicts(records))[-1][2] == expected
 
     @pytest.mark.parametrize(
         ("rec", "expected"),
@@ -538,8 +557,6 @@ class TestCmdUserInput:
         assert "Scope: 2 projects, 3 sessions, 3 fresh prompts" in out
 
     def test_typed_only_lists_and_counts_typed_prompts_alone(self, fake_projects, capsys):
-        """--typed-only drops harness records from the listing and the counts, so the first typed prompt
-        is INITIAL even behind one. Without the flag the same records are all listed."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             task_notification("background command finished"),
             user_prompt("first typed prompt"),
@@ -579,8 +596,7 @@ class TestCmdUserInput:
         assert "<command-" not in out
 
     def test_typed_only_tracks_an_earlier_origin_per_file_and_ahead_of_the_filters(self, fake_projects, capsys):
-        """A record the --branches filter drops still marks its file as one that writes `origin`, so a later
-        prompt there without one is skipped. The mark does not carry to the next file, an older build's."""
+        """A record the --branches filter drops still marks its file as one that writes `origin`."""
         _write_jsonl(fake_projects / "sess_a.jsonl", [
             {**task_notification(), "gitBranch": "side"},
             user_prompt("no-origin prompt after an origin", origin=ABSENT, gitBranch="feat"),
@@ -600,6 +616,21 @@ class TestCmdUserInput:
         parser = cli.build_parser()
         assert parser.parse_args(["user-input"]).typed_only is False
         assert parser.parse_args(["user-input", "--typed-only"]).typed_only is True
+
+    def test_both_rules_from_corrections_command_lines_parse_with_typed_only(self):
+        skill_text = (SKILLS_DIR / "rules-from-corrections" / "SKILL.md").read_text()
+        script_prefix = "python3 ~/.claude/scripts/transcript-analysis.py "
+        command_tails = [
+            line.removeprefix(script_prefix) for line in skill_text.splitlines() if line.startswith(script_prefix)
+        ]
+        assert len(command_tails) == 2
+
+        parser = cli.build_parser()
+        for command_tail in command_tails:
+            # A real slug starts with `-`, so a command that drops the `=` after --projects fails to parse.
+            filled = command_tail.replace("<YYYY-MM-DD>", "2026-01-01").replace("<checkout-slug>", "-home-example-repo")
+            argv = shlex.split(filled)
+            assert parser.parse_args(argv).typed_only is True
 
     def test_out_write_failure_exits_1(self, fake_projects, capsys, tmp_path):
         """A write failure to --out's target (parent directory missing) exits 1

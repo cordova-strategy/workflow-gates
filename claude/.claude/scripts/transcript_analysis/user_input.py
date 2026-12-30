@@ -150,10 +150,7 @@ def _prompt_verdict(rec: dict, origin_seen: bool) -> str:
 
 
 def _iter_main_thread_verdicts(records: Sequence[object]) -> Iterator[tuple[int, dict | None, str | None]]:
-    """Yield `(index, record, verdict)` for each record outside sidechains, with `record` None when it is unreadable.
-
-    Pass one whole file, unfiltered: a verdict depends on the records before it.
-    """
+    """Pass one whole file, unfiltered: a verdict depends on the records before it."""
     origin_seen = False
     for index, rec in enumerate(records):
         if isinstance(rec, dict) and rec.get("isSidechain"):
@@ -167,10 +164,7 @@ def _iter_main_thread_verdicts(records: Sequence[object]) -> Iterator[tuple[int,
 
 
 def _listed_prompts(records: list[dict], typed_only: bool) -> Iterator[tuple[int, dict, str]]:
-    """Yield `(index, record, text)` for each record of one file that user-input lists, before its filters.
-
-    Under `typed_only` a slash prompt's text is `/name args`.
-    """
+    """Yield `(index, record, text)` for each record of one file that user-input lists, before its filters."""
     if not typed_only:
         for index, rec in enumerate(records):
             if _is_fresh_user_prompt_for_narrative(rec):

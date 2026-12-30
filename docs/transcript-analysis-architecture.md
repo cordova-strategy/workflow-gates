@@ -905,10 +905,9 @@ initial, follow-up, or explicit correction, the prompt-classification helpers
 `_attribute_model_to_prompt`, `_truncate_prompt_text`), and the `_add_user_input_subparser`
 registration. Of those helpers, only `_is_fresh_user_prompt_for_narrative` and `_truncate_prompt_text` have a
 production caller outside the module: `compaction-context.py` reads the first (see "Sibling scripts"), and
-`correction_candidates.py` reads the second. It also holds the typed-prompt rule that `--typed-only` and
+`correction_candidates.py` reads the second. `user_input.py` also holds the typed-prompt rule that `--typed-only` and
 `correction_candidates.py` share: the `VERDICT_TYPED` and prompt `SKIP_*` constants, `_is_prompt_shaped`,
-`_slash_command_args`, `_prompt_verdict`, and `_iter_main_thread_verdicts`, which tracks per file whether an
-earlier record carried an `origin`. Imports its package dependencies by
+`_slash_command_args`, `_prompt_verdict`, and `_iter_main_thread_verdicts`. Imports its package dependencies by
 module (attribute access), matching `cost.py`'s convention; `_classify_prompt` reads
 `struggle.STRUGGLE_PHRASES`. It scans `scope.PROJECTS_DIR` only, ignoring declared roots. Its
 `--redact` map comes from `redaction._build_redact_map`'s default root. `_add_user_input_subparser`

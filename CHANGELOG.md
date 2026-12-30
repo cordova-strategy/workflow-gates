@@ -6,7 +6,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
-- **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.** It reads your typed prompts through a new `transcript-analysis.py user-input --typed-only` flag, which lists only typed prompts, as `correction-candidates` defines them.
+- **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
 
 - **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, the session now consults `plan-architect`, including for questions a skill prescribes. It skips the consult where a skill bars the dispatch or fixes the question's text. Each consult costs an extra Opus dispatch. An agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes. If an unstated threat model would decide it, the agent names the failure and asks. A reviewer given a `declared:` value follows that value's rules instead.
 
