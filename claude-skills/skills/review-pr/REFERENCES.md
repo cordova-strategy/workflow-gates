@@ -799,7 +799,7 @@ Two other designs fail here:
   SKILL.md Step 2 tells the human they may re-run the script or ask for the
   diff-only path.
 - **The NUL-split name decode depends on the `jq` version.** README.md's
-  `jq` version bullet names the verified version. A jq that
+  `jq` version bullet lists the verified versions. A jq that
   truncates at a NUL byte fails at the decode ("unterminated final name"), so
   every stacked PR with a non-empty delta exits 2 on it. An empty delta still
   passes.

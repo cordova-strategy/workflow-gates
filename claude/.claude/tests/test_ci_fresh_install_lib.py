@@ -1,7 +1,10 @@
-"""Direct tests for _ci-fresh-install-lib.sh: README block extraction, install-log checks and gate-decision checks."""
+"""Direct tests for _ci-fresh-install-lib.sh: README blocks, install logs, gate decisions and the uv digest."""
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -183,3 +186,29 @@ def test_rejects_a_wrong_gate_decision(commit_reply: str, status_reply: str, mes
     assert result.returncode == 1, completed_process_output(result)
     assert message in result.stderr
     assert (status_reply or commit_reply) in result.stderr
+
+
+_UV_MEMBER = "uv-x86_64-unknown-linux-gnu/uv"
+
+
+@pytest.mark.parametrize("digest_is_pinned", [True, False], ids=["matching-digest", "digest-mismatch"])
+def test_uv_is_extracted_only_from_an_archive_with_the_pinned_digest(tmp_path: Path, digest_is_pinned: bool) -> None:
+    served = tmp_path / "served.tar.gz"
+    payload = b"#!/bin/sh\n"
+    with tarfile.open(served, "w:gz") as archive:
+        member = tarfile.TarInfo(_UV_MEMBER)
+        member.size = len(payload)
+        archive.addfile(member, io.BytesIO(payload))
+    destination = tmp_path / "work"
+    destination.mkdir()
+    pinned = hashlib.sha256(served.read_bytes()).hexdigest() if digest_is_pinned else "0" * 64
+
+    # A shell function stands in for curl, writing the served archive to the path after -o.
+    result = run_fresh_install_lib(
+        'served="$1"; CI_UV_SHA256="$3"; curl() { while [[ "$1" != -o ]]; do shift; done; cp "$served" "$2"; }; '
+        'fetch_pinned_uv "$2" || exit 1',
+        str(served), str(destination), pinned,
+    )
+
+    assert (result.returncode == 0) is digest_is_pinned, completed_process_output(result)
+    assert (destination / "uv").exists() is digest_is_pinned

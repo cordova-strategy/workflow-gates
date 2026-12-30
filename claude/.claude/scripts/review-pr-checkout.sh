@@ -447,7 +447,7 @@ exit_delta_unaudited() {
 }
 
 # Note appended to the decode and count-match error messages, naming a jq that truncates raw input at NUL as their cause.
-JQ_NUL_NOTE="a jq that truncates raw input at NUL may cause this; claude-config's README.md jq version bullet names the verified version"
+JQ_NUL_NOTE="a jq that truncates raw input at NUL may cause this; claude-config's README.md jq version bullet lists the verified versions"
 
 # delta_diff_status_description STATUS
 # Describes a failed delta diff run's status, adding the usual cause for git's own failure status 128.

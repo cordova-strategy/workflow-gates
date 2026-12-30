@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs claude-config on a fresh Ubuntu with README.md's own command blocks, then checks the result.
+# Installs claude-config on a fresh x86_64 Ubuntu with README.md's own command blocks, then checks the result.
+# README.md leaves installing Python to the reader, so this script does that itself.
 # Run it only in a throwaway container, or in a WSL distro on a throwaway Windows host, because a WSL distro can write its host's drives by default.
 # It adds a passwordless-sudo user and installs into that user's HOME.
 #
@@ -63,6 +64,17 @@ run_in_login_shell() {
   bash --login -eo pipefail "$@" </dev/null
 }
 
+# Puts python3 in ~/.local/bin, which a login shell's PATH holds ahead of /usr/bin.
+install_python() {
+  local found
+  [[ "$(uname -m)" == x86_64 ]] || die "the pinned uv release is for x86_64 only: $(uname -m)"
+  fetch_pinned_uv "$work_dir" || die "could not get uv $CI_UV_VERSION."
+  UV_NO_CONFIG=1 "$work_dir/uv" python install "$CI_PYTHON_VERSION"
+  ln -s "python$CI_PYTHON_VERSION" "$HOME/.local/bin/python3"
+  found=$(run_in_login_shell -c 'python3 --version')
+  [[ "$found" == "Python $CI_PYTHON_VERSION."* ]] || die "python3 in a login shell is not Python $CI_PYTHON_VERSION: $found"
+}
+
 run_gate_hook() {
   local hook_command="$1" repo="$2" tool_command="$3"
   jq -n --arg command "$tool_command" --arg cwd "$repo" \
@@ -112,6 +124,9 @@ run_install() {
   echo "=== README.md package block ==="
   run_in_login_shell "$work_dir/packages.sh"
   [[ "$(gh pr checks --help)" == *--json* ]] || die "the installed gh has no 'gh pr checks --json', which ci-watch.sh needs: $(gh --version)"
+
+  echo "=== Python $CI_PYTHON_VERSION ==="
+  install_python
 
   echo "=== Claude Code CLI ==="
   curl -fsSL https://claude.ai/install.sh | bash -s -- ${claude_version:+"$claude_version"}
