@@ -67,6 +67,8 @@
       "Bash(cleanup-merged-branches --all-projects --dry-run)",
       "Bash(~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh)",
       "Bash(cleanup-idle-open-pr-worktrees)",
+      "Bash(update-claude-config-plugins *)",
+      "Bash(~/.claude/scripts/update-claude-config-plugins.sh *)",
       "Bash(~/.claude/scripts/diff-size-ack.sh)",
       "Bash(~/.claude/scripts/config-set.sh worktree_required false)",
       "Bash(~/.claude/scripts/config-set.sh round_consult_gate false)",

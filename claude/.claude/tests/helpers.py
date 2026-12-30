@@ -1702,6 +1702,11 @@ def _run_git(repo: Path, *args: str) -> str:
     ).stdout
 
 
+def commit_all(repo: Path, message: str = "change") -> None:
+    _run_git(repo, "add", "-A")
+    _run_git(repo, "commit", "-q", "-m", message)
+
+
 def init_git_repo(path: Path, *, branch: str | None = None, env: dict | None = None) -> Path:
     """Create `path` as a git repo with a test identity and no commit. `branch=None` keeps the host's init.defaultBranch.
     `env` is the subprocess environment for every git call, `None` inheriting the caller's."""
