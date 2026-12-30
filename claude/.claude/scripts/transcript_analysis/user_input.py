@@ -2,6 +2,9 @@
 prompts classified as initial, follow-up, or explicit correction, its
 prompt-classification helpers, and its subparser registration.
 
+It also holds the typed-prompt rule that correction_candidates.py reads, defined in
+docs/transcript-analysis.md's "Terms" entry.
+
 Imports its package dependencies by module
 (attribute access, not by name) -- see scope.py's own top-of-file comment for why.
 """
@@ -11,10 +14,45 @@ import argparse
 import sys
 import time
 from collections import defaultdict
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from transcript_analysis import branch_attribution, corpus, redaction, render, scope, session_scan, struggle
+from transcript_analysis import (
+    branch_attribution,
+    corpus,
+    redaction,
+    render,
+    review_rounds,
+    scope,
+    session_scan,
+    struggle,
+)
+
+VERDICT_TYPED = "typed"
+SKIP_INTERRUPT = "interrupt"
+SKIP_SLASH_COMMAND = "slash_command"
+SKIP_LOCAL_COMMAND = "local_command"
+SKIP_BASH_MODE = "bash_mode"
+SKIP_NON_HUMAN_ORIGIN = "non_human_origin"
+SKIP_HEADLESS = "headless"
+SKIP_NO_ORIGIN_AFTER_ORIGIN = "no_origin_after_origin"
+SKIP_NOTIFICATION_TEXT = "notification_text"
+
+# A prompt-shaped record that opens with one of these is the harness's record of a command, not typed text.
+_COMMAND_OPENING_VERDICTS = (
+    ("<command-message>", SKIP_SLASH_COMMAND),
+    ("<command-name>", SKIP_SLASH_COMMAND),
+    (render._COMMAND_ARGS_OPENER, SKIP_SLASH_COMMAND),
+    ("<local-command-", SKIP_LOCAL_COMMAND),
+    ("<bash-", SKIP_BASH_MODE),
+)
+_SLASH_COMMAND_OPENINGS = tuple(
+    opening for opening, skip_kind in _COMMAND_OPENING_VERDICTS if skip_kind == SKIP_SLASH_COMMAND
+)
+_INTERRUPT_TEXT_PREFIX = "[Request interrupted by user"
+# compaction-context.py's `_is_prompt_candidate` applies the same literal inline to the same class of record.
+_TASK_NOTIFICATION_CLOSER_FRAGMENT = "task-notification>"
 
 
 def _is_fresh_user_prompt_for_narrative(rec: dict) -> bool:
@@ -65,6 +103,79 @@ def _is_unrecognized_user_list_record(rec: dict) -> bool:
         and "sourceToolUseID" not in rec
         and "sourceToolAssistantUUID" not in rec
     )
+
+
+def _is_prompt_shaped(rec: dict) -> bool:
+    return _is_fresh_user_prompt_for_narrative(rec) and render._is_fresh_user_prompt(rec)
+
+
+def _slash_command_args(text: str) -> tuple[str, str] | None:
+    """A slash prompt's command name, with its leading `/`, and its stripped args, or None when `text` is not one.
+
+    `text` is a prompt-shaped record's stripped text. It is a slash prompt only when it opens with a slash-command
+    tag, names its command in a `<command-name>` tag, and carries non-empty args.
+    """
+    if not text.startswith(_SLASH_COMMAND_OPENINGS):
+        return None
+    name_match = review_rounds._SLASH_COMMAND_RE.search(text)
+    args = render._first_command_args(text).strip()
+    if name_match is None or not args:
+        return None
+    return f"/{name_match.group(1)}", args
+
+
+def _prompt_verdict(rec: dict, origin_seen: bool) -> str:
+    """The verdict for a prompt-shaped record: `typed`, or the skip kind that names why it is not a typed prompt.
+
+    `origin_seen` is whether an earlier record in the same file carried an `origin`.
+    """
+    text = render._content_text((rec.get("message") or {}).get("content")).strip()
+    if render._is_interrupt_marker(rec) or text.startswith(_INTERRUPT_TEXT_PREFIX):
+        return SKIP_INTERRUPT
+    for opening, skip_kind in _COMMAND_OPENING_VERDICTS:
+        if text.startswith(opening):
+            is_slash_prompt = (
+                skip_kind == SKIP_SLASH_COMMAND and render._has_human_origin(rec) and _slash_command_args(text) is not None
+            )
+            return VERDICT_TYPED if is_slash_prompt else skip_kind
+    if rec.get("origin") is not None:
+        return VERDICT_TYPED if render._has_human_origin(rec) else SKIP_NON_HUMAN_ORIGIN
+    if render._has_headless_markers(rec):
+        return SKIP_HEADLESS
+    if origin_seen:
+        return SKIP_NO_ORIGIN_AFTER_ORIGIN
+    if _TASK_NOTIFICATION_CLOSER_FRAGMENT in text:
+        return SKIP_NOTIFICATION_TEXT
+    return VERDICT_TYPED
+
+
+def _iter_main_thread_verdicts(records: Sequence[object]) -> Iterator[tuple[int, dict | None, str | None]]:
+    """Pass one whole file, unfiltered: a verdict depends on the records before it."""
+    origin_seen = False
+    for index, rec in enumerate(records):
+        if isinstance(rec, dict) and rec.get("isSidechain"):
+            continue
+        if not render._is_interpretable(rec):
+            yield index, None, None
+            continue
+        yield index, rec, _prompt_verdict(rec, origin_seen) if _is_prompt_shaped(rec) else None
+        if rec.get("origin") is not None:
+            origin_seen = True
+
+
+def _listed_prompts(records: list[dict], typed_only: bool) -> Iterator[tuple[int, dict, str]]:
+    """Yield `(index, record, text)` for each record of one file that user-input lists, before its filters."""
+    if not typed_only:
+        for index, rec in enumerate(records):
+            if _is_fresh_user_prompt_for_narrative(rec):
+                yield index, rec, render._content_text(rec["message"]["content"])
+        return
+    for index, rec, verdict in _iter_main_thread_verdicts(records):
+        if verdict != VERDICT_TYPED:
+            continue
+        text = render._content_text(rec["message"]["content"])
+        slash_prompt = _slash_command_args(text.strip())
+        yield index, rec, text if slash_prompt is None else " ".join(slash_prompt)
 
 
 def _classify_prompt(text: str, is_initial: bool) -> tuple[str, str]:
@@ -135,6 +246,7 @@ def cmd_user_input(args: argparse.Namespace) -> None:
     truncate_chars: int = _truncate_raw if _truncate_raw is not None else 500
     out_path: str | None = getattr(args, "out", None) or None
     redact: bool = bool(getattr(args, "redact", False))
+    typed_only: bool = bool(getattr(args, "typed_only", False))
 
     since_ts, until_epoch = scope._parse_absolute_window_args(args, "user-input")
 
@@ -173,10 +285,7 @@ def cmd_user_input(args: argparse.Namespace) -> None:
         is_first_in_session = True
         branch_context = branch_attribution._session_branch_context(records)
 
-        for idx, rec in enumerate(records):
-            if not _is_fresh_user_prompt_for_narrative(rec):
-                continue
-
+        for idx, rec, text in _listed_prompts(records, typed_only):
             # Branch filter
             branch = branch_attribution._attributed_branch(rec, branch_context) or ""
             if branch_filter and branch not in branch_filter:
@@ -192,7 +301,6 @@ def cmd_user_input(args: argparse.Namespace) -> None:
                 if until_epoch is not None and rec_ts >= until_epoch:
                     continue
 
-            text = render._content_text(rec["message"]["content"])
             classification, matched_phrase = _classify_prompt(text, is_first_in_session)
             is_first_in_session = False
 
@@ -363,6 +471,10 @@ def _add_user_input_subparser(subparsers: argparse._SubParsersAction) -> None:
     p_user_input.add_argument(
         "--corrections-only", action="store_true",
         help="Show only non-initial prompts.",
+    )
+    p_user_input.add_argument(
+        "--typed-only", action="store_true",
+        help="List and count only typed prompts, as correction-candidates defines them.",
     )
     p_user_input.add_argument(
         "--truncate-chars", type=int, default=500, metavar="N",

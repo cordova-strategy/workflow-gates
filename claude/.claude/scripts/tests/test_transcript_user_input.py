@@ -1,11 +1,134 @@
-"""Tests for transcript_analysis/user_input.py's cmd_user_input: prompt classification, filters, --redact,
-truncation, model attribution, session order, and --out.
+"""Tests for transcript_analysis/user_input.py: the typed-prompt rule it shares with correction_candidates.py, and
+cmd_user_input.
 """
-import pytest
-from transcript_analysis import user_input
+import shlex
 
+import pytest
+from helpers import SKILLS_DIR
+from transcript_analysis import cli, user_input
+
+from ._compaction_context_helpers import (
+    ABSENT,
+    HUMAN_ORIGIN,
+    compaction_context,
+    headless_prompt,
+    interrupt_marker,
+    local_command_stdout,
+    pasted_prompt,
+    sidechain,
+    slash_invocation,
+    task_notification,
+    tool_result_record,
+    user_prompt,
+)
+from ._correction_candidates_helpers import VERDICT_SHAPES, text_block
 from ._session_signal_helpers import _ui_user, _user_input_args
 from .conftest import _PROJ_LABEL_PREFIX, _asst, _write_jsonl
+
+# Each row: the record, whether `compaction-context.py` admits it as a prompt, and whether `correction-candidates` types it.
+# The rows where the two differ are the documented differences in docs/transcript-analysis.md's "typed prompt" entry.
+_TWIN_RULE_SHAPES = [
+    pytest.param(user_prompt(), True, True, id="typed-prompt"),
+    pytest.param(pasted_prompt(), True, True, id="pasted-prompt"),
+    pytest.param(
+        user_prompt("a human-origin prompt quoting task-notification> text"), True, True,
+        id="human-origin-prompt-holding-task-notification-closer",
+    ),
+    pytest.param(
+        user_prompt("see task-notification> here", origin=ABSENT), False, False,
+        id="no-origin-prompt-holding-task-notification-closer",
+    ),
+    pytest.param(
+        headless_prompt("see task-notification> here"), False, False,
+        id="headless-prompt-holding-task-notification-closer",
+    ),
+    pytest.param(user_prompt(origin={"kind": "peer"}), False, False, id="peer-origin-record"),
+    pytest.param(interrupt_marker(), False, False, id="interrupt-marker"),
+    pytest.param(headless_prompt(), True, False, id="headless-prompt-is-admitted-there-and-skipped-here"),
+    pytest.param(user_prompt(origin=ABSENT), False, True, id="older-no-origin-prompt-is-rejected-there-and-typed-here"),
+]
+
+
+class TestTwinRuleAgreement:
+    @pytest.mark.parametrize(("rec", "admitted_by_compaction_context", "typed_here"), _TWIN_RULE_SHAPES)
+    def test_each_shape_gets_the_verdict_the_two_prompt_rules_document(
+        self, rec, admitted_by_compaction_context, typed_here,
+    ):
+        is_typed = (
+            user_input._is_prompt_shaped(rec)
+            and user_input._prompt_verdict(rec, origin_seen=False) == "typed"
+        )
+
+        assert compaction_context._is_prompt_candidate(rec) is admitted_by_compaction_context
+        assert is_typed is typed_here
+
+
+class TestPromptVerdict:
+    @pytest.mark.parametrize(
+        ("rec", "verdict_without_origin_seen", "verdict_with_origin_seen", "_opens_an_exchange"), VERDICT_SHAPES,
+    )
+    def test_each_documented_shape_gets_its_exact_verdict_in_both_file_contexts(
+        self, rec, verdict_without_origin_seen, verdict_with_origin_seen, _opens_an_exchange,
+    ):
+        assert user_input._prompt_verdict(rec, origin_seen=False) == verdict_without_origin_seen
+        assert user_input._prompt_verdict(rec, origin_seen=True) == verdict_with_origin_seen
+
+    @pytest.mark.parametrize(
+        ("earlier_record", "expected"),
+        [
+            pytest.param(
+                {**_asst("claude-sonnet-4-6"), "origin": HUMAN_ORIGIN}, "no_origin_after_origin", id="assistant-record",
+            ),
+            pytest.param(user_prompt(origin=None), "typed", id="null-origin"),
+            pytest.param(sidechain(user_prompt()), "typed", id="sidechain-record"),
+            pytest.param({"type": "user", "message": "not a dict", "origin": HUMAN_ORIGIN}, "typed", id="unreadable-record"),
+        ],
+    )
+    def test_only_a_readable_main_thread_record_with_an_origin_marks_the_file(self, earlier_record, expected):
+        records = [earlier_record, user_prompt(origin=ABSENT)]
+        assert list(user_input._iter_main_thread_verdicts(records))[-1][2] == expected
+
+    @pytest.mark.parametrize(
+        ("rec", "expected"),
+        [
+            pytest.param(user_prompt(), True, id="typed-prompt"),
+            pytest.param(user_prompt([text_block("list content")], promptId="prompt-1"), True, id="list-content-with-prompt-id"),
+            pytest.param(user_prompt([text_block("list content")]), False, id="list-content-without-prompt-id"),
+            pytest.param(task_notification(), False, id="whole-task-notification"),
+            pytest.param(tool_result_record(), False, id="tool-result"),
+        ],
+    )
+    def test_prompt_shape_needs_both_predicates(self, rec, expected):
+        assert user_input._is_prompt_shaped(rec) is expected
+
+
+class TestSlashCommandArgs:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param(
+                "<command-message>plan-it</command-message>\n<command-name>/plan-it</command-name>"
+                "\n<command-args>  add a thing\n</command-args>",
+                ("/plan-it", "add a thing"), id="skill-with-args-stripped",
+            ),
+            pytest.param(
+                "<command-name>/plan-it</command-name>\n<command-args>go</command-args>", ("/plan-it", "go"),
+                id="name-tag-first",
+            ),
+            pytest.param(
+                "<command-message>plan-it</command-message>\n<command-name>/plan-it</command-name>", None, id="no-args-tag",
+            ),
+            pytest.param(
+                "<command-name>/plan-it</command-name><command-args>  </command-args>", None, id="whitespace-args",
+            ),
+            pytest.param("<command-args>go</command-args>", None, id="args-without-a-name-tag"),
+            pytest.param(
+                "just words <command-name>/plan-it</command-name><command-args>go</command-args>", None, id="not-opening",
+            ),
+        ],
+    )
+    def test_command_name_and_stripped_args_or_none(self, text, expected):
+        assert user_input._slash_command_args(text) == expected
 
 
 class TestCmdUserInput:
@@ -432,6 +555,82 @@ class TestCmdUserInput:
         user_input.cmd_user_input(_user_input_args())
         out = capsys.readouterr().out
         assert "Scope: 2 projects, 3 sessions, 3 fresh prompts" in out
+
+    def test_typed_only_lists_and_counts_typed_prompts_alone(self, fake_projects, capsys):
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            task_notification("background command finished"),
+            user_prompt("first typed prompt"),
+            interrupt_marker(),
+            local_command_stdout("local command words"),
+            slash_invocation("bare-command", args=None),
+            user_prompt("message from a peer", origin={"kind": "peer"}),
+            headless_prompt("headless words"),
+            user_prompt("second typed prompt"),
+        ])
+        skipped_texts = (
+            "background command finished", "Request interrupted", "local command words", "bare-command",
+            "message from a peer", "headless words",
+        )
+
+        user_input.cmd_user_input(_user_input_args(typed_only=True))
+        out_typed = capsys.readouterr().out
+        user_input.cmd_user_input(_user_input_args())
+        out_all = capsys.readouterr().out
+
+        assert "**[? · INITIAL · unknown]**\n~~~text\nfirst typed prompt\n~~~" in out_typed
+        assert "**[? · FOLLOWUP · unknown]**\n~~~text\nsecond typed prompt\n~~~" in out_typed
+        assert "- Fresh prompts: 2" in out_typed
+        assert "- Initial: 1" in out_typed
+        assert "- Followups (quiet redirects): 1" in out_typed
+        assert [text for text in skipped_texts if text in out_typed] == []
+        assert "- Fresh prompts: 8" in out_all
+        assert [text for text in skipped_texts if text not in out_all] == []
+
+    def test_typed_only_shows_a_slash_prompt_as_its_command_name_and_args(self, fake_projects, capsys):
+        _write_jsonl(fake_projects / "sess.jsonl", [slash_invocation("plan-it", "  add a thing\n")])
+
+        user_input.cmd_user_input(_user_input_args(typed_only=True))
+        out = capsys.readouterr().out
+
+        assert "~~~text\n/plan-it add a thing\n~~~" in out
+        assert "<command-" not in out
+
+    def test_typed_only_tracks_an_earlier_origin_per_file_and_ahead_of_the_filters(self, fake_projects, capsys):
+        """A record the --branches filter drops still marks its file as one that writes `origin`."""
+        _write_jsonl(fake_projects / "sess_a.jsonl", [
+            {**task_notification(), "gitBranch": "side"},
+            user_prompt("no-origin prompt after an origin", origin=ABSENT, gitBranch="feat"),
+        ])
+        _write_jsonl(fake_projects / "sess_b.jsonl", [
+            user_prompt("prompt from an older build", origin=ABSENT, gitBranch="feat"),
+        ])
+
+        user_input.cmd_user_input(_user_input_args(typed_only=True, branches="feat"))
+        out = capsys.readouterr().out
+
+        assert "prompt from an older build" in out
+        assert "no-origin prompt after an origin" not in out
+        assert "- Fresh prompts: 1" in out
+
+    def test_typed_only_flag_is_off_unless_passed(self):
+        parser = cli.build_parser()
+        assert parser.parse_args(["user-input"]).typed_only is False
+        assert parser.parse_args(["user-input", "--typed-only"]).typed_only is True
+
+    def test_both_rules_from_corrections_command_lines_parse_with_typed_only(self):
+        skill_text = (SKILLS_DIR / "rules-from-corrections" / "SKILL.md").read_text()
+        script_prefix = "python3 ~/.claude/scripts/transcript-analysis.py "
+        command_tails = [
+            line.removeprefix(script_prefix) for line in skill_text.splitlines() if line.startswith(script_prefix)
+        ]
+        assert len(command_tails) == 2
+
+        parser = cli.build_parser()
+        for command_tail in command_tails:
+            # A real slug starts with `-`, so a command that drops the `=` after --projects fails to parse.
+            filled = command_tail.replace("<YYYY-MM-DD>", "2026-01-01").replace("<checkout-slug>", "-home-example-repo")
+            argv = shlex.split(filled)
+            assert parser.parse_args(argv).typed_only is True
 
     def test_out_write_failure_exits_1(self, fake_projects, capsys, tmp_path):
         """A write failure to --out's target (parent directory missing) exits 1

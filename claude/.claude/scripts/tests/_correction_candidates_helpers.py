@@ -1,6 +1,7 @@
 """Builders and fixtures shared by the test_transcript_correction_candidates*.py files.
 
 _correction_labels_helpers.py also builds on them, to write the candidate files the correction-labels tests read.
+test_transcript_user_input.py imports from here for the typed-prompt rule's tests.
 
 The record builders come from _compaction_context_helpers, whose shapes follow docs/precompact-hook-behavior.md.
 Importing that module executes compaction-context.py, so test_transcript_analysis_multi_root_scope.py must not import this one.
@@ -18,12 +19,16 @@ from transcript_analysis import cli, correction_candidates, ledger_common, scope
 
 from ._compaction_context_helpers import (
     ABSENT,
+    HUMAN_ORIGIN,
     _apply_overrides,
     answer_record,
     bash_input,
     bash_stdout,
+    builtin_command,
+    headless_prompt,
     interrupt_marker,
     local_command_stdout,
+    pasted_prompt,
     sidechain,
     skill_load,
     slash_invocation,
@@ -217,6 +222,80 @@ def slash_prompt_session() -> list:
         assistant_text("working on it", timestamp=ts(2), model=SONNET),
         prompt("a correction", 3, uuid="s2"),
     ]
+
+
+_DANGLING_ARGS_COMMAND = (
+    "<command-message>scratch</command-message>\n<command-name>/scratch</command-name>\n<command-args>no closer"
+)
+
+# Each row: the record, its verdict with no earlier `origin` in its file, with one, and whether it opens an exchange.
+VERDICT_SHAPES = [
+    pytest.param(user_prompt(), "typed", "typed", True, id="typed-prompt"),
+    pytest.param(pasted_prompt(), "typed", "typed", True, id="pasted-prompt"),
+    pytest.param(
+        user_prompt("<example-tag>quoted</example-tag> and more"), "typed", "typed", True,
+        id="typed-prompt-opening-with-another-tag",
+    ),
+    pytest.param(slash_invocation(), "typed", "typed", True, id="skill-slash-invocation-with-args"),
+    pytest.param(slash_invocation(args=None), "slash_command", "slash_command", True, id="bare-skill-slash-invocation"),
+    pytest.param(
+        with_fields(slash_invocation(), origin=ABSENT), "slash_command", "slash_command", True,
+        id="skill-slash-invocation-with-args-and-no-origin",
+    ),
+    pytest.param(
+        user_prompt(_DANGLING_ARGS_COMMAND), "slash_command", "slash_command", True,
+        id="skill-slash-invocation-with-an-args-opener-and-no-closer",
+    ),
+    pytest.param(
+        slash_invocation(args="  \n "), "slash_command", "slash_command", True,
+        id="skill-slash-invocation-whose-args-are-whitespace",
+    ),
+    pytest.param(builtin_command(), "slash_command", "slash_command", True, id="builtin-command"),
+    pytest.param(
+        user_prompt("<command-args>words</command-args>"), "slash_command", "slash_command", True,
+        id="hand-built-args-opener-with-a-human-origin",
+    ),
+    pytest.param(
+        with_fields(slash_invocation(), origin={"kind": "peer"}), "slash_command", "slash_command", True,
+        id="slash-shaped-record-with-a-peer-origin",
+    ),
+    pytest.param(local_command_stdout(), "local_command", "local_command", False, id="local-command-output"),
+    pytest.param(
+        with_fields(local_command_stdout(), origin=HUMAN_ORIGIN), "local_command", "local_command", False,
+        id="local-command-output-with-a-human-origin",
+    ),
+    pytest.param(bash_input(), "bash_mode", "bash_mode", False, id="bash-input"),
+    pytest.param(bash_stdout(), "bash_mode", "bash_mode", False, id="bash-output"),
+    pytest.param(interrupt_marker(), "interrupt", "interrupt", False, id="interrupt-by-key"),
+    pytest.param(
+        interrupt_marker(interruptedMessageId=None), "interrupt", "interrupt", False, id="interrupt-by-null-valued-key",
+    ),
+    pytest.param(
+        interrupt_marker(interruptedMessageId=ABSENT), "interrupt", "interrupt", False, id="interrupt-by-text-alone",
+    ),
+    pytest.param(
+        interrupt_marker(interruptedMessageId=ABSENT, origin=HUMAN_ORIGIN), "interrupt", "interrupt", False,
+        id="interrupt-text-with-a-human-origin",
+    ),
+    pytest.param(headless_prompt(), "headless", "headless", True, id="headless-prompt"),
+    pytest.param(headless_prompt(origin=HUMAN_ORIGIN), "typed", "typed", True, id="human-origin-with-the-headless-markers"),
+    pytest.param(
+        headless_prompt(promptSource="typed"), "typed", "no_origin_after_origin", True,
+        id="no-origin-prompt-with-a-partial-headless-marker-set",
+    ),
+    pytest.param(
+        user_prompt(origin={"kind": "peer"}), "non_human_origin", "non_human_origin", True, id="peer-origin-record",
+    ),
+    pytest.param(user_prompt(origin=ABSENT), "typed", "no_origin_after_origin", True, id="plain-no-origin-prompt"),
+    pytest.param(
+        user_prompt("see task-notification> here", origin=ABSENT), "notification_text", "no_origin_after_origin", True,
+        id="no-origin-prompt-holding-task-notification-closer",
+    ),
+    pytest.param(
+        user_prompt([text_block("list content")], promptId="prompt-1"), "typed", "typed", True,
+        id="list-content-with-prompt-id",
+    ),
+]
 
 
 def window_bounds(since=None, until=None) -> tuple[float | None, float | None]:
