@@ -1978,8 +1978,8 @@ BUILT_IN_AGENT_NAMES = ("Plan",)
 
 
 def fold_agent_type(agent_type, table):
-    """Built-in names are matched first, so a table name that differs from one only in letter case does not fold to itself,
-    which is how `agent_tools_table_is_usable` and `install` detect it."""
+    """Built-in names are matched first, so a table name that differs from one only in letter case does not fold to itself.
+    `agent_tools_table_is_usable` and `install` detect such a collision that way."""
     folded = agent_type.casefold()
     return next((name for name in (*BUILT_IN_AGENT_NAMES, *table) if name.casefold() == folded), agent_type)
 

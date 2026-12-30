@@ -41,7 +41,6 @@ REVIEW_ONLY_TWIN_CALLS = ("reviewer-tracked-write", "marker-write")
 
 
 def _table_with_explore() -> dict:
-    """The shared table beside `Explore`'s list as `install` records it."""
     return {**AGENT_TOOLS_TABLE, "Explore": recorded_explore_tools()}
 
 
