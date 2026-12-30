@@ -55,6 +55,10 @@ if [ ! -f "$SETTINGS_FILE" ]; then
   echo "[register-marketplace] $SETTINGS_FILE not found — nothing to register for this profile."
   exit 0
 fi
+if ! jq empty -- "$SETTINGS_FILE"; then
+  echo "[register-marketplace] error: jq cannot read $SETTINGS_FILE." >&2
+  exit 1
+fi
 
 echo ""
 echo "=== Registering marketplaces ==="
