@@ -213,6 +213,15 @@ def _point_origin_head_at_a_missing_ref_with_new_commits(upstream: Path, folder:
     _publish(upstream, "notes.txt")
 
 
+def _rename_default_branch_with_new_commits_and_prune(upstream: Path, folder: Path) -> None:
+    """Leaves origin/HEAD and the branch's upstream both unresolved, so the two compare equal."""
+    _run_git(upstream, "branch", "-m", "main", "trunk")
+    _publish(upstream, "notes.txt")
+    # git 2.50.1's `fetch --prune` otherwise repoints a dangling origin/HEAD at the new default branch.
+    _run_git(folder, "config", "remote.origin.followRemoteHEAD", "never")
+    _run_git(folder, "fetch", "-q", "--prune")
+
+
 @pytest.mark.parametrize(
     ("arrange_refusal", "expected_error"),
     [
@@ -227,6 +236,13 @@ def _point_origin_head_at_a_missing_ref_with_new_commits(upstream: Path, folder:
             _point_origin_head_at_a_missing_ref_with_new_commits,
             "git remote set-head origin --auto",
             id="origin-head-dangling",
+        ),
+        pytest.param(
+            _rename_default_branch_with_new_commits_and_prune,
+            "upstream is missing; the remote's default branch (origin/HEAD) is missing. Check out a branch that "
+            "tracks the remote's default branch, or pull by hand.\n"
+            "To set origin/HEAD, run git remote set-head origin --auto in that folder.",
+            id="default-branch-renamed-and-pruned",
         ),
         pytest.param(_detach_head_with_new_commits, "upstream is missing", id="detached-head"),
     ],
