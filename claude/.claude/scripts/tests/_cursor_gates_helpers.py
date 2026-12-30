@@ -58,6 +58,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     build_spec,
     file_tool_payload,
     hook_args,
+    load_adapter,
     load_json,
     make_shim_env,
     read_log_lines,
@@ -322,6 +323,14 @@ def tool_call(root: Path, tool: str) -> dict:
     if tool == "Task":
         return copy.deepcopy(build_spec("task_pre", root).cursor)
     return file_tool_payload(root, tool, str(root / "src" / "target.txt"))
+
+
+def _marked_verdict(env, tmp_path: Path, root: Path, tool: str, parent_id: str = PARENT_ID) -> dict:
+    return decision(run_classify(env, tmp_path, marked(tool_call(root, tool), parent_id)))
+
+
+def recorded_explore_tools() -> list:
+    return load_adapter().agent_tools_table(str(CLAUDE_DIR / "agents"))["Explore"]
 
 
 DENY_DOCUMENT = json.dumps(

@@ -18,7 +18,7 @@ A parse that fails denies the command with a reason naming the cause, and nothin
 
 ## The shfmt binary's provenance
 
-`.github/workflows/tests.yml` pins the release binary by SHA-256. The digest shows the file is the asset the release published, with GitHub as the root of trust. Nothing ties the binary to a source build, because the linux amd64 asset, the one checked, carries no build-provenance attestation. The gates run whichever shfmt their `PATH` resolves, so a shim or an earlier `PATH` entry can substitute a build `install.sh` never approved. That adds no trust boundary: `docs/security-hardening.md` § "Limitations" already states that every hook trusts the binary its `PATH` resolves.
+`.github/workflows/tests.yml` pins the release binary by SHA-256, and so does `install.sh`, which installs the linux amd64 or arm64 asset on a consumer's machine. Each digest shows its file is the asset the release published, with GitHub as the root of trust. Nothing ties either binary to a source build, because neither asset carries a build-provenance attestation. The gates run whichever shfmt their `PATH` resolves, so a shim or an earlier `PATH` entry can substitute a build `install.sh` never approved. That adds no trust boundary: `docs/security-hardening.md` § "Limitations" already states that every hook trusts the binary its `PATH` resolves.
 
 ## One place diagnoses the parse path
 

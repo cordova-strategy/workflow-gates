@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, plan_writer_agents
+from helpers import CLAUDE_DIR, no_gate_release_agents, plan_writer_agents
 from validate_skill_structure import parse_frontmatter
 
 from . import _cursor_install_helpers as install_helpers
 from ._cursor_gates_helpers import AGENT_TOOLS_RECORD_KEY
 from ._cursor_install_helpers import REFUSED_FRONTMATTER, World, agent_file
+from ._cursor_shim_helpers import SHIM_MODULE
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
@@ -150,3 +151,44 @@ class TestAgentToolsTable:
         edit_without_write = {name for name, tools in table.items() if tools and "Edit" in tools and "Write" not in tools}
         assert edit_without_write, "no agent lists Edit without Write, so the roster check below would pass vacuously"
         assert edit_without_write <= set(plan_writer_agents())
+
+    def test_two_agent_names_equal_but_for_letter_case_refuse_naming_both_files(self, tmp_path: Path, adapter) -> None:
+        """The file names differ because a case-insensitive volume would make `Explore.md` and `explore.md` one file."""
+        agents = tmp_path / "agents"
+        first = agent_file(agents, "a-first.md", "name: Explore\ntools: Read\n")
+        second = agent_file(agents, "b-second.md", "name: explore\ntools: Read\n")
+
+        with pytest.raises(adapter.AdapterError) as raised:
+            adapter.agent_tools_table(str(agents))
+
+        message = str(raised.value)
+        assert str(first) in message
+        assert str(second) in message
+        assert "letter case ignored" in message
+
+    def test_two_agent_names_that_differ_other_than_in_letter_case_record_two_entries(self, tmp_path: Path, adapter) -> None:
+        agents = tmp_path / "agents"
+        agent_file(agents, "a-first.md", "name: Explore\ntools: Read\n")
+        agent_file(agents, "b-second.md", "name: explorer\ntools: Read\n")
+        assert adapter.agent_tools_table(str(agents)) == {"Explore": ["Read"], "explorer": ["Read"]}
+
+    def test_an_agent_name_that_differs_from_a_built_in_name_only_in_letter_case_refuses(self, tmp_path: Path, adapter) -> None:
+        agents = tmp_path / "agents"
+        refused = agent_file(agents, "lowercase-plan.md", "name: plan\ntools: Read\n")
+
+        with pytest.raises(adapter.AdapterError) as raised:
+            adapter.agent_tools_table(str(agents))
+
+        message = str(raised.value)
+        assert str(refused) in message
+        assert "harness built-in name 'Plan'" in message
+        assert "letter case ignored" in message
+
+    def test_the_shims_built_in_names_are_the_roster_names_no_agent_file_has(self, adapter) -> None:
+        table = adapter.agent_tools_table(str(CLAUDE_DIR / "agents"))
+        roster = no_gate_release_agents()
+
+        assert set(SHIM_MODULE.BUILT_IN_AGENT_NAMES) == set(roster) - set(table)
+        assert [SHIM_MODULE.fold_agent_type(name, table) for name in roster] == roster
+        assert SHIM_MODULE.agent_tools_table_is_usable(table)
+        assert not SHIM_MODULE.agent_tools_table_is_usable({**table, "plan": None})

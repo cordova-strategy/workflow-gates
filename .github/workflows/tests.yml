@@ -219,13 +219,14 @@ jobs:
       #    - `gh release verify` exits 0 and lists a digest for each asset at v3.14.0. When it fails, or lists no digest for an asset, the release-binary route in README.md and in install.sh's message has nothing to compare with, so that route changes in the same bump.
       #    - `gh attestation verify` on the linux amd64 asset exits 1 with HTTP 404 at v3.14.0, because that asset carries no build provenance. That failure is the baseline and does not stop a bump. When it exits 0, the "build is unproven" line above and the verification limit in docs/design-decisions/tokenizing-gates-parse-with-shfmt.md are out of date.
       # 2. Change the version and digest together, in this step and in macos-gate-tests.yml's.
-      # 3. Move these with the pin in the same change: _config.sh's _SHFMT_REQUIRED_VERSION, README.md's shfmt bullet, and SHFMT_REQUIRED_VERSION in claude/.claude/hooks/tests/_shell_parse_expectations.py.
+      # 3. Move these with the pin in the same change: _config.sh's _SHFMT_REQUIRED_VERSION, the two digests in claude/.claude/scripts/_shfmt-install-lib.sh, README.md's shfmt bullet, and SHFMT_REQUIRED_VERSION in claude/.claude/hooks/tests/_shell_parse_expectations.py.
       #    - test_shfmt_version.py checks the pin, SHFMT_REQUIRED_VERSION and the opening `shfmt X.Y.Z exactly` of README.md's shfmt bullet against _config.sh's version.
-      #    - No test checks the `v3.14.0` literals in README.md's release-binary and `go install` routes. A bump moves those too.
+      #    - test_shfmt_version.py checks the library's linux amd64 digest against this step's. Take the library's linux arm64 digest from `gh release verify`. No test or CI job checks it against the release.
+      #    - No test checks the `v3.14.0` literals in README.md's release-binary and `go install` routes or in the library's digest comment. A bump moves those too.
       # 4. Rewrite every hard-coded version row in test_shfmt_version.py, because each row's expected result is written for the current version.
       # 5. Re-derive the tables shell-syntax-tree.py takes from syntax/nodes.go at the new tag, because NODE_FIELDS is read from v3.14.0.
       # 6. Say in the CHANGELOG migration note what the bump does to consumers, because the pin is the one supported version.
-      #    - Always: with the previous shfmt, install.sh fails and the SessionStart check reports that the version is not the required one.
+      #    - Always: with the previous shfmt, the SessionStart check reports that the version is not the required one. install.sh installs the new version's release binary on Linux amd64 and arm64, and fails elsewhere.
       #    - When the tables in step 5 change: a command whose tree the previous build writes in the old shape also denies until the consumer upgrades.
       # test_ci_shfmt_equals_the_pin fails when the test steps run without this step.
       - name: Install the pinned shfmt binary

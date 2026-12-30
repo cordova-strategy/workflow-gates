@@ -485,10 +485,14 @@ _SHARED_SHFMT_CHECK_NAMES = ("_shfmt_version_status", "_lib_shell_parse_probe", 
 _DEFINING_FILES = frozenset(
     (HOOKS_DIR / file_name).relative_to(REPO_ROOT).as_posix() for file_name in ("_lib.sh", "_config.sh")
 )
-# install.sh enforces the version when a human runs it, and the SessionStart hook only reports.
+# install.sh and its install library enforce the version when a human runs it, and the SessionStart hook only reports.
 # The scan is a text match, so it sees neither the Cursor adapter's Python call to the check nor a wrapper added inside _lib.sh.
 _ALLOWED_CALLERS = frozenset(
-    ["install.sh", (HOOKS_DIR / "check-hook-dependencies.sh").relative_to(REPO_ROOT).as_posix()]
+    [
+        "install.sh",
+        "claude/.claude/scripts/_shfmt-install-lib.sh",
+        (HOOKS_DIR / "check-hook-dependencies.sh").relative_to(REPO_ROOT).as_posix(),
+    ]
 )
 _REDACTION_GATES = tuple(
     (HOOKS_DIR / gate).relative_to(REPO_ROOT).as_posix()

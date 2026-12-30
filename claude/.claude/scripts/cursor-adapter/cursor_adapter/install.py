@@ -159,8 +159,11 @@ def agent_tools_table(agents_directory):
     - Its frontmatter has no `name`.
     - Its name is outside AGENT_NAME_PATTERN.
     - Its name is one another file has.
+    - Its name differs only in letter case from an earlier file's name or from a built-in name the shim lists.
     - `table_fields` refuses it."""
+    shim = load_shim()
     table = {}
+    path_of_name = {}
     try:
         file_names = sorted(name for name in os.listdir(agents_directory) if name.endswith(".md"))
     except OSError as error:
@@ -188,6 +191,14 @@ def agent_tools_table(agents_directory):
                 f"{path} has a frontmatter `name` outside the agent-name grammar {AGENT_NAME_PATTERN}. "
                 "Rename it to fit the grammar, then re-run `install`."
             )
+        target = shim.fold_agent_type(name, table)
+        if target != name:
+            other = f"{target!r} in {path_of_name[target]}" if target in path_of_name else f"the harness built-in name {target!r}"
+            raise AdapterError(
+                f"{path} has the frontmatter `name` {name!r}, which differs only in letter case from {other}. Agent names are "
+                "compared with letter case ignored. Give the file a `name` that differs otherwise, then re-run `install`."
+            )
+        path_of_name[name] = path
         tools = fields.get("tools")
         table[name] = None if tools is None else [tool.strip() for tool in tools.split(",")]
     return table
