@@ -334,9 +334,9 @@ verdict = "split pending"
 seam = "Test-class families by check: URL parsing and checks (`TestRawUrlCheck`, `TestParsePushUrl`, `TestRemoteUrlVariants`), host rule and allowlists (`TestGhHostRule`, `TestAllowlists`), argv guard (`TestReadOnlyGitArgvGuard`), output (`TestOutputSplitting`, `TestSanitizerAndLine`)"
 
 ["claude/.claude/scripts/tests/test_plan_shape.py"]
-ceiling = 1393
+ceiling = 1491
 verdict = "split pending"
-seam = "Test-class families by checker stage: corpus (`TestCorpus`), fence scan (`TestFenceScan`), path and file type (`TestPath`, `TestFileType`, `TestLargeFile`), prepare and errors (`TestPrepare`, `TestInternalError`), contracts (`TestContract`, `TestSkillContract`)"
+seam = "Test-class families by checker stage: corpus (`TestCorpus`), fence scan (`TestFenceScan`), path and file type (`TestPath`, `TestFileType`, `TestLargeFile`), prepare and errors (`TestPrepare`, `TestInternalError`), series list (`TestSeriesList`), contracts (`TestContract`, `TestSkillContract`)"
 
 ["claude/.claude/scripts/tests/test_post_crash_sessions.py"]
 ceiling = 5190

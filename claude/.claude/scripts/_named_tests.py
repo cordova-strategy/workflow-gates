@@ -185,6 +185,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SKILLS_TESTS}/test_skill_citation_grammar.py",
         f"{_SKILLS_TESTS}/test_skill_url_placement.py",
     ),
+    # plan-shape.py imports it, and no import is followed from one script to another.
+    "claude/.claude/scripts/plan_series.py": (
+        f"{_SCRIPTS_TESTS}/test_plan_series.py",
+        f"{_SCRIPTS_TESTS}/test_plan_shape.py",
+    ),
     "claude/.claude/scripts/transcript_analysis/cache_rebuild_rules.py": (
         f"{_SCRIPTS_TESTS}/test_transcript_cache_rebuild_ttl_rules.py",
     ),

@@ -21,6 +21,8 @@ from pathlib import Path
 import pytest
 from helpers import SKILLS_DIR
 
+from ._series_list_helpers import OLD_FORMAT_SERIES, series_item, series_list, series_text
+
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "plan-shape.py"
 _SKILL_MD = SKILLS_DIR / "plan-it" / "SKILL.md"
 
@@ -508,6 +510,47 @@ def _fence_wiring_cases() -> list[Case]:
     ]
 
 
+def _with_series(series_block: str) -> str:
+    """Title and Context with `series_block` ending the Context, so its first line is line 7."""
+    return _TITLE_AND_CONTEXT + "\n" + series_block
+
+
+def _series_list_cases() -> list[Case]:
+    own_branch_second = series_text(
+        series_item(1, "other-change", "a scope\u2028with a separator"), series_item(2, "TICKET-1/plan")
+    )
+    cases = [
+        Case(
+            "series-list-naming-the-own-branch-" + name,
+            _with_series(series_block) + "\n" + _AUTHORED_REGION,
+            _ready("revision"), _pass(),
+        )
+        for name, series_block in (("under-a-prefix", own_branch_second), ("without-a-prefix", series_list("plan")))
+    ]
+    for name, series_block in (
+        ("in-the-old-format", OLD_FORMAT_SERIES),
+        ("without-the-own-branch", series_list("other-change")),
+        ("with-a-branch-ending-in-the-name-only-as-text", series_list("old-plan")),
+    ):
+        cases.extend(
+            [
+                Case(
+                    "series-list-" + name + "-in-title-and-context",
+                    _with_series(series_block),
+                    _stop(("series-list", (7,))),
+                    _fail(None, ("series-list", (7,)), ("headings", ())),
+                ),
+                Case(
+                    "series-list-" + name + "-in-authored-plan",
+                    _with_series(series_block) + "\n" + _AUTHORED_REGION,
+                    _stop(("series-list", (7,))),
+                    _fail(None, ("series-list", (7,))),
+                ),
+            ]
+        )
+    return cases
+
+
 _CORPUS: list[Case] = [
     *_byte_faults(),
     *_hash_range_cases(),
@@ -520,6 +563,7 @@ _CORPUS: list[Case] = [
     *_check_cases(),
     *_hostile_cases(),
     *_fence_wiring_cases(),
+    *_series_list_cases(),
 ]
 _CASE_MODE_PAIRS = [
     pytest.param(case, mode, id=f"{case.name}-{mode}")
@@ -648,6 +692,7 @@ _SENTENCE_CONSTANTS_BY_CODE = {
     "carriage-return": ("_SENTENCE_CARRIAGE_RETURN",),
     "unclosed-fence": ("_SENTENCE_UNCLOSED_FENCE",),
     "hash-range": ("_SENTENCE_HASH_RANGE",),
+    "series-list": ("_SENTENCE_SERIES_FORMAT", "_SENTENCE_SERIES_OWN_BRANCH"),
     "not-title-and-context": ("_SENTENCE_NOT_TITLE_AND_CONTEXT",),
     "foreign-heading": ("_SENTENCE_FOREIGN_HEADING",),
     "unwritable": ("_SENTENCE_UNWRITABLE",),
@@ -1273,6 +1318,58 @@ class TestPrepare:
         assert full_payload.startswith(appended)
 
 
+class TestSeriesList:
+    @pytest.mark.parametrize(
+        ("series_block", "printed_phrase", "absent_phrase"),
+        [
+            (series_text(series_item(2, "plan")), "Offending lines: 9.", "matches the plan file's name"),
+            (series_list("other-change"), "matches the plan file's name", "not in the fixed format"),
+        ],
+        ids=["broken-format", "own-branch-missing"],
+    )
+    def test_each_rule_prints_its_own_sentence(
+        self,
+        script,
+        tmp_path: Path,
+        capsysbinary: pytest.CaptureFixture[bytes],
+        series_block: str,
+        printed_phrase: str,
+        absent_phrase: str,
+    ) -> None:
+        plan_path = _write_plan(_plans_directory(tmp_path), _with_series(series_block))
+
+        result = _run_in_process(script, capsysbinary, "prepare", str(plan_path))
+
+        sentence = _reason_line(result.stdout, "series-list")
+        assert printed_phrase in sentence
+        assert absent_phrase not in sentence
+
+    def test_a_plan_in_the_config_directory_skips_only_the_own_branch_rule(
+        self, script, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsysbinary: pytest.CaptureFixture[bytes]
+    ) -> None:
+        config_link = tmp_path / "config-link"
+        config_link.symlink_to(tmp_path / ".claude")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_link))
+        context = _with_series(series_list("other-change"))
+        plan_path = _write_plan(_plans_directory(tmp_path), context)
+
+        prepare = _run_in_process(script, capsysbinary, "prepare", str(plan_path))
+
+        assert prepare.stdout == "PREPARE: ready\nSTAGE: first-authoring\n"
+        assert plan_path.read_bytes() == (context + "\n" + _SCAFFOLD).encode("utf-8")
+
+        _write_plan(_plans_directory(tmp_path), context + "\n" + _AUTHORED_REGION)
+        check = _run_in_process(script, capsysbinary, "check", str(plan_path))
+
+        assert check.stdout == "CHECK: pass\nSTAGE: revision\n"
+
+        old_format = _with_series(OLD_FORMAT_SERIES) + "\n" + _AUTHORED_REGION
+        _write_plan(_plans_directory(tmp_path), old_format)
+        refused = _run_in_process(script, capsysbinary, "check", str(plan_path))
+
+        assert _parse_output(refused.stdout).reasons == [("series-list", (7,))]
+
+
 class TestInternalError:
     @pytest.mark.parametrize(
         ("mode", "expected_lines"),
@@ -1355,9 +1452,10 @@ class TestSkillContract:
     def test_step5_names_the_placeholder_in_backticks(self, script) -> None:
         assert f"`{script._PLACEHOLDER}`" in _step5_section()
 
-    def test_step5_names_the_plan_path_code(self, script) -> None:
-        assert "plan-path" in script._REASON_CODES
-        assert "`plan-path`" in _step5_section()
+    @pytest.mark.parametrize("code", ["plan-path", "series-list"])
+    def test_step5_names_the_code_it_handles_by_name(self, script, code: str) -> None:
+        assert code in script._REASON_CODES
+        assert f"`{code}`" in _step5_section()
 
     def test_step5_names_exactly_the_redispatch_codes_together(self, script) -> None:
         section = " ".join(_step5_section().split())
