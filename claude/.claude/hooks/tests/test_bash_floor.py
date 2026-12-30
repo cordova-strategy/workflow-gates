@@ -126,7 +126,6 @@ def _normalized(text: str) -> str:
 
 
 def _command_lines(path: Path) -> list[str]:
-    """The file's lines after line 1, stripped, with comment and blank lines skipped."""
     stripped_lines = (line.strip() for line in path.read_text().splitlines()[1:])
     return [line for line in stripped_lines if line and not line.startswith("#")]
 

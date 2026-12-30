@@ -26,7 +26,7 @@ declare -F _config_value >/dev/null || exit 11
 def test_sourcing_a_library_finds_its_siblings_with_no_external_command_on_path(
     tmp_path: Path, operand: str, run_in_hooks_dir: bool
 ) -> None:
-    """An empty PATH makes any external command that loading forks fail, which shows in the status or stderr.
+    """An empty PATH makes any unguarded external command that loading forks fail, which shows in the status or stderr.
 
     It also sends a bare operand to the working directory. A PATH entry that held the file, `.` or an empty
     element included, would give `BASH_SOURCE[0]` a slash and skip the slash-free arms under test.
