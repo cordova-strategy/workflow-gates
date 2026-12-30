@@ -5,7 +5,7 @@ Sections:
 
 - the block over a version matrix, run under `set -e` with a stub `git` as the only command on PATH;
 - the block's diagnostics: the git that won PATH, and what an unreadable `git --version` printed;
-- the whole script, which must exit before its first mutation of `$HOME`;
+- the whole script, which must exit leaving an empty `$HOME` empty;
 - the README bullet states the constant's value as the requirement;
 - the CI pin: tests.yml's `pin-git` step names a build of the floor's git, the runner runs that build,
   and the step's `run:` body refreshes the apt index before it installs that build by name and holds it.

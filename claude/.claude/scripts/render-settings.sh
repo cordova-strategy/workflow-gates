@@ -50,8 +50,9 @@ if [[ "${1:-}" == "--print-overlay-allowed-keys" ]]; then
   printf '%s\n' "$OVERLAY_ALLOWED_KEYS_JSON"
   exit 0
 fi
-# Also for tests: runs the ownership refusal with a supplied uid, since a test
-# cannot become root. Usage: --check-config-dir-owner EUID DIR
+# install.sh calls this mode before it copies settings.base.json into place.
+# Tests pass it a uid, since a test cannot become root.
+# Usage: --check-config-dir-owner EUID DIR
 if [[ "${1:-}" == "--check-config-dir-owner" ]]; then
   refuse_foreign_owned_config_dir "${2:?euid}" "${3:?dir}"
   exit 0

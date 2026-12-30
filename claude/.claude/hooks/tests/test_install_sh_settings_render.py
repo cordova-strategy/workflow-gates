@@ -19,10 +19,12 @@ from helpers import (
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     assert_cap_engaged,
+    build_path_without,
     dangling_settings_symlink_warning,
     require_real_binary,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
+    write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
 
@@ -47,6 +49,14 @@ _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
 
 def _render_block() -> str:
     return extract_install_sh_block(_RENDER_START, _RENDER_END, "render-settings.sh")
+
+
+_DANGLING_REPLACEMENT_START = "# INSTALL_TEST_FIXTURE: dangling-settings-replacement — start\n"
+_DANGLING_REPLACEMENT_END = "# INSTALL_TEST_FIXTURE: dangling-settings-replacement — end"
+
+
+def _dangling_replacement_block() -> str:
+    return extract_install_sh_block(_DANGLING_REPLACEMENT_START, _DANGLING_REPLACEMENT_END, "settings.base.json")
 
 
 def _extract_span(start_marker: str, end_marker: str) -> str:
@@ -102,6 +112,13 @@ def _make_home(home: Path, base_content: dict | None = None) -> Path:
     (home / ".claude").mkdir(parents=True)
     if base_content is not None:
         (home / ".claude" / "settings.base.json").write_text(json.dumps(base_content))
+    return home
+
+
+def _make_tree_folded_home(home: Path, claude_dir_target: Path) -> Path:
+    """A $HOME whose .claude is one relative symlink, the form stow writes when it tree-folds."""
+    home.mkdir()
+    (home / ".claude").symlink_to(os.path.relpath(claude_dir_target, home))
     return home
 
 
@@ -174,6 +191,258 @@ class TestDanglingSymlinkedSettingsUpgrade:
             "nothing must be written through the stale symlink's original "
             f"target; found content at {old_target}"
         )
+
+
+class TestTreeFoldedSettingsCopySurvivesStow:
+    """The copy is a regular file inside the package stow then stows, so stow
+    must neither refuse over it nor replace it."""
+
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
+
+    def test_copy_in_a_tree_folded_claude_dir_survives_stow_and_render(self, tmp_path: Path) -> None:
+        pkg_root = tmp_path / "pkg"
+        pkg_root.mkdir()
+        base_content = {"otherKey": "base-value"}
+        _make_package(pkg_root, base_content)
+        package_dir = pkg_root / "claude" / ".claude"
+        home = _make_tree_folded_home(tmp_path / "home", package_dir)
+        settings_json = package_dir / "settings.json"
+
+        stowed = run_extracted_install_blocks(
+            _dangling_replacement_block()
+            + extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, 'stow -v "${stow_ignore_args[@]}"'),
+            pkg_root,
+            home,
+        )
+
+        # Asserted before the render, which would recreate a missing copy.
+        assert stowed.returncode == 0, f"stderr={stowed.stderr!r}"
+        assert "was missing and is now a copy of" in stowed.stderr
+        assert settings_json.is_file() and not settings_json.is_symlink()
+        assert settings_json.read_text() == json.dumps(base_content)
+
+        rendered = run_extracted_install_blocks(_render_block(), pkg_root, home)
+
+        assert rendered.returncode == 0, f"stderr={rendered.stderr!r}"
+        assert settings_json.is_file() and not settings_json.is_symlink()
+        assert json.loads(settings_json.read_text()) == base_content
+        assert (home / ".claude").is_symlink()
+
+
+class TestDanglingSettingsIsReplacedBeforeAnyLaterCheck:
+    """A run that stops on a later check never reaches the render, which
+    would otherwise be what replaces a dangling or missing settings.json."""
+
+    def test_dangling_symlink_becomes_a_copy_of_base_and_warns_once(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        base_text = json.dumps({"otherKey": "base-value"})
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text(base_text)
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        missing_target = tmp_path / "missing-tracked-settings.json"
+        settings_json.symlink_to(missing_target)
+
+        result = _run_blocks(
+            _dangling_replacement_block() + "echo continued\n",
+            home,
+            repo_dir,
+            extra_env={"CLAUDE_CONFIG_DIR": str(home / "decoy-config-dir")},
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stdout == "continued\n", f"stderr={result.stderr!r}"
+        expected_warning = (
+            f"[install] warning: {settings_json} was a symlink to a missing file and is now a copy of"
+            " settings.base.json, so settings it held (such as enabledPlugins) are not carried over\n"
+        )
+        assert result.stderr.count(expected_warning) == 1, f"stderr={result.stderr!r}"
+        assert not settings_json.is_symlink()
+        assert settings_json.read_text() == base_text
+        assert not missing_target.exists()
+        assert list((home / ".claude").iterdir()) == [settings_json]
+
+    def test_regular_file_is_left_untouched(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text("{}")
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        settings_text = json.dumps({"theme": "dark"})
+        settings_json.write_text(settings_text)
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert settings_json.read_text() == settings_text
+        assert result.stderr == ""
+
+    def test_symlink_to_an_existing_file_is_left_untouched(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text("{}")
+        home = _make_home(tmp_path / "home")
+        target = tmp_path / "existing-settings.json"
+        target_text = json.dumps({"theme": "dark"})
+        target.write_text(target_text)
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(target)
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert settings_json.is_symlink()
+        assert target.read_text() == target_text
+        assert result.stderr == ""
+
+    def test_absent_file_stays_absent(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text("{}")
+        home = _make_home(tmp_path / "home")
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert list((home / ".claude").iterdir()) == []
+        assert result.stderr == ""
+
+    def test_file_missing_from_a_tree_folded_claude_dir_becomes_a_copy_of_base_and_warns_once(
+        self, tmp_path: Path
+    ) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        package_dir = repo_dir / "claude" / ".claude"
+        base_text = json.dumps({"otherKey": "base-value"})
+        (package_dir / "settings.base.json").write_text(base_text)
+        home = _make_tree_folded_home(tmp_path / "home", package_dir)
+        settings_json = home / ".claude" / "settings.json"
+
+        first = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+        second = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert first.stderr == (
+            f"[install] warning: {settings_json} was missing and is now a copy of"
+            " settings.base.json, so settings it held (such as enabledPlugins) are not carried over\n"
+        )
+        assert not settings_json.is_symlink()
+        assert settings_json.read_text() == base_text
+        assert list(package_dir.glob("settings.json*")) == [package_dir / "settings.json"]
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert second.stderr == ""
+
+    def test_absent_file_under_a_claude_dir_linked_outside_the_repo_stays_absent(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text("{}")
+        other_dir = tmp_path / "dotfiles-claude"
+        other_dir.mkdir()
+        home = _make_tree_folded_home(tmp_path / "home", other_dir)
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert list(other_dir.iterdir()) == []
+        assert result.stderr == ""
+
+    def test_failed_copy_aborts_and_leaves_no_temp_file(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        # No settings.base.json written -- the copy fails.
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(tmp_path / "missing-tracked-settings.json")
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 1, f"stderr={result.stderr!r}"
+        assert f"[install] error: {settings_json} was a symlink to a missing file and could not be written" in result.stderr
+        assert "no deny rules or hooks are active" in result.stderr
+        assert "is now a copy of" not in result.stderr
+        assert list((home / ".claude").iterdir()) == [settings_json]
+        assert settings_json.is_symlink()
+
+    @pytest.mark.parametrize(
+        "rejected_base",
+        [
+            pytest.param(
+                '<<<<<<< ours\n{"otherKey": "ours"}\n=======\n{"otherKey": "theirs"}\n>>>>>>> theirs\n',
+                id="unresolved_conflict",
+            ),
+            pytest.param("[]", id="array"),
+            pytest.param('{"otherKey": "first"}\n{"otherKey": "second"}\n', id="two_concatenated_objects"),
+        ],
+    )
+    def test_base_that_is_not_one_json_object_aborts_and_leaves_the_link(
+        self, tmp_path: Path, rejected_base: str
+    ) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text(rejected_base)
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(tmp_path / "missing-tracked-settings.json")
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir)
+
+        assert result.returncode == 1, f"stderr={result.stderr!r}"
+        assert "no deny rules or hooks are active" in result.stderr
+        assert "is now a copy of" not in result.stderr
+        assert settings_json.is_symlink()
+        assert list((home / ".claude").iterdir()) == [settings_json]
+
+    @pytest.mark.parametrize("jq_exit_status", [None, 126, 127], ids=["absent", "exits_126", "exits_127"])
+    def test_jq_that_cannot_run_does_not_stop_the_copy(self, tmp_path: Path, jq_exit_status: int | None) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        base_text = json.dumps({"otherKey": "base-value"})
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text(base_text)
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(tmp_path / "missing-tracked-settings.json")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        if jq_exit_status is None:
+            search_path = build_path_without("jq", bin_dir)
+        else:
+            write_prewarmed_stub(bin_dir / "jq", f"#!/bin/bash\nexit {jq_exit_status}\n")
+            search_path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+        result = _run_blocks(_dangling_replacement_block(), home, repo_dir, extra_env={"PATH": search_path})
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stderr.count("[install] warning:") == 1, f"stderr={result.stderr!r}"
+        assert not settings_json.is_symlink()
+        assert settings_json.read_text() == base_text
+        assert list((home / ".claude").iterdir()) == [settings_json]
+
+    def test_refused_owner_check_leaves_the_link_and_the_run_continues(self, tmp_path: Path) -> None:
+        repo_dir = _make_render_repo(tmp_path / "repo")
+        (repo_dir / "claude" / ".claude" / "settings.base.json").write_text("{}")
+        recorded_arguments = tmp_path / "owner-check-arguments"
+        write_prewarmed_stub(
+            repo_dir / "claude" / ".claude" / "scripts" / "render-settings.sh",
+            f"#!/bin/bash\nprintf '%s\\n' \"$@\" > {shlex.quote(str(recorded_arguments))}\nexit 1\n",
+        )
+        home = _make_home(tmp_path / "home")
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(tmp_path / "missing-tracked-settings.json")
+
+        result = _run_blocks(_dangling_replacement_block() + "echo continued\n", home, repo_dir)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stdout == "continued\n", f"stderr={result.stderr!r}"
+        assert settings_json.is_symlink()
+        assert list((home / ".claude").iterdir()) == [settings_json]
+        assert recorded_arguments.read_text().splitlines() == [
+            "--check-config-dir-owner",
+            str(os.geteuid()),
+            str(home / ".claude"),
+        ]
+
+    def test_only_the_bash_floor_block_runs_before_the_replacement(self) -> None:
+        """A command ahead of the block could end the run with the link still dangling.
+        TestBashFloorCheckPlacement pins that the bash floor block is the first one."""
+        before_block = INSTALL_SH.read_text().split(_DANGLING_REPLACEMENT_START)[0]
+        preceding_blocks, _, after_last_block = before_block.rpartition("— end\n")
+        offenders = [line for line in after_last_block.splitlines() if line.strip() and not line.startswith("#")]
+
+        assert preceding_blocks.count("— start\n") == 1
+        assert offenders == [], f"commands between the bash floor block and the replacement: {offenders}"
 
 
 class TestRenderInvokeBlockAbortsOnMissingBase:
@@ -607,9 +876,8 @@ class TestUnstowedClaudeSkillsExitFollowsTheRender:
     def test_dangling_settings_symlink_is_rendered_before_the_claude_skills_exit(
         self, tmp_path: Path
     ) -> None:
-        """A blocked claude-skills stow must not leave ~/.claude/settings.json
-        a dangling symlink with no deny rules or hooks: the render needs only
-        the claude package, so it runs before install.sh exits non-zero."""
+        """The render needs only the claude package, so it runs before install.sh
+        exits non-zero for an unstowed claude-skills."""
         repo_dir = _make_render_repo(tmp_path / "repo")
         home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
         settings_path = home / ".claude" / "settings.json"

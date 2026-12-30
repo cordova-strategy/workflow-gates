@@ -31,6 +31,32 @@ cd "$REPO_DIR"
 echo "bash floor check passed for install.sh's own bash $BASH_VERSION ($BASH) only; its child scripts and Claude Code's hooks resolve bash from PATH (docs/hooks.md § \"Gate deadlock recovery\")."
 # INSTALL_TEST_FIXTURE: bash-floor-check — end
 
+# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
+# markers below and runs them under an isolated $HOME. Keep both markers on
+# their own line, wrapping the whole block.
+# INSTALL_TEST_FIXTURE: dangling-settings-replacement — start
+# A dangling settings.json, or one missing from a tree-folded ~/.claude, leaves no deny rules or hooks, so base is copied there before a later check can end the run.
+settings_gap=""
+if [[ -L "$HOME/.claude/settings.json" && ! -e "$HOME/.claude/settings.json" ]]; then
+  settings_gap="was a symlink to a missing file"
+elif [[ ! -e "$HOME/.claude/settings.json" && "$HOME/.claude" -ef "$REPO_DIR/claude/.claude" ]]; then
+  settings_gap="was missing"
+fi
+if [[ -n "$settings_gap" ]] && "$REPO_DIR/claude/.claude/scripts/render-settings.sh" --check-config-dir-owner "$EUID" "$HOME/.claude"; then
+  settings_replacement=""
+  # A jq that is absent or cannot run (status 126 or 127) says nothing about the file, so the copy still lands.
+  if ! { settings_replacement=$(mktemp "$HOME/.claude/settings.json.XXXXXX") &&
+    cp -- "$REPO_DIR/claude/.claude/settings.base.json" "$settings_replacement" &&
+    { jq -e -s 'length == 1 and (.[0] | type) == "object"' -- "$settings_replacement" >/dev/null || [[ $? -eq 126 || $? -eq 127 ]]; } &&
+    mv -- "$settings_replacement" "$HOME/.claude/settings.json"; }; then
+    rm -f -- "$settings_replacement"
+    printf '%s\n' "[install] error: $HOME/.claude/settings.json $settings_gap and could not be written from $REPO_DIR/claude/.claude/settings.base.json, which must hold one JSON object, so no deny rules or hooks are active. Fix the error above, then re-run ./install.sh." >&2
+    exit 1
+  fi
+  printf '%s\n' "[install] warning: $HOME/.claude/settings.json $settings_gap and is now a copy of settings.base.json, so settings it held (such as enabledPlugins) are not carried over" >&2
+fi
+# INSTALL_TEST_FIXTURE: dangling-settings-replacement — end
+
 # INSTALL_TEST_FIXTURE: presence-check — start
 missing=()
 for cmd in stow git gh jq sha256sum claude python3; do
@@ -51,7 +77,7 @@ fi
 if ! _lib_resolve_timeout_binary; then
   {
     printf '%s\n' \
-      "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them to cap their jq and git calls. Nothing was changed." \
+      "Neither \`timeout\` nor \`gtimeout\` is on PATH, and the hooks need one of them to cap their jq and git calls." \
       "Install coreutils: \`brew install coreutils\` on macOS, which installs \`gtimeout\`, or \`apt install coreutils\` on Debian and Ubuntu." \
       "If coreutils is already installed, its directory is missing from this shell's PATH." \
       "Then re-run ./install.sh and restart Claude Code, because its hooks resolve the binary on the PATH Claude Code started with."
@@ -494,7 +520,7 @@ fi
 # hardening never blocks the render step below.
 #
 # Runs before the render step so hardening still applies even when render
-# aborts (a hard, unguarded failure).
+# aborts.
 #
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them under an isolated $HOME. Keep both markers on
@@ -675,8 +701,8 @@ ensure_settings_render() {
 # INSTALL_TEST_FIXTURE: settings-render-rc — end
 
 # The rc block must be installed before a render failure can abort the rest of
-# install.sh under set -e, or a fresh install that fails its first render would
-# never get the rc line that repairs it on the next new shell.
+# install.sh, or a fresh install that fails its first render would never get the
+# rc line that repairs it on the next new shell.
 ensure_settings_render
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
@@ -735,9 +761,7 @@ fi
 # INSTALL_TEST_FIXTURE: render-settings-invoke — end
 
 # The hard exit for an unstowed claude-skills waits until after the render,
-# because the render needs only the claude package. An earlier exit would leave
-# a settings.json symlink dangling with no deny rules or hooks and no message
-# saying so.
+# because the render needs only the claude package.
 # INSTALL_TEST_FIXTURE: claude-skills-blocked-exit — start
 if [ -n "$skills_migration_blocks_adopt" ]; then
   echo "[install] error: claude-skills was not stowed -- ~/.claude/skills is real, non-stow-managed content (see the warning printed above); move or remove it, then re-run install.sh" >&2
