@@ -16,12 +16,12 @@ import re
 import shlex
 import stat
 import subprocess
-import sys
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
+from _config import schema
 from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, locale_that_widens_ascii_ranges
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
@@ -30,9 +30,6 @@ _CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
 _INSTALL_SH = REPO_ROOT / "install.sh"
 _STOW_SOURCE_SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 _REPO_LOCAL_SETTINGS_PATH = REPO_ROOT / ".claude" / "settings.json"
-
-sys.path.insert(0, str(SCRIPTS_DIR))
-from _config import schema  # noqa: E402
 
 
 def _locale_that_widens_ascii_ranges() -> str:

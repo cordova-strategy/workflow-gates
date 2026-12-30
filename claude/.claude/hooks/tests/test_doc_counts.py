@@ -29,7 +29,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -37,12 +36,10 @@ from typing import NamedTuple
 
 import pytest
 import yaml
-from helpers import CLAUDE_DIR, SCRIPTS_DIR
+from _config import schema
+from helpers import CLAUDE_DIR
 
 from .test_agent_roster import REVIEWER_AGENTS
-
-sys.path.insert(0, str(SCRIPTS_DIR))
-from _config import schema  # noqa: E402
 
 # CLAUDE_DIR is defined in helpers.py as Path(__file__).resolve().parent.parent,
 # anchored to the stow-source path, not the symlink target (~/.claude/).
@@ -134,38 +131,30 @@ def _count_skill_overrides_off() -> int:
     )
 
 
-# Builtin Claude Code skills carried in skillOverrides: name-only despite having
-# no repo SKILL.md. Mirrors BUILTIN_NAME_ONLY_SKILLS in
-# claude-skills/skills/tests/test_skills.py — duplicated locally rather than
-# imported across test directories, since pytest only adds a collected file's
-# own directory to sys.path.
-_BUILTIN_NAME_ONLY_SKILLS = {"loop", "simplify"}
+def _repo_name_only_skills() -> list[str]:
+    """Keeps plugin skills, which skillOverrides cannot affect, so that reading one as a stowed skill raises."""
+    settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
+    return [
+        name
+        for name, value in settings.get("skillOverrides", {}).items()
+        if value == "name-only"
+        and (
+            (REPO_ROOT / "claude-skills" / "skills" / name / "SKILL.md").is_file()
+            or any(REPO_ROOT.glob(f"plugins/*/skills/{name}/SKILL.md"))
+        )
+    ]
 
 
 def _count_name_only_skills() -> int:
-    """Return the count of skillOverrides entries set to "name-only" in
-    settings.json, excluding builtin skills with no repo SKILL.md."""
-    settings_path = CLAUDE_DIR / "settings.json"
-    settings = json.loads(settings_path.read_text())
-    return sum(
-        1
-        for name, value in settings.get("skillOverrides", {}).items()
-        if value == "name-only" and name not in _BUILTIN_NAME_ONLY_SKILLS
-    )
+    """Return the count of repo skills set to "name-only" in settings.json."""
+    return len(_repo_name_only_skills())
 
 
 def _name_only_skills_carrying_trigger_blocks() -> list[bool]:
-    """Per name-only repo skill (builtins excluded), whether its SKILL.md
-    description carries a TRIGGER block. A skill listed in skillOverrides without
-    a repo SKILL.md raises, so the roster cannot drift silently."""
-    settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
-    names = [
-        name
-        for name, value in settings.get("skillOverrides", {}).items()
-        if value == "name-only" and name not in _BUILTIN_NAME_ONLY_SKILLS
-    ]
+    """Per name-only repo skill, whether its SKILL.md description carries a
+    TRIGGER block."""
     flags = []
-    for name in names:
+    for name in _repo_name_only_skills():
         skill_md = REPO_ROOT / "claude-skills" / "skills" / name / "SKILL.md"
         flags.append(_description_carries_trigger_block(skill_md))
     return flags
@@ -559,7 +548,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_name_only_skills,
-        label='count of skillOverrides == "name-only" in settings.json (excluding builtin loop/simplify)',
+        label='count of repo skills set to "name-only" in settings.json',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",
