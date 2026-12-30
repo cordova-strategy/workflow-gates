@@ -185,9 +185,6 @@ class TestPrCostExportOptIn:
         assert parsed["opted_in"] == "2"
 
     def test_toml_true_is_included(self, tmp_path, fake_projects, monkeypatch):
-        """An account whose claude-config.toml opts in is included, on the
-        identical _config.config_enabled call --record's own opt-in gate
-        makes."""
         (tmp_path / "claude-config.toml").write_text("pr_cost_recording = true\n")
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())

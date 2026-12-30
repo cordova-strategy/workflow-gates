@@ -1,10 +1,5 @@
 """Tests for _config.sh's config-key reader/writer primitives.
 
-Covers _config_enabled/_config_value's resolution semantics (state-file
-row, else schema default) and exit codes, _config_set's
-comment/key-order-preserving rewrite and refuse-on-malformed-content
-contract, and per-process memoization.
-
 Drives the real _config.sh via a bash subprocess that sources _lib.sh (the
 canonical caller pattern -- _lib.sh sources _config.sh transitively, see
 that file's own header), mirroring test_marker_lib.py's _run_lib_fn

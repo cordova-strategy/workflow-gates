@@ -340,6 +340,22 @@ class TestReportSentinelInventory:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Permission-prompt tracking: true (source: config file)" in result.stdout
 
+    def test_unreadable_state_file_warns_that_keys_show_defaults(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        state_file = home / ".claude" / "claude-config.toml"
+        state_file.symlink_to(tmp_path / "absent-target")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        result = _run_report(_base_env(home, repo))
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert (
+            f"[install] warning: {state_file} exists but cannot be read, "
+            "so every config key below shows its default" in result.stderr
+        )
+
     def test_repo_scope_reports_current_repo_only(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         home.mkdir()
@@ -425,8 +441,8 @@ class TestReportSentinelInventory:
         assert "CLAUDE_CONFIG_DIR is a relative path" not in result.stdout
 
     def test_truncated_schema_row_reports_schema_specific_message(self, tmp_path: Path) -> None:
-        """_report_config_key's exit-4 branch; `fal` is a `false` default cut
-        short."""
+        """Covers _report_config_key's exit-4 branch. `fal` is a `false` default
+        cut short."""
         home = tmp_path / "home"
         home.mkdir()
         repo = tmp_path / "repo"

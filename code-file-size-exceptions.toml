@@ -35,7 +35,7 @@ verdict = "split pending"
 seam = "Test-class families `TestParseSkillFrontmatter`, `TestDetectDispatch`, `TestBuildDispatchCommand` and `TestRaiseIfBlockedPromptStream`"
 
 ["claude/.claude/hooks/_config.sh"]
-ceiling = 1008
+ceiling = 1005
 verdict = "split pending"
 seam = "Writer half (`_config_set`, `_config_quote_value_for_write`) apart from the reader (`_config_resolve`, `_config_lookup`); the writer sibling must stay independent of `_lib.sh`"
 issue = 1117
@@ -91,7 +91,7 @@ verdict = "split pending"
 seam = "Test-class families `TestCheckSkillLength` and `TestCheckSkillLengthMergeAwareBase`, with the merge builders (`_build_clean_merge_growing_skill`) moving with the second"
 
 ["claude/.claude/hooks/tests/test_config_lib.py"]
-ceiling = 1852
+ceiling = 1847
 verdict = "split pending"
 seam = "Test-class families following the reader and writer halves of `_config.sh`: resolution (`TestDefaultResolution`, `TestExitCodeContract`), writer (`TestConfigSet`, `TestConfigSetAgainstEveryStatePathKind`) and memoization (`TestMemoization`, `TestMemoizationOverrideAndSharing`)"
 

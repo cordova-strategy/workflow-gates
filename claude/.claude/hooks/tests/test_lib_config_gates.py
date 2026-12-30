@@ -568,10 +568,6 @@ def _permission_prompt_tracking_active(env: dict, lib_sh: Path = _LIB_SH) -> boo
     return result.returncode == 0
 
 
-def _enable_permission_prompt_tracking(claude_dir: Path) -> None:
-    append_config_rows(claude_dir, "permission_prompt_tracking = true\n")
-
-
 class TestPermissionPromptTrackingActive:
     def test_inactive_when_row_absent(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -580,7 +576,7 @@ class TestPermissionPromptTrackingActive:
 
     def test_active_when_row_is_true(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
-        _enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
 
     def test_uses_config_dir_when_set(self, tmp_path: Path) -> None:
@@ -588,7 +584,7 @@ class TestPermissionPromptTrackingActive:
         row at the resolved config dir governs, not a hardcoded ~/.claude."""
         home = tmp_path / "home"
         config_dir = tmp_path / "profile"
-        _enable_permission_prompt_tracking(config_dir)
+        append_config_rows(config_dir, "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
@@ -602,7 +598,7 @@ class TestPermissionPromptTrackingActive:
         union of both locations."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        _enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
         config_dir = tmp_path / "profile"
         config_dir.mkdir(parents=True)
@@ -614,7 +610,7 @@ class TestPermissionPromptTrackingActive:
         """A relative CLAUDE_CONFIG_DIR resolves no location, so a row at $HOME/.claude leaves tracking off."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        _enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
         assert not _permission_prompt_tracking_active(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
@@ -627,7 +623,7 @@ class TestPermissionPromptTrackingActive:
         """A missing config-keys.psv, or one without this key's row, leaves tracking off whatever the row says."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        _enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         assert _permission_prompt_tracking_active(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
         degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key=schema_without_key)

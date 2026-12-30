@@ -393,12 +393,9 @@ def _run_configure_machine_level_opt_ins_with_real_pty_stdin(
 
 
 class TestRealPtyTTYSpoofCanary:
-    """The accepted, disclosed residual (docs/design-decisions/
-    sentinel-config-consolidation.md: "`install.sh`'s own interactive
-    opt-in prompts ... are equally pty-spoofable"). This pins the
-    currently-accepted (spoofable) outcome so a future change to this path's
-    trust model is a deliberate, reviewed diff rather than a silent behavior
-    change."""
+    """This pins the currently accepted outcome that install.sh's opt-in
+    prompts can be spoofed through a pty (docs/design-decisions/
+    sentinel-config-consolidation.md)."""
 
     def test_real_pty_stdin_disables_worktree_required_on_a_machine_where_it_is_enabled(
         self, tmp_path: Path

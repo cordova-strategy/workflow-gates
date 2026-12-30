@@ -249,8 +249,7 @@ def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: froz
 
 
 def config_value(key: str, config_dir_override: Path | str | None = None) -> str | None:
-    """KEY's effective value ("true", "false", or an enum literal): KEY's row
-    in the one config dir's claude-config.toml, else the schema default.
+    """KEY's effective value ("true", "false", or an enum literal).
     None if the config dir could not be resolved -- this module's counterpart
     to _config.sh's exit code 2.
 

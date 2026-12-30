@@ -541,9 +541,7 @@ _config_schema_row() {
 }
 
 # _config_warn_truncated_row KEY FIELD
-# Emits the shared stderr warning for a resolution-critical column (type,
-# default) that is empty in a matched row, or for a `default` that is not a
-# legal value of the row's `type`.
+# Emits the shared stderr warning for an unusable resolution-critical column.
 # The same interrupted-stow-relink/git-pull race _config_schema_row's own
 # exit 4 covers, just caught mid-row instead of at the row or file boundary.
 # Called by both _config_schema_field and _config_resolve so the two can't
@@ -690,8 +688,7 @@ _config_memo_reset() {
 
 # _config_resolve KEY [CONFIG_DIR_OVERRIDE]
 # Sets _CONFIG_RESOLVED_VALUE (global) to KEY's effective value ("true",
-# "false", or an enum literal) instead of printing it: KEY's row in the one
-# config dir's claude-config.toml, else the schema default.
+# "false", or an enum literal) instead of printing it.
 # This function performs no memoization itself -- see _config_lookup below
 # for the single memo gate shared by _config_value and _config_enabled.
 # Exit 0: resolved (_CONFIG_RESOLVED_VALUE set). Exit 2: the config dir could

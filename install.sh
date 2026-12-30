@@ -764,6 +764,9 @@ report_sentinel_inventory() {
   echo ""
   echo "=== Opt-in sentinel inventory ==="
   _REPORT_CONFIG_DIR=$(_lib_config_dir) || _REPORT_CONFIG_DIR=""
+  if [ -n "$_REPORT_CONFIG_DIR" ] && _config_state_file_unreadable "$_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME"; then
+    echo "[install] warning: $_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME exists but cannot be read, so every config key below shows its default" >&2
+  fi
 
   local -a schema_lines=()
   local line
