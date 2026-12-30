@@ -622,31 +622,7 @@ _prompt_sentinel_opt_in() {
     case "$answer" in
       [Nn]*)
         if _config_set "$key" false; then
-          # config-dir-or-home resolution can still resolve ENABLED via
-          # $HOME/.claude's own legacy file even after this write sets an
-          # explicit false row at the resolved config dir -- report the
-          # actual resolved state.
-          # Checks the legacy file directly with `[ -f ]` rather than calling
-          # `_config_key_source`, which lives in a different
-          # `INSTALL_TEST_FIXTURE` span than this function's own and would be
-          # unresolved when that span is extracted alone.
-          local resolved
-          resolved=$(_config_value "$key") || resolved="false"
-          if [ "$resolved" = "false" ]; then
-            echo "  → disabled"
-          else
-            local home_dir legacy_filename legacy_path
-            home_dir="${HOME%/}/.claude"
-            legacy_filename=$(_config_schema_field "$key" legacy-filename)
-            legacy_path="$home_dir/$legacy_filename"
-            if [ -f "$legacy_path" ]; then
-              printf '  ! wrote %s = false, but %s still resolves ENABLED (%s) -- %s still exists and forces it on via the config-dir-or-home union; remove that file to actually disable %s.\n' \
-                "$key" "$human_name" "$resolved" "$legacy_path" "$human_name"
-            else
-              printf '  ! wrote %s = false, but %s still resolves ENABLED (%s) -- check %s/claude-config.toml for a disagreeing row.\n' \
-                "$key" "$human_name" "$resolved" "$home_dir"
-            fi
-          fi
+          echo "  → disabled"
         else
           echo "  ! could not write $key -- see claude-config.toml" >&2
         fi
@@ -692,14 +668,12 @@ configure_machine_level_opt_ins() {
   while IFS= read -r line; do
     schema_lines+=("$line")
   done < "$_CONFIG_SCHEMA_FILE"
-  local key type default resolution legacy_probe legacy_import legacy_filename \
-    legacy_polarity human_name docs_anchor prompt_description
+  local key type default human_name docs_anchor prompt_description
   for line in "${schema_lines[@]}"; do
     case "$line" in
       ''|'#'*) continue ;;
     esac
-    IFS='|' read -r key type default resolution legacy_probe legacy_import legacy_filename \
-      legacy_polarity human_name docs_anchor prompt_description <<< "$line"
+    IFS='|' read -r key type default human_name docs_anchor prompt_description <<< "$line"
     [ -n "$prompt_description" ] || continue
     _prompt_sentinel_opt_in "$key" "$human_name" "$prompt_description"
   done
@@ -717,8 +691,7 @@ configure_machine_level_opt_ins() {
 # rows. Schema (no
 # surrounding whitespace around any `|` -- IFS='|' read -r would otherwise
 # bake leading/trailing spaces into every field): path-template|human-name|
-# docs-anchor. Every row defaults to `disabled` (presence-enables); no
-# opt-out-polarity row exists in this array.
+# docs-anchor.
 REPO_MARKER_INVENTORY=(
   ".claude/worktree-required|Worktree enforcement (committed, this repo)|README.md § Worktree enforcement"
   ".claude/worktree-optout|Worktree enforcement opt-out (this repo)|README.md § Worktree enforcement"
@@ -747,12 +720,6 @@ _report_repo_sentinel() {
   fi
 }
 
-# KEY's source this run: "config file" when claude-config.toml itself
-# carries a conforming row, else "legacy file" when its legacy sentinel is
-# present, else "default" -- install.sh's own report-only mirror of
-# _config_location_value's precedence (state-file row authoritative;
-# legacy file consulted only when the key is entirely absent from the
-# state file), not a second implementation of that precedence.
 _config_key_source() {
   local key="$1" dir="$2"
   local state_file="$dir/$_CONFIG_STATE_FILENAME"
@@ -760,31 +727,19 @@ _config_key_source() {
     printf 'config file'
     return 0
   fi
-  local legacy_filename
-  legacy_filename=$(_config_schema_field "$key" legacy-filename)
-  if [ -f "$dir/$legacy_filename" ]; then
-    printf 'legacy file'
-    return 0
-  fi
   printf 'default'
 }
 
-# Schema-driven, replacing the old scope=machine-promptable/machine/account
-# reporters: every key's effective value now resolves through
-# _config_value, so one function reports all 20. For a
-# config-dir-or-home key (worktree_required), also
-# prints $HOME/.claude's own value/source alongside the resolved config
-# dir's when the two differ -- the union means either can be the reason a
-# key reads as enabled, and the old reporter's "DIVERGED" display existed
-# for exactly this diagnosability.
+# Schema-driven: every key's effective value resolves through _config_value,
+# so one function reports all 20.
 _report_config_key() {
-  local key="$1" human_name="$2" docs_anchor="$3" resolution="$4"
+  local key="$1" human_name="$2" docs_anchor="$3"
   local value status
   value=$(_config_value "$key") && status=0 || status=$?
-  if [ "$status" -eq 3 ]; then
+  if [ "$status" -eq 3 ] || [ "$status" -eq 4 ]; then
     # shellcheck disable=SC2016 # single-quoted deliberately — $HOME must stay
     # unexpanded here, naming the literal env var in the diagnostic message.
-    printf '  %s: could not resolve (config-keys.psv is missing or unreadable — a partial stow-relink or interrupted git pull, not a CLAUDE_CONFIG_DIR/$HOME problem)\n' "$human_name"
+    printf '  %s: could not resolve (config-keys.psv is missing or unreadable, or its row for this key is truncated — a partial stow-relink or interrupted git pull, not a CLAUDE_CONFIG_DIR/$HOME problem)\n' "$human_name"
     printf '    docs: %s\n' "$docs_anchor"
     return 0
   fi
@@ -796,25 +751,9 @@ _report_config_key() {
     return 0
   fi
   local source
-  if [ -n "$_REPORT_CONFIG_DIR" ]; then
-    source=$(_config_key_source "$key" "$_REPORT_CONFIG_DIR")
-  else
-    # Only reachable for worktree_required, the sole key whose schema row
-    # carries legacy-probe-on-resolution-failure: true -- _config_value
-    # still resolved via a raw $HOME/.claude probe even though the config
-    # dir itself could not be resolved at all, so there is no config-dir-side
-    # state/legacy file to check here.
-    source="legacy file"
-  fi
+  source=$(_config_key_source "$key" "$_REPORT_CONFIG_DIR")
   printf '  %s: %s (source: %s)\n' "$human_name" "$value" "$source"
   printf '    docs: %s\n' "$docs_anchor"
-  if [ "$resolution" = "config-dir-or-home" ] && [ -n "$_REPORT_CONFIG_DIR" ] \
-     && [ -n "$_REPORT_HOME_DIR" ] && [ "$_REPORT_HOME_DIR" != "${_REPORT_CONFIG_DIR%/}" ]; then
-    local home_value home_source
-    home_value=$(_config_location_value "$key" "$_REPORT_HOME_DIR")
-    home_source=$(_config_key_source "$key" "$_REPORT_HOME_DIR")
-    printf '    %s: %s (source: %s)\n' "$_REPORT_HOME_DIR" "$home_value" "$home_source"
-  fi
 }
 
 # Read-only: creates and removes nothing. Reports every config-keys.psv key
@@ -825,23 +764,22 @@ report_sentinel_inventory() {
   echo ""
   echo "=== Opt-in sentinel inventory ==="
   _REPORT_CONFIG_DIR=$(_lib_config_dir) || _REPORT_CONFIG_DIR=""
-  _REPORT_HOME_DIR=""
-  [ -n "${HOME:-}" ] && _REPORT_HOME_DIR="${HOME%/}/.claude"
+  if [ -n "$_REPORT_CONFIG_DIR" ] && _config_state_file_unreadable "$_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME"; then
+    echo "[install] warning: $_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME exists but cannot be read, so every config key below shows its default" >&2
+  fi
 
   local -a schema_lines=()
   local line
   while IFS= read -r line; do
     schema_lines+=("$line")
   done < "$_CONFIG_SCHEMA_FILE"
-  local key type default resolution legacy_probe legacy_import legacy_filename \
-    legacy_polarity human_name docs_anchor prompt_description
+  local key type default human_name docs_anchor prompt_description
   for line in "${schema_lines[@]}"; do
     case "$line" in
       ''|'#'*) continue ;;
     esac
-    IFS='|' read -r key type default resolution legacy_probe legacy_import legacy_filename \
-      legacy_polarity human_name docs_anchor prompt_description <<< "$line"
-    _report_config_key "$key" "$human_name" "$docs_anchor" "$resolution"
+    IFS='|' read -r key type default human_name docs_anchor prompt_description <<< "$line"
+    _report_config_key "$key" "$human_name" "$docs_anchor"
   done
 
   local entry path_template human_name_repo docs_anchor_repo
@@ -851,23 +789,6 @@ report_sentinel_inventory() {
   done
 }
 # INSTALL_TEST_FIXTURE: sentinel-inventory — end
-
-# INSTALL_TEST_FIXTURE: legacy-config-migration — start
-# Executed, not sourced: sourcing would turn on set -u/pipefail for the
-# rest of this script (the same reason given above for not sourcing
-# _stow_migration_lib.sh).
-# Runs before the interactive opt-in prompts below so a freshly-imported
-# legacy value is what those prompts (and the reporter) see. A failed
-# migration does not abort the rest of install.sh -- matching the shape at
-# this file's project-scope-plugin-install step below.
-# No CLAUDE_SESSION_MAY_BE_ACTIVE gate, unlike the stow-adoption-migration
-# and un-adopt-loop blocks above. _config_set's same-directory mktemp+mv
-# means a concurrent hook read never sees a torn claude-config.toml. A
-# legacy file is only deleted after its value is already durable in the
-# state file, so a hook reading mid-deletion still resolves correctly.
-"$REPO_DIR/claude/.claude/scripts/migrate-legacy-config.sh" \
-  || echo "[install] warning: legacy config migration failed, run claude/.claude/scripts/migrate-legacy-config.sh directly to retry" >&2
-# INSTALL_TEST_FIXTURE: legacy-config-migration — end
 
 configure_machine_level_opt_ins
 report_sentinel_inventory

@@ -178,9 +178,9 @@ are logged and the round's outcome tags.
 
 ## Schema scaffold: the explicit `false` row
 
-Flipping this key's default to `true` later reaches no scaffolded account
-without a row migration. `docs/config-file.md` § "Migration" is canonical for
-the scaffold.
+A `false` row an earlier install wrote hides a later default change, so
+flipping this key's default to `true` reaches no account holding one without a
+row migration. `docs/config-file.md` § "Resolution precedence" states the rule.
 
 ## Known gaps
 

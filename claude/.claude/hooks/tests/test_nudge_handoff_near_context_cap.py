@@ -1731,20 +1731,12 @@ class TestNudgeHandoffNearContextCap:
         assert result.returncode == 0
         assert result.stdout.strip() != "", "schema-unreadable must not suppress the nudge"
 
-    @pytest.mark.parametrize(
-        "disable_nudge",
-        [
-            lambda claude_dir: append_config_rows(claude_dir, "handoff_nudge = false\n"),
-            lambda claude_dir: (claude_dir / ".handoff-nudge-disabled").touch(),
-        ],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_killswitch_suppresses(self, tmp_path, disable_nudge):
+    def test_killswitch_suppresses(self, tmp_path):
         transcript = tmp_path / "t.jsonl"
         _write_transcript(transcript, [_record_totalling(ABOVE_LARGE)])
         claude_dir = tmp_path / ".claude"
         claude_dir.mkdir(parents=True)
-        disable_nudge(claude_dir)
+        append_config_rows(claude_dir, "handoff_nudge = false\n")
         result = _run_hook(_base_payload(transcript), tmp_path)
         assert result.returncode == 0
         assert result.stdout.strip() == ""

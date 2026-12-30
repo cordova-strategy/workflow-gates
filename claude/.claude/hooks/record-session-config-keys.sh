@@ -10,7 +10,7 @@
 # The notice limits the agent to reporting, because a fix to this shared hook, or an issue about it, is the engineer's call.
 # A payload naming another event, or none, prints the notice, because only a harness change to that field can deliver one to a hook registered on SessionStart alone.
 # A read the library reports as failed records "unreadable" rather than a default, because callers fold a failed read toward on for some keys and toward off for others.
-# The token check keeps a path or free text out of the log, because a schema default can reach this hook as raw text.
+# The token check keeps a path or free text out of the log.
 # The token class spells out each character, so no locale's collation widens it.
 # Ownership, not the file mode, stops another local account's pre-created file from receiving rows.
 # A process that can write the config dir can still swap the log path between the checks and the append.

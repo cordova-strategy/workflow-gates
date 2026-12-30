@@ -521,7 +521,7 @@ class TestPrCostExportRefusals:
     def test_existing_out_refuses_fast_before_any_ledger_read_with_bytes_intact(
         self, tmp_path, fake_projects, monkeypatch, capsys,
     ):
-        # No .pr-cost-enabled sentinel on purpose: if the code reached
+        # No opt-in on purpose: if the code reached
         # _pr_cost_export_rows, its own skip stderr line would appear below,
         # proving this refusal did NOT happen fast (before any ledger read).
         out_path = tmp_path / "export.tsv"
@@ -768,7 +768,7 @@ class TestPrCostExportSymlinks:
     def test_dangling_symlink_at_out_skips_the_early_check_and_refuses_at_publish(
         self, tmp_path, fake_projects, monkeypatch, capsys,
     ):
-        # No .pr-cost-enabled sentinel on purpose: its own skip stderr line
+        # No opt-in on purpose: its own skip stderr line
         # proves execution reached _pr_cost_export_rows, i.e. that the early
         # lexists check did NOT fire for this dangling symlink -- only the
         # terminal os.link publish step is left to catch it.

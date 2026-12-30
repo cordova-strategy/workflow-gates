@@ -22,8 +22,6 @@
 # Kill-switch: delegates to _config_enabled's memory_audit_nudge schema row,
 # checked before any filesystem scan; grammar in docs/memory-audit-nudge.md
 # "How to disable".
-# The legacy file <config-dir>/.memory-audit-nudge-disabled still works via
-# the schema's legacy-import path.
 #
 # Latency bound: the settings.json registration's "timeout" is the only bound
 # on the whole process; whether the harness cancels a stalled SessionStart hook

@@ -19,7 +19,13 @@ from config_rows import append_config_rows
 from helpers import HOOKS_DIR, SCRIPTS_DIR
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from _config import config_enabled, config_value, opt_in_unusable, schema  # noqa: E402
+from _config import (  # noqa: E402
+    ConfigSchemaRowTruncatedError,
+    config_enabled,
+    config_value,
+    opt_in_unusable,
+    schema,
+)
 
 _CONFIG_GET_SH = SCRIPTS_DIR / "config-get.sh"
 _CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"
@@ -72,39 +78,37 @@ class TestSchema:
         row = schema()["worktree_required"]
         assert row.type == "bool"
         assert row.default == "true"
-        assert row.resolution == "config-dir"
-        assert row.legacy_probe_on_resolution_failure is False
-        assert row.legacy_import_locations == "config-dir"
-        assert row.legacy_filename == ""
-        assert row.legacy_polarity == ""
+        assert row.human_name == "Worktree enforcement"
 
     def test_pr_cost_disclosure_row_is_enum_typed(self):
-        row = schema()["pr_cost_disclosure"]
-        assert row.type == "enum:dollars"
-        assert row.legacy_polarity == "content-matches"
+        assert schema()["pr_cost_disclosure"].type == "enum:dollars"
 
-    def test_keys_with_no_legacy_polarity_and_their_defaults_are_exactly_the_known_set(self):
+    def test_every_key_and_its_default_are_exactly_the_known_set(self):
         """Hand-typed literals, deliberately not derived from schema(): flipping
-        a default here (e.g. the architect_fix_plan_pilot opt-in) or blanking a
-        legacy-bearing key's polarity must fail this test, not silently
-        re-derive."""
-        no_legacy_polarity_defaults = {
-            key: row.default for key, row in schema().items() if row.legacy_polarity == ""
-        }
-        assert no_legacy_polarity_defaults == {
+        a default here (e.g. the architect_fix_plan_pilot opt-in) must fail
+        this test, not silently re-derive."""
+        assert {key: row.default for key, row in schema().items()} == {
             "worktree_required": "true",
+            "permission_prompt_tracking": "false",
+            "error_mode_nudge": "false",
+            "cost_ledger_recording": "false",
+            "pr_cost_recording": "false",
+            "pr_cost_disclosure": "false",
+            "pr_description_tighten_prose": "true",
+            "handoff_nudge": "true",
+            "memory_audit_nudge": "true",
+            "consume_durable_continuity": "true",
+            "commit_stall_block": "true",
+            "session_title_from_branch": "true",
+            "round_consult_gate": "true",
+            "round_consult_round2_pilot": "false",
+            "authorization_boundary_restore": "true",
             "test_selection_tracking": "false",
             "architect_fix_plan_pilot": "false",
             "review_orchestrator_routing": "false",
             "plugin_bootstrap": "true",
             "agent_branch_records": "false",
         }
-
-    @pytest.mark.parametrize("key", _PER_ACCOUNT_OPT_IN_KEYS)
-    def test_per_account_opt_in_key_resolves_from_the_config_dir_only(self, key):
-        """A widening to config-dir-or-home would let a home-level file enable it
-        for every account."""
-        assert schema()[key].resolution == "config-dir"
 
     @pytest.mark.parametrize("key", _PER_ACCOUNT_OPT_IN_KEYS)
     def test_per_account_opt_in_key_is_bool_typed(self, key):
@@ -116,25 +120,6 @@ class TestSchema:
     def test_per_account_opt_in_key_is_not_offered_in_the_install_prompt(self, key):
         """A non-empty prompt_description would offer it to every consumer."""
         assert schema()[key].prompt_description == ""
-
-    def test_legacy_filename_is_empty_iff_legacy_polarity_is_empty(self):
-        """A row's legacy-filename is empty if and only if its legacy-polarity
-        is empty. Guards against a row gaining a legacy file path without a
-        polarity, or the reverse, which the scaffold would then mis-handle."""
-        for key, row in schema().items():
-            assert (row.legacy_filename == "") == (row.legacy_polarity == ""), (
-                f"{key}: legacy_filename={row.legacy_filename!r} legacy_polarity={row.legacy_polarity!r}"
-            )
-
-    def test_every_config_dir_or_home_row_is_bool_typed(self):
-        """config_value()'s union branch (and _config.sh's own _config_value
-        copy) compares a location's resolved value against the literal
-        "true" -- an enum-typed config-dir-or-home row would silently defeat
-        that comparison. Structural guard for the precondition both
-        functions' comments already state rather than enforce."""
-        for key, row in schema().items():
-            if row.resolution == "config-dir-or-home":
-                assert row.type == "bool", f"{key} is config-dir-or-home but type={row.type!r}"
 
     def test_every_enum_row_has_false_default(self):
         """"false" is the conventional off/fail-safe value for an enum:*
@@ -182,93 +167,25 @@ class TestConfigValue:
         # The environment's own (unset) config dir must be unaffected.
         assert config_value("pr_cost_recording") == "false"
 
-    def test_state_file_row_wins_over_disagreeing_legacy_file(self, tmp_path, monkeypatch):
+    def test_home_state_file_does_not_activate_a_diverged_config_dir(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "claude-config.toml").write_text('pr_cost_disclosure = "dollars"\n')
-        (home / ".claude" / "pr-cost-disclosure").write_text("notdollars\n")
-        assert config_value("pr_cost_disclosure") == "dollars"
-
-    def test_content_matches_crlf_authored_file_still_resolves(self, tmp_path, monkeypatch):
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_bytes(b"dollars\r\n")
-        assert config_value("pr_cost_disclosure") == "dollars"
-
-    @pytest.mark.parametrize("content", ["DOLLARS", "Dollars", "DoLLaRs\n"])
-    def test_content_matches_case_folded(self, tmp_path, monkeypatch, content):
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_text(content)
-        assert config_value("pr_cost_disclosure") == "dollars"
-
-    def test_content_matches_whitespace_only_resolves_default(self, tmp_path, monkeypatch):
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_text(" \n")
-        assert config_value("pr_cost_disclosure") == "false"
-
-    def test_content_matches_second_line_of_junk_resolves_default(self, tmp_path, monkeypatch):
-        """Fail-open shape: reading only the first line would treat
-        "dollars\\nallowance" as a match -- the whole (trimmed) content must
-        equal the expected literal, not just its first line."""
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_text("dollars\nallowance\n")
-        assert config_value("pr_cost_disclosure") == "false"
-
-    @pytest.mark.parametrize("content", ["dollars123", "xdollars"])
-    def test_content_matches_glued_extra_characters_resolves_default(self, tmp_path, monkeypatch, content):
-        """Fail-open shape: an unanchored substring compare would match
-        extra characters glued onto either end of the expected literal --
-        the compare must be an anchored equality test."""
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "pr-cost-disclosure").write_text(content)
-        assert config_value("pr_cost_disclosure") == "false"
-
-    @pytest.mark.skipif(
-        hasattr(os, "geteuid") and os.geteuid() == 0,
-        reason="root bypasses discretionary file-permission bits (CAP_DAC_OVERRIDE on Linux), "
-        "so chmod(0o000) does not make the file unreadable and this would resolve enabled instead of default",
-    )
-    def test_content_matches_unreadable_legacy_file_resolves_default(self, tmp_path, monkeypatch):
-        """Proves the guarded read (OSError -> "") degrades to the schema
-        default rather than raising or resolving as enabled."""
-        home = _make_home(tmp_path, monkeypatch)
-        sentinel_path = home / ".claude" / "pr-cost-disclosure"
-        sentinel_path.write_text("dollars\n")
-        sentinel_path.chmod(0o000)
-        try:
-            value = config_value("pr_cost_disclosure")
-        finally:
-            sentinel_path.chmod(0o644)
-        assert value == "false"
-
-    @pytest.mark.parametrize(
-        "enable_dollars_disclosure",
-        [
-            lambda claude_dir: append_config_rows(claude_dir, 'pr_cost_disclosure = "dollars"\n'),
-            lambda claude_dir: (claude_dir / "pr-cost-disclosure").write_text("dollars\n"),
-        ],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_home_only_legacy_file_does_not_activate_a_diverged_config_dir(
-        self, tmp_path, monkeypatch, enable_dollars_disclosure
-    ):
-        """pr_cost_disclosure's `resolution` column is `config-dir`, not
-        `config-dir-or-home`, so a switch present only at $HOME/.claude
-        must never activate it once
-        CLAUDE_CONFIG_DIR diverges from $HOME/.claude. This test catches
-        reading $HOME/.claude in place of the config dir. It cannot detect a
-        union. The union branch in config_value promotes a location only when
-        its value is a literal "true". Otherwise it returns the primary
-        location's value, so a union on this key would still return "false"
-        and this test would still pass. TestSchema's
-        test_pr_cost_disclosure_row_is_enum_typed and
-        test_every_config_dir_or_home_row_is_bool_typed together keep this key
-        out of the union."""
-        home = _make_home(tmp_path, monkeypatch)
-        enable_dollars_disclosure(home / ".claude")
-        assert config_value("pr_cost_disclosure") == "dollars", "a switch nothing reads would read false"
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
+        assert config_value("permission_prompt_tracking") == "true", "a row nothing reads would read false"
         config_dir = tmp_path / "altconfig"
         config_dir.mkdir()
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        assert config_value("pr_cost_disclosure") == "false"
+        assert config_value("permission_prompt_tracking") == "false"
+
+    def test_default_cut_mid_word_is_refused_not_read_as_enabled(self, tmp_path, monkeypatch):
+        """A `default` cut by an interrupted `git pull` must not resolve as the
+        fragment: config_enabled reads anything but "false" as enabled."""
+        _make_home(tmp_path, monkeypatch)
+        torn_schema = tmp_path / "config-keys.psv"
+        torn_schema.write_text("permission_prompt_tracking|bool|fal")
+        monkeypatch.setattr("_config._SCHEMA_FILE", torn_schema)
+
+        with pytest.raises(ConfigSchemaRowTruncatedError):
+            config_value("permission_prompt_tracking")
 
     def test_malformed_key_shape_is_skipped_like_a_malformed_value(self, tmp_path, monkeypatch, capsys):
         """A line with a valid `=` but a key that fails the
@@ -313,7 +230,7 @@ class TestUnrecognizedKeyWarning:
 
 # ---------------------------------------------------------------------------
 # A grammar-conforming but schema-invalid `bool` value must warn and fall
-# through to the legacy-file-then-default chain, not resolve as authoritative
+# through to the default, not resolve as authoritative
 # -- otherwise a typo (or a value a hand-editor would believe disables it,
 # e.g. "off") on a default-false key would silently enable it, since
 # config_enabled treats any value other than the literal "false" as enabled.
@@ -348,13 +265,11 @@ class TestSchemaTypeValidationOnRead:
         "key",
         ["round_consult_gate", "commit_stall_block", "authorization_boundary_restore"],
     )
-    def test_presence_disables_key_non_boolean_value_falls_closed_without_legacy_file(
+    def test_enforcement_key_non_boolean_value_falls_closed_to_its_default(
         self, tmp_path, monkeypatch, capsys, key
     ):
-        """A malformed row for a presence-disables key is skipped exactly
-        like a fully-absent row, falling through to its own legacy-file
-        check -- absent here, so it resolves "true" (armed), the same as
-        the key's own fail-closed schema default."""
+        """A malformed row is skipped exactly like a fully-absent row, so the
+        key resolves "true" (armed), its own fail-closed schema default."""
         home = _make_home(tmp_path, monkeypatch)
         (home / ".claude" / "claude-config.toml").write_text(f'{key} = "notabool"\n')
         assert config_value(key) == "true"
@@ -362,30 +277,6 @@ class TestSchemaTypeValidationOnRead:
         err = capsys.readouterr().err
         assert "malformed line" in err
         assert f'{key} = "notabool"' in err
-
-    @pytest.mark.parametrize(
-        "key,legacy_filename",
-        [
-            ("round_consult_gate", ".round-consult-gate-disabled"),
-            ("commit_stall_block", ".commit-stall-block-disabled"),
-            ("authorization_boundary_restore", ".authorization-boundary-disabled"),
-        ],
-    )
-    def test_presence_disables_key_non_boolean_value_resolves_legacy_opt_out(
-        self, tmp_path, monkeypatch, capsys, key, legacy_filename
-    ):
-        """The same malformed row, with its coexisting legacy opt-out file
-        also present, resolves "false" (disarmed) -- the malformed row
-        never becomes authoritative just because a legacy file happens to
-        coexist with it."""
-        home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "claude-config.toml").write_text(f'{key} = "notabool"\n')
-        (home / ".claude" / legacy_filename).touch()
-        assert config_value(key) == "false"
-        assert config_enabled(key) is False
-        err = capsys.readouterr().err
-        assert "malformed line" in err
-
 
 class TestEnumValueQuotingGrammar:
     """Genuine TOML writes a boolean bare and any other scalar quoted, so
@@ -420,71 +311,6 @@ class TestEnumValueQuotingGrammar:
         err = capsys.readouterr().err
         assert "malformed line" in err
         assert "pr_cost_disclosure = true" in err
-
-
-class TestUnrecognizedLegacyPolarityFallback:
-    """An unrecognized config-keys.psv legacy-polarity value (a schema-file
-    typo, since this column has no other writer) falls through to the
-    key's schema default for three of the four enforcement-critical keys --
-    already that key's fail-closed direction, pinned here explicitly.
-    worktree_required resolves to "true" here too, but its own arm in
-    _location_value returns the same value as its schema default, so the
-    arm is redundant and stays, as in _config.sh, until the legacy read tier
-    is removed.
-    permission_prompt_tracking is not enforcement-critical; it is the
-    default-false witness that the fallback to the schema default does not
-    force "true" for every key."""
-
-    @pytest.mark.parametrize(
-        "key,expected",
-        [
-            ("worktree_required", "true"),
-            ("commit_stall_block", "true"),
-            ("round_consult_gate", "true"),
-            ("authorization_boundary_restore", "true"),
-            ("permission_prompt_tracking", "false"),
-        ],
-    )
-    def test_unrecognized_legacy_polarity_fails_closed_for_critical_and_noncritical_keys(self, tmp_path, key, expected, capsys):
-        import dataclasses
-
-        from _config import _location_value
-
-        all_keys = schema()
-        row = dataclasses.replace(all_keys[key], legacy_polarity="not-a-real-polarity")
-        directory = tmp_path / "cfgdir"
-        directory.mkdir()
-
-        assert _location_value(key, row, directory, frozenset(all_keys)) == expected
-        err = capsys.readouterr().err
-        assert "unrecognized legacy-polarity value" in err
-
-    @pytest.mark.parametrize(
-        "key,schema_default",
-        [
-            ("worktree_required", "true"),
-            ("commit_stall_block", "true"),
-            ("round_consult_gate", "true"),
-            ("authorization_boundary_restore", "true"),
-            ("permission_prompt_tracking", "false"),
-        ],
-    )
-    def test_empty_legacy_polarity_falls_through_silently(self, tmp_path, key, schema_default, capsys):
-        """An empty legacy-polarity is the pre-existing, tested schema shape
-        for a plain key with no legacy file to protect, not a corrupted
-        schema value -- it must resolve to the key's own schema default with
-        no warning, worktree_required included."""
-        import dataclasses
-
-        from _config import _location_value
-
-        all_keys = schema()
-        row = dataclasses.replace(all_keys[key], legacy_polarity="")
-        directory = tmp_path / "cfgdir"
-        directory.mkdir()
-
-        assert _location_value(key, row, directory, frozenset(all_keys)) == schema_default
-        assert capsys.readouterr().err == ""
 
 
 # ---------------------------------------------------------------------------
@@ -563,7 +389,7 @@ def _run_config_get(args: list[str], env: dict) -> subprocess.CompletedProcess:
 class TestConfigGetShExitCodes:
     def test_enabled_key_exits_0_and_prints_value(self, tmp_path, monkeypatch):
         home = _make_home(tmp_path, monkeypatch)
-        (home / ".claude" / "track-permission-prompts").touch()
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         result = _run_config_get(["permission_prompt_tracking"], env={"HOME": str(home)})
         assert result.returncode == 0
         assert result.stdout == "true\n"
@@ -580,8 +406,6 @@ class TestConfigGetShExitCodes:
         assert result.returncode == 2
 
     def test_unresolvable_config_dir_exits_3(self, tmp_path, monkeypatch):
-        # No key probes a raw $HOME/.claude fallback on a resolution
-        # failure, so round_consult_gate genuinely reaches "unresolvable" here.
         home = _make_home(tmp_path, monkeypatch)
         result = _run_config_get(
             ["round_consult_gate"], env={"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/not-absolute"},

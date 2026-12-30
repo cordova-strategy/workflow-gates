@@ -9,13 +9,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from ._config_script_helpers import (
-    CONFIG_KEYS_PSV,
-    CONFIG_SH,
-    isolated_scripts_dir,
-    path_with_caller_bash_first,
-    run_script,
-)
+from ._config_script_helpers import CONFIG_KEYS_PSV, isolated_scripts_dir, run_script
 
 _CONFIG_GET_SH_NAME = "config-get.sh"
 
@@ -37,18 +31,16 @@ class TestExitCodeContract:
         assert result.returncode == 1
         assert result.stdout == "false\n"
 
-    def test_row_truncated_after_resolution_column_returns_exit_3_not_a_silent_enable(
+    def test_row_with_default_cut_mid_word_returns_exit_3_not_a_silent_enable(
         self, tmp_path: Path
     ) -> None:
         """Security regression: config-get.sh must not treat _config_value's
-        new exit 4 (row present but truncated after an earlier column) as an
-        unrecognized status that falls through to printing an empty VALUE and
-        exiting 0 -- "" != "false" would silently report a default-false
-        key as enabled. permission_prompt_tracking is a default-false key
-        whose row the truncation shape here cuts mid-row, which is the exact
-        shape _config.sh's own exit-4 fix guards against."""
+        exit 4 (row present but truncated) as an unrecognized status that
+        falls through to printing VALUE and exiting 0 -- anything but "false"
+        would silently report a default-false key as enabled.
+        permission_prompt_tracking is a default-false key."""
         lines = [
-            "permission_prompt_tracking|bool|false|config-dir"
+            "permission_prompt_tracking|bool|fal"
             if line.startswith("permission_prompt_tracking|")
             else line
             for line in CONFIG_KEYS_PSV.read_text().splitlines()
@@ -121,9 +113,9 @@ class TestWritePointerNamesTheDocNotTheCommand:
 
 class TestArchitectFixPlanPilotGate:
     """Pin config-get.sh's exit-code contract against architect_fix_plan_pilot's
-    real schema row, which no skill reads. The row stays at false so a scaffolded
-    config holding it reads without a warning, and because the session config-keys
-    recorder and the routing guard read it."""
+    real schema row, which no skill reads. The row stays so a config holding it
+    reads without a warning, and because the session config-keys recorder and
+    the routing guard read it."""
 
     _KEY = "architect_fix_plan_pilot"
 
@@ -145,25 +137,15 @@ class TestArchitectFixPlanPilotGate:
         assert result.returncode == 0
         assert result.stdout == "true\n"
 
-    def test_scaffolded_false_row_exits_1(self, tmp_path: Path) -> None:
+    def test_false_row_an_earlier_install_wrote_reads_without_a_warning(self, tmp_path: Path) -> None:
         scripts_dir = _isolated_scripts_dir(tmp_path, CONFIG_KEYS_PSV.read_text())
-        config_dir = self._config_dir(tmp_path)
-        # Explicit config-dir argument and a scrubbed env keep the scaffold
-        # from writing to the invoking account's own config dir.
-        scaffold = subprocess.run(
-            ["bash", "-c", f'set -uo pipefail; . "{CONFIG_SH}"; _config_scaffold "" "{config_dir}"'],
-            capture_output=True,
-            text=True,
-            env={"HOME": str(tmp_path / "home"), "PATH": path_with_caller_bash_first(tmp_path)},
-            check=False,
-        )
-        assert scaffold.returncode == 0, scaffold.stderr
-        assert f"{self._KEY} = false" in (config_dir / "claude-config.toml").read_text().splitlines()
+        (self._config_dir(tmp_path) / "claude-config.toml").write_text(f"{self._KEY} = false\n")
 
         result = _run(scripts_dir, self._KEY, tmp_path)
 
         assert result.returncode == 1
         assert result.stdout == "false\n"
+        assert result.stderr == ""
 
     def test_true_only_in_home_claude_dir_exits_1_when_claude_config_dir_is_another_account(
         self, tmp_path: Path

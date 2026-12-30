@@ -367,9 +367,7 @@ def _run_configure_machine_level_opt_ins_with_real_pty_stdin(
     """Runs configure_machine_level_opt_ins with stdin connected to an
     actual pseudo-terminal (pty.openpty()'s slave side), not a pipe -- the
     genuine `[ -t 0 ]`-satisfying shape a self-allocated pty
-    (`script -qc ... /dev/null`) produces, mirroring
-    test_migrate_legacy_config.py's _run_main_with_real_pty_stdin for this
-    file's own sibling writer path. `stdin_responses` is written to the
+    (`script -qc ... /dev/null`) produces. `stdin_responses` is written to the
     master side before the function runs, queued in the pty's own input
     buffer for the schema-driven loop's five sequential `read -r -p` calls."""
     master_fd, slave_fd = pty.openpty()
@@ -395,14 +393,9 @@ def _run_configure_machine_level_opt_ins_with_real_pty_stdin(
 
 
 class TestRealPtyTTYSpoofCanary:
-    """The accepted, disclosed residual (docs/design-decisions/
-    sentinel-config-consolidation.md: "`install.sh`'s own interactive
-    opt-in prompts ... are equally pty-spoofable") has a hardened regression
-    test on migrate-legacy-config.sh's sibling writer path
-    (test_real_pty_stdin_still_defers_a_permissive_direction_value) but none
-    here -- this pins the currently-accepted (spoofable) outcome so a future
-    change to this path's trust model is a deliberate, reviewed diff rather
-    than a silent behavior change."""
+    """This pins the currently accepted outcome that install.sh's opt-in
+    prompts can be spoofed through a pty (docs/design-decisions/
+    sentinel-config-consolidation.md)."""
 
     def test_real_pty_stdin_disables_worktree_required_on_a_machine_where_it_is_enabled(
         self, tmp_path: Path
@@ -426,25 +419,16 @@ class TestRealPtyTTYSpoofCanary:
         state = (home / ".claude" / "claude-config.toml").read_text()
         assert state == "worktree_required = false\n", (
             "a real pty as stdin must still let a scripted 'n' answer disable "
-            "worktree_required, the same accepted spoofing residual "
-            "migrate-legacy-config.sh's own import path already discloses -- "
+            "worktree_required, the accepted spoofing residual -- "
             "exact equality so a routing bug that writes a spurious extra key "
             "can't slip past a substring check"
         )
 
 
 class TestDisableReportsDisabled:
-    """An opt-out writes `false` to the resolved CLAUDE_CONFIG_DIR, and
-    worktree_required resolves from that dir alone, so a surviving row at
-    $HOME/.claude does not keep it on. _prompt_sentinel_opt_in must report
-    the actual post-write resolved state, not the bare fact that the write
-    succeeded."""
-
-    def test_disabling_at_config_dir_with_no_home_legacy_file_reports_disabled(
+    def test_disabling_at_config_dir_with_no_home_row_reports_disabled(
         self, tmp_path: Path
     ) -> None:
-        """A diverged CLAUDE_CONFIG_DIR with no row at $HOME/.claude -- the
-        opt-out must report plain success, not a false "still enabled" alarm."""
         home = tmp_path / "home"
         config_dir = tmp_path / "profile-config"
         config_dir.mkdir()
@@ -457,26 +441,3 @@ class TestDisableReportsDisabled:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert (config_dir / "claude-config.toml").read_text() == "worktree_required = false\n"
         assert "→ disabled" in result.stdout
-        assert "still resolves ENABLED" not in result.stdout
-
-    def test_disabling_at_config_dir_with_a_home_true_row_still_reports_disabled(
-        self, tmp_path: Path
-    ) -> None:
-        """A diverged CLAUDE_CONFIG_DIR beside a `true` row in
-        $HOME/.claude/claude-config.toml: that row no longer keeps the key on,
-        because the key resolves from the config dir alone."""
-        home = tmp_path / "home"
-        config_dir = tmp_path / "profile-config"
-        (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "claude-config.toml").write_text("worktree_required = true\n")
-
-        result = _run_prompt_sentinel_opt_in(
-            home, "worktree_required", "n\n", "Worktree enforcement", config_dir=config_dir
-        )
-
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert (config_dir / "claude-config.toml").read_text() == "worktree_required = false\n", (
-            "the opt-out must still write false at the resolved config dir"
-        )
-        assert "→ disabled" in result.stdout
-        assert "still resolves ENABLED" not in result.stdout

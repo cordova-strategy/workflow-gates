@@ -493,7 +493,6 @@ class TestRequireArchitectConsult:
         assert "already dispatched that consult" in reason
         assert "instead of consulting again" in reason
         assert "do not attempt to disable this gate yourself" in reason
-        assert ".round-consult-gate-disabled" not in reason
         assert "round_consult_gate" not in reason
         assert "claude-config.toml" not in reason
         assert "2 distinct reviewed states " in reason
@@ -521,7 +520,6 @@ class TestRequireArchitectConsult:
         assert "instead of consulting again" in reason
         assert "rather than resolving it unilaterally" in reason
         assert "do not attempt to disable this gate yourself" in reason
-        assert ".round-consult-gate-disabled" not in reason
         assert "round_consult_gate" not in reason
         assert "claude-config.toml" not in reason
 

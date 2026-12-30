@@ -531,7 +531,7 @@ class TestBranchRecordsStatus:
         env = build_archive_env(tmp_path)
         schema_path = tmp_path / "config-keys.psv"
         if schema_state == "readable-without-the-key-row":
-            schema_path.write_text("autonomous_shipping|bool|false|config-dir|false|config-dir|||Autonomous shipping||\n")
+            schema_path.write_text("autonomous_shipping|bool|false|Autonomous shipping||\n")
         # _config.sh assigns the schema path when sourced, so only an assignment after the source takes effect.
         body = f"_CONFIG_SCHEMA_FILE={shlex.quote(str(schema_path))}\ncall_status"
 

@@ -719,21 +719,6 @@ _REGISTERED_FACTS: list[DocCountFact] = [
                 description="install.sh: _report_config_key reports all N keys",
             ),
             Occurrence(
-                rel_path="claude/.claude/scripts/migrate-legacy-config.sh",
-                pattern=r"non-interactive import for all\W+(\w+)\W+keys, then schema-default scaffold",
-                description="migrate-legacy-config.sh: non-interactive import for all N keys",
-            ),
-            Occurrence(
-                rel_path="docs/config-file.md",
-                pattern=r"For each of\s+the (\d+) keys",
-                description="docs/config-file.md: For each of the N keys",
-            ),
-            Occurrence(
-                rel_path="docs/config-file.md",
-                pattern=r"[Nn]one exist among today's (\d+) keys",
-                description="docs/config-file.md: none exist among today's N keys",
-            ),
-            Occurrence(
                 rel_path="docs/config-file.md",
                 pattern=r"merges \*all\s+(\d+)\s+keys\*",
                 description="docs/config-file.md: symlinking merges all N keys",
@@ -831,7 +816,7 @@ class TestConfigKeyDocumentationCoverage:
         )
 
     @pytest.mark.parametrize("key", list(schema()))
-    def test_config_file_doc_table_row_matches_schema_type_default_and_resolution(
+    def test_config_file_doc_table_row_matches_schema_type_and_default(
         self, key: str
     ) -> None:
         """The user-facing per-key table must not contradict config-keys.psv.
@@ -846,16 +831,15 @@ class TestConfigKeyDocumentationCoverage:
         assert row_line is not None, (
             f"{_CONFIG_FILE_DOC_REL_PATH}: no table row for schema key {key!r}"
         )
-        # A row is `| key | type | default | resolution | promptable | docs |`; the
-        # leading and trailing pipes yield empty first and last split cells.
-        _, _, type_cell, default_cell, resolution_cell, *_ = (
+        # A row is `| key | type | default | promptable | docs |`; the leading
+        # and trailing pipes yield empty first and last split cells.
+        _, _, type_cell, default_cell, *_ = (
             cell.strip().strip("`") for cell in row_line.split("|")
         )
         schema_row = schema()[key]
-        assert (type_cell, default_cell, resolution_cell) == (
+        assert (type_cell, default_cell) == (
             schema_row.type,
             schema_row.default,
-            schema_row.resolution,
         ), f"{_CONFIG_FILE_DOC_REL_PATH}: row for {key!r} disagrees with config-keys.psv"
 
     @pytest.mark.parametrize("key", list(schema()))

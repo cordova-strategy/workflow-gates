@@ -1196,6 +1196,31 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Removed
 
+- **Breaking: legacy per-key sentinel files are no longer read.** A config key now resolves from its `claude-config.toml` row or its default, and `migrate-legacy-config.sh` is removed.
+  - **Who is affected:** anyone whose config dir holds a file listed below and has no valid row for its key. A key that has a valid row needs nothing. A past `./install.sh` run does not rule you out: it never wrote rows for the three safety-hook opt-outs, and each run wrote to only one config dir.
+  - **When:** the setting changes on `git pull`, before any `./install.sh` run. The key takes its default, so a feature you turned off comes back on and one you turned on goes off. A recording opt-in stays off until you write its row.
+  - **Where to look:** each account's own config dir, which is `$CLAUDE_CONFIG_DIR`, or `~/.claude` when that is unset. This read-only command, for bash and zsh, lists which of the files exist there:
+    ```bash
+    d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; for f in track-permission-prompts .error-mode-nudge-enabled .cost-ledger-enabled .pr-cost-enabled pr-cost-disclosure pr-description-tighten-prose-optout .handoff-nudge-disabled .memory-audit-nudge-disabled .consume-durable-continuity-disabled .commit-stall-block-disabled .session-title-disabled .round-consult-gate-disabled .authorization-boundary-disabled .round-consult-round2-pilot; do [ -e "$d/$f" ] && echo "$d/$f"; done
+    ```
+    Before writing a row, check that `$d/claude-config.toml` has no valid row for that key.
+  - **How to fix it:** from that account's own session, write each row with `~/.claude/scripts/config-set.sh <key> <value>`, passing the value without quotes, then confirm it with `~/.claude/scripts/config-get.sh <key>`. See `docs/config-file.md` § "Writing a value".
+  - **Fresh installs:** `./install.sh` no longer writes default rows.
+  - **Which row replaces each file:**
+    - `track-permission-prompts`: `permission_prompt_tracking = true`
+    - `.error-mode-nudge-enabled`: `error_mode_nudge = true`
+    - `.cost-ledger-enabled`: `cost_ledger_recording = true`
+    - `.pr-cost-enabled`: `pr_cost_recording = true`
+    - `pr-cost-disclosure` holding `dollars`: `pr_cost_disclosure = "dollars"`
+    - `pr-description-tighten-prose-optout`: `pr_description_tighten_prose = false`
+    - `.handoff-nudge-disabled`: `handoff_nudge = false`
+    - `.memory-audit-nudge-disabled`: `memory_audit_nudge = false`
+    - `.consume-durable-continuity-disabled`: `consume_durable_continuity = false`
+    - `.commit-stall-block-disabled`: `commit_stall_block = false`. With the default `true`, the Stop hook again keeps a turn going instead of letting it end on a question asking permission to commit, push or open a PR, under the conditions in `docs/commit-stall-block.md` § "What the hook does".
+    - `.session-title-disabled` in the config dir: `session_title_from_branch = false`
+    - `.round-consult-gate-disabled`: `round_consult_gate = false`
+    - `.authorization-boundary-disabled`: `authorization_boundary_restore = false`
+    - `.round-consult-round2-pilot`: `round_consult_round2_pilot = true`. The pilot is retired, so the row only keeps the value that the session config-keys log records and the routing guard compares. To have the key off, as the pilot-removal entry below asks, write no row.
 - **The default-off round-2 architect-consult pilot is removed.** `_lib.sh` no longer reads `round_consult_round2_pilot`, so the architect-consult gate demands its first consult at the 3rd distinct reviewed state for every stow consumer whose `round_consult_gate` is enabled, including an account that still has the key on or a leftover `.round-consult-round2-pilot` file. On an account that enabled the key and whose owner runs routing-guard samples (`transcript-analysis.py routing-guard --capture`), set the key `false` (`docs/config-file.md` § "Writing a value"). Where the key has no row yet, the next `./install.sh` imports a leftover `.round-consult-round2-pilot` file as a `true` row, and that row persists until `false` is written. A leftover `true` changes no gate decision, but the routing guard still reads it as the pilot being on. A routing-guard sample can then pool rounds that ran under different caps under one label. It can also report NOT RUN when one account's branches ran under different values of the key. The key's row stays in `config-keys.psv` at `false`, because the session config-keys recorder logs the key and the routing guard reads that log. A `claude-config.toml` that holds the key then reads without a warning. See `docs/session-config-keys-log.md`, `docs/transcript-analysis.md` § "routing-guard" and `docs/design-decisions/round2-consult-trigger-pilot-revert.md`.
 - **The default-off `/code-review` fix-plan pilot is removed.** Every stow consumer's `code-review/SKILL.md` loses the `DISPOSITION_RULE` region that ran `config-get.sh architect_fix_plan_pilot` on each round with a reviewer-spawned finding, so those rounds no longer make that call. No skill reads the key, and its row stays in `config-keys.psv` at `false`. The row stays because the session config-keys recorder logs it, the routing guard reads that log, and a scaffolded `claude-config.toml` that holds it reads without a warning. Set the key `false` on any account that enabled it. A leftover `true` changes no behavior, but the routing guard still labels it `on`. See `docs/session-config-keys-log.md`, `docs/transcript-analysis.md` § "routing-guard" and `docs/design-decisions/architect-fix-plan-pilot-not-adopted.md`.
 - **Python older than 3.14 is no longer supported: install Python 3.14 or newer so its `python3` is first on the PATH Claude Code starts with.**
