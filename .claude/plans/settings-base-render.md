@@ -101,6 +101,9 @@ Line cites in rows 9, 10, 12, 13, 15, 16, 24, 25 and in M1, M2, M8, and the Phas
 40. `anchors: root` — `claude/.claude/hooks/tests/test_git_floor.py` and `claude/.claude/hooks/tests/test_install_sh_timeout_binary_check.py` join this plan's Critical files. `[engineer-verified: "Add both and fix (Recommended)"]`, answering whether to add the two files and fix their header comments; the option label is agent wording the engineer selected.
 41. `anchors: root` — The early copy does not cover a `settings.json` that a session recreated after the pull and before `./install.sh`, holding only what that session wrote. If that run then stops on a later check, the machine has no deny rules or hooks and gets no warning. This is a known limit. `[engineer-verified: "Accept that gap (Recommended)"]`, answering how far the early copy should go; the option's label and description are agent wording, and the engineer selected the label.
 42. `anchors: root` — `CHANGELOG.md` gives no steps for going back to a commit from before the split. Its "Rolling back the split" bullet covers only a later commit that renames `settings.base.json` back. `[engineer-verified: "Delete it (Recommended)"]`, answering whether to delete drafted steps for going back, after reviewers found that they left a machine without deny rules or hooks partway through, never said to close Claude Code, and covered only `~/.claude`; the option's label and description are agent wording, and the engineer selected the label.
+43. `anchors: root` — `claude/.claude/scripts/tests/test_cursor_adapter_gates_permissions.py` and `claude/.claude/scripts/tests/test_cursor_adapter_install_settings_render.py` join this plan's Critical files. An earlier session's handoff records that the engineer selected "Add both (Recommended)", answering whether to add these two files to the plan's files; any option description was agent wording. `[unverified: an earlier session's label, carried by its handoff]`
+44. `anchors: root` — `claude-skills/skills/code-review/parts/DOMAINS.md`, `claude/.claude/hooks/tests/test_check_hook_dependencies.py`, `docs/transcript-analysis-context.md` and `claude/.claude/scripts/tests/test_ready_for_review_run.py` join this plan's Critical files. `[engineer-verified: "Add all four (Recommended)"]`, answering whether to add the four changed files the plan never named; the option description was agent wording.
+45. `anchors: root` — The changes to `claude/.claude/scripts/tests/test_cursor_adapter_gates_permissions.py` and `claude/.claude/scripts/tests/test_cursor_adapter_install_settings_render.py` stay in this plan's scope. `[engineer-verified: "Both stay (Recommended)"]`, answering whether both files stay in this PR's scope; the option description was agent wording.
 
 ### Mechanisms
 
@@ -504,6 +507,18 @@ The files:
 - `docs/memory-audit-nudge.md`
 - `claude/.claude/hooks/tests/test_git_floor.py`, module docstring
 - `claude/.claude/hooks/tests/test_install_sh_timeout_binary_check.py`, module docstring
+
+**Added after approval** (row 43). `[verified: git diff origin/main...HEAD on both files]`
+
+- `claude/.claude/scripts/tests/test_cursor_adapter_gates_permissions.py`: it reads the shipped permission entries through `helpers.SETTINGS_BASE_JSON`. Where it accepted one fixed `Edit(...)` ask entry, it now requires a listed path for each shipped `Edit(...)` ask entry. A new test checks that each path matches its entry, and that `ask-review-permissions.sh` asks on a write to that path when the session's config dir is elsewhere.
+- `claude/.claude/scripts/tests/test_cursor_adapter_install_settings_render.py` (new): it tests `settings_render_findings`, the part of `cursor-adapter check` that reports a rendered `settings.json` whose `hooks` differ from `settings.base.json`, or that lacks one of its `permissions.deny` or `permissions.ask` entries.
+
+**Added after approval** (row 44):
+
+- `claude-skills/skills/code-review/parts/DOMAINS.md`
+- `claude/.claude/hooks/tests/test_check_hook_dependencies.py`
+- `docs/transcript-analysis-context.md`
+- `claude/.claude/scripts/tests/test_ready_for_review_run.py`
 
 Projected diff: about 9,967 changed lines (8,914 additions and 1,053 deletions) across 102 files, from the shortstat of merge-base `4a7504f5` to the index, so later commits move it. That figure still counts the two new plan files under `.claude/plans/`, which this line leaves out. Their working-tree copies run about 190 and 300 lines, which puts the figure near 9,480 changed lines across 100 files `[unverified: the plan files' line counts in the index were not measured]`. The count includes the merged sibling payload. This plan is not cut to a `Projected diff:` below 400 changed lines. The engineer's `[engineer-verified: "Proceed anyway"]` answered whether to split a plan projecting about 8555 changed lines. For the figure above, the engineer selected `[engineer-verified: "Proceed anyway (Recommended)"]`, answering whether to split a plan projecting about 9,967 changed lines across 102 files. The option's description was agent wording, not the engineer's.
 
