@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -207,6 +208,58 @@ def test_dry_run_leaves_the_folder_and_its_remote_refs_alone(tmp_path: Path) -> 
     assert f"Pulling {folder}" not in result.stderr
     assert head_sha(folder) == old_head
     assert _run_git(folder, "rev-parse", "origin/main").strip() == old_head
+
+
+def _check_out_feature_branch_with_new_commits(upstream: Path, folder: Path) -> None:
+    _run_git(upstream, "checkout", "-q", "-b", "feature")
+    _run_git(folder, "fetch", "-q")
+    _run_git(folder, "checkout", "-q", "feature")
+    _publish(upstream, "notes.txt")
+
+
+def _unset_origin_head_with_new_commits(upstream: Path, folder: Path) -> None:
+    _run_git(folder, "remote", "set-head", "origin", "--delete")
+    _publish(upstream, "notes.txt")
+
+
+@pytest.mark.parametrize(
+    ("arrange_refusal", "expected_error"),
+    [
+        pytest.param(
+            _check_out_feature_branch_with_new_commits,
+            "upstream is refs/remotes/origin/feature; the remote's default branch "
+            "(refs/remotes/origin/HEAD) is refs/remotes/origin/main.",
+            id="branch-tracks-a-non-default-branch",
+        ),
+        pytest.param(_unset_origin_head_with_new_commits, "git remote set-head origin --auto", id="origin-head-unset"),
+    ],
+)
+def test_folder_not_tracking_the_default_branch_is_not_pulled_and_copied_installs_are_still_updated(
+    tmp_path: Path, arrange_refusal: Callable[[Path, Path], None], expected_error: str
+) -> None:
+    upstream, folder = _clone_with_upstream(tmp_path, {"alpha": "1.0.0", "beta": "1.0.0"})
+    arrange_refusal(upstream, folder)
+    old_head = head_sha(folder)
+    copied = _make_installed_plugin("beta", "0.9.0", scope="user")
+
+    result = _run_with_installs(tmp_path, folder, [_in_place_install(folder), copied], "--yes")
+
+    assert result.returncode == 1
+    assert head_sha(folder) == old_head
+    assert f"Not pulled: {folder}" in result.stderr
+    assert expected_error in result.stderr
+    assert [c["plugin"] for c in _read_update_log(tmp_path / "updates.log")] == ["beta@claude-config"]
+
+
+def test_dry_run_over_a_refused_folder_reports_the_refusal(tmp_path: Path) -> None:
+    upstream, folder = _clone_with_upstream(tmp_path, {"alpha": "1.0.0"})
+    _check_out_feature_branch_with_new_commits(upstream, folder)
+
+    result = _run_with_installs(tmp_path, folder, [_in_place_install(folder)], "--dry-run")
+
+    assert result.returncode == 1
+    assert f"Not pulled: {folder}" in result.stderr
+    assert "would run git pull" not in result.stdout
 
 
 def test_folder_without_in_place_installs_is_not_pulled(tmp_path: Path) -> None:

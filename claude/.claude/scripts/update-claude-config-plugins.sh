@@ -8,8 +8,11 @@
 # Other marketplaces use sha-pinned refs with no comparable semver — out of scope.
 #
 # An install that Claude Code reads straight from its marketplace folder is never
-# offered for update. If that folder is a git checkout, the script fast-forwards it
-# without a prompt, even with no TTY. --dry-run skips the fast-forward.
+# offered for update. If that folder is a git checkout whose current branch tracks
+# origin's default branch, the script fast-forwards it without a prompt, even with no
+# TTY; on any other branch, or with origin/HEAD unset, it does not pull and exits 1.
+# settings.json makes an agent ask for permission to run this script by command name or
+# ~/.claude/scripts/ path. --dry-run skips the fast-forward.
 #
 # Run this script from the root of the consumer repo whose plugins you want to
 # update. Project- and local-scope plugin entries are filtered to those installed
@@ -29,7 +32,7 @@
 # Exit codes:
 #   0  success (including no-op)
 #   1  prerequisite error (marketplace not configured, CLI unavailable);
-#      also set post-hoc if the folder pull fails or any update fails or is skipped
+#      also set post-hoc if the folder pull is refused or fails, or any update fails or is skipped
 #   2  bad arguments
 
 set -euo pipefail
@@ -127,7 +130,7 @@ stowed_entries() {
 }
 
 pull_marketplace_folder() {
-  local old_head new_head branch
+  local old_head new_head branch default_ref upstream_ref
   local -a new_entries
 
   # Inherited repository variables would override `git -C`.
@@ -139,8 +142,19 @@ pull_marketplace_folder() {
     echo "Not pulled: ${INSTALL_LOCATION} could not be confirmed as the top level of a git checkout with a commit; any git error is above. Update it yourself, then restart Claude Code or run /reload-plugins in each open session."
     return 0
   fi
+  # Pulling a branch other than the default could put unmerged hooks and settings live.
+  default_ref=$(folder_git symbolic-ref --quiet refs/remotes/origin/HEAD || true)
+  upstream_ref=$(folder_git rev-parse --verify --quiet --symbolic-full-name '@{upstream}' || true)
+  if [ -z "$default_ref" ] || [ "$upstream_ref" != "$default_ref" ]; then
+    echo "ERROR: Not pulled: ${INSTALL_LOCATION}. The checked-out branch's upstream is ${upstream_ref:-missing}; the remote's default branch (refs/remotes/origin/HEAD) is ${default_ref:-missing}. Check out a branch that tracks the remote's default branch, or pull by hand." >&2
+    if [ -z "$default_ref" ]; then
+      echo "To set origin/HEAD, run git remote set-head origin --auto in that folder." >&2
+    fi
+    PULL_FAILED=1
+    return 0
+  fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "Dry run: would run git pull --ff-only in ${INSTALL_LOCATION}, which updates every account that reads that folder. The versions below are compared against the folder as it is now."
+    echo "Dry run: would run git pull --ff-only in ${INSTALL_LOCATION}. The versions below are compared against the folder as it is now."
     return 0
   fi
 
@@ -165,7 +179,7 @@ pull_marketplace_folder() {
     echo "${INSTALL_LOCATION} is already current at $(folder_git rev-parse --short HEAD) on branch ${branch}."
     return 0
   fi
-  echo "Pulled ${INSTALL_LOCATION} from $(folder_git rev-parse --short "$old_head") to $(folder_git rev-parse --short "$new_head") on branch ${branch}, which updates every account that reads that folder."
+  echo "Pulled ${INSTALL_LOCATION} from $(folder_git rev-parse --short "$old_head") to $(folder_git rev-parse --short "$new_head") on branch ${branch}."
   echo "Restart Claude Code or run /reload-plugins in each open session to load plugin changes. README.md \"Updating after git pull\" in that folder lists what else a pull can need."
 
   mapfile -t new_entries < <(comm -13 <(stowed_entries "$old_head") <(stowed_entries "$new_head"))
@@ -176,7 +190,7 @@ pull_marketplace_folder() {
 }
 
 if [ "$IN_PLACE_COUNT" -gt 0 ]; then
-  echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update."
+  echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update. One pull of that folder serves every account that reads it; other accounts' copied installs need their own run."
   pull_marketplace_folder
 fi
 
