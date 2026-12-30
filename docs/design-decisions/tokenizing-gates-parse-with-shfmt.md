@@ -50,7 +50,7 @@ The Bash tool can run a command as zsh, and the gates parse bash only. A zsh-onl
 
 ## Cut residual
 
-Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag, a file that bash reads or a git write can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The redaction gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates and the worktree gate unless this section says otherwise.
+Each member below lets shfmt's tree show the gates a command other than the one bash runs, so a source flag, a file that bash reads or a git write can stay unread. A file or standard input a member hides is neither read nor rejected, so its content goes unscanned. The redaction gates still scan the command's own text and the staged diff. Every member needs a construction a cooperative agent does not write, so the cooperative tier waives it as one. Each hides from all three redaction gates and, except the `$\<LF>` quoted-part flag, from the worktree gate, unless this section says otherwise.
 
 - **Delimiter mismatch.** shfmt decides a heredoc delimiter's quoting from its last part and keeps a backslash in a double-quoted delimiter where bash's quote removal drops it.
   - A delimiter quoted in a part other than its last, as in `E"O"F`: bash keeps the body as written, and shfmt reads it as unquoted.

@@ -632,8 +632,8 @@ class TestRequireWorktreeForGitWrites:
         analysis.sh's fail-open python3 handling. PATH is replaced entirely
         with a stub directory containing only symlinks to the other tools
         this hook's code path actually invokes before ever reaching the
-        python3 check (`cat` via _lib_parse_tool_input_or_deny, `dirname`
-        to locate _lib.sh, `git`, `jq`, `timeout`), plus `shfmt` so python3 is
+        python3 check (`cat` via _lib_parse_tool_input_or_deny, `dirname`,
+        `git`, `jq`, `timeout`), plus `shfmt` so python3 is
         the only parse tool missing. Mirrors
         test_lib.py's pytest.skip precedent: skip (don't silently
         under-symlink) when a required tool isn't found on the test machine."""
@@ -809,7 +809,7 @@ class TestRequireWorktreeForGitWrites:
 
     def _stub_bin_without_timeout(self, tmp_path):
         """Stub PATH with only the binaries this hook's code path invokes
-        (`cat`/`jq` via _lib.sh's JSON parsing, `dirname` to locate _lib.sh and
+        (`cat`/`jq` via _lib.sh's JSON parsing, `dirname` to locate
         the projection module, `git`, `shfmt` and `python3` for the parse,
         `ps` and `tr` for _lib_worktree_collision_guard's session-identity
         ancestor walk on the worktree-allow path, `bash` for the guard's own

@@ -416,10 +416,7 @@ class TestWrappersAndChains:
         assert git_records("git push &") == [printed("GIT", "push", "", "NONE", "START", "0")]
 
     def test_write_preceded_by_ampersand_marks_op(self):
-        """`cd <worktree> & git push` — the cd is backgrounded (forks a
-        subshell) and never changes the parent shell's cwd, so the write's
-        preceding_op must carry `&` for the bash hook to treat it as
-        unresolvable, symmetric to the existing `||` handling."""
+        """`cd <worktree> & git push` backgrounds the cd, so it never changes the parent shell's cwd."""
         assert git_records("cd /worktree & git push") == [
             printed("CD", "/worktree", "START", "1"),
             printed("GIT", "push", "", "NONE", "&", "0"),
