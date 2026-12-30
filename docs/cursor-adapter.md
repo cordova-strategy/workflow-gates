@@ -221,12 +221,14 @@ Check 10 covers payload delivery ("Prerequisites", the Shells bullet). Run it af
 
 ## Conversation transcripts
 
-To read back what a conversation did, look under `~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`. There, `<slug>` is the workspace path without its leading `/`, with each other `/` replaced by `-`. This was observed for one Cursor IDE conversation on macOS, app version 3.36.19:
+To read back what a conversation did, look in two places: `~/.grok/agent-host-daemon/projects/<slug>/agent-transcripts/<id>/<id>.jsonl` and `~/.cursor/projects/`. On the one machine observed, some conversations had a transcript under `~/.cursor/projects/` only.
+
+In the first path, `<slug>` is the workspace path without its leading `/`, with each other `/` replaced by `-`. How it writes other path characters was not observed.
+
+The first path and its slug rule were observed for one Cursor IDE conversation on that machine, which runs macOS, with app version 3.36.19:
 
 - `~/.cursor/projects/` held no directory for that workspace.
-- On the same machine, some other conversations had a transcript under `~/.cursor/projects/` only, so search there too.
 - The file held the user prompt, the tool call and the replies, but no tool result.
-- How the slug writes other path characters was not observed.
 
 ## Parity with Claude Code
 
