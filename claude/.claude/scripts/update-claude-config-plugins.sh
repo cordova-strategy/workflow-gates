@@ -7,9 +7,9 @@
 # (enforced by the plugin-semver plugin), making the version comparison clean.
 # Other marketplaces use sha-pinned refs with no comparable semver — out of scope.
 #
-# An install that Claude Code reads straight from its marketplace folder
-# (`readFromFolder` in `claude plugin list --json`) is never offered for update,
-# whatever version is recorded for it.
+# An install that Claude Code reads straight from its marketplace folder is never
+# offered for update. If that folder is a git checkout, the script fast-forwards it
+# without a prompt, even with no TTY. --dry-run skips the fast-forward.
 #
 # Run this script from the root of the consumer repo whose plugins you want to
 # update. Project- and local-scope plugin entries are filtered to those installed
@@ -29,7 +29,7 @@
 # Exit codes:
 #   0  success (including no-op)
 #   1  prerequisite error (marketplace not configured, CLI unavailable);
-#      also set post-hoc if any update fails or is skipped
+#      also set post-hoc if the folder pull fails or any update fails or is skipped
 #   2  bad arguments
 
 set -euo pipefail
@@ -95,7 +95,93 @@ if [ -z "$INSTALL_LOCATION" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Step 2: Refresh the marketplace so installLocation reflects the latest
+# Step 2: Read installed plugins
+# ---------------------------------------------------------------------------
+
+INSTALLED_LIST_JSON=$(claude plugin list --json 2>/dev/null) || {
+  echo "ERROR: 'claude plugin list --json' failed." >&2
+  exit 1
+}
+
+# Counted before the project filter, so the folder is pulled from any directory.
+IN_PLACE_COUNT=$(echo "$INSTALLED_LIST_JSON" | python3 -c "
+import json, sys
+entries = json.load(sys.stdin)
+print(sum(1 for e in entries if e.get('id','').endswith('@claude-config') and e.get('readFromFolder')))
+" 2>/dev/null || echo 0)
+
+# ---------------------------------------------------------------------------
+# Step 3: Fast-forward the folder that in-place installs load from
+# ---------------------------------------------------------------------------
+# Runs before the versions are read, so copied installs compare against the pulled ones.
+
+PULL_FAILED=0
+
+folder_git() {
+  git -C "$INSTALL_LOCATION" "$@"
+}
+
+# ./install.sh links these directories' entries one at a time.
+stowed_entries() {
+  folder_git ls-tree --name-only "$1" -- claude/.claude/ claude/.local/bin/ | sort
+}
+
+pull_marketplace_folder() {
+  local old_head new_head branch
+  local -a new_entries
+
+  # Inherited repository variables would override `git -C`.
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+
+  # The prefix is empty only at the top level, so an outer repository is never pulled.
+  if [ "$(folder_git rev-parse --is-inside-work-tree --show-prefix)" != "true" ] ||
+    ! old_head=$(folder_git rev-parse --verify --quiet HEAD); then
+    echo "Not pulled: ${INSTALL_LOCATION} could not be confirmed as the top level of a git checkout with a commit; any git error is above. Update it yourself, then restart Claude Code or run /reload-plugins in each open session."
+    return 0
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Dry run: would run git pull --ff-only in ${INSTALL_LOCATION}, which updates every account that reads that folder. The versions below are compared against the folder as it is now."
+    return 0
+  fi
+
+  echo "Pulling ${INSTALL_LOCATION}..." >&2
+  # --no-rebase stops pull.rebase from refusing a dirty checkout; --no-autostash stops any stashing.
+  # With no TTY, nobody may be there to answer a prompt.
+  # An ssh prompt on a controlling terminal and a credential helper's own dialog are not covered.
+  if ! (
+    if [ ! -t 0 ]; then
+      export GIT_TERMINAL_PROMPT=0 SSH_ASKPASS='' GIT_ASKPASS=''
+    fi
+    folder_git pull --quiet --ff-only --no-rebase --no-autostash
+  ); then
+    echo "ERROR: git pull --ff-only failed in ${INSTALL_LOCATION}; git's message is above." >&2
+    PULL_FAILED=1
+    return 0
+  fi
+  new_head=$(folder_git rev-parse HEAD)
+  branch=$(folder_git branch --show-current)
+
+  if [ "$new_head" = "$old_head" ]; then
+    echo "${INSTALL_LOCATION} is already current at $(folder_git rev-parse --short HEAD) on branch ${branch}."
+    return 0
+  fi
+  echo "Pulled ${INSTALL_LOCATION} from $(folder_git rev-parse --short "$old_head") to $(folder_git rev-parse --short "$new_head") on branch ${branch}, which updates every account that reads that folder."
+  echo "Restart Claude Code or run /reload-plugins in each open session to load plugin changes. README.md \"Updating after git pull\" in that folder lists what else a pull can need."
+
+  mapfile -t new_entries < <(comm -13 <(stowed_entries "$old_head") <(stowed_entries "$new_head"))
+  if [ "${#new_entries[@]}" -gt 0 ]; then
+    echo "These new entries need ./install.sh run in ${INSTALL_LOCATION}:"
+    printf '  %s\n' "${new_entries[@]}"
+  fi
+}
+
+if [ "$IN_PLACE_COUNT" -gt 0 ]; then
+  echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update."
+  pull_marketplace_folder
+fi
+
+# ---------------------------------------------------------------------------
+# Step 4: Refresh the marketplace so installLocation reflects the latest
 # ---------------------------------------------------------------------------
 
 echo "Refreshing claude-config marketplace..." >&2
@@ -104,7 +190,7 @@ claude plugin marketplace update claude-config >/dev/null 2>&1 || {
 }
 
 # ---------------------------------------------------------------------------
-# Step 3: Build latest-version map from the marketplace's plugin.json files
+# Step 5: Build latest-version map from the marketplace's plugin.json files
 # ---------------------------------------------------------------------------
 
 MARKETPLACE_MANIFEST="${INSTALL_LOCATION}/.claude-plugin/marketplace.json"
@@ -155,33 +241,25 @@ for p in d.get('plugins', []):
 
 if [ "${#PLUGIN_NAMES[@]}" -eq 0 ]; then
   echo "No plugins found in the claude-config marketplace manifest." >&2
-  exit 0
+  exit "$PULL_FAILED"
 fi
 
 # ---------------------------------------------------------------------------
-# Step 4: Read installed @claude-config plugins, filtering by project root
+# Step 6: Find outdated copied installs, filtering by project root
 # ---------------------------------------------------------------------------
-
-INSTALLED_LIST_JSON=$(claude plugin list --json 2>/dev/null) || {
-  echo "ERROR: 'claude plugin list --json' failed." >&2
-  exit 1
-}
 
 declare -a OUTDATED_NAMES=()
 declare -a OUTDATED_INSTALLED_VERSIONS=()
 declare -a OUTDATED_LATEST_VERSIONS=()
 declare -a OUTDATED_SCOPES=()
 declare -a OUTDATED_PROJECT_PATHS=()
-IN_PLACE_COUNT=0
 SKIPPED_OTHER_PROJECT=0
 
 # The path comes last because `read` collapses the empty field between two tabs.
 while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scope entry_project_path; do
   [ -z "$entry_name" ] && continue
 
-  # Counted before the project filter, so the note prints from any directory.
   if [ "$read_from_folder" = "1" ]; then
-    IN_PLACE_COUNT=$(( IN_PLACE_COUNT + 1 ))
     continue
   fi
 
@@ -236,10 +314,6 @@ for e in entries:
     print(f'{name}\t{version}\t{read_from_folder}\t{scope}\t{project_path}')
 " 2>/dev/null || true)
 
-if [ "$IN_PLACE_COUNT" -gt 0 ]; then
-  echo "This account has ${IN_PLACE_COUNT} @claude-config install(s) recorded as loading straight from ${INSTALL_LOCATION}, so they need no plugin update."
-  echo "To get new versions in every account that reads that folder, update it (git pull for a clone), then restart Claude Code or run /reload-plugins."
-fi
 if [ "$SKIPPED_OTHER_PROJECT" -eq 1 ]; then
   echo "Copied installs recorded for other projects were not checked. Pass --all-projects to include them."
 fi
@@ -261,7 +335,7 @@ print(sum(1 for e in entries if e.get('id','').endswith('@claude-config')))
   else
     echo "No outdated copied installs found among those checked."
   fi
-  exit 0
+  exit "$PULL_FAILED"
 fi
 
 # ---------------------------------------------------------------------------
@@ -298,7 +372,7 @@ done
 # ---------------------------------------------------------------------------
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  exit 0
+  exit "$PULL_FAILED"
 fi
 
 # ---------------------------------------------------------------------------
@@ -308,7 +382,7 @@ fi
 if [ ! -t 0 ] && [ "$ASSUME_YES" -eq 0 ]; then
   printf 'Skipped %d update(s) (no TTY for prompt; rerun with --yes or from a terminal)\n' \
     "${#OUTDATED_NAMES[@]}"
-  exit 0
+  exit "$PULL_FAILED"
 fi
 
 UPDATED_COUNT=0
@@ -374,3 +448,4 @@ fi
 if [ "$FAILED_COUNT" -gt 0 ]; then
   exit 1
 fi
+exit "$PULL_FAILED"
