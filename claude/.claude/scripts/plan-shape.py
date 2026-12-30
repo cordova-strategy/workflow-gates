@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks a /plan-it plan file's heading structure for Step 5, and scaffolds a new plan's four headings.
+"""Checks a /plan-it plan file's heading structure and `Series:` list for Step 5, and scaffolds a new plan's four headings.
 
 Usage: plan-shape.py prepare|check <absolute plan path>
 
@@ -51,14 +51,21 @@ File-level conditions, checked first in this order. Each of the first five ends 
   heading line. Otherwise it fails and cites every line reading exactly `## Approach`. It is
   reported with the mode's own conditions instead of ending evaluation.
 
+Condition of both modes:
+- series-list: the `Series:` list breaks the format that plan_series.py's docstring states, cited by
+  the offending lines. Or no listed branch, after any `/`, equals the plan file's name without
+  `.md`, cited by the `Series:` line. That second rule skips a file directly in the `plans`
+  directory under the config directory, where a plan-mode plan sits under a name that the harness
+  chose before the branch exists. A file with no list passes.
+
 `prepare` conditions:
 - With no `## Approach` heading line, the file's heading lines must be exactly one line,
   `## Context`. Any other heading line, or none, gives not-title-and-context, cited by the heading
   lines.
-- With no `## Approach` heading line and neither not-title-and-context nor hash-range, the
-  scaffold is appended. It starts with `\\n` when the file does not end in `\\n`, then `\\n` when
-  it does not end in `\\n\\n`. The payload is the four headings with the placeholder under
-  `## Approach`. One `os.write` call sends it. No existing byte changes.
+- With no `## Approach` heading line and none of not-title-and-context, hash-range and
+  series-list, the scaffold is appended. It starts with `\\n` when the file does not end in `\\n`,
+  then `\\n` when it does not end in `\\n\\n`. The payload is the four headings with the placeholder
+  under `## Approach`. One `os.write` call sends it. No existing byte changes.
 - With a `## Approach` heading line, every heading line from the first one to the end of the file
   must be one of the four. Any other gives foreign-heading, cited by its lines. Order, duplicates
   and missing headings pass, and heading lines above the `## Approach` heading line are not
@@ -78,7 +85,8 @@ File-level conditions, checked first in this order. Each of the first five ends 
 
 Keys: PREPARE, CHECK, STAGE, REASON
 Reason codes: usage, internal-error, plan-path, unreadable, not-utf8, carriage-return, unclosed-fence,
-  hash-range, not-title-and-context, foreign-heading, unwritable, placeholder, headings, empty-section
+  hash-range, series-list, not-title-and-context, foreign-heading, unwritable, placeholder, headings,
+  empty-section
 
 Output: one write after the decision and after any append.
 - `PREPARE: ready|stop` or `CHECK: pass|fail`, then `STAGE: first-authoring|revision` when printed,
@@ -108,7 +116,9 @@ import stat
 import sys
 from typing import NamedTuple
 
+from _config_dir import config_dir
 from _preflight_common import _emit
+from plan_series import APPROACH_HEADING, parse_series
 
 _MODE_PREPARE = "prepare"
 _MODE_CHECK = "check"
@@ -124,6 +134,7 @@ _REASON_CODES = (
     "carriage-return",
     "unclosed-fence",
     "hash-range",
+    "series-list",
     "not-title-and-context",
     "foreign-heading",
     "unwritable",
@@ -144,11 +155,10 @@ _CLAUDE_DIRECTORY_NAME = ".claude"
 
 _HEADING_PREFIX = "## "
 _CONTEXT_HEADING = "## Context"
-_APPROACH_HEADING = "## Approach"
-_FOUR_HEADINGS = (_APPROACH_HEADING, "## Critical files", "## Verification", "## Out of scope")
+_FOUR_HEADINGS = (APPROACH_HEADING, "## Critical files", "## Verification", "## Out of scope")
 _PLACEHOLDER = "(pending: plan-architect)"
 _SCAFFOLD = (
-    _APPROACH_HEADING + "\n\n" + _PLACEHOLDER + "\n\n"
+    APPROACH_HEADING + "\n\n" + _PLACEHOLDER + "\n\n"
     + _FOUR_HEADINGS[1] + "\n\n" + _FOUR_HEADINGS[2] + "\n\n" + _FOUR_HEADINGS[3] + "\n"
 )
 
@@ -177,6 +187,17 @@ _SENTENCE_UNCLOSED_FENCE = "a code fence opened at line {lines} is never closed.
 _SENTENCE_HASH_RANGE = (
     "the Context hash would not end at the `## Approach` heading line; lines reading exactly"
     " `## Approach`: {lines}."
+)
+_SENTENCE_SERIES_FORMAT = (
+    "the `Series:` list is not in the fixed format. Above `## Approach`, only one line starts with `Series:`, and it"
+    " reads exactly that. Every non-blank line after it, up to the next `## ` line or the end of the file, is an item"
+    " of the form <number>. `<branch>`: <scope>. There is at least one item, numbers start at one and run without"
+    " a gap, each scope is not empty, and no branch appears twice. A branch starts with an ASCII letter or digit and"
+    " holds only ASCII letters, digits, dots, underscores, slashes and hyphens. Offending lines: {lines}."
+)
+_SENTENCE_SERIES_OWN_BRANCH = (
+    "no branch on the `Series:` list at line {lines} matches the plan file's name: this plan's own branch, after any"
+    " `/`, is that name without `.md`."
 )
 _SENTENCE_NOT_TITLE_AND_CONTEXT = (
     "the file has no `## Approach` heading line and its heading lines are not exactly `## Context`;"
@@ -350,11 +371,29 @@ def _decode_plan_text(raw: bytes) -> str:
 
 def _hash_range_reasons(lines: list[str], approach_line: int | None) -> list[Reason]:
     # The hash's range ends at the first match from line 2 on, because sed tests its end address first on line 2.
-    approach_like_lines = [number for number, line in enumerate(lines, start=1) if line == _APPROACH_HEADING]
+    approach_like_lines = [number for number, line in enumerate(lines, start=1) if line == APPROACH_HEADING]
     hash_end_line = next((number for number in approach_like_lines if number >= 2), None)
     if hash_end_line == approach_line:
         return []
     return [Reason("hash-range", _SENTENCE_HASH_RANGE, tuple(approach_like_lines))]
+
+
+def _in_harness_plan_directory(plan_file: str) -> bool:
+    # plan_file's directory is already symlink-resolved, so this side is resolved to match.
+    return os.path.dirname(plan_file) == os.path.realpath(config_dir() / _PLANS_DIRECTORY_NAME)
+
+
+def _series_list_reasons(plan_file: str, lines: list[str]) -> list[Reason]:
+    series = parse_series(lines)
+    if series.series_line is None:
+        return []
+    if series.bad_lines:
+        return [Reason("series-list", _SENTENCE_SERIES_FORMAT, series.bad_lines)]
+    plan_stem = os.path.basename(plan_file).removesuffix(".md")
+    names_own_branch = any(branch.rsplit("/", 1)[-1] == plan_stem for branch in series.branches)
+    if names_own_branch or _in_harness_plan_directory(plan_file):
+        return []
+    return [Reason("series-list", _SENTENCE_SERIES_OWN_BRANCH, (series.series_line,))]
 
 
 def _placeholder_present(lines: list[str], region_headings: list[int]) -> bool:
@@ -378,8 +417,8 @@ def _stage_for(region_headings: list[int], lines: list[str]) -> str:
     return _STAGE_FIRST_AUTHORING if _placeholder_present(lines, region_headings) else _STAGE_REVISION
 
 
-def _check_outcome(lines: list[str], headings: list[int], approach_line: int | None) -> Outcome:
-    reasons = _hash_range_reasons(lines, approach_line)
+def _check_outcome(plan_file: str, lines: list[str], headings: list[int], approach_line: int | None) -> Outcome:
+    reasons = _hash_range_reasons(lines, approach_line) + _series_list_reasons(plan_file, lines)
     region_headings = [] if approach_line is None else [number for number in headings if number >= approach_line]
     if region_headings and _placeholder_present(lines, region_headings):
         reasons.append(Reason("placeholder", _SENTENCE_PLACEHOLDER))
@@ -413,9 +452,9 @@ def _append_scaffold(descriptor: int, raw: bytes) -> list[Reason]:
 
 
 def _prepare_outcome(
-    lines: list[str], headings: list[int], approach_line: int | None, descriptor: int, raw: bytes
+    plan_file: str, lines: list[str], headings: list[int], approach_line: int | None, descriptor: int, raw: bytes
 ) -> Outcome:
-    reasons = _hash_range_reasons(lines, approach_line)
+    reasons = _hash_range_reasons(lines, approach_line) + _series_list_reasons(plan_file, lines)
     if approach_line is None:
         if [lines[number - 1] for number in headings] != [_CONTEXT_HEADING]:
             reasons.append(Reason("not-title-and-context", _SENTENCE_NOT_TITLE_AND_CONTEXT, tuple(headings)))
@@ -442,10 +481,10 @@ def _evaluate(mode: str, plan_argument: str) -> Outcome:
                 unclosed = Reason("unclosed-fence", _SENTENCE_UNCLOSED_FENCE, (fence_scan.unclosed_opener_line,))
                 raise FileLevelStop(unclosed)
             headings = _heading_line_numbers(lines, fence_scan.fenced_line_numbers)
-            approach_line = next((number for number in headings if lines[number - 1] == _APPROACH_HEADING), None)
+            approach_line = next((number for number in headings if lines[number - 1] == APPROACH_HEADING), None)
             if mode == _MODE_PREPARE:
-                return _prepare_outcome(lines, headings, approach_line, descriptor, raw)
-            return _check_outcome(lines, headings, approach_line)
+                return _prepare_outcome(plan_file, lines, headings, approach_line, descriptor, raw)
+            return _check_outcome(plan_file, lines, headings, approach_line)
         finally:
             os.close(descriptor)
     except FileLevelStop as stop:

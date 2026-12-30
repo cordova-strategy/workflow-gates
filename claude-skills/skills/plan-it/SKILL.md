@@ -14,13 +14,15 @@ argument-hint: "[optional topic or ticket id]"
 
 ## Step 1 — Branch + plan file
 
-`.claude/plans/` holds plans that gate a change to this repository — the plan file is provenance for that change, not the deliverable itself. Work that turns out to make no repository change (an audit, a status assessment) still runs this skill end to end, `/plan-review` included; scaffold the plan file here as normal, and Step 7 decides whether it gets committed.
+`.claude/plans/` holds plans that gate a change to this repository. Work that turns out to make no repository change (an audit, a status assessment) still runs this skill end to end, `/plan-review` included; scaffold the plan file here as normal, and Step 7 decides whether it gets committed.
 
-**If plan mode is active:** write the plan to the harness-provided plan path (named in the plan-mode system-reminder). Skip branch creation here — plan mode would block it. Resume the branch-management flow only after `ExitPlanMode` is approved: derive the slug, run `branch-management`, and move the plan file to `.claude/plans/<topic-slug>.md` on the new branch.
+**If plan mode is active:** write the plan to the harness-provided plan path (named in the plan-mode system-reminder). Skip branch creation here — plan mode would block it. Resume the branch-management flow only after `ExitPlanMode` is approved: derive the slug, from the plan's `Series:` list if it has one, run `branch-management`, and move the plan file to `.claude/plans/<topic-slug>.md` on the new branch.
 
-**If that write fails** (e.g. a machine-level policy denies the harness-provided path): this is the one case where creating a branch happens before `ExitPlanMode` is approved — not a general license to branch during plan mode, only a recovery once the designated path write has already failed. In a git repository, derive the slug now, create its worktree (`branch-management`'s worktree steps), and write the plan to the repo-relative `.claude/plans/<topic-slug>.md` there instead — a path outside whatever denied the harness-provided one. The branch/worktree already exists by the time `ExitPlanMode` is approved, so skip the post-approval `branch-management` call above; nothing needs to move. Outside a git repository there is no repo-relative path to fall back to — present the full plan as chat text instead of a file and skip `ExitPlanMode`, asking the user to approve conversationally.
+**If that write fails** (e.g. a machine-level policy denies the harness-provided path): this is the one case where creating a branch happens before `ExitPlanMode` is approved. In a git repository, derive the slug now, create its worktree (`branch-management`'s worktree steps), and write the plan to the repo-relative `.claude/plans/<topic-slug>.md` there instead — a path outside whatever denied the harness-provided one. The branch/worktree already exists by the time `ExitPlanMode` is approved, so skip the post-approval `branch-management` call above; nothing needs to move. Outside a git repository there is no repo-relative path to fall back to — present the full plan as chat text instead of a file and skip `ExitPlanMode`, asking the user to approve conversationally.
 
-**Otherwise:** if on the default branch, invoke the `branch-management` skill to pick a slug and start from a fresh default tip. If already on a feature branch, keep it and derive the slug from the branch name — if the branch name contains `/` (e.g. `GH-42/add-auth`), use only the portion after the last `/`. Plan path is `.claude/plans/<topic-slug>.md` on the implementation branch (per `branch-management`'s "plan files go on the implementation branch" rule).
+**Otherwise:** if on the default branch, invoke the `branch-management` skill to pick a slug, or to use the branch name that an earlier plan's `Series:` list gives this PR, and start from a fresh default tip. If already on a feature branch, keep it and derive the slug from the branch name — if the branch name contains `/` (e.g. `GH-42/add-auth`), use only the portion after the last `/`. Plan path is `.claude/plans/<topic-slug>.md` on the implementation branch (per `branch-management`'s "plan files go on the implementation branch" rule).
+
+Ask the engineer before you take a branch name from a `Series:` list when a branch already has it, locally or on `origin`.
 
 If `.claude/plans/<topic-slug>.md` already exists, open it for revision in place rather than scaffolding a new file.
 
@@ -30,7 +32,17 @@ Restate the problem, why now, and the intended outcome in one short paragraph. I
 
 The `Ask:` line holds the goal, never a decision on how to reach it. When this session resumed from a handoff that has a §1.5, start the line with the Goal entries of its `handoff` §1.5, verbatim, each marked `(carried from a handoff)`, joined onto one line so no carried quote starts a heading line. A later quote changes the goal only when it names that change: the engineer's own directive that drops, adds or replaces part of the goal or its scope, or their selected label or typed answer to a question whose shown text named the change. Only such a quote joins the line. When a quote might change the goal without naming the change, ask the engineer before adding it. Any other later quote is a decision: record it as its own `[engineer-verified: "<quote>"]` ledger row.
 
-**Series.** When one design ships in several PRs, or is split into them at any step, the Context carries a `Series:` line giving the scope and order of every PR still to merge, not just a link, path or label such as "PR 2". It says which PR this plan is for and whether others are still to merge. Update it whenever the split changes.
+**Series.** When one design ships in several PRs, or is split into them at any step, the Context says which PR this plan is for and whether others are still to merge. It ends with a list of every PR still to merge, plus this plan's own, in merge order, with full branch names and no status:
+
+```text
+Series:
+
+1. `<branch>`: <scope>
+```
+
+This plan's own branch, after any `/`, is the plan file's name without `.md`. In plan mode, list the branch you will create, not that name.
+
+Whenever the split changes or the file moves, update the list. Then, if the file has a `## Approach` heading, run Step 5's `check`.
 
 ## Step 2.5 — Load project-specific layer
 
@@ -38,7 +50,7 @@ If a project-specific layer exists for this skill, load it now. Glob for `.claud
 
 ## Step 3 — Codebase exploration
 
-Find similar features, the target subsystem, and integration points. Spawn `general-purpose` subagents in parallel when scope warrants — judge fan-out from surface area, do not default to a fixed count. Pass an explicit `model: sonnet` per `CLAUDE.md`'s Model Routing rule. Collect the absolute path of every file each subagent flags, plus its summary, as evidence — not as a design conclusion to hand off unread. The actual design reasoning happens in Step 5, where `plan-architect` reads the files it needs and forms its own conclusions (`subagent-delegation`'s locate-and-report vs. read-and-reason split: comprehension reads belong with whoever reasons over the design, not whoever located the files). Do not use `Explore` here; its read-excerpt window is wrong for design-context analysis.
+Find similar features, the target subsystem, and integration points. Spawn `general-purpose` subagents in parallel when scope warrants — judge fan-out from surface area, do not default to a fixed count. Pass an explicit `model: sonnet` per `CLAUDE.md`'s Model Routing rule. Collect the absolute path of every file each subagent flags, plus its summary, as evidence — not as a design conclusion to hand off unread. The actual design reasoning happens in Step 5, where `plan-architect` reads the files it needs and forms its own conclusions. Do not use `Explore` here; its read-excerpt window is wrong for design-context analysis.
 
 **Pattern claims require a grep, not a single example.** Before calling a shape "canonical," "the existing pattern," or "how the codebase does X," run `git grep` (or ripgrep) and cite call-site counts (e.g., "12 of 13 modules use form X; exception at `path/to/file:NN`") rather than a single example.
 
@@ -62,7 +74,7 @@ Do not add a CLAUDE.md path or read instruction — `plan-architect` loads it au
 
 **Heading lines.** A heading line is a line-start `## ` line outside fenced code, the rule `plan-shape.py` applies to the plan file and the splice below applies to a return. Before the first dispatch, the title and Context, `Ask:` line included, are already in the plan file. The hash below cannot see fences, so Context never carries a line reading exactly `## Approach`, fenced or not; quote that heading inline in backticks. Start each code fence on a line of its own, never on the same line as a list marker such as `-` or `1.`, because `plan-shape.py` does not model list items.
 
-**Prepare.** Before this run's first dispatch, run `python3 ~/.claude/scripts/plan-shape.py prepare '<plan path>'`, passing the plan file's absolute path as one single-quoted literal word. When the file holds only its title and Context, the script appends the four headings with the placeholder under `## Approach`. It never edits a file in any other shape. The placeholder is the first non-blank line under `## Approach`, and it reads exactly `(pending: plan-architect)`. Dispatch only when the command exits 0 and prints `PREPARE: ready`. Otherwise give the engineer every `REASON` line, or the command's error if it printed none, through `AskUserQuestion`, and make no edit or dispatch.
+**Prepare.** Before this run's first dispatch, run `python3 ~/.claude/scripts/plan-shape.py prepare '<plan path>'`, passing the plan file's absolute path as one single-quoted literal word. When the file holds only its title and Context, the script appends the four headings with the placeholder under `## Approach`. The placeholder is the first non-blank line under `## Approach`, and it reads exactly `(pending: plan-architect)`. Dispatch only when the command exits 0 and prints `PREPARE: ready`. Otherwise give the engineer every `REASON` line, or the command's error if it printed none, through `AskUserQuestion`, and make no edit or dispatch.
 
 In plan mode, a `plan-path` line for the harness-provided plan path means the script's path rule refuses that path. The run ends there, and the way forward to give the engineer is leaving plan mode and running `/plan-it` again, which starts the plan over under Step 1.
 
@@ -81,6 +93,8 @@ After every dispatch, `Read` the plan file. `plan-architect` writes its sections
 If the returned design names an open decision it left to the user, ask it via `AskUserQuestion` per Step 4 and re-dispatch with the answer. Do not re-inject the plan text inline — `plan-architect` holds `Read` and can load its own prior draft.
 
 A failed `check` that exits 0 and prints a `STAGE` line re-dispatches. It prints one only when every `REASON` code is `placeholder`, `headings` or `empty-section`. Any other output goes to the engineer through `AskUserQuestion`, with every `REASON` line or the command's error if it printed none, and no further dispatch or edit of the plan file follows.
+
+When a `REASON` code is `series-list`, first correct the list once by Step 2's **Series.** paragraph and run the same mode again before you act on any other rule. Ask the engineer before you correct an approved plan's list, or add, drop or reorder a PR.
 
 Every `plan-shape.py` stop sent to the engineer, from `prepare` or from `check`, except the `plan-path` stop for the harness-provided plan path above, ends the run until the engineer says the plan file is fixed. Then re-run the mode that stopped and act on its new output.
 
@@ -108,7 +122,7 @@ Step 5's **Before every dispatch.**, **Context hash.** and **Check.** apply to t
 
 **Engineer answers.** The one exception is the session recording an answer it asked the engineer for: a `/plan-review` Step 4 answer, or an after-approval addition under **Critical files** below. Append one row per answer after the ledger's last row, with the next row number, `anchors: root`, the claim the asking step gives, and the answer quoted byte for byte in the `[engineer-verified: "<quote>"]` tag. Its limits:
 - Never edit or renumber an existing row, and change nothing else from `## Approach` down except an added Critical file's path.
-- Send every follow-on edit the answer needs to `plan-architect`, except Step 2's `Series:` line. Write that yourself once it returns the new split.
+- Send every follow-on edit the answer needs to `plan-architect`, except Step 2's `Series:` list. Write that yourself once it returns the new split.
 - An answer to an open decision `plan-architect` returned is not this exception, so re-dispatch with it as above.
 
 `claude/.claude/agents/plan-architect.md` § "Design principles" governs how the approach is chosen; the rules below govern what the plan records. Consult `code-review`, `test-conventions`, `verify-sources`, and `ai-instruction-and-memory-files` if their domains are implicated.
@@ -150,9 +164,9 @@ other's.
 
 Write the plan with these sections:
 
-1. **Context** — problem, why now, intended outcome (lead with a one-sentence goal, then Step 2's `Ask:` line)
-2. **Approach** — chosen design with rationale; note alternatives considered and why they were set aside (inline in this section, not a separate block). Lead with the concluded design in one or two plain-language sentences before the assumption ledger — the ledger is supporting detail for diffing against a later revision, not the reader's entry point.
-3. **Critical files** — paths to create/modify, with **reuse opportunities** (existing functions/utilities to call rather than reimplement). When the work changes no repository file — an audit, a status assessment — write `None` plus what the deliverable is instead; that's a real result Step 7 acts on, not a gap to fill with speculative paths. Name every file the diff will touch, tests and docs included: once approved, this list is the change's file limit. A file added after approval needs the engineer's answer first. The session then adds it to the list under **Engineer answers.** above, quoting the answer in the row "`<path>` joins this plan's Critical files", or, if the engineer's answer changes the goal by Step 2's rule, on the Ask line instead. When it names at least one file, end the section with a `Projected diff:` line estimating the changed lines, additions plus deletions, across every file the diff will hold once implemented, leaving out files under `.claude/plans/`.
+1. **Context** — as Step 2 describes
+2. **Approach** — chosen design with rationale; note alternatives considered and why they were set aside (inline in this section, not a separate block). Lead with the concluded design in one or two plain-language sentences before the assumption ledger.
+3. **Critical files** — paths to create/modify, with **reuse opportunities** (existing functions/utilities to call rather than reimplement). When the work changes no repository file, write `None` plus what the deliverable is instead; that's a real result Step 7 acts on, not a gap to fill with speculative paths. Name every file the diff will touch, tests and docs included: once approved, this list is the change's file limit. A file added after approval needs the engineer's answer first. The session then adds it to the list under **Engineer answers.** above, quoting the answer in the row "`<path>` joins this plan's Critical files", or, if the engineer's answer changes the goal by Step 2's rule, on the Ask line instead. When it names at least one file, end the section with a `Projected diff:` line estimating the changed lines, additions plus deletions, across every file the diff will hold once implemented, leaving out files under `.claude/plans/`.
 4. **Verification** — name the project's own documented test command scoped to the diff; reach for a whole-suite invocation only where the project documents that as the command for the case
 5. **Out of scope** — always present; `None observed.` when empty
 
@@ -198,4 +212,4 @@ Then choose the session. **Continue in this one by default.** Run `~/.claude/hoo
 
 These are a floor, not the only signal: hand off regardless when any of these apply: the engineer asked; the session is ending anyway; or a `handoff` §2 reason applies on its own terms. Do not quote the raw `session_id` into prose that may reach a commit, PR body, or plan file.
 
-Delegating implementation to `code-writer` is a separate axis, not a tiebreaker: a subagent starts from a fresh context either way, so it neither argues for handing off nor for staying. Whichever session implements, dispatch `code-writer` per phase by default. See `subagent-delegation`'s "Implementation work → `code-writer`" section for what stays with the parent.
+Delegating implementation to `code-writer` is a separate axis, not a tiebreaker: a subagent starts from a fresh context either way, so it neither argues for handing off nor for staying.
