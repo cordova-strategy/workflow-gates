@@ -595,21 +595,20 @@ class TestAgentAttribution:
     def test_a_value_over_the_length_cap_or_holding_a_refused_character_is_not_a_valid_entry_value(self, value: str) -> None:
         assert not SHIM_MODULE.is_valid_entry_value(value)
 
-    @pytest.mark.parametrize("field", ["subagent_type", "subagent_id"])
-    def test_a_start_whose_field_holds_a_refused_character_is_malformed_by_grammar(self, tmp_path: Path, field: str) -> None:
+    def test_a_start_whose_type_holds_a_refused_character_is_malformed_by_grammar(self, tmp_path: Path) -> None:
         env = gates_env(tmp_path)
         root = _workspace(tmp_path)
         run_start(env, tmp_path, start_payload(root, PLAN_WRITER_TYPE))
         assert last_line(env)["entry"] == ENTRY_ADDED
         clear_active_sets(env)
 
-        run_start(env, tmp_path, {**start_payload(root, PLAN_WRITER_TYPE), field: "has\nnewline"})
+        run_start(env, tmp_path, {**start_payload(root, PLAN_WRITER_TYPE), ENTRY_TYPE_KEY: "has\nnewline"})
 
         line = last_line(env)
-        assert (line["entry"], line["cause"]) == (ENTRY_MALFORMED, f"{field}:grammar")
+        assert (line["entry"], line["cause"]) == (ENTRY_MALFORMED, f"{ENTRY_TYPE_KEY}:grammar")
         assert "hostwalk" not in line
         assert set_names(env) == []
-        assert any(f"({ENTRY_MALFORMED} {field}:grammar)" in flag for flag in _attribution_flags(env))
+        assert any(f"({ENTRY_MALFORMED} {ENTRY_TYPE_KEY}:grammar)" in flag for flag in _attribution_flags(env))
 
     @pytest.mark.parametrize("value", ["has space", "has\N{NO-BREAK SPACE}no-break-space"], ids=["space", "no-break-space"])
     def test_a_value_holding_a_space_or_no_break_space_is_valid_because_a_built_in_type_may_hold_one(
@@ -620,14 +619,15 @@ class TestAgentAttribution:
 
     @pytest.mark.parametrize("field", [ENTRY_TYPE_KEY, ENTRY_ID_KEY])
     @pytest.mark.parametrize("predicate_swapped", [False, True], ids=["real-predicate", "swapped-predicate"])
-    def test_the_start_handler_and_the_entry_reader_both_defer_to_the_one_entry_value_predicate(
+    def test_the_start_handler_and_the_entry_reader_both_defer_to_the_one_predicate_of_each_field(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str, predicate_swapped: bool
     ) -> None:
         """The swapped predicate rejects one plain value, so a site calling its own weaker copy would still accept it."""
         env = gates_env(tmp_path)
         value = "plain-value-the-swapped-predicate-rejects"
         if predicate_swapped:
-            monkeypatch.setattr(SHIM_MODULE, "is_valid_entry_value", lambda candidate: candidate != value)
+            predicate = "is_valid_entry_id" if field == ENTRY_ID_KEY else "is_valid_entry_value"
+            monkeypatch.setattr(SHIM_MODULE, predicate, lambda candidate: candidate != value)
         monkeypatch.setattr(SHIM_MODULE, "host_walk_pid", lambda *_: None)
         call = _call_state(env)
         start = {**start_payload(_workspace(tmp_path), PLAN_WRITER_TYPE), field: value}

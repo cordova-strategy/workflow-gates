@@ -7,18 +7,19 @@ import subprocess
 import pytest
 from _skill_md_helpers import (
     _AGENTS_DIR,
-    _CODE_REVIEW_SKILL_PATH,
+    _CODE_REVIEW_CHANGE_TYPES_PATH,
+    _CODE_REVIEW_SPAWNING_PATH,
     _CODE_REVIEW_STEP_0_1_HEADING,
     _DISPOSITION_RULE_ANCHOR_RE,
     _GLOBAL_CLAUDE_MD,
     _heading_section_text,
-    _skill_body,
     _skill_file,
+    _skill_file_with_heading,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import REPO_ROOT, SCRIPTS_DIR
+from helpers import REPO_ROOT, SCRIPTS_DIR, skill_runtime_text
 
 # Single source of truth for SKILL.md structural rules — the commit-gate hook
 # shells out to the same module. pyproject.toml's [tool.pytest.ini_options]
@@ -37,16 +38,16 @@ class TestReviewLedgerAuthoringEffortLiteral:
         # side without hand-parsing prose text (test-conventions §9).
         code_writer_effort = parse_frontmatter(_AGENTS_DIR / "code-writer.md")["effort"]
         literal = f"--authoring-effort {code_writer_effort}"
-        skill_body = _skill_body("code-review")
+        skill_body = skill_runtime_text(_skill_file("code-review"))
         assert literal in skill_body, (
-            f"code-review/SKILL.md's --authoring-effort literal must match "
+            f"code-review's --authoring-effort literal must match "
             f"code-writer.md's own effort: frontmatter ({code_writer_effort!r})"
         )
         # An exact count, not a bare substring check, catches a stale
         # literal on any one of the three known call sites even when the
         # others are correct.
         assert skill_body.count(literal) == 3, (
-            f"code-review/SKILL.md must carry {literal!r} at exactly its three "
+            f"code-review must carry {literal!r} at exactly its three "
             "known --authoring-effort call sites (Step 0.1 CLEAN short-circuit, "
             "main finding append, main-flow CLEAN append) -- found "
             f"{skill_body.count(literal)}"
@@ -63,7 +64,7 @@ class TestReviewLedgerPassKindLiteral:
         return [span for span in spans if "review-ledger.sh append" in span and "--disposition" in span]
 
     def test_five_append_templates_each_carry_the_flag_once(self):
-        template_spans = self._append_template_spans(_skill_body("code-review"))
+        template_spans = self._append_template_spans(skill_runtime_text(_skill_file("code-review")))
 
         assert len(template_spans) == 5
         for span in template_spans:
@@ -73,7 +74,9 @@ class TestReviewLedgerPassKindLiteral:
         step_0_1_text = _heading_section_text(_skill_file("code-review"), _CODE_REVIEW_STEP_0_1_HEADING)
         step_0_1_spans = self._append_template_spans(step_0_1_text)
         other_spans = [
-            span for span in self._append_template_spans(_skill_body("code-review")) if span not in step_0_1_spans
+            span
+            for span in self._append_template_spans(skill_runtime_text(_skill_file("code-review")))
+            if span not in step_0_1_spans
         ]
 
         assert len(step_0_1_spans) == 1
@@ -89,11 +92,11 @@ class TestReviewLedgerReviewerLaneLiteral:
     the flag onto the CLEAN template, or duplicating it, fails."""
 
     def test_reviewer_flag_sits_once_on_the_per_finding_append_template(self):
-        skill_body = _skill_body("code-review")
+        skill_body = skill_runtime_text(_skill_file("code-review"))
         literal = "--reviewer '<lane>'"
 
         assert skill_body.count(literal) == 1, (
-            f"code-review/SKILL.md must carry {literal!r} exactly once, on the per-finding append "
+            f"code-review must carry {literal!r} exactly once, on the per-finding append "
             f"template -- found {skill_body.count(literal)}"
         )
         template_span = re.search(r"`([^`\n]*" + re.escape(literal) + r"[^`\n]*)`", skill_body)
@@ -150,10 +153,10 @@ class TestReviewLedgerBlockDelimiters:
     def test_skill_delimiter_literals_equal_the_script_constants(self, skill_name: str) -> None:
         start, end = _review_ledger_block_delimiters()
 
-        named_literals = set(_CODE_REVIEW_BLOCK_DELIMITER_PATTERN.findall(_skill_body(skill_name)))
+        named_literals = set(_CODE_REVIEW_BLOCK_DELIMITER_PATTERN.findall(skill_runtime_text(_skill_file(skill_name))))
 
         assert named_literals == {start, end}, (
-            f"{skill_name}/SKILL.md names {sorted(named_literals)} as block delimiters; "
+            f"{skill_name} names {sorted(named_literals)} as block delimiters; "
             f"the review-ledger library renders {[start, end]}"
         )
 
@@ -186,22 +189,22 @@ _CODE_REVIEW_STOP_RULE_ID_LIST = (
 
 _REVIEW_LEDGER_PROSE_CONTROLS = [
     pytest.param(
-        "code-review", "## Ripple effect triage",
+        "code-review", "## Change-type table and spawn mechanics",
         "from the repo root, run `~/.claude/scripts/review-ledger.sh render --out agent-reviews/review-ledger-<suffix>.md`",
         id="digest-render-from-repo-root-into-agent-reviews",
     ),
     pytest.param(
-        "code-review", "## Ripple effect triage",
+        "code-review", "## Change-type table and spawn mechanics",
         "every round, spawn or not, from the repo root, run `~/.claude/scripts/review-ledger.sh render --out",
         id="digest-render-runs-every-round-whether-or-not-anything-spawns",
     ),
     pytest.param(
-        "code-review", "## Ripple effect triage",
+        "code-review", "## Change-type table and spawn mechanics",
         "or before the digest `render` below when nothing spawns, run `~/.claude/scripts/findings-path-suffix.sh` once",
         id="suffix-is-generated-before-the-digest-render-when-nothing-spawns",
     ),
     pytest.param(
-        "code-review", "## Ripple effect triage",
+        "code-review", "## Change-type table and spawn mechanics",
         "`Read` it before dispositioning and pass its path to every spawn",
         id="parent-reads-the-digest-before-dispositioning",
     ),
@@ -408,16 +411,17 @@ _REVIEW_LEDGER_PROSE_CONTROLS = [
     ),
     pytest.param(
         "ready-for-review", "## 6. Final hygiene recheck (halt on fail)",
-        "With a PR open, edited or not, then run the PR-open path in `code-review/SKILL.md` "
-        "§ \"Review-findings persistence\": `unchanged` is expected, and `changed:` publishes the ledger's block "
+        "With a PR open, edited or not, run the PR-open path in `code-review/parts/LEDGER.md` "
+        "§ \"Review-findings persistence\": expect `unchanged`, and `changed:` publishes the ledger's block "
         "over the body's copy. A failed `render` or `gh pr edit` halts this step.",
         id="step-6-runs-the-pr-open-path-whenever-a-pr-is-open",
     ),
     pytest.param(
         "ready-for-review", "## 8. Create PR if missing (skip if PR already exists)",
-        "once that re-fetch succeeds run the PR-open path in `code-review/SKILL.md` "
-        "§ \"Review-findings persistence\" with that number. A failed re-fetch, a failed `render`, or a failed or "
-        "denied `gh pr edit` is a blocking stop per `code-review/SKILL.md` § \"Review-narrative ledger\": name the "
+        "once that re-fetch succeeds run the PR-open path in `code-review/parts/LEDGER.md` "
+        "§ \"Review-findings persistence\" with that number. A failed re-fetch or `render`, or a failed or "
+        "denied `gh pr edit` is a blocking stop per `code-review/parts/LEDGER.md` § \"Review-narrative ledger\": "
+        "name the "
         "PR number, say it exists without the block, and neither launch the CI watch nor report ready.",
         id="step-8-runs-the-pr-open-path-after-the-confirm-refetch",
     ),
@@ -439,9 +443,10 @@ class TestReviewLedgerPublishAndInjectionControls:
 
     @pytest.mark.parametrize("skill_name,heading,token", _REVIEW_LEDGER_PROSE_CONTROLS)
     def test_section_names_the_control(self, skill_name: str, heading: str, token: str) -> None:
-        section_text = _heading_section_text(_skill_file(skill_name), heading)
+        section_path = _skill_file_with_heading(skill_name, heading)
+        section_text = _heading_section_text(section_path, heading)
 
-        assert token in section_text, f"{skill_name}/SKILL.md {heading!r} no longer contains {token!r}"
+        assert token in section_text, f"{section_path} {heading!r} no longer contains {token!r}"
 
     def test_global_instructions_point_a_resumed_session_at_render_for_live_decisions_and_a_bounded_show(self) -> None:
         body = " ".join(_GLOBAL_CLAUDE_MD.read_text().split())
@@ -450,10 +455,13 @@ class TestReviewLedgerPublishAndInjectionControls:
         assert "`~/.claude/scripts/review-ledger.sh show | tail -n 15` lists the newest rows" in body
 
     def test_digest_path_reviewers_read_is_the_path_render_writes(self) -> None:
-        section_text = _heading_section_text(_skill_file("code-review"), "## Ripple effect triage")
+        read_section = _heading_section_text(_CODE_REVIEW_SPAWNING_PATH, "## Ripple effect triage")
+        write_section = _heading_section_text(
+            _CODE_REVIEW_CHANGE_TYPES_PATH, "## Change-type table and spawn mechanics"
+        )
 
-        read_paths = set(re.findall(r"digest at `([^`]+)`", section_text))
-        written_paths = set(re.findall(r"review-ledger\.sh render --out (\S+?)`", section_text))
+        read_paths = set(re.findall(r"digest at `([^`]+)`", read_section))
+        written_paths = set(re.findall(r"review-ledger\.sh render --out (\S+?)`", write_section))
 
         assert read_paths and read_paths == written_paths, (
             f"digest read at {sorted(read_paths)} but `render --out` writes {sorted(written_paths)}"
@@ -487,7 +495,7 @@ class TestReviewLedgerStopRuleIds:
 
     def test_the_library_list_is_the_skills_rule_block_names_plus_its_listed_ids(self) -> None:
         library_ids = _library_stop_rule_ids()
-        skill_text = _CODE_REVIEW_SKILL_PATH.read_text()
+        skill_text = skill_runtime_text(_skill_file("code-review"))
         block_names = {match.group(1) for match in _DISPOSITION_RULE_ANCHOR_RE.finditer(skill_text)}
         listed_ids = set(re.findall(r"`(code-review-[a-z-]+)`", _CODE_REVIEW_STOP_RULE_ID_LIST))
 

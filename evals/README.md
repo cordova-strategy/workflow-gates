@@ -323,7 +323,8 @@ the correct disposition. These need different guards:
    (says nothing about the rule under test) plus the case's scenario. `claude -p`
    reviews it and states a disposition.
 2. **Treatment** — the same neutral frame and scenario, plus the rule's text
-   extracted *live* from the current SKILL.md via its `DISPOSITION_RULE` anchor.
+   extracted *live* from the current SKILL.md, or one of the skill's `parts/*.md`,
+   via its `DISPOSITION_RULE` anchor.
 3. **Judge** — a second `claude -p` call classifies each review's disposition
    as `BLOCKING` or `PERMISSIVE` against the case's `judge_rubric`.
 
@@ -384,17 +385,19 @@ more synthetic ones. The schema below is for whoever authors the first case.
 
 - `scenario_file`: path (relative to repo root) to the fixture the model reviews.
 - `rule_anchor`: the `DISPOSITION_RULE:<name>` anchor to extract from the
-  skill's SKILL.md for the treatment arm.
+  skill's SKILL.md or `parts/*.md` for the treatment arm. The extractor searches
+  both and rejects a name that appears in more than one file.
 - `judge_rubric`: the text the judge classifies each review's disposition
   against — written to match the scenario precisely.
 - `note`: records the one-time authoring-time discrimination validation
   (measured baseline/treatment rates) for drift audit.
 
 The `method` schema, the classification-answer and disposition-answer
-parsers, the anchor extractor, and the stream-json detectors (runtime and
-behavioral-dispatch) are unit-tested offline (synthetic inputs, no `claude -p`)
-in `claude-skills/skills/tests/test_trigger_detector.py`; the fixtures live in
-`evals/fixtures/`.
+parsers, and the stream-json detectors (runtime and behavioral-dispatch) are
+unit-tested offline (synthetic inputs, no `claude -p`) in
+`claude-skills/skills/tests/test_trigger_detector.py`; the anchor extractor in
+`claude-skills/skills/tests/test_extract_governing_rule.py`; the fixtures live
+in `evals/fixtures/`.
 
 ## A prompt blocked by a hook
 
@@ -2391,18 +2394,20 @@ A key with any other value is counted as unreadable, and the value is not printe
 
 Use this to see whether a change to the review rule moves its fix-or-not decisions on the nine hand-labelled findings in `evals/fixtures/labelled-findings/records.json`. `run_labelled_findings.py` asks a model, for each finding, whether it should be fixed in its pull request. A `fix in this PR` label expects `fix`, and the other two labels expect `not`. The fixture has no field for a cited location or diff hunks, so the prompt marks both as not recorded, apart from what an excerpt shows.
 
+`--rule-file` takes one file, and `code-review`'s rules span its `SKILL.md` and `parts/`, so each command joins them:
+
 ```bash
 # Print the planned call count. Makes no model call:
-scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-skills/skills/code-review/SKILL.md --model <full-model-id> --reps 3
+scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file <(cat claude-skills/skills/code-review/SKILL.md claude-skills/skills/code-review/parts/*.md) --model <full-model-id> --reps 3
 
 # Make the calls:
-scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file claude-skills/skills/code-review/SKILL.md --model <full-model-id> --reps 3 --execute
+scripts/venv-run.sh python3 evals/run_labelled_findings.py --rule-file <(cat claude-skills/skills/code-review/SKILL.md claude-skills/skills/code-review/parts/*.md) --model <full-model-id> --reps 3 --execute
 ```
 
 - A run sends the whole rule file on each call and launches from the calling shell, so it uses that shell's account, with git's local variables, `CLAUDECODE` and `CLAUDE_CODE_EFFORT_LEVEL` removed and attachments turned off.
 - Replies print in full, so only public rule text belongs in `--rule-file`.
 - The report has one row per finding, with no total and no pass bar. Only a comparison of two runs means anything:
-  - Write the earlier rule text to a scratch file with `git show <base>:<path>`.
+  - Write the earlier rule text to a scratch file with `git show <base>:<path>`, appending each of the skill's `parts/` files that `<base>` has.
   - Run both versions back to back from the same checkout and shell, with the same `--model` and `--reps`. Save each run's output outside the repository.
   - One finding's row can change from sampling alone. The check does not tell that apart from the rule's effect.
 - `--help` defines the exit statuses, when a finding is undecided and what the resolved-model count means.

@@ -10,7 +10,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - The watch runs only in a `cli` session.
   - A PR on a host other than `github.com` gets no watch and no report.
   - A running session may need a restart to read the new files.
-- **A new gate, `require-skill-part-read.sh`, waits for an agent to Read a skill's part files before it records a review round.** It denies `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, until the asking context has Read every file under `code-review/parts/`. `track-skill-part-reads.sh` records the Reads. `code-review` has no part file yet, so every command passes. See `docs/design-decisions/gated-skill-parts.md`.
+- **A new gate, `require-skill-part-read.sh`, waits for an agent to Read a skill's part files before it records a review round.** It denies `review-ledger.sh append`, and the `marker.sh write` that closes a `code-review`, `cumulative-review` or `review-pr` pass, until the asking context has Read every file under `code-review/parts/`. `track-skill-part-reads.sh` records the Reads. See `docs/design-decisions/gated-skill-parts.md`.
   - Restart running sessions after pulling, because a running session may keep its hook set.
   - Cursor users run the adapter's `check` after pulling. When it reports the new registrations, quit Cursor, re-run `install` and relaunch.
 - **A new script, `ready-for-review-run.py`, tracks where each `/ready-for-review` run is.** The agent reports each step it completes, and the script refuses a report made out of order. Its `next` command names the current step, after a compaction too. No hook or gate reads the run it saves. `settings.json` pre-approves its commands.

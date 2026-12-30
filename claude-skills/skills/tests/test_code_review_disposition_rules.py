@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 from _skill_md_helpers import (
+    _CODE_REVIEW_CHECKLIST_PATH,
     _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR,
+    _CODE_REVIEW_DEFER_CITATION,
     _CODE_REVIEW_DEFER_CRITERIA_HEADING,
     _CODE_REVIEW_DEFER_INVARIANT_ANCHOR,
+    _CODE_REVIEW_DEFER_PATH,
+    _CODE_REVIEW_DISPOSITION_PATH,
     _CODE_REVIEW_FINDING_DISPOSITION_HEADING,
     _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR,
     _assert_pinned_clause_right_bounded,
@@ -126,7 +130,7 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "block, and `--ref <id>` to any live earlier `plan-architect` "
     "decision on the same failure mode. It is never available to a "
     "finding the "
-    "enforcement-invariant rule below covers, and such a finding ends "
+    f"enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} covers, and such a finding ends "
     "in that rule's blocking stop-and-ask. - *Apply this round's fix* "
     "is an ordinary ADDRESS row on the `code-writer` route, except at a "
     "site holding a live engineer SETTLED, where it is a blocking "
@@ -143,11 +147,11 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "from the digest's Id column; `append` prints none). It "
     "adds `--carry-forward` only when the engineer's answer states no "
     "scope or time limit, neither declines carries nor asks to be asked "
-    "again, and the enforcement-invariant rule below does not apply. "
+    f"again, and the enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} does not apply. "
     "A keep \"for now\" or \"just this file\", a decline, or an ask to "
     "be asked again is logged without `--carry-forward`. "
     "Relay the `stored engineer quote:` line. Every "
-    "stop-and-ask in this section whose keep is logged this way first "
+    f"stop-and-ask in this section and in {_CODE_REVIEW_DEFER_CITATION} whose keep is logged this way first "
     "tells the engineer that the answer is quoted in the public "
     "PR body, where tracker IDs, UUIDs, long hex runs, home paths and "
     "blocklisted names block the update, and, except at the "
@@ -174,7 +178,7 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
 
 
 class TestCodeReviewContradictionRouteRegionPin:
-    """Pin code-review/SKILL.md's contradiction-route region whole, so dropping
+    """Pin parts/DISPOSITION.md's contradiction-route region whole, so dropping
     any of these rules fails a test instead of drifting silently:
 
     - the enforcement-invariant carve-out on *keep current text*;
@@ -193,13 +197,13 @@ class TestCodeReviewContradictionRouteRegionPin:
     - the `--ref` that retires a decision, and the `ADDRESS --ref` reopen;
     - the consult prompt's bar on invoking `review-ledger.sh` or `marker.sh`.
 
-    It also checks the referent and the ordering the region cites. The heavier-mechanism rule must
-    still state its disagreement stop-and-ask, and the region must sit after that rule and before
-    both the DEFER criteria heading and the defer-invariant region.
+    It also checks the referents and the ordering the region cites. The heavier-mechanism rule must
+    still state its disagreement stop-and-ask, the region must sit after that rule, and the
+    DEFER part must hold the DEFER criteria heading and the defer-invariant region.
     """
 
     def test_contradiction_route_region_matches_live_text(self) -> None:
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         live_text = _normalized_anchor_text(
             skill_md_path, _CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR
         )
@@ -213,7 +217,7 @@ class TestCodeReviewContradictionRouteRegionPin:
 
     def test_cited_disagreement_stop_still_exists(self) -> None:
         """The region defers its disagreement stop-and-ask to the heavier-mechanism rule, which must still state it."""
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         disagreement_stop = (
             "A disagreement between the orchestrator and the returned recommendation "
             "is a blocking stop-and-ask to the human"
@@ -226,11 +230,11 @@ class TestCodeReviewContradictionRouteRegionPin:
             f"{disagreement_stop!r}, which the contradiction-route region cites"
         )
 
-    def test_region_sits_between_new_primitive_route_and_defer_criteria(self) -> None:
+    def test_region_sits_after_new_primitive_route_and_defer_part_holds_its_referents(self) -> None:
         """The region sits after the heavier-mechanism region it cites as 'directly
-        above', and before both the DEFER criteria heading and the defer-invariant
-        region, which its 'below' citations name as the enforcement-invariant rule."""
-        skill_md_path = _skill_file("code-review")
+        above'. Its citations of the enforcement-invariant rule name the DEFER part,
+        which holds the DEFER criteria heading and the defer-invariant region."""
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         raw_text = skill_md_path.read_text()
         new_primitive_route_end = raw_text.find(
             f"<!-- {_CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR} end -->"
@@ -238,37 +242,21 @@ class TestCodeReviewContradictionRouteRegionPin:
         contradiction_route_start = raw_text.find(
             f"<!-- {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} start -->"
         )
-        contradiction_route_end = raw_text.find(
-            f"<!-- {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end -->"
-        )
-        defer_criteria = raw_text.find(_CODE_REVIEW_DEFER_CRITERIA_HEADING)
-        defer_invariant_start = raw_text.find(
-            f"<!-- {_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start -->"
-        )
-        offsets = (
-            new_primitive_route_end,
-            contradiction_route_start,
-            contradiction_route_end,
-            defer_criteria,
-            defer_invariant_start,
-        )
+        offsets = (new_primitive_route_end, contradiction_route_start)
         assert -1 not in offsets, (
-            f"{skill_md_path}: placement needs the new-primitive-route end anchor, both "
-            f"contradiction-route anchors, {_CODE_REVIEW_DEFER_CRITERIA_HEADING} and the "
-            f"{_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start anchor; offsets found: {offsets}"
+            f"{skill_md_path}: placement needs the new-primitive-route end anchor and the "
+            f"contradiction-route start anchor; offsets found: {offsets}"
         )
         assert new_primitive_route_end < contradiction_route_start, (
             f"{skill_md_path}: {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} start anchor must "
             f"fall after the {_CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR} end anchor"
         )
-        assert contradiction_route_end < defer_criteria, (
-            f"{skill_md_path}: {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end anchor must "
-            f"fall before {_CODE_REVIEW_DEFER_CRITERIA_HEADING}"
-        )
-        assert contradiction_route_end < defer_invariant_start, (
-            f"{skill_md_path}: {_CODE_REVIEW_CONTRADICTION_ROUTE_ANCHOR} end anchor must "
-            f"fall before the {_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start anchor"
-        )
+        defer_text = _CODE_REVIEW_DEFER_PATH.read_text()
+        for referent in (
+            _CODE_REVIEW_DEFER_CRITERIA_HEADING,
+            f"<!-- {_CODE_REVIEW_DEFER_INVARIANT_ANCHOR} start -->",
+        ):
+            assert referent in defer_text, f"{_CODE_REVIEW_DEFER_PATH}: no longer carries {referent!r}"
 
 
 # The whole defer-invariant region: the enforcement-invariant class definition,
@@ -297,7 +285,7 @@ _PINNED_DEFER_INVARIANT_CLAUSE = (
 
 
 _ENFORCEMENT_INVARIANT_CONSULT_STOP_SENTENCE = (
-    "For a finding the enforcement-invariant rule below covers, Endorsed with "
+    f"For a finding the enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} covers, Endorsed with "
     "no plan file and Rejected each end in that rule's blocking stop-and-ask, "
     "since neither fixes the hole."
 )
@@ -331,7 +319,7 @@ class TestCodeReviewDeferInvariantRegionPin:
     """
 
     def test_defer_invariant_region_matches_live_text(self) -> None:
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DEFER_PATH
         live_text = _normalized_anchor_text(
             skill_md_path, _CODE_REVIEW_DEFER_INVARIANT_ANCHOR
         )
@@ -346,10 +334,10 @@ class TestCodeReviewDeferInvariantRegionPin:
     def test_disposition_walk_covers_orchestrator_noticed_invariant_break(self) -> None:
         """The Finding disposition section carries the clause that routes an
         orchestrator-noticed invariant break into the disposition walk."""
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         walk_clause = (
             "plus any break the orchestrator's own pass noticed that the "
-            "enforcement-invariant rule below covers"
+            f"enforcement-invariant rule in {_CODE_REVIEW_DEFER_CITATION} covers"
         )
         section_text = _heading_section_text(
             skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING
@@ -365,7 +353,7 @@ class TestCodeReviewDeferInvariantRegionPin:
         """An enforcement-invariant finding's Endorsed-with-no-plan-file and
         Rejected consult returns still end in the human stop, and the Rejected
         bullet the pinned sentence names still exists."""
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         heavier_mechanism_text = _normalized_anchor_text(
             skill_md_path, _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR
         )
@@ -385,7 +373,8 @@ _ADDITIVE_FINDINGS_DECISION_RECORD = "docs/design-decisions/additive-review-find
 _PINNED_ADDITIVE_COVERAGE_SENTENCES = (
     "A finding that shows no shipped code, test or text wrong and whose fix only "
     "adds a test, check or doc coverage the diff did not remove is ADDRESS only "
-    "when its rationale names a checklist item above requiring the addition at "
+    'when its rationale names a checklist item in `code-review/parts/CHECKLIST.md` § "Base checklist" or '
+    "`code-review/parts/DOMAINS.md` requiring the addition at "
     "the item's unit, or a real use reaching what it covers.",
     "A real use is typical use of the change's code path or of the writer of the "
     "data it reads.",
@@ -408,14 +397,14 @@ _PINNED_UNDOCUMENTED_LIMITATIONS_ITEM = (
 
 class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
     """Pin the rule that keeps an additive-coverage finding from being ADDRESS
-    for free, so a later trim of code-review/SKILL.md fails a test instead of
+    for free, so a later trim of code-review fails a test instead of
     dropping the rule unexplained.
 
     On failure, read the decision record before editing a pin.
     """
 
     def test_finding_disposition_keeps_additive_coverage_sentences(self) -> None:
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
         section_text = _heading_section_text(
             skill_md_path, _CODE_REVIEW_FINDING_DISPOSITION_HEADING
         )
@@ -427,7 +416,7 @@ class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
             )
 
     def test_item_13_keeps_test_conventions_citation_and_per_control_unit(self) -> None:
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_CHECKLIST_PATH
         security_text = " ".join(
             _raw_subsection_text(skill_md_path, _CODE_REVIEW_SECURITY_HEADING).split()
         )
@@ -439,7 +428,7 @@ class TestCodeReviewAdditiveCoverageNeedsRealUsePin:
         )
 
     def test_item_10_keeps_typical_use_condition_as_its_whole_line(self) -> None:
-        skill_md_path = _skill_file("code-review")
+        skill_md_path = _CODE_REVIEW_CHECKLIST_PATH
         clarity_text = _raw_subsection_text(skill_md_path, _CODE_REVIEW_CLARITY_HEADING)
         _assert_pinned_clause_right_bounded(
             " ".join(_PINNED_UNDOCUMENTED_LIMITATIONS_ITEM.split()),

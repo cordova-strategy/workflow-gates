@@ -5,6 +5,8 @@ import re
 
 import pytest
 from _skill_md_helpers import (
+    _CODE_REVIEW_CHANGE_TYPES_PATH,
+    _CODE_REVIEW_DOMAINS_PATH,
     _agent_body,
     _skill_body,
 )
@@ -30,7 +32,7 @@ _FEATURE_FLAGS_POINTER_SITES = [
         "Toggle placement is the `feature-flags` skill's call",
     ),
     (
-        "claude-skills/skills/code-review/SKILL.md",
+        "claude-skills/skills/code-review/parts/CHECKLIST.md",
         "For where the toggle should live in the first place, invoke the `feature-flags` skill",
     ),
     (
@@ -238,11 +240,11 @@ class TestConventionSkillWiring:
 
     def test_code_review_invokes_test_conventions(self):
         """code-review must have an actionable invoke pointer to test-conventions."""
-        assert "invoke `test-conventions`" in self._skill_body("code-review")
+        assert "invoke `test-conventions`" in _CODE_REVIEW_CHANGE_TYPES_PATH.read_text()
 
     def test_code_review_invokes_sql_query_conventions(self):
         """code-review must have an actionable invoke pointer to sql-query-conventions."""
-        assert "invoke the `sql-query-conventions`" in self._skill_body("code-review")
+        assert "invoke the `sql-query-conventions`" in _CODE_REVIEW_DOMAINS_PATH.read_text()
 
     def test_ready_for_review_invokes_pr_description(self):
         """ready-for-review step 5 must have an actionable invoke pointer to pr-description."""

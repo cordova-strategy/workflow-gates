@@ -97,6 +97,13 @@ With `code-review` split into a `SKILL.md` and parts:
 - The split trims a context's load only in the different-arguments case. Otherwise it moves text out of the skill re-attach pool, and each compaction a round continues past costs a re-read of the parts.
 - A compaction may also return up to five parts (the vendor's limit, quoted in `docs/handoff-nudge.md` § "Why each criterion") with their text, which the re-read then puts in context twice. This is possible and unmeasured.
 
+Sizes at the split, in characters as `LC_ALL=C tr -d '\200-\277' < <file> | wc -c` counts them:
+
+- `SKILL.md` before the split: 101,625.
+- `SKILL.md` after the split: 15,156.
+- The eight parts: 92,502 together, from 4,297 (`ROUND_CAP.md`) to 18,060 (`DISPOSITION.md`).
+- `SKILL.md` and the parts together: 107,658.
+
 ## What is not tested
 
 The deny names `SKILL.md` first, for a context whose compaction dropped it. Tests check that line as text only. No test drives a compaction that drops `SKILL.md` and watches an agent follow the line.

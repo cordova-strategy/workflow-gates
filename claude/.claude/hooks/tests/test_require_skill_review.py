@@ -1404,10 +1404,7 @@ class TestRequireSkillReview:
             pytest.skip("jq or bash not found in PATH")
         (tmp_path / "jq").symlink_to(jq_path)
         (tmp_path / "bash").symlink_to(bash_path)
-        # dirname is required too: the stowed _lib.sh's own sourcing of
-        # _config.sh resolves its path via `$(dirname "${BASH_SOURCE[0]}")`,
-        # and a failed source now aborts _lib.sh's own sourcing entirely.
-        for cmd in ["head", "tail", "cat", "cut", "printf", "dirname"]:
+        for cmd in ["head", "tail", "cat", "cut", "printf"]:
             cmd_path = shutil.which(cmd)
             if cmd_path:
                 (tmp_path / cmd).symlink_to(cmd_path)
@@ -1446,22 +1443,15 @@ class TestRequireSkillReview:
         bash_path = shutil.which("bash")
         sleep_path = shutil.which("sleep")
         timeout_path = which_tool("timeout")
-        dirname_path = shutil.which("dirname")
-        if not bash_path or not sleep_path or not dirname_path:
-            pytest.skip("bash, sleep, or dirname not found in PATH")
+        if not bash_path or not sleep_path:
+            pytest.skip("bash or sleep not found in PATH")
         skip_without_timeout_binary()
 
-        # dirname must be on PATH too: the stowed _lib.sh sources _config.sh via
-        # `$(dirname "${BASH_SOURCE[0]}")`, so a PATH stripped down to just
-        # timeout/bash/sleep fails that source step before _lib_capped_for is
-        # even defined, surfacing as a spurious "command not found" (127) here
-        # rather than the fallback behavior this case actually targets.
         timeout_bin_dir = tmp_path / "bin-with-timeout"
         timeout_bin_dir.mkdir()
         (timeout_bin_dir / "timeout").symlink_to(timeout_path)
         (timeout_bin_dir / "bash").symlink_to(bash_path)
         (timeout_bin_dir / "sleep").symlink_to(sleep_path)
-        (timeout_bin_dir / "dirname").symlink_to(dirname_path)
         env = {"PATH": str(timeout_bin_dir), "HOME": str(timeout_bin_dir)}
 
         plugin_result = subprocess.run(
@@ -1487,9 +1477,8 @@ class TestRequireSkillReview:
         bash_path = shutil.which("bash")
         sleep_path = shutil.which("sleep")
         timeout_path = which_tool("timeout")
-        dirname_path = shutil.which("dirname")
-        if not bash_path or not sleep_path or not dirname_path:
-            pytest.skip("bash, sleep, or dirname not found in PATH")
+        if not bash_path or not sleep_path:
+            pytest.skip("bash or sleep not found in PATH")
         skip_without_timeout_binary()
 
         # Alias the real timeout binary under the gtimeout name and omit timeout
@@ -1499,7 +1488,6 @@ class TestRequireSkillReview:
         (gtimeout_bin_dir / "gtimeout").symlink_to(timeout_path)
         (gtimeout_bin_dir / "bash").symlink_to(bash_path)
         (gtimeout_bin_dir / "sleep").symlink_to(sleep_path)
-        (gtimeout_bin_dir / "dirname").symlink_to(dirname_path)
         env = {"PATH": str(gtimeout_bin_dir), "HOME": str(gtimeout_bin_dir)}
 
         plugin_result = subprocess.run(
@@ -1528,15 +1516,13 @@ class TestRequireSkillReview:
         harness = '. "{lib}"; _lib_capped_for "$1" "${{@:2}}"'
         bash_path = shutil.which("bash")
         sleep_path = shutil.which("sleep")
-        dirname_path = shutil.which("dirname")
-        if not bash_path or not sleep_path or not dirname_path:
-            pytest.skip("bash, sleep, or dirname not found in PATH")
+        if not bash_path or not sleep_path:
+            pytest.skip("bash or sleep not found in PATH")
 
         no_timeout_bin_dir = tmp_path / "bin-without-timeout"
         no_timeout_bin_dir.mkdir()
         (no_timeout_bin_dir / "bash").symlink_to(bash_path)
         (no_timeout_bin_dir / "sleep").symlink_to(sleep_path)
-        (no_timeout_bin_dir / "dirname").symlink_to(dirname_path)
         env = {"PATH": str(no_timeout_bin_dir), "HOME": str(no_timeout_bin_dir)}
 
         # seconds (0.2) is well under the sleep duration (0.6) -- a real cap would
@@ -1586,9 +1572,8 @@ class TestRequireSkillReview:
         bash_path = shutil.which("bash")
         sleep_path = shutil.which("sleep")
         timeout_path = which_tool("timeout")
-        dirname_path = shutil.which("dirname")
-        if not bash_path or not sleep_path or not dirname_path:
-            pytest.skip("bash, sleep, or dirname not found in PATH")
+        if not bash_path or not sleep_path:
+            pytest.skip("bash or sleep not found in PATH")
         skip_without_timeout_binary()
 
         timeout_bin_dir = tmp_path / "bin-with-timeout"
@@ -1596,7 +1581,6 @@ class TestRequireSkillReview:
         (timeout_bin_dir / "timeout").symlink_to(timeout_path)
         (timeout_bin_dir / "bash").symlink_to(bash_path)
         (timeout_bin_dir / "sleep").symlink_to(sleep_path)
-        (timeout_bin_dir / "dirname").symlink_to(dirname_path)
         env = {"PATH": str(timeout_bin_dir), "HOME": str(timeout_bin_dir)}
 
         args = ["_", "1", "bash", "-c", 'trap "" TERM; exec sleep 30']
