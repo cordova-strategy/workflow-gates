@@ -56,6 +56,7 @@ from ._cursor_gates_helpers import (
     _assert_unattributed,
     _assert_unreadable,
     _assert_unreadable_beside_permissive,
+    _marked_verdict,
     active_set_count_line,
     attribution_args,
     classify_args,
@@ -69,6 +70,7 @@ from ._cursor_gates_helpers import (
     plant_entry,
     read_entry,
     reason_core,
+    recorded_explore_tools,
     reference_verdict,
     run_classify,
     run_start,
@@ -136,10 +138,6 @@ TOOL_CLASS_TABLE = {
 def _passthrough_call(root: Path, tool: str) -> dict:
     """A preToolUse payload for a tool the adapter passes through under its Cursor name."""
     return {**tool_call(root, "Read"), "tool_name": tool, "tool_input": {"query": "x"}}
-
-
-def _marked_verdict(env, tmp_path: Path, root: Path, tool: str, parent_id: str = PARENT_ID) -> dict:
-    return decision(run_classify(env, tmp_path, marked(tool_call(root, tool), parent_id)))
 
 
 def _adapter_report(env, removing: bool) -> list[str]:
@@ -378,7 +376,7 @@ class TestAgentAttribution:
     def test_explores_tools_list_denies_a_cursor_write_and_passes_a_read(self, tmp_path: Path) -> None:
         """`Explore` is the harness agent whose list holds no member of the Write class, so the class's deny side guards it."""
         # The table `install` records, so the row checks the list a Cursor install carries.
-        explore_tools = load_adapter().agent_tools_table(str(CLAUDE_DIR / "agents"))["Explore"]
+        explore_tools = recorded_explore_tools()
         assert not {"Write", "Edit", "MultiEdit"} & set(explore_tools), explore_tools
         env = gates_env(tmp_path, table={"Explore": explore_tools})
         plant_entry(env, "Explore", LONG_SUBAGENT_ID)

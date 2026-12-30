@@ -108,8 +108,8 @@ LOG_VALUE_PATTERN = r"[0-9A-Za-z._:+-]+"
 # One line is at most this many bytes with its newline. A project choice with no documented source.
 LOG_LINE_MAX_BYTES = 1024
 # Field order and maxima. `runmode` and `cursorver` are written by cursor-adapter.py, and `hostwalk` by it and by a
-# subagentStart's attribution line. `entries`, `runs` and `denier` sit on a marked call's line, `entry` on an attribution
-# line, and `cause` on either. An entry type passes `is_valid_entry_value`, which allows up to ENTRY_FIELD_MAX_CHARS
+# subagentStart's attribution line. `entries`, `runs`, `denier` and `folded` sit on a marked call's line, `entry` on an
+# attribution line, and `cause` on either. An entry type passes `is_valid_entry_value`, which allows up to ENTRY_FIELD_MAX_CHARS
 # characters outside its refused Unicode categories. That grammar is wider than `denier`'s, so `denier=overflow` is an
 # expected value. `log_value` holds the overflow rule.
 LOG_FIELDS = (
@@ -131,6 +131,7 @@ LOG_FIELDS = (
     ("entries", 4),
     ("runs", 4),
     ("denier", 64),
+    ("folded", 64),
     ("entry", 16),
     ("cause", 40),
 )
@@ -284,10 +285,12 @@ class CallState:
         self.payload_bytes = 0
         self.state_dir = ""
         self.session_id = ""
-        # A marked call's active-set entry count, the runs it started and the type of the run that decided it.
+        # A marked call's active-set entry count, the runs it started, the type of the run that decided it and the types
+        # as sent that the letter-case fold changed.
         self.entries = ""
         self.runs = ""
         self.denier = ""
+        self.folded = ""
         # An attribution line's entry token and the subagentStart walk's result. The cause sits on either line kind.
         self.entry = ""
         self.cause = ""
@@ -1888,7 +1891,10 @@ def read_marked_set(call, arguments, record, facts):
         return None
     if not install_is_current:
         raise Refusal("stale-install", STALE_INSTALL_DETAIL)
-    return entries
+    table = record[AGENT_TOOLS_RECORD_KEY]
+    target_of_type = {sent: fold_agent_type(sent, table) for sent, _ in entries}
+    call.folded = "+".join(sorted(sent for sent, target in target_of_type.items() if sent != target))
+    return [(target_of_type[sent], agent_id) for sent, agent_id in entries]
 
 
 def stale_entry_sentence(agent_types):
@@ -1966,12 +1972,30 @@ def resolve_directory(facts, roots, record):
     return directory
 
 
+# The agent names in `_lib.sh`'s rosters that no agent file holds, so no allowlist table does either. A test pins them to
+# the rosters.
+BUILT_IN_AGENT_NAMES = ("Plan",)
+
+
+def fold_agent_type(agent_type, table):
+    """Built-in names are matched first, so a table name that differs from one only in letter case does not fold to itself,
+    which is how `agent_tools_table_is_usable` and `install` detect it."""
+    folded = agent_type.casefold()
+    return next((name for name in (*BUILT_IN_AGENT_NAMES, *table) if name.casefold() == folded), agent_type)
+
+
 def agent_tools_table_is_usable(table):
-    """The install record's allowlist table: agent name to a list of tool names, or null for an agent with no `tools:` list."""
-    return isinstance(table, dict) and all(
-        isinstance(name, str)
-        and (tools is None or (isinstance(tools, list) and all(isinstance(tool, str) for tool in tools)))
-        for name, tools in table.items()
+    """The install record's allowlist table: agent name to a list of tool names, or null for an agent with no `tools:` list.
+
+    No two names among the table's and BUILT_IN_AGENT_NAMES may differ only in letter case."""
+    return (
+        isinstance(table, dict)
+        and all(
+            isinstance(name, str)
+            and (tools is None or (isinstance(tools, list) and all(isinstance(tool, str) for tool in tools)))
+            for name, tools in table.items()
+        )
+        and all(fold_agent_type(name, table) == name for name in table)
     )
 
 
@@ -2214,6 +2238,7 @@ def log_call(call):
         "entries": call.entries,
         "runs": call.runs,
         "denier": call.denier,
+        "folded": call.folded,
         "entry": call.entry,
         "cause": call.cause,
     }
