@@ -22,16 +22,13 @@ from ._cursor_gates_helpers import (
     gates_env,
     is_deny,
     last_line,
-    marked,
     plant_entry,
     read_entry,
     reason_core,
     recorded_explore_tools,
     reference_verdict,
-    run_classify,
     run_start,
     start_payload,
-    tool_call,
     twin_verdict,
     workspace_repo,
 )
@@ -178,7 +175,7 @@ class TestAgentTypeLetterCase:
     ) -> None:
         env = gates_env(tmp_path, table=table)
         plant_entry(env, PERMISSIVE_TYPE, LONG_SUBAGENT_ID)
-        _assert_stale_install(decision(run_classify(env, tmp_path, marked(tool_call(_workspace(tmp_path), "Write")))))
+        _assert_stale_install(_marked_verdict(env, tmp_path, _workspace(tmp_path), "Write"))
 
     @pytest.mark.parametrize(
         ("sent", "expected"),
