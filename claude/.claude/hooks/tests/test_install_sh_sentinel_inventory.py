@@ -496,3 +496,15 @@ class TestProseTighteningDefault:
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Prose-tightening pass: true (source: default)" in result.stdout
+
+    def test_false_row_reports_false_from_config_file(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "claude-config.toml").write_text("pr_description_tighten_prose = false\n")
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        result = _run_report(_base_env(home, repo))
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "Prose-tightening pass: false (source: config file)" in result.stdout

@@ -174,6 +174,18 @@ class TestWritesAndExitsZero:
         assert result.returncode == 0, result.stderr
         assert state_file.read_bytes() == b"handoff_nudge = false\ncommit_stall_block = false\n"
 
+    def test_row_below_a_latin_1_comment_is_rewritten_in_place_under_a_utf8_locale(self, tmp_path: Path) -> None:
+        """0xE9 opens a UTF-8 character that the newline cuts short, so a `read` in the caller's locale
+        could take the newline as part of that character and lose the row below."""
+        state_file = _write_state(tmp_path, "")
+        state_file.write_bytes(b"# caf\xe9\nhandoff_nudge = true\n")
+
+        result = _set(_scripts_dir(tmp_path), tmp_path, "handoff_nudge", "false", extra_env={"LC_ALL": "en_US.UTF-8"})
+
+        assert result.returncode == 0, result.stderr
+        assert state_file.read_bytes() == b"# caf\xe9\nhandoff_nudge = false\n"
+        assert result.stdout == "false\n"
+
     def test_symlinked_state_file_becomes_a_regular_file_and_the_target_is_untouched(self, tmp_path: Path) -> None:
         target = tmp_path / "elsewhere" / "claude-config.toml"
         target.parent.mkdir()

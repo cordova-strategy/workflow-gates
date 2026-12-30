@@ -332,7 +332,7 @@ _config_line_key_value() {
 # Emits FILE's content one line at a time, having stripped exactly one
 # leading UTF-8 BOM from the whole content first. No-op (emits nothing) if
 # FILE does not exist or cannot be read. Shared by every function below that
-# needs to walk a state file's raw lines.
+# walks a state file's raw lines. Each pins LC_ALL=C, so its `read` ignores the caller's locale.
 _config_file_lines() {
   local file="$1"
   [ -f "$file" ] || return 0
@@ -359,7 +359,7 @@ _config_file_lines() {
 # for KEY.
 # Last KEY row wins on duplicates, matching _config_set's own rewrite
 # semantics.
-# A grammar-invalid or wrong-type row is warned (stderr, truncated 80 chars)
+# A grammar-invalid or wrong-type row is warned (stderr)
 # and skipped, never treated as authoritative -- a hand-edit typo on a
 # `bool` key must not silently resolve as enabled under _config_enabled's
 # any-value-but-false rule.
@@ -380,6 +380,7 @@ _config_file_lines() {
 # _config_resolve does. A 2-arg caller (install.sh, this file's own tests)
 # has them derived here.
 _config_read_key_from_file() {
+  local LC_ALL=C
   [ "$#" -eq 2 ] || [ "$#" -eq 4 ] || {
     echo "_config_read_key_from_file: expected 2 or 4 args, got $#" >&2
     return 1
@@ -927,6 +928,7 @@ _config_state_file_unreadable() {
 # error. config-set.sh's read-back may report a lost update as an override or
 # miss it; see docs/config-file.md § "Concurrency".
 _config_set() {
+  local LC_ALL=C
   local key="$1" value="$2" config_dir_override="${3:-}"
   local key_type
   key_type=$(_config_schema_field "$key" type) || return 1

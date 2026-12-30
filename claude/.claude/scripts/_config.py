@@ -197,10 +197,10 @@ def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: froz
     """KEY's value from STATE_FILE, or None if the file is absent or has no
     conforming row for KEY. A duplicate KEY row is not rejected -- the LAST
     occurrence wins, matching _config_set's own last-write-wins rewrite
-    semantics. Every malformed line is warned once, to stderr, truncated to
-    80 chars, mirroring _config_read_key_from_file exactly -- regardless of
-    whether that line belongs to KEY or a different key, since this
-    function already has to walk the whole file.
+    semantics. Every malformed line is warned once, to stderr, as
+    _config_read_key_from_file does, regardless of whether that line belongs
+    to KEY or a different key, since this function already has to walk the
+    whole file.
 
     A row for KEY whose value passes the generic grammar check but fails
     TYPE (KEY's own config-keys.psv `type`, e.g. a `bool` key's value being
@@ -214,8 +214,8 @@ def _read_key_from_file(key: str, type_: str, state_file: Path, known_keys: froz
     or spelling-typo'd key) is a distinct case from a malformed line -- it
     parses cleanly and would otherwise sit silently ignored forever, since
     no lookup ever queries that exact misspelled string. Warned once, to
-    stderr, truncated to 80 chars, mirroring
-    _config_read_key_from_file's own distinct unrecognized-key warning.
+    stderr, mirroring _config_read_key_from_file's own distinct
+    unrecognized-key warning.
     """
     try:
         lines = _state_file_lines(state_file)

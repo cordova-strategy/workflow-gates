@@ -189,8 +189,7 @@ internal format (`pr-description/SKILL.md`, `transcript-analysis/SKILL.md`).
 
 Because every key lives in one file, symlinking `claude-config.toml`
 itself from one Claude account's config dir to another's merges *all 20
-keys* between the two accounts at once. A symlinked `claude-config.toml`
-shares each key's value between the two accounts, so one account's
+keys* between the two accounts at once. One account's
 `worktree_required = false` turns worktree enforcement off in both, and the
 same goes for PR-cost disclosure mode and every advisory nudge
 kill switch, defeating the per-account isolation each of those

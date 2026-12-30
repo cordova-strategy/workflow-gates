@@ -5,11 +5,12 @@
 # session is distinguishable from every other tab without a manual /rename.
 #
 # Emits nothing (today's auto-titler runs unchanged) when: `.source` isn't
-# "startup"; a kill switch is present (config key or per-repo); not a git
-# repo; on the repo's default branch (the collision-prone case this hook
-# exists to skip); the default branch is undeterminable (no `origin` remote,
-# `origin/HEAD` unset, or `origin/HEAD` a dangling symref); the main worktree
-# is bare; or either title component fails the character allowlist below.
+# "startup"; the `session_title_from_branch` key is false, or the per-repo
+# kill-switch file is present; not a git repo; on the repo's default branch
+# (the collision-prone case this hook exists to skip); the default branch is
+# undeterminable (no `origin` remote, `origin/HEAD` unset, or `origin/HEAD` a
+# dangling symref); the main worktree is bare; or either title component fails
+# the character allowlist below.
 # Every uncertain case fails closed to today's behavior, never to a guess.
 #
 # Detached HEAD titles as `<repo>/@<short-sha>` (git rev-parse --short HEAD,
@@ -81,8 +82,8 @@ SOURCE=$(printf '%s' "$INPUT" | _lib_jq -r '.source // empty' 2>/dev/null)
 
 # --- config kill switch --------------------------------------------------
 
-# An unresolvable config dir gives the same exit-0 outcome as the kill
-# switch being present (today's auto-titler runs unchanged).
+# An unresolvable config dir gives the same exit-0 outcome as
+# `session_title_from_branch = false` (today's auto-titler runs unchanged).
 _config_enabled session_title_from_branch || exit 0
 
 # --- authoritative cwd -----------------------------------------------------
