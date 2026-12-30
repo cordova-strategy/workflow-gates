@@ -159,7 +159,12 @@ class TestProjectPluginAlreadyInstalled:
 # precedent (stub only `claude`, run every other tool for real).
 
 
-def _make_claude_plugin_shim(bin_dir: Path, project_plugins: list[dict], install_log: Path) -> Path:
+def _make_claude_plugin_shim(
+    bin_dir: Path,
+    project_plugins: list[dict],
+    install_log: Path,
+    fail_plugin_list: bool = False,
+) -> Path:
     """Handles only `plugin list --json` and `plugin install <id> -s
     project` — the two subcommands the extracted install loop calls."""
     plugin_list_json = json.dumps(project_plugins)
@@ -173,6 +178,8 @@ def _make_claude_plugin_shim(bin_dir: Path, project_plugins: list[dict], install
             return args[:len(parts)] == list(parts)
 
         if is_subcommand("plugin", "list") and "--json" in args:
+            if {fail_plugin_list!r}:
+                sys.exit(1)
             print({plugin_list_json!r})
             sys.exit(0)
 
@@ -201,11 +208,12 @@ def _run_install_block(
     repo_dir: Path,
     enabled_plugins: dict,
     project_plugins: list[dict],
+    fail_plugin_list: bool = False,
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     install_log = tmp_path / "install.log"
-    _make_claude_plugin_shim(bin_dir, project_plugins, install_log)
+    _make_claude_plugin_shim(bin_dir, project_plugins, install_log, fail_plugin_list)
 
     settings_file = repo_dir / ".claude" / "settings.json"
     settings_file.parent.mkdir(parents=True, exist_ok=True)
@@ -337,12 +345,10 @@ class TestProjectScopePluginInstallLoop:
     def test_malformed_plugin_list_json_warns_and_proceeds_as_if_none_installed(
         self, tmp_path: Path
     ) -> None:
-        """`claude plugin list --json` emitting non-JSON stdout (a CLI
-        failure, an auth hiccup, a stale CLI version) makes `jq` itself fail
-        — since install.sh has no `pipefail`, it's jq's exit status, not
-        claude's, that the `if !` guard actually catches. Must not abort the
-        rest of install.sh under `set -e` — must warn and fall back to
-        attempting installs for every declared plugin."""
+        """`claude plugin list --json` exiting 0 with non-JSON stdout makes
+        `jq` fail. Must not abort the rest of install.sh under `set -e` — must
+        warn and fall back to attempting installs for every declared
+        plugin."""
         repo_dir = tmp_path / "repo"
         repo_dir.mkdir()
         enabled_plugins = {"skill-management@claude-config": True}
@@ -361,7 +367,7 @@ class TestProjectScopePluginInstallLoop:
 
             if is_subcommand("plugin", "list") and "--json" in args:
                 print("not valid json")
-                sys.exit(1)
+                sys.exit(0)
 
             if is_subcommand("plugin", "install"):
                 with open({str(install_log)!r}, "a") as f:
@@ -396,6 +402,20 @@ class TestProjectScopePluginInstallLoop:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "could not read installed project-scope plugins" in result.stderr
         assert _read_log(install_log) == ["skill-management@claude-config"]
+
+    def test_failed_plugin_list_with_empty_output_warns_and_proceeds(self, tmp_path: Path) -> None:
+        """`jq` exits 0 on empty input, so the CLI's own exit status has to be checked."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        enabled_plugins = {"skill-management@claude-config": True}
+
+        result, installed = _run_install_block(
+            tmp_path, repo_dir, enabled_plugins, [], fail_plugin_list=True
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "could not read installed project-scope plugins" in result.stderr
+        assert installed == ["skill-management@claude-config"]
 
     def test_single_install_failure_does_not_abort_remaining_plugins(self, tmp_path: Path) -> None:
         """The loop's install calls must be non-fatal: a single network

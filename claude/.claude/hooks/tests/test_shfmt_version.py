@@ -8,6 +8,7 @@ Sections:
 - tests.yml's pin literals: a dotted version and a SHA-256 digest;
 - the pin equals the version `_config.sh` requires;
 - README.md's shfmt bullet opens with that version;
+- the digests install.sh downloads the release binary against;
 - tests.yml's step place: it runs in both legs, after the stow step;
 - no env in either workflow sets the install-dir seam;
 - the scan for that seam, run over workflows built for the purpose;
@@ -51,6 +52,7 @@ from helpers import (
     run_step_script_with_stubs,
     step_stub_call_arguments,
     step_stub_calls_to,
+    write_prewarmed_stub,
     write_stub_shfmt,
 )
 from helpers import completed_process_output as _output_of
@@ -62,13 +64,29 @@ from ._shell_parse_expectations import (
     SHFMT_REQUIRED_VERSION,
     path_without_shfmt,
 )
+from ._shfmt_release_helpers import (
+    assert_curl_fails_on_http_errors_follows_redirects_and_shows_its_error,
+    assert_curl_is_bounded_and_https_only,
+    assert_curl_retry_window_exceeds_one_attempts_cap,
+    shfmt_release_url,
+    write_stub_shfmt_asset,
+)
 from .test_bash_floor import _run_in_bash, readme_requirements_bullet
-from .test_git_floor import python_floor_fields, run_install_sh_in_tmp_repo, shfmt_required_version
+from .test_git_floor import (
+    SHFMT_INSTALL_LIB_REPO_PATH,
+    python_floor_fields,
+    run_install_sh_in_tmp_repo,
+    shfmt_required_version,
+)
 from .test_install_sh_claude_code_version_check import _extract_marked_block
 
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
 _INSTALL_SCRIPT = "scripts/ci-install-pinned-shfmt.sh"
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
+# The install library's two pinned-digest variables.
+_AMD64_DIGEST_VARIABLE = "_SHFMT_SHA256_LINUX_AMD64"
+_ARM64_DIGEST_VARIABLE = "_SHFMT_SHA256_LINUX_ARM64"
+_ARM64_VERSION_AND_DIGEST = ("3.14.0", "8029959a945b5c6f2bc92ce53fca5cf0384c811cc0884b25b196a093a005657a")
 
 # Where the step installs shfmt on the runner, which is also where the step requires `command -v shfmt` to resolve.
 _CI_SHFMT_INSTALL_PATH = "/usr/local/bin/shfmt"
@@ -84,6 +102,14 @@ def _pin_step_env() -> dict:
 
 def _macos_pin_step() -> dict:
     return ci_job_step(ci_macos_gate_job(), CI_PIN_SHFMT_STEP_ID)
+
+
+def _release_digest(variable_name: str) -> str:
+    result = run_bash_after_sourcing(
+        REPO_ROOT / SHFMT_INSTALL_LIB_REPO_PATH, f'printf "%s" "${variable_name}"', env={"PATH": "/usr/bin:/bin"}
+    )
+    assert result.returncode == 0 and result.stdout, _output_of(result)
+    return result.stdout
 
 
 class TestMacosPinStep:
@@ -126,6 +152,18 @@ class TestPinEqualsTheRequiredVersion:
             f" but _config.sh requires {shfmt_required_version()}."
             " A version bump moves the pin, its digest and the required version together."
         )
+
+    def test_the_pinned_digest_is_the_one_install_sh_checks_its_linux_amd64_download_against(self) -> None:
+        pinned_digest = _pin_step_env()[CI_SHFMT_SHA256_ENV]
+        install_digest = _release_digest(_AMD64_DIGEST_VARIABLE)
+        assert pinned_digest == install_digest, (
+            f"tests.yml's {CI_PIN_SHFMT_STEP_ID} step pins {pinned_digest}"
+            f" but {SHFMT_INSTALL_LIB_REPO_PATH} holds {install_digest}. A version bump moves both."
+        )
+
+    def test_the_arm64_digest_is_the_one_recorded_for_the_required_version(self) -> None:
+        """No CI job downloads the arm64 asset."""
+        assert (shfmt_required_version(), _release_digest(_ARM64_DIGEST_VARIABLE)) == _ARM64_VERSION_AND_DIGEST
 
     def test_the_version_config_sh_requires_is_the_one_the_tests_spell(self) -> None:
         assert shfmt_required_version() == SHFMT_REQUIRED_VERSION, (
@@ -283,13 +321,13 @@ _RESOLVED_PATH_FAILURE_SENTENCE = "on PATH, not the installed"
 
 
 def _require_sha256sum() -> str:
-    """The real `sha256sum` the step's check runs. Skips locally without one, and fails under GITHUB_ACTIONS."""
+    """The real `sha256sum` a download's digest check runs. Skips locally without one, and fails under GITHUB_ACTIONS."""
     sha256sum_path = shutil.which("sha256sum")
     if sha256sum_path:
         return sha256sum_path
     if os.environ.get("GITHUB_ACTIONS"):
-        pytest.fail("sha256sum missing in CI -- the pin step's check needs it")
-    pytest.skip("sha256sum not installed; the pin step's check needs it")
+        pytest.fail("sha256sum missing in CI -- the SHA-256 check needs it")
+    pytest.skip("sha256sum not installed; the SHA-256 check needs it")
 
 
 class _PinStepRun(NamedTuple):
@@ -323,11 +361,7 @@ def _run_pin_step(
     assert real_install, "no install on PATH"
     stub_dir = tmp_path / "stubs"
     stub_dir.mkdir()
-    asset_dir = tmp_path / "asset"
-    asset_dir.mkdir()
-    asset_shfmt = write_stub_shfmt(asset_dir / "shfmt", version_line=f"v{_FIXTURE_VERSION}")
-    asset_text = asset_shfmt.path.read_text()
-    asset_digest = hashlib.sha256(asset_text.encode()).hexdigest()
+    asset = write_stub_shfmt_asset(tmp_path, version=_FIXTURE_VERSION)
     (stub_dir / "sha256sum").symlink_to(real_sha256sum)
     (stub_dir / "mktemp").symlink_to(real_mktemp)
 
@@ -346,11 +380,11 @@ def _run_pin_step(
     env = {
         "PATH": os.pathsep.join(path_entries),
         "TMPDIR": str(tmp_path),
-        "STUB_CURL_BODY": asset_text,
+        "STUB_CURL_BODY": asset.text,
         "STUB_REAL_INSTALL": real_install,
         CI_SHFMT_VERSION_ENV: _FIXTURE_VERSION,
         CI_SHFMT_PLATFORM_ENV: _FIXTURE_PLATFORM,
-        CI_SHFMT_SHA256_ENV: asset_digest,
+        CI_SHFMT_SHA256_ENV: asset.digest,
     }
     if not default_install_dir:
         env[_INSTALL_DIR_SEAM] = str(install_dir)
@@ -367,7 +401,7 @@ def _run_pin_step(
         env=env,
         timeout_seconds=BASH_RUN_TIMEOUT_SECONDS,
     )
-    return _PinStepRun(result, call_log, asset_shfmt, other_shfmt, asset_digest, install_dir)
+    return _PinStepRun(result, call_log, asset.shfmt, other_shfmt, asset.digest, install_dir)
 
 
 class TestInstallScript:
@@ -393,29 +427,23 @@ class TestInstallScript:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
-        for flag in ("--retry", "--retry-max-time", "--max-time"):
-            assert flag in curl_arguments, curl_arguments
-            assert curl_arguments[curl_arguments.index(flag) + 1].isdigit(), (flag, curl_arguments)
-        for flag in ("--proto", "--proto-redir"):
-            assert curl_arguments[curl_arguments.index(flag) + 1] == "=https", (flag, curl_arguments)
+        assert_curl_is_bounded_and_https_only(step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0]))
 
     def test_the_retry_window_exceeds_one_attempts_cap_so_a_timed_out_attempt_can_retry(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
-        retry_window_seconds = int(curl_arguments[curl_arguments.index("--retry-max-time") + 1])
-        attempt_cap_seconds = int(curl_arguments[curl_arguments.index("--max-time") + 1])
-        assert retry_window_seconds > attempt_cap_seconds, curl_arguments
+        assert_curl_retry_window_exceeds_one_attempts_cap(
+            step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
+        )
 
     def test_the_fetch_fails_on_http_errors_follows_redirects_and_shows_its_error(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path)
 
         assert run.result.returncode == 0, _output_of(run.result)
-        curl_arguments = step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
-        for flag in ("--fail", "--location", "--silent", "--show-error"):
-            assert flag in curl_arguments, (flag, curl_arguments)
+        assert_curl_fails_on_http_errors_follows_redirects_and_shows_its_error(
+            step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0])
+        )
 
     def test_another_shfmt_earlier_on_path_exits_1_naming_the_resolved_path_after_the_install(self, tmp_path: Path) -> None:
         run = _run_pin_step(tmp_path, another_shfmt_first_on_path=True)
@@ -451,9 +479,7 @@ class TestInstallScript:
         fetched_urls = [
             argument for argument in step_stub_call_arguments(step_stub_calls_to(run.call_log, "curl")[0]) if "://" in argument
         ]
-        assert fetched_urls == [
-            f"https://github.com/mvdan/sh/releases/download/v{_FIXTURE_VERSION}/shfmt_v{_FIXTURE_VERSION}_{_FIXTURE_PLATFORM}"
-        ]
+        assert fetched_urls == [shfmt_release_url(_FIXTURE_VERSION, _FIXTURE_PLATFORM)]
         assert _pin_step_env()[CI_SHFMT_VERSION_ENV] not in fetched_urls[0]
 
     def test_a_digest_mismatch_exits_non_zero_names_the_check_and_makes_no_install_call(self, tmp_path: Path) -> None:
@@ -718,19 +744,42 @@ def _version_assignment(version: str) -> str:
 
 
 def _run_shfmt_version_check(
-    tmp_path: Path, *, version_line: str | None, exit_status: int = 0, required_override: str | None = None
+    tmp_path: Path,
+    *,
+    version_line: str | None,
+    exit_status: int = 0,
+    required_override: str | None = None,
+    system: str = "Darwin",
+    machine: str = "arm64",
+    release_digests: dict[str, str] | None = None,
+    curl_log: str | Path = os.devnull,
+    curl_body: str | None = None,
+    leading_path_dirs: tuple[Path, ...] = (),
+    trailing_path_dirs: tuple[Path, ...] = (),
 ) -> subprocess.CompletedProcess:
     """Run the block under `set -e` like install.sh, with `_config.sh` sourced and a stub `shfmt` first on PATH.
 
     A `version_line` of None leaves no `shfmt` on PATH, which is then a mirror of the real one without shfmt.
-    A `required_override` of X.Y.Z sources a copy of `_config.sh` that requires that version."""
+    A `required_override` of X.Y.Z sources a copy of `_config.sh` that requires that version.
+    `system` and `machine` are what the stub `uname` reports, and the default is a platform the block never downloads for.
+    The stub `curl` logs to `curl_log` and serves `curl_body`, or fails when that is None.
+    `release_digests` replaces the install library's pinned digests, keyed by variable name.
+    `leading_path_dirs` go ahead of the stubs' directory on PATH, and `trailing_path_dirs` after everything else."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    write_prewarmed_stub(bin_dir / "uname", f'#!/bin/sh\ncase "$1" in -s) echo {system} ;; -m) echo {machine} ;; esac\n')
+    write_prewarmed_stub(bin_dir / "curl", _CURL_STUB)
     if version_line is None:
-        path = path_without_shfmt(tmp_path / "farm")
+        path = f"{bin_dir}:{path_without_shfmt(tmp_path / 'farm')}"
     else:
         write_stub_shfmt(bin_dir / "shfmt", version_line=version_line, exit_status=exit_status)
         path = f"{bin_dir}:/usr/bin:/bin"
+    path = os.pathsep.join([*map(str, leading_path_dirs), path, *map(str, trailing_path_dirs)])
+    repo_dir = tmp_path / "repo"
+    library_copy = repo_dir / SHFMT_INSTALL_LIB_REPO_PATH
+    library_copy.parent.mkdir(parents=True)
+    overrides = "".join(f"{name}={digest}\n" for name, digest in (release_digests or {}).items())
+    library_copy.write_text((REPO_ROOT / SHFMT_INSTALL_LIB_REPO_PATH).read_text() + overrides)
     config_text = _CONFIG_SH.read_text()
     if required_override is not None:
         assert _version_assignment(SHFMT_REQUIRED_VERSION) in config_text, (
@@ -742,13 +791,14 @@ def _run_shfmt_version_check(
     config_copy = tmp_path / "_config.sh"
     config_copy.write_text(config_text)
     block = _extract_marked_block(_FIXTURE_START, _FIXTURE_END)
-    script = f'set -e\n. "{config_copy}"\n{block}\necho \'{_AFTER_BLOCK_SENTINEL}\'\n'
+    script = f'set -e\nREPO_DIR="{repo_dir}"\n. "{config_copy}"\n{block}\necho \'{_AFTER_BLOCK_SENTINEL}\'\n'
     return subprocess.run(
         [BASH_PATH, "-c", script],
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": path, "HOME": str(tmp_path)},
+        env={"PATH": path, "HOME": str(tmp_path), "STUB_LOG": str(curl_log)}
+        | ({"STUB_CURL_FAILS": "1"} if curl_body is None else {"STUB_CURL_BODY": curl_body}),
         timeout=BASH_RUN_TIMEOUT_SECONDS,
     )
 

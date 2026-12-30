@@ -52,6 +52,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **A new stowed rule, `claude/.claude/rules/approved-plans.md`, loads when a session opens a file under `.claude/plans/` and bars two edits to a plan the engineer approved, unless the engineer asks for them.** The barred edits are rewording the plan's prose and updating a claim that was true at approval to reflect a later change. `/plan-review` now skips `comment-discipline-reviewer` once a commit on the branch includes the plan file.
   - `plan-architect` carries no citation of the rule, so it follows the rule only when the harness loads it on a plan read.
   - It is live on `git pull` for stow consumers who already link `~/.claude/rules/`.
+- **The new `fresh-install` and `wsl-install` workflows install claude-config on a fresh Ubuntu 26.04, in a container and in a WSL2 distro, by running the README's own commands.**
+- **`README.md` now gives the Ubuntu 26.04 and WSL2 package commands and the steps before the Quickstart.** The commands install `gh` from GitHub's own apt source, not from Ubuntu's archive.
 
 ### Changed
 
@@ -61,7 +63,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `git diff` written only in a comment no longer counts as the writer's re-read.
   - A write after a `cd` or `pushd` that the gate reads but does not follow now denies, in a linked-worktree session too: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push`, `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
   - The gate denies a command it parses that holds a carriage return, and the self-review check does not count one as a re-read. Remove the carriage return.
-
+- **The Quickstart clones over HTTPS instead of SSH, and `install.sh`'s missing-dependency message no longer sends you to the system package manager for `claude`.**
+- **On Linux amd64 and arm64, `install.sh` now installs shfmt 3.14.0 itself when shfmt is missing or reports another version.** It downloads the mvdan/sh release binary at v3.14.0, checks its SHA-256 against a digest held in the repo, and installs it as `~/.local/bin/shfmt` without `sudo`, replacing any file there. A failed download, a digest mismatch, or a PATH where the shell does not find that file first stops the install. On those two platforms this replaces the exit on another version that the entry "shfmt 3.14.0 exactly is now required" below describes.
+- **A failing `claude plugin ... list` command during install is now reported.**
+  - In `register-marketplace.sh`, the command's stderr now shows, followed by an error that names the command, and the script exits 1. Before, the install ended with no message.
+  - For `install.sh`'s project-scope plugin listing, the warning that the list could not be read now prints, and the install continues as if no project-scope plugin were installed. Before, the warning was skipped.
 - **`pr-cost --record` now checks an account's opt-in before it reads that account's transcripts, and exits 1 on an opt-in it cannot use.** See `docs/pr-cost.md` § "Refusals".
   - `--all-accounts` skips such an account and exits 1, whether the key otherwise reads as on or off.
   - Under `--record --all-accounts`, an opted-in account whose ledger path is inside a git working tree is still skipped, and the run now exits 1 instead of 0.
