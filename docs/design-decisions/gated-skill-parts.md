@@ -24,10 +24,11 @@ The other ways of delivering the text were set aside:
 What it shows about a re-attached Read result has a limited size scope:
 
 - A re-attach by path alone was seen on files of about 18,000 characters, in contexts whose median rise for one whole-file Read was about 11,650 to 12,740 tokens. That figure is per context, not a count for each file. A later compaction of real files returned smaller ones by path alone too (`skill-part-loading-behavior.md` § "One compaction of real skill parts").
-- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens.- No part's token size is known, so a part may come back after a compaction as a path or with its text. The gate asks for a re-Read either way.
+- The vendor's page, quoted in `docs/handoff-nudge.md` § "Why each criterion", states the path-only outcome for a file over 5,000 tokens.
+- No part's token size is known, so a part may come back after a compaction as a path or with its text. The gate asks for a re-Read either way.
 - What a re-Read returns after a part came back with its text is unmeasured.
 
-On Claude Code 2.1.358, in interactive sessions on 2026-12-30 (UTC), the installed gate denied a ledger append until every part was Read. After a manual `/compact` it denied again until every part was Read again.
+In a live run on Claude Code 2.1.358, in interactive sessions on 2026-12-30 (UTC), the installed gate denied a ledger append until every part was Read. After a manual `/compact` it denied again until every part was Read again.
 
 ## Liveness
 
