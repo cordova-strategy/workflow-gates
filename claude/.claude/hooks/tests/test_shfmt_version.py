@@ -162,7 +162,7 @@ class TestPinEqualsTheRequiredVersion:
         )
 
     def test_the_arm64_digest_is_the_one_recorded_for_the_required_version(self) -> None:
-        """No CI job downloads the arm64 asset, so a version bump fails here until the new digest is recorded."""
+        """No CI job downloads the arm64 asset."""
         assert (shfmt_required_version(), _release_digest(_ARM64_DIGEST_VARIABLE)) == _ARM64_VERSION_AND_DIGEST
 
     def test_the_version_config_sh_requires_is_the_one_the_tests_spell(self) -> None:
