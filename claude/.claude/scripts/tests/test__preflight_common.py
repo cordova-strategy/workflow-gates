@@ -1,4 +1,3 @@
-"""Tests for _preflight_common.py's stdout write and child-process helpers."""
 from __future__ import annotations
 
 import os

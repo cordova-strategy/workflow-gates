@@ -74,12 +74,11 @@ Nothing goes to stderr while stdout is writable, and git's stderr is captured, n
 from __future__ import annotations
 
 import os
-import re
 import stat
 import subprocess
 import sys
 
-from _preflight_common import _emit, _output_value, _run
+from _preflight_common import _emit, _fullmatches, _output_value, _run
 
 _MODE_TICKET = "ticket"
 _MODE_CREATE = "create"
@@ -122,11 +121,6 @@ class Stop(Exception):
         super().__init__(code)
         self.code = code
         self.sentence = sentence
-
-
-def _fullmatches(pattern: str, value: str) -> bool:
-    # fullmatch, not a `$`-anchored match, because `$` accepts a trailing newline.
-    return re.fullmatch(pattern, value) is not None
 
 
 def _line(key: str, value: str) -> str:

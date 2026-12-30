@@ -42,7 +42,7 @@ import unicodedata
 import urllib.parse
 from typing import NamedTuple
 
-from _preflight_common import _emit, _output_value, _run
+from _preflight_common import _emit, _fullmatches, _output_value, _run
 
 _PLAN_PATH_PATTERN = r"\.claude/plans/[A-Za-z0-9][A-Za-z0-9._-]*\.md"
 _BRANCH_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
@@ -87,11 +87,6 @@ class PushUrl(NamedTuple):
     owner: str
     repo: str
     display: str
-
-
-def _fullmatches(pattern: str, value: str) -> bool:
-    # fullmatch, not a `$`-anchored match, because `$` accepts a trailing newline.
-    return re.fullmatch(pattern, value) is not None
 
 
 def _valid_plan_path(value: str) -> bool:
