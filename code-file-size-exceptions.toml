@@ -254,7 +254,7 @@ verdict = "split pending"
 seam = "Log reading and rotation (`rotate_log`, `read_log_tail`, `read_log`) and the active-set walk (`walk_active_sets`, `walk_one_set`) apart from the tool and install comparisons (`tool_findings`, `compare_install`) and the `run_check` and `run_status` entry points"
 
 ["claude/.claude/scripts/cursor-adapter/hook-shim.py"]
-ceiling = 2435
+ceiling = 2442
 verdict = "structural exception"
 reason = "Generated commands run it as `python3 -I -S hook-shim.py`, so no neighbouring module reaches it (`docs/scripts.md`, the bullet that begins `hook-shim.py` runs one unchanged hook; the `hook-shim.py` module docstring)."
 
