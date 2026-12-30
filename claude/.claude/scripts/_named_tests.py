@@ -57,6 +57,7 @@ _AGENT_NAMES = (
 _AGENT_TESTS = (
     f"{_HOOKS_TESTS}/test_agent_roster.py",
     f"{_SKILLS_TESTS}/test_review_dispatch_contracts.py",
+    f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_agent_tools_table.py",
 )
 
 # The Cursor adapter's JSON tables set how a Cursor tool call reaches the gates and which gaps are excepted.
@@ -226,7 +227,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         _GATES_INVARIANTS_TEST,
     ),
-    f"{_CURSOR_ADAPTER}/hook-shim.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_shim_*.py",),
+    f"{_CURSOR_ADAPTER}/hook-shim.py": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_shim_*.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_attribution_case.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_agent_tools_table.py",
+    ),
     # The test pins that this skill grants no tool.
     "claude-skills/skills/durable-text/SKILL.md": (f"{_SKILLS_TESTS}/test_durable_text_skill.py",),
     "claude-skills/skills/resume-context/SKILL.md": (f"{_SKILLS_TESTS}/test_handoff_and_resume_skills.py",),
