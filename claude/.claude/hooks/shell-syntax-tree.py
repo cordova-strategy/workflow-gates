@@ -45,7 +45,7 @@ as not recognized, and not projected to no words. The tree is recognized only wh
     NODE_FIELDS. A typed object is matched by its `Type`, and an untyped one by the
     struct and field that hold it.
   - Every key in ALWAYS_PRESENT_KEYS for its struct is present.
-  - No `ExtGlob` pattern holds `$(`, a backtick, `<(` or `>(`.
+  - No `ExtGlob` has the operator `!(`, or a pattern that holds `$(`, a backtick, `<(` or `>(`.
   - For each of the three kinds, the number of nodes the projection visited equals a raw count of them.
 The sets follow mvdan.cc/sh/v3: `syntax/nodes.go` for the struct fields, `syntax/tokens.go`
 for the operators, and `syntax/typedjson/json.go` for the encoding. The conformance
@@ -77,6 +77,7 @@ The walker keeps its own stack, so tree depth cannot reach the recursion limit.
 
 An `ExtGlob` pattern is one raw `Lit`, so the walker cannot reach a command inside it.
 The check exits 5 on a pattern that holds a substitution marker, because the walker cannot reach one.
+It also exits 5 on `!(`, because bash with `extglob` off runs `!( cmd )` as a negated subshell.
 
 A word's non-literal parts become a fixed placeholder that begins with `$`, with the
 literal text on both sides kept. `--body-file="$F"` therefore yields the one word
@@ -363,8 +364,8 @@ def check_tree(tree):
             raise TreeNotRecognized("a BinaryCmd object has an operator that is not known")
         if struct_name == "ExtGlob":
             pattern_text = str(node.get("Pattern", {}).get("Value", ""))
-            if any(marker in pattern_text for marker in EXTGLOB_SUBSTITUTION_MARKERS):
-                raise TreeNotRecognized("an ExtGlob pattern holds a substitution")
+            if node["Op"] == "!(" or any(marker in pattern_text for marker in EXTGLOB_SUBSTITUTION_MARKERS):
+                raise TreeNotRecognized("an ExtGlob pattern can hold a command")
         if struct_name in raw_counts:
             raw_counts[struct_name] += 1
     return raw_counts

@@ -1425,6 +1425,16 @@ class TestDenyPiiInCommits:
         assert str(msg_file) not in reason
 
     @pytest.mark.usefixtures("real_shfmt")
+    def test_a_commit_inside_a_bang_paren_is_denied(self, isolated_home, git_repo):
+        """Bash with `extglob` off runs the commit in `!( )`, and shfmt's tree holds no command there."""
+        _stage(git_repo, "f.txt", "x\nclean\n")
+
+        reason = run_hook_reason(DENY_PII_IN_COMMITS_HOOK, bash_input("!( git commit -F msg.txt )"), cwd=git_repo)
+
+        assert reason is not None
+        assert UNRECOGNIZED_TREE_CLAUSE in reason
+
+    @pytest.mark.usefixtures("real_shfmt")
     def test_a_commit_named_in_a_comment_after_a_declaration_gets_the_no_words_deny(self, isolated_home, git_repo):
         reason = run_hook_reason(
             DENY_PII_IN_COMMITS_HOOK, bash_input("export X=1 # before git commit"), cwd=git_repo

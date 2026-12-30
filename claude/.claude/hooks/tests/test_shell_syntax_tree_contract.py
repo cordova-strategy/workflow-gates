@@ -655,7 +655,7 @@ CONFORMANCE_CORPUS = [
     "a ${x#p}", "a ${x##p}", "a ${x/p/r}", "a ${x//p/r}", "a ${x:1:2}", "a ${x[1]}", "a ${x[@]}", "a ${!p*}", "a ${!p@}",
     "a ${x^^}", "a ${x@Q}", "a ${x:-$(b)}", "a ${x:-}", "a ${x/}",
     "a 'sq'", 'a "dq"', "a $'ansi\\n'", 'a $"loc"', "a ''", 'a ""', "a x'y'z", 'a x"$y"z',
-    "a {1,2}", "a ?(x) *(y) +(z) @(w) !(v)", "a x@(b|c)y", "a *.txt [ab]? ~ ~/x",
+    "a {1,2}", "a ?(x) *(y) +(z) @(w)", "a x@(b|c)y", "a *.txt [ab]? ~ ~/x",
     "a # comment", "a\\\nb", 'a "b\\"c"', "a \\a",
     "echo $(( x ? 1 : 2 ))", "echo $(( -x + +y * !z ))", "echo $(( x = y += 1 ))", "echo $(( (1) ))", "echo $((x++ + ++y))",
     "echo $((1<<3))", "echo ${x:$(b):2}", "a=$(b) c", "a=<(b)", "x[$(a)]=1",
@@ -1086,6 +1086,17 @@ class TestExtGlobPatterns:
         assert projected.returncode == 5, projected.stderr
         assert projected.stdout == b""
         assert b"RAN" not in projected.stderr
+
+    @pytest.mark.parametrize("command", ["!( echo RAN )", "true && !( echo RAN )"], ids=["alone", "after-and"])
+    def test_a_bang_paren_with_no_substitution_exits_5(self, command):
+        """shfmt reads an extglob where bash with `extglob` off runs a negated subshell."""
+        projected = project_words(command)
+        assert projected.returncode == 5, projected.stderr
+        assert projected.stdout == b""
+        assert b"RAN" not in projected.stderr
+
+    def test_a_negated_subshell_written_with_a_space_projects_its_command(self):
+        assert simple_commands("! ( echo x )") == [["echo", "x"]]
 
 
 class TestBashRejectedNodeTypes:
