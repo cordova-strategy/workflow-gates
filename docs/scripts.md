@@ -549,10 +549,10 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   claude-artifact "draft an artifact"   # Artifact enabled, prompt passes through
   ```
 
-- **`update-claude-config-plugins.sh`** — updates the active account's `@claude-config` plugins. It offers to update each outdated copied install (`--yes` skips the prompts). Plugins that load straight from the marketplace folder need no update. Instead, the script runs `git pull --ff-only` there without prompting, if the checked-out branch tracks the remote's default branch. That pull brings in the whole checkout, hooks and settings included. Copied project- and local-scope installs are limited to the current repo unless you pass `--all-projects`.
+- **`update-claude-config-plugins.sh`** — updates `@claude-config` plugins. It offers to update each outdated copied install. Plugins that load straight from the marketplace folder need no update. Instead, the script runs `git pull --ff-only` there without prompting, if the checked-out branch tracks the remote's default branch. That pull brings in the whole checkout, hooks and settings included. Copied project- and local-scope installs are limited to the current worktree unless you pass `--all-projects`.
 
   ```bash
-  update-claude-config-plugins                       # interactive update; only copied project- and local-scope installs are limited to the current repo
+  update-claude-config-plugins                       # interactive update
   update-claude-config-plugins --yes                  # update all outdated plugins without prompting
   update-claude-config-plugins --dry-run              # preview outdated plugins without updating
   update-claude-config-plugins --all-projects --yes   # sweep and update this account's project- and local-scope copies in every repo

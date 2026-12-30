@@ -2,22 +2,21 @@
 from __future__ import annotations
 
 import shlex
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from helpers import _run_git, head_sha, init_git_repo, isolated_git_config_env
+from helpers import _run_git, commit_all, head_sha, init_git_repo, isolated_git_config_env
 
 from ._update_claude_config_plugins_helpers import (
     NO_OUTDATED_COPIES_MESSAGE,
     NO_TTY_SKIP_MESSAGE,
     OUTDATED_LIST_HEADER,
-    _make_claude_shim,
+    UPDATE_LOG_NAME,
     _make_installed_plugin,
     _make_marketplace_dir,
     _read_update_log,
-    _run_script,
+    _run_with_installs,
 )
 
 
@@ -29,17 +28,12 @@ def isolated_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("LC_ALL", "C")  # some tests assert git's English messages
 
 
-def _commit_all(repo: Path) -> None:
-    _run_git(repo, "add", "-A")
-    _run_git(repo, "commit", "-q", "-m", "change")
-
-
 def _publish(repo: Path, relative_path: str, content: str = "x\n") -> None:
     """Write one file in `repo` and commit it."""
     target = repo / relative_path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content)
-    _commit_all(repo)
+    commit_all(repo)
 
 
 def _clone_with_upstream(tmp_path: Path, versions: dict[str, str]) -> tuple[Path, Path]:
@@ -56,19 +50,6 @@ def _clone_with_upstream(tmp_path: Path, versions: dict[str, str]) -> tuple[Path
 
 def _in_place_install(folder: Path, name: str = "alpha") -> dict:
     return _make_installed_plugin(name, "1.0.0", scope="user", read_from_folder=folder)
-
-
-def _run_with_installs(
-    tmp_path: Path,
-    folder: Path,
-    installed: list[dict],
-    *args: str,
-    stdin_data: bytes | None = None,
-) -> subprocess.CompletedProcess[str]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _make_claude_shim(bin_dir, folder, installed, tmp_path / "updates.log")
-    return _run_script(*args, bin_dir=bin_dir, cwd=tmp_path, stdin_data=stdin_data)
 
 
 def test_behind_folder_is_pulled_and_every_open_session_is_told_to_reload(tmp_path: Path) -> None:
@@ -102,13 +83,13 @@ def test_current_folder_is_reported_without_reload_advice(tmp_path: Path) -> Non
 def test_copied_install_is_compared_with_the_pulled_version(tmp_path: Path) -> None:
     upstream, folder = _clone_with_upstream(tmp_path, {"alpha": "1.0.0", "beta": "1.0.0"})
     _make_marketplace_dir(upstream, [{"name": "alpha", "version": "1.0.0"}, {"name": "beta", "version": "2.0.0"}])
-    _commit_all(upstream)
+    commit_all(upstream)
     copied = _make_installed_plugin("beta", "1.0.0", scope="user")
 
     result = _run_with_installs(tmp_path, folder, [_in_place_install(folder), copied], "--yes")
 
     assert result.returncode == 0
-    assert [c["plugin"] for c in _read_update_log(tmp_path / "updates.log")] == ["beta@claude-config"]
+    assert [c["plugin"] for c in _read_update_log(tmp_path / UPDATE_LOG_NAME)] == ["beta@claude-config"]
 
 
 def test_diverged_folder_is_not_rebased_and_copied_installs_are_still_updated(tmp_path: Path) -> None:
@@ -125,7 +106,7 @@ def test_diverged_folder_is_not_rebased_and_copied_installs_are_still_updated(tm
     assert head_sha(folder) == local_head
     assert "fatal: Not possible to fast-forward" in result.stderr
     assert f"git pull --ff-only failed in {folder}" in result.stderr
-    assert [c["plugin"] for c in _read_update_log(tmp_path / "updates.log")] == ["beta@claude-config"]
+    assert [c["plugin"] for c in _read_update_log(tmp_path / UPDATE_LOG_NAME)] == ["beta@claude-config"]
 
 
 def test_blocking_local_change_is_neither_stashed_nor_overwritten(tmp_path: Path) -> None:
@@ -182,7 +163,7 @@ def test_failed_pull_exits_nonzero_from_every_early_exit(
         _publish(folder, "local-only.txt")
     else:
         _make_marketplace_dir(folder, [])
-        _commit_all(folder)
+        commit_all(folder)
     copied = _make_installed_plugin("beta", installed_beta_version, scope="user")
 
     result = _run_with_installs(
@@ -192,7 +173,7 @@ def test_failed_pull_exits_nonzero_from_every_early_exit(
     assert result.returncode == 1
     assert f"git pull --ff-only failed in {folder}" in result.stderr
     assert exit_only_output in result.stdout + result.stderr
-    assert _read_update_log(tmp_path / "updates.log") == []
+    assert _read_update_log(tmp_path / UPDATE_LOG_NAME) == []
 
 
 def test_dry_run_leaves_the_folder_and_its_remote_refs_alone(tmp_path: Path) -> None:
@@ -254,7 +235,7 @@ def test_folder_not_tracking_the_default_branch_is_not_pulled_and_copied_install
     assert head_sha(folder) == old_head
     assert f"Not pulled: {folder}" in result.stderr
     assert expected_error in result.stderr
-    assert [c["plugin"] for c in _read_update_log(tmp_path / "updates.log")] == ["beta@claude-config"]
+    assert [c["plugin"] for c in _read_update_log(tmp_path / UPDATE_LOG_NAME)] == ["beta@claude-config"]
 
 
 def test_dry_run_over_a_refused_folder_reports_the_refusal(tmp_path: Path) -> None:

@@ -9,7 +9,6 @@ The guard bounds only those two hooks. It does not limit what the agent ships, w
 """
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from helpers import (
     AUTONOMOUS_SHIPPING_STATEMENT_LEAD,
     HOOKS_DIR,
     add_linked_worktree,
+    commit_all,
     init_git_repo_with_commit,
     run_additional_context_session_start_hook,
     run_hook_stop,
@@ -44,11 +44,6 @@ class Scenario:
     process_cwd: Path
     granted: bool
     env_overrides: dict[str, str]
-
-
-def _commit_all(repo: Path, message: str) -> None:
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", message], cwd=repo, check=True)
 
 
 def _make_dirty(repo: Path) -> None:
@@ -106,7 +101,7 @@ def _build_scenario(name: str, isolated_home: Path, tmp_path: Path, non_repo_dir
         # Nothing reads the file, so a repo that still commits one stays granted.
         (repo / ".claude").mkdir()
         (repo / ".claude" / "autonomous-shipping-optout").touch()
-        _commit_all(repo, "leave an old per-repo file")
+        commit_all(repo, "leave an old per-repo file")
         _make_dirty(repo)
         return Scenario(str(repo), non_repo_dir, True, no_env)
     if name == "leftover-machine-config-row":

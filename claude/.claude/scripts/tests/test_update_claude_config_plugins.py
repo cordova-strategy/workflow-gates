@@ -11,11 +11,12 @@ from ._update_claude_config_plugins_helpers import (
     NO_OUTDATED_COPIES_MESSAGE,
     NO_TTY_SKIP_MESSAGE,
     OUTDATED_LIST_HEADER,
-    _make_claude_shim,
+    UPDATE_LOG_NAME,
     _make_installed_plugin,
     _make_marketplace_dir,
     _read_update_log,
     _run_script,
+    _run_with_installs,
 )
 
 # ---------------------------------------------------------------------------
@@ -28,19 +29,15 @@ class TestDryRun:
             tmp_path / "marketplace",
             [{"name": "my-plugin", "version": "2.0.0", "description": "A test plugin"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir,
-            marketplace,
-            [_make_installed_plugin("my-plugin", "1.0.0", project_path=str(repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", "--yes", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("my-plugin", "1.0.0", project_path=str(repo))],
+            "--dry-run", "--yes", cwd=repo,
+        )
 
         assert result.returncode == 0
         assert "my-plugin" in result.stdout
@@ -53,18 +50,14 @@ class TestDryRun:
             tmp_path / "marketplace",
             [{"name": "p", "version": "1.1.0", "description": "Does useful things"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
+            "--dry-run", cwd=repo,
+        )
 
         assert "Does useful things" in result.stdout
 
@@ -74,18 +67,14 @@ class TestDryRun:
             tmp_path / "marketplace",
             [{"name": "dev-plugin", "version": "1.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("dev-plugin", "2.0.0-dev", project_path=str(repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("dev-plugin", "2.0.0-dev", project_path=str(repo))],
+            "--dry-run", cwd=repo,
+        )
 
         assert result.returncode == 0
         assert "dev-plugin" not in result.stdout
@@ -95,18 +84,14 @@ class TestDryRun:
             tmp_path / "marketplace",
             [{"name": "stable", "version": "1.5.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("stable", "1.5.0", project_path=str(repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("stable", "1.5.0", project_path=str(repo))],
+            "--dry-run", cwd=repo,
+        )
 
         assert result.returncode == 0
         assert "up to date" in result.stdout
@@ -121,21 +106,18 @@ class TestAssumeYes:
                 {"name": "beta", "version": "3.1.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("alpha", "1.0.0", project_path=str(repo)),
                 _make_installed_plugin("beta", "3.0.0", project_path=str(repo)),
             ],
-            update_log,
+            "--yes", cwd=repo,
         )
-
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -150,18 +132,15 @@ class TestAssumeYes:
             tmp_path / "marketplace",
             [{"name": "shared", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         home = tmp_path / "home"
         home.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("shared", "1.0.0", scope="user")],
-            update_log,
-        )
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=home)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("shared", "1.0.0", scope="user")],
+            "--yes", cwd=home,
+        )
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -173,18 +152,14 @@ class TestAssumeYes:
             tmp_path / "marketplace",
             [{"name": "p", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
-            update_log,
-        )
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
+            "--yes", cwd=repo,
+        )
 
         assert "Restart Claude Code" in result.stdout
 
@@ -196,19 +171,16 @@ class TestNonTTY:
             tmp_path / "marketplace",
             [{"name": "p", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         repo = tmp_path / "repo"
         repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
-            update_log,
-        )
 
         # Passing stdin_data forces a non-TTY stdin in subprocess
-        result = _run_script(bin_dir=bin_dir, cwd=repo, stdin_data=b"")
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("p", "1.0.0", project_path=str(repo))],
+            cwd=repo, stdin_data=b"",
+        )
 
         assert result.returncode == 0
         assert _read_update_log(update_log) == []
@@ -221,20 +193,16 @@ class TestProjectScopeFiltering:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
+            "--dry-run", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         assert "tool" not in result.stdout
@@ -247,23 +215,19 @@ class TestProjectScopeFiltering:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("tool", "1.0.0", project_path=str(this_repo)),
                 _make_installed_plugin("tool", "1.0.0", project_path=str(other_repo)),
             ],
-            update_log,
+            "--dry-run", cwd=this_repo,
         )
-
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 0
         assert "were not checked" in result.stdout
@@ -277,19 +241,16 @@ class TestProjectScopeFiltering:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = init_git_repo((tmp_path / "this-repo").resolve())
         subdirectory = this_repo / "nested" / "deeper"
         subdirectory.mkdir(parents=True)
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", scope="project", project_path=str(this_repo))],
-            update_log,
-        )
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=subdirectory)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", scope="project", project_path=str(this_repo))],
+            "--yes", cwd=subdirectory,
+        )
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -303,18 +264,14 @@ class TestProjectScopeFiltering:
             tmp_path / "marketplace",
             [{"name": "global-tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         cwd = tmp_path / "any-dir"
         cwd.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("global-tool", "1.0.0", scope="user")],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=cwd)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("global-tool", "1.0.0", scope="user")],
+            "--dry-run", cwd=cwd,
+        )
 
         assert result.returncode == 0
         assert "global-tool" in result.stdout
@@ -351,20 +308,16 @@ class TestAllProjects:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
-            update_log,
-        )
 
-        result = _run_script("--all-projects", "--dry-run", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
+            "--all-projects", "--dry-run", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         assert "tool" in result.stdout
@@ -376,20 +329,17 @@ class TestAllProjects:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
-            update_log,
-        )
 
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", project_path=str(other_repo))],
+            "--all-projects", "--yes", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -403,20 +353,16 @@ class TestAllProjects:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         missing_repo = tmp_path / "deleted-repo"  # never created on disk
 
-        _make_claude_shim(
-            bin_dir, marketplace,
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [_make_installed_plugin("tool", "1.0.0", project_path=str(missing_repo))],
-            update_log,
+            "--all-projects", "--yes", cwd=this_repo,
         )
-
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 1
         assert _read_update_log(update_log) == []
@@ -430,26 +376,23 @@ class TestAllProjects:
                 {"name": "stable", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         repo_a = tmp_path / "repo-a"
         repo_a.mkdir()
         repo_b = tmp_path / "repo-b"
         repo_b.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("flaky", "1.0.0", project_path=str(repo_a)),
                 _make_installed_plugin("stable", "1.0.0", project_path=str(repo_b)),
             ],
-            update_log,
+            "--all-projects", "--yes", cwd=this_repo,
             fail_for_plugin_ids=frozenset({"flaky@claude-config"}),
         )
-
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 1
         calls = {c["plugin"]: c for c in _read_update_log(update_log)}
@@ -468,23 +411,20 @@ class TestAllProjects:
                 {"name": "global-tool", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("tool", "1.0.0", project_path=str(other_repo)),
                 _make_installed_plugin("global-tool", "1.0.0", scope="user"),
             ],
-            update_log,
+            "--all-projects", "--yes", cwd=this_repo,
         )
-
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 0
         calls = {c["plugin"]: c for c in _read_update_log(update_log)}
@@ -507,19 +447,16 @@ class TestLocalScope:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = init_git_repo((tmp_path / "this-repo").resolve())
         subdirectory = this_repo / "nested" / "deeper"
         subdirectory.mkdir(parents=True)
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(this_repo))],
-            update_log,
-        )
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=subdirectory)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(this_repo))],
+            "--yes", cwd=subdirectory,
+        )
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -533,18 +470,15 @@ class TestLocalScope:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(this_repo))],
-            update_log,
-        )
 
-        result = _run_script("--dry-run", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(this_repo))],
+            "--dry-run", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         assert f"(scope: local, path: {this_repo})" in result.stdout
@@ -555,20 +489,17 @@ class TestLocalScope:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(other_repo))],
-            update_log,
-        )
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(other_repo))],
+            "--yes", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         assert "tool" not in result.stdout
@@ -579,20 +510,17 @@ class TestLocalScope:
             tmp_path / "marketplace",
             [{"name": "tool", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         other_repo = tmp_path / "other-repo"
         other_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
-            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(other_repo))],
-            update_log,
-        )
 
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
+        result = _run_with_installs(
+            tmp_path, marketplace,
+            [_make_installed_plugin("tool", "1.0.0", scope="local", project_path=str(other_repo))],
+            "--all-projects", "--yes", cwd=this_repo,
+        )
 
         assert result.returncode == 0
         calls = _read_update_log(update_log)
@@ -608,26 +536,23 @@ class TestLocalScope:
                 {"name": "stable", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
         repo_a = tmp_path / "repo-a"
         repo_a.mkdir()
         repo_b = tmp_path / "repo-b"
         repo_b.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("flaky", "1.0.0", scope="local", project_path=str(repo_a)),
                 _make_installed_plugin("stable", "1.0.0", scope="local", project_path=str(repo_b)),
             ],
-            update_log,
+            "--all-projects", "--yes", cwd=this_repo,
             fail_for_plugin_ids=frozenset({"flaky@claude-config"}),
         )
-
-        result = _run_script("--all-projects", "--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 1
         calls = {c["plugin"]: c for c in _read_update_log(update_log)}
@@ -645,22 +570,19 @@ class TestLocalScope:
                 {"name": "stable", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("flaky", "1.0.0", scope="local", project_path=str(this_repo)),
                 _make_installed_plugin("stable", "1.0.0", scope="local", project_path=str(this_repo)),
             ],
-            update_log,
+            "--yes", cwd=this_repo,
             fail_for_plugin_ids=frozenset({"flaky@claude-config"}),
         )
-
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 1
         calls = {c["plugin"]: c for c in _read_update_log(update_log)}
@@ -679,22 +601,19 @@ class TestUserScopeFailure:
                 {"name": "stable", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         this_repo = tmp_path / "this-repo"
         this_repo.mkdir()
-        _make_claude_shim(
-            bin_dir, marketplace,
+
+        result = _run_with_installs(
+            tmp_path, marketplace,
             [
                 _make_installed_plugin("flaky", "1.0.0", scope="user"),
                 _make_installed_plugin("stable", "1.0.0", scope="user"),
             ],
-            update_log,
+            "--yes", cwd=this_repo,
             fail_for_plugin_ids=frozenset({"flaky@claude-config"}),
         )
-
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=this_repo)
 
         assert result.returncode == 1
         calls = {c["plugin"]: c for c in _read_update_log(update_log)}
@@ -720,18 +639,15 @@ class TestReadFromFolder:
             tmp_path / "marketplace",
             [{"name": "alpha", "version": "2.0.0"}],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         repo = tmp_path / "repo"
         repo.mkdir()
         entry = _make_installed_plugin(
             "alpha", "1.0.0", scope=scope,
             project_path="" if scope == "user" else str(repo), read_from_folder=marketplace
         )
-        _make_claude_shim(bin_dir, marketplace, [entry], update_log)
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(tmp_path, marketplace, [entry], "--yes", cwd=repo)
 
         assert result.returncode == 0
         assert "1 @claude-config install(s) recorded as loading straight from" in result.stdout
@@ -744,14 +660,11 @@ class TestReadFromFolder:
             tmp_path / "marketplace",
             [{"name": "alpha", "version": "2.0.0"}],
         )
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
         entry = _make_installed_plugin("alpha", "1.0.0", project_path=str(tmp_path / "repo"), read_from_folder=marketplace)
-        _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
 
-        result = _run_script(bin_dir=bin_dir, cwd=elsewhere)
+        result = _run_with_installs(tmp_path, marketplace, [entry], cwd=elsewhere)
 
         assert result.returncode == 0
         assert "need no plugin update" in result.stdout
@@ -767,17 +680,14 @@ class TestReadFromFolder:
                 {"name": "gamma", "version": "2.0.0"},
             ],
         )
-        update_log = tmp_path / "updates.log"
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
+        update_log = tmp_path / UPDATE_LOG_NAME
         repo = tmp_path / "repo"
         repo.mkdir()
         in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo), read_from_folder=marketplace)
         copied = _make_installed_plugin("beta", "1.0.0", project_path=str(repo))
         second_in_place = _make_installed_plugin("gamma", "2.0.0", project_path=str(repo), read_from_folder=marketplace)
-        _make_claude_shim(bin_dir, marketplace, [in_place, copied, second_in_place], update_log)
 
-        result = _run_script("--yes", bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(tmp_path, marketplace, [in_place, copied, second_in_place], "--yes", cwd=repo)
 
         assert result.returncode == 0
         assert [c["plugin"] for c in _read_update_log(update_log)] == ["beta@claude-config"]
@@ -788,15 +698,12 @@ class TestReadFromFolder:
             tmp_path / "marketplace",
             [{"name": "alpha", "version": "2.0.0"}, {"name": "beta", "version": "2.0.0"}],
         )
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         repo = tmp_path / "repo"
         repo.mkdir()
         in_place = _make_installed_plugin("alpha", "1.0.0", project_path=str(repo), read_from_folder=marketplace)
         copied = _make_installed_plugin("beta", "2.0.0", project_path=str(repo))
-        _make_claude_shim(bin_dir, marketplace, [in_place, copied], tmp_path / "updates.log")
 
-        result = _run_script(bin_dir=bin_dir, cwd=repo)
+        result = _run_with_installs(tmp_path, marketplace, [in_place, copied], cwd=repo)
 
         assert result.returncode == 0
         assert NO_OUTDATED_COPIES_MESSAGE in result.stdout
@@ -806,15 +713,12 @@ class TestReadFromFolder:
             tmp_path / "marketplace",
             [{"name": "alpha", "version": "2.0.0"}],
         )
-        bin_dir = tmp_path / "bin"
-        bin_dir.mkdir()
         entry = _make_installed_plugin(
             "alpha", "1.0.0", scope="user", read_from_folder=Path("/fake/other-marketplace")
         )
         entry["id"] = "alpha@other-marketplace"
-        _make_claude_shim(bin_dir, marketplace, [entry], tmp_path / "updates.log")
 
-        result = _run_script(bin_dir=bin_dir, cwd=tmp_path)
+        result = _run_with_installs(tmp_path, marketplace, [entry])
 
         assert result.returncode == 0
         assert "No @claude-config plugins are installed in this project." in result.stdout
@@ -823,16 +727,13 @@ class TestReadFromFolder:
 
 def test_module_in_the_working_directory_is_not_imported(tmp_path: Path) -> None:
     marketplace = _make_marketplace_dir(tmp_path / "marketplace", [{"name": "alpha", "version": "1.0.0"}])
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "json.py").write_text("open('imported-from-cwd', 'w').close()\n")
-    _make_claude_shim(
-        bin_dir, marketplace, [_make_installed_plugin("alpha", "1.0.0", scope="user")], tmp_path / "updates.log"
-    )
 
-    result = _run_script(bin_dir=bin_dir, cwd=repo)
+    result = _run_with_installs(
+        tmp_path, marketplace, [_make_installed_plugin("alpha", "1.0.0", scope="user")], cwd=repo
+    )
 
     assert not (repo / "imported-from-cwd").exists()
     assert result.returncode == 0

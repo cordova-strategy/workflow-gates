@@ -18,6 +18,7 @@ _SCRIPT = Path(__file__).parent.parent / "update-claude-config-plugins.sh"
 NO_OUTDATED_COPIES_MESSAGE = "No outdated copied installs found among those checked."
 OUTDATED_LIST_HEADER = "Outdated @claude-config plugins:"
 NO_TTY_SKIP_MESSAGE = "(no TTY for prompt; rerun with --yes or from a terminal)"
+UPDATE_LOG_NAME = "updates.log"
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +153,21 @@ def _run_script(
         env=env,
         input=stdin_data.decode() if stdin_data is not None else None,
     )
+
+
+def _run_with_installs(
+    tmp_path: Path,
+    folder: Path,
+    installed: list[dict],
+    *args: str,
+    cwd: Path | None = None,
+    stdin_data: bytes | None = None,
+    fail_for_plugin_ids: frozenset[str] = frozenset(),
+) -> subprocess.CompletedProcess[str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_claude_shim(bin_dir, folder, installed, tmp_path / UPDATE_LOG_NAME, fail_for_plugin_ids)
+    return _run_script(*args, bin_dir=bin_dir, cwd=tmp_path if cwd is None else cwd, stdin_data=stdin_data)
 
 
 # ---------------------------------------------------------------------------
