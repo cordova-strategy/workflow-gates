@@ -1,4 +1,4 @@
-"""correction_candidates' extraction seam: verdicts, exchanges, context text, truncation, dedup and serialization.
+"""correction_candidates' extraction seam: exchanges, context text, truncation, dedup and serialization.
 
 The question lines are tested in test_transcript_correction_candidates_questions.py."""
 import json
@@ -12,13 +12,6 @@ from transcript_analysis import correction_candidates
 from ._compaction_context_helpers import (
     ABSENT,
     HUMAN_ORIGIN,
-    bash_input,
-    bash_stdout,
-    builtin_command,
-    compaction_context,
-    headless_prompt,
-    interrupt_marker,
-    local_command_stdout,
     pasted_prompt,
     sidechain,
     slash_invocation,
@@ -30,6 +23,7 @@ from ._correction_candidates_helpers import (
     FAMILY,
     OPUS,
     SONNET,
+    VERDICT_SHAPES,
     ask_answer_record,
     ask_record,
     ask_user_question_block,
@@ -51,132 +45,12 @@ from ._correction_candidates_helpers import (
     with_fields,
 )
 
-# --- verdicts -----------------------------------------------------------------------------------------------------
-
-_DANGLING_ARGS_COMMAND = (
-    "<command-message>scratch</command-message>\n<command-name>/scratch</command-name>\n<command-args>no closer"
-)
-
-# Each row: the record, its verdict with no earlier `origin` in its file, with one, and whether it opens an exchange.
-_VERDICT_SHAPES = [
-    pytest.param(user_prompt(), "typed", "typed", True, id="typed-prompt"),
-    pytest.param(pasted_prompt(), "typed", "typed", True, id="pasted-prompt"),
-    pytest.param(
-        user_prompt("<example-tag>quoted</example-tag> and more"), "typed", "typed", True,
-        id="typed-prompt-opening-with-another-tag",
-    ),
-    pytest.param(slash_invocation(), "typed", "typed", True, id="skill-slash-invocation-with-args"),
-    pytest.param(slash_invocation(args=None), "slash_command", "slash_command", True, id="bare-skill-slash-invocation"),
-    pytest.param(
-        with_fields(slash_invocation(), origin=ABSENT), "slash_command", "slash_command", True,
-        id="skill-slash-invocation-with-args-and-no-origin",
-    ),
-    pytest.param(
-        user_prompt(_DANGLING_ARGS_COMMAND), "slash_command", "slash_command", True,
-        id="skill-slash-invocation-with-an-args-opener-and-no-closer",
-    ),
-    pytest.param(
-        slash_invocation(args="  \n "), "slash_command", "slash_command", True,
-        id="skill-slash-invocation-whose-args-are-whitespace",
-    ),
-    pytest.param(builtin_command(), "slash_command", "slash_command", True, id="builtin-command"),
-    pytest.param(
-        user_prompt("<command-args>words</command-args>"), "slash_command", "slash_command", True,
-        id="hand-built-args-opener-with-a-human-origin",
-    ),
-    pytest.param(
-        with_fields(slash_invocation(), origin={"kind": "peer"}), "slash_command", "slash_command", True,
-        id="slash-shaped-record-with-a-peer-origin",
-    ),
-    pytest.param(local_command_stdout(), "local_command", "local_command", False, id="local-command-output"),
-    pytest.param(
-        with_fields(local_command_stdout(), origin=HUMAN_ORIGIN), "local_command", "local_command", False,
-        id="local-command-output-with-a-human-origin",
-    ),
-    pytest.param(bash_input(), "bash_mode", "bash_mode", False, id="bash-input"),
-    pytest.param(bash_stdout(), "bash_mode", "bash_mode", False, id="bash-output"),
-    pytest.param(interrupt_marker(), "interrupt", "interrupt", False, id="interrupt-by-key"),
-    pytest.param(
-        interrupt_marker(interruptedMessageId=None), "interrupt", "interrupt", False, id="interrupt-by-null-valued-key",
-    ),
-    pytest.param(
-        interrupt_marker(interruptedMessageId=ABSENT), "interrupt", "interrupt", False, id="interrupt-by-text-alone",
-    ),
-    pytest.param(
-        interrupt_marker(interruptedMessageId=ABSENT, origin=HUMAN_ORIGIN), "interrupt", "interrupt", False,
-        id="interrupt-text-with-a-human-origin",
-    ),
-    pytest.param(headless_prompt(), "headless", "headless", True, id="headless-prompt"),
-    pytest.param(headless_prompt(origin=HUMAN_ORIGIN), "typed", "typed", True, id="human-origin-with-the-headless-markers"),
-    pytest.param(
-        headless_prompt(promptSource="typed"), "typed", "no_origin_after_origin", True,
-        id="no-origin-prompt-with-a-partial-headless-marker-set",
-    ),
-    pytest.param(
-        user_prompt(origin={"kind": "peer"}), "non_human_origin", "non_human_origin", True, id="peer-origin-record",
-    ),
-    pytest.param(user_prompt(origin=ABSENT), "typed", "no_origin_after_origin", True, id="plain-no-origin-prompt"),
-    pytest.param(
-        user_prompt("see task-notification> here", origin=ABSENT), "notification_text", "no_origin_after_origin", True,
-        id="no-origin-prompt-holding-task-notification-closer",
-    ),
-    pytest.param(
-        user_prompt([text_block("list content")], promptId="prompt-1"), "typed", "typed", True,
-        id="list-content-with-prompt-id",
-    ),
-]
+# --- prompts -------------------------------------------------------------------------------------------------------
 
 
-# Each row: the record, whether `compaction-context.py` admits it as a prompt, and whether `correction-candidates` types it.
-# The rows where the two differ are the documented differences in docs/transcript-analysis.md's "typed prompt" entry.
-_TWIN_RULE_SHAPES = [
-    pytest.param(user_prompt(), True, True, id="typed-prompt"),
-    pytest.param(pasted_prompt(), True, True, id="pasted-prompt"),
-    pytest.param(
-        user_prompt("a human-origin prompt quoting task-notification> text"), True, True,
-        id="human-origin-prompt-holding-task-notification-closer",
-    ),
-    pytest.param(
-        user_prompt("see task-notification> here", origin=ABSENT), False, False,
-        id="no-origin-prompt-holding-task-notification-closer",
-    ),
-    pytest.param(
-        headless_prompt("see task-notification> here"), False, False,
-        id="headless-prompt-holding-task-notification-closer",
-    ),
-    pytest.param(user_prompt(origin={"kind": "peer"}), False, False, id="peer-origin-record"),
-    pytest.param(interrupt_marker(), False, False, id="interrupt-marker"),
-    pytest.param(headless_prompt(), True, False, id="headless-prompt-is-admitted-there-and-skipped-here"),
-    pytest.param(user_prompt(origin=ABSENT), False, True, id="older-no-origin-prompt-is-rejected-there-and-typed-here"),
-]
-
-
-class TestTwinRuleAgreement:
-    @pytest.mark.parametrize(("rec", "admitted_by_compaction_context", "typed_here"), _TWIN_RULE_SHAPES)
-    def test_each_shape_gets_the_verdict_the_two_prompt_rules_document(
-        self, rec, admitted_by_compaction_context, typed_here,
-    ):
-        is_typed = (
-            correction_candidates._is_prompt_shaped(rec)
-            and correction_candidates._prompt_verdict(rec, origin_seen=False) == "typed"
-        )
-
-        assert compaction_context._is_prompt_candidate(rec) is admitted_by_compaction_context
-        assert is_typed is typed_here
-
-
-class TestPromptVerdict:
+class TestExchangeOpening:
     @pytest.mark.parametrize(
-        ("rec", "verdict_without_origin_seen", "verdict_with_origin_seen", "_opens_an_exchange"), _VERDICT_SHAPES,
-    )
-    def test_each_documented_shape_gets_its_exact_verdict_in_both_file_contexts(
-        self, rec, verdict_without_origin_seen, verdict_with_origin_seen, _opens_an_exchange,
-    ):
-        assert correction_candidates._prompt_verdict(rec, origin_seen=False) == verdict_without_origin_seen
-        assert correction_candidates._prompt_verdict(rec, origin_seen=True) == verdict_with_origin_seen
-
-    @pytest.mark.parametrize(
-        ("rec", "_verdict_without_origin_seen", "_verdict_with_origin_seen", "opens_an_exchange"), _VERDICT_SHAPES,
+        ("rec", "_verdict_without_origin_seen", "_verdict_with_origin_seen", "opens_an_exchange"), VERDICT_SHAPES,
     )
     def test_each_shape_opens_an_exchange_or_not_as_the_next_prompt_shows(
         self, rec, _verdict_without_origin_seen, _verdict_with_origin_seen, opens_an_exchange,
@@ -194,19 +68,6 @@ class TestPromptVerdict:
         assert probe["exchange"] == (2 if opens_an_exchange else 1)
         assert probe["preceding_assistant_text"] == ("between" if opens_an_exchange else "before\n\nbetween")
 
-    @pytest.mark.parametrize(
-        ("rec", "expected"),
-        [
-            pytest.param(user_prompt(), True, id="typed-prompt"),
-            pytest.param(user_prompt([text_block("list content")], promptId="prompt-1"), True, id="list-content-with-prompt-id"),
-            pytest.param(user_prompt([text_block("list content")]), False, id="list-content-without-prompt-id"),
-            pytest.param(task_notification(), False, id="whole-task-notification"),
-            pytest.param(tool_result_record(), False, id="tool-result"),
-        ],
-    )
-    def test_prompt_shape_needs_both_predicates(self, rec, expected):
-        assert correction_candidates._is_prompt_shaped(rec) is expected
-
     def test_a_record_that_is_not_prompt_shaped_counts_nowhere_and_opens_no_exchange(self):
         records = [
             with_fields(task_notification(), timestamp=ts(1)),
@@ -219,35 +80,6 @@ class TestPromptVerdict:
         assert [candidate.record["text"] for candidate in candidates] == ["probe"]
         assert candidates[0].record["exchange"] == 1
         assert dict(counts) == {}
-
-
-class TestSlashCommandArgs:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            pytest.param(
-                "<command-message>plan-it</command-message>\n<command-name>/plan-it</command-name>"
-                "\n<command-args>  add a thing\n</command-args>",
-                ("/plan-it", "add a thing"), id="skill-with-args-stripped",
-            ),
-            pytest.param(
-                "<command-name>/plan-it</command-name>\n<command-args>go</command-args>", ("/plan-it", "go"),
-                id="name-tag-first",
-            ),
-            pytest.param(
-                "<command-message>plan-it</command-message>\n<command-name>/plan-it</command-name>", None, id="no-args-tag",
-            ),
-            pytest.param(
-                "<command-name>/plan-it</command-name><command-args>  </command-args>", None, id="whitespace-args",
-            ),
-            pytest.param("<command-args>go</command-args>", None, id="args-without-a-name-tag"),
-            pytest.param(
-                "just words <command-name>/plan-it</command-name><command-args>go</command-args>", None, id="not-opening",
-            ),
-        ],
-    )
-    def test_command_name_and_stripped_args_or_none(self, text, expected):
-        assert correction_candidates._slash_command_args(text) == expected
 
 
 class TestSlashPromptLine:
