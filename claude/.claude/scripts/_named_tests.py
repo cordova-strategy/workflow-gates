@@ -159,6 +159,14 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_select_tests*.py",
         f"{_SCRIPTS_TESTS}/test_transcript_analysis_module_test_files.py",
     ),
+    # Selection follows no import from a source file, so the tests of the scripts that import this module are listed.
+    "claude/.claude/scripts/_preflight_common.py": (
+        f"{_SCRIPTS_TESTS}/test__preflight_common.py",
+        f"{_SCRIPTS_TESTS}/test_plan_push_preflight.py",
+        f"{_SCRIPTS_TESTS}/test_plan_shape.py",
+        f"{_SCRIPTS_TESTS}/test_pr_create_preflight.py",
+        f"{_SCRIPTS_TESTS}/test_ready_for_review_run.py",
+    ),
     "claude/.claude/scripts/_plugin-install-lib.sh": (
         f"{_HOOKS_TESTS}/test_install_sh_project_scope_plugins.py",
         f"{_SCRIPTS_TESTS}/test_install_dev.py",
