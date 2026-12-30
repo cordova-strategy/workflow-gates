@@ -265,13 +265,13 @@ def python_floor_fields() -> tuple[str, str]:
 
 
 @functools.cache
-def shfmt_floor_version() -> str:
-    """The shfmt floor as `_config.sh` holds it, as X.Y.Z, read by sourcing it."""
+def shfmt_required_version() -> str:
+    """The shfmt version `_config.sh` requires, as X.Y.Z, read by sourcing it."""
     result = subprocess.run(
         [
             BASH_PATH,
             "-c",
-            '. "$1" && printf "%s.%s.%s" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"',
+            '. "$1" && printf "%s" "$_SHFMT_REQUIRED_VERSION"',
             "_",
             str(REPO_ROOT / _CONFIG_SH_REPO_PATH),
         ],
@@ -281,7 +281,7 @@ def shfmt_floor_version() -> str:
         timeout=_BASH_RUN_TIMEOUT_SECONDS,
     )
     assert result.returncode == 0 and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", result.stdout), (
-        f"_config.sh did not yield the shfmt floor's three numeric fields: {completed_process_output(result)}"
+        f"_config.sh did not yield the required shfmt version: {completed_process_output(result)}"
     )
     return result.stdout
 
@@ -299,7 +299,7 @@ def run_install_sh_in_tmp_repo(
 
     `python3_stub` is the whole text of the `python3` executable.
     `git_version_script` is the body of the stub `git`'s `--version` branch.
-    `shfmt_version_line` is what the stub `shfmt` prints for `--version`, and defaults to the shfmt floor.
+    `shfmt_version_line` is what the stub `shfmt` prints for `--version`, and defaults to the required version.
     `with_shfmt` False leaves no `shfmt` on PATH, whose directories after the stubs mirror the real PATH without shfmt.
     `with_shfmt` False needs `timeout_binary_on_path` True, because the cap-free mirror does not omit a real `shfmt`.
     `timeout_binary_on_path` True writes a `timeout` stub that exits 0, so a run reaches its floor blocks on a host
@@ -321,7 +321,8 @@ def run_install_sh_in_tmp_repo(
     _write_git_stub(stub_dir, version_script=git_version_script)
     if with_shfmt:
         write_stub_shfmt(
-            stub_dir / "shfmt", version_line=shfmt_floor_version() if shfmt_version_line is None else shfmt_version_line
+            stub_dir / "shfmt",
+            version_line=shfmt_required_version() if shfmt_version_line is None else shfmt_version_line,
         )
     if timeout_binary_on_path:
         write_prewarmed_stub(stub_dir / "timeout", "#!/bin/sh\nexit 0\n")

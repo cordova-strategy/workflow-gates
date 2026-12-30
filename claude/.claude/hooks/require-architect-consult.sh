@@ -34,9 +34,9 @@
 #       - A state file the consult reset cannot delete can leave the gate
 #         denying again (repair: docs/hooks.md § "Gate deadlock recovery").
 #       - The 30-day latch sweep re-applies the first-firing threshold.
-#       - Any `plan-architect` dispatch led by neither `MODE=plan-sections`
-#         nor `MODE=challenge` restarts the count, whether or not it returns
-#         a verdict.
+#       - Any `plan-architect` dispatch that log-reviewer-round.sh's
+#         _maybe_write_consult_latch does not exclude restarts the count,
+#         whether or not it returns a verdict.
 
 set -uo pipefail
 
@@ -108,8 +108,8 @@ THRESHOLD=$(_lib_architect_consult_threshold "$CONFIG_DIR" "$STATE_KEY")
 LATCH_PRESENT=0
 [ -f "$LATCH_FILE" ] && LATCH_PRESENT=1
 
-# Below the threshold (fewer than THRESHOLD distinct reviewed states recorded
-# since the branch's last consult): allow without paying for the current
+# Below the threshold (fewer than THRESHOLD distinct reviewed states
+# recorded): allow without paying for the current
 # state's own hash. See _lib.sh's _lib_architect_consult_threshold for the
 # threshold's resolution.
 if [ ! -f "$STATE_FILE" ] || [ "$(wc -l < "$STATE_FILE" | tr -d ' ')" -lt "$THRESHOLD" ]; then
@@ -133,7 +133,7 @@ if [ "$GREP_STATUS" -gt 1 ]; then
 fi
 
 if [ "$LATCH_PRESENT" -eq 1 ]; then
-  RECORDED_CLAUSE="this branch has recorded $THRESHOLD distinct reviewed states since the branch's last architect consult"
+  RECORDED_CLAUSE="this branch has recorded $THRESHOLD distinct reviewed states since the branch's last architect consult that restarted this count"
 else
   RECORDED_CLAUSE="this branch has already recorded $THRESHOLD distinct reviewed states and no architect consult is recorded for this branch"
 fi

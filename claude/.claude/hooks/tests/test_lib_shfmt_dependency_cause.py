@@ -25,7 +25,6 @@ from helpers import (
 
 from ._lib_sh_helpers import _LIB_SH, run_bash_after_sourcing
 from ._shell_parse_expectations import (
-    BELOW_FLOOR_CLAUSE,
     CAP_KILL_STATUSES,
     CLEAN_COMMAND_TREE,
     CLEAN_COMMAND_TREE_WORDS,
@@ -35,8 +34,9 @@ from ._shell_parse_expectations import (
     NOT_LINKED_CLAUSE,
     PARSE_STEP_FAILED_CLAUSE,
     PROBE_MISMATCH_CLAUSE,
-    SHFMT_BELOW_FLOOR_VERSION,
-    SHFMT_FLOOR_VERSION,
+    SHFMT_NEWER_VERSION,
+    SHFMT_OLDER_VERSION,
+    SHFMT_REQUIRED_VERSION,
     STDERR_MARKER,
     TREE_WITH_AN_UNKNOWN_TYPE,
     UNRECOGNIZED_TREE_CLAUSE,
@@ -48,6 +48,7 @@ from ._shell_parse_expectations import (
     path_without_shfmt,
     probe_command,
     tree_real_shfmt_prints_for,
+    wrong_shfmt_version_clause,
 )
 from ._shell_syntax_tree_runners import COMMAND_HOLDING_TYPES, MODULE_PATH, iter_objects, shell_syntax_tree
 from .test_shell_dialect import _read_text, _shipped_shell_files
@@ -57,7 +58,7 @@ _NO_SHFMT_STATUS = 6
 _SHFMT_FAULT_STATUS = 8
 _UNRECOGNIZED_TREE_STATUS = 5
 _PROBE_MISMATCH_STATUS = 9
-_BELOW_FLOOR_STATUS = 10
+_WRONG_VERSION_STATUS = 10
 _NO_PYTHON3_STATUS = 127
 _MODULE_NOT_LINKED_STATUS = 2
 
@@ -267,43 +268,43 @@ def test_the_one_parse_call_the_check_sends_holds_the_probe_command_under_the_pr
 
 
 class TestTheVersionCompare:
-    def test_a_below_floor_version_yields_one_line_naming_the_version_and_the_floor_even_when_the_probe_fails(
+    def test_another_version_yields_one_line_naming_both_versions_even_when_the_probe_fails(
         self, tmp_path: Path
     ) -> None:
         path, _stub = path_with_stub_shfmt(
-            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_BELOW_FLOOR_VERSION
+            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_NEWER_VERSION
         )
 
         probe = _run_lib(tmp_path, "_lib_shell_parse_probe 5", path=path)
         cause = _run_cause(tmp_path, path)
 
         assert probe.returncode == _PROBE_MISMATCH_STATUS, probe.stderr
-        assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
+        assert cause.returncode == _WRONG_VERSION_STATUS, cause.stderr
+        assert cause.stdout == f"{wrong_shfmt_version_clause(SHFMT_NEWER_VERSION)}\n"
         assert PROBE_MISMATCH_CLAUSE not in cause.stdout
 
     @pytest.mark.usefixtures("real_shfmt")
-    def test_a_below_floor_version_yields_status_10_and_its_line_when_the_probe_passes(self, tmp_path: Path) -> None:
+    def test_another_version_yields_status_10_and_its_line_when_the_probe_passes(self, tmp_path: Path) -> None:
         """Status 10 is a version verdict, so it is returned while every gate still parses correctly."""
         path, _stub = path_with_stub_shfmt(
             tmp_path / "stubs",
             tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
-            version_line=SHFMT_BELOW_FLOOR_VERSION,
+            version_line=SHFMT_NEWER_VERSION,
         )
 
         probe = _run_lib(tmp_path, "_lib_shell_parse_probe 5", path=path)
         cause = _run_cause(tmp_path, path)
 
         assert (probe.returncode, probe.stdout) == (0, ""), probe.stderr
-        assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
+        assert cause.returncode == _WRONG_VERSION_STATUS, cause.stderr
+        assert cause.stdout == f"{wrong_shfmt_version_clause(SHFMT_NEWER_VERSION)}\n"
 
     @pytest.mark.usefixtures("real_shfmt")
-    def test_a_version_at_the_floor_with_a_passing_probe_yields_nothing(self, tmp_path: Path) -> None:
+    def test_the_required_version_with_a_passing_probe_yields_nothing(self, tmp_path: Path) -> None:
         path, stub = path_with_stub_shfmt(
             tmp_path / "stubs",
             tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
-            version_line=SHFMT_FLOOR_VERSION,
+            version_line=SHFMT_REQUIRED_VERSION,
         )
 
         cause = _run_cause(tmp_path, path)
@@ -311,18 +312,17 @@ class TestTheVersionCompare:
         assert (cause.returncode, cause.stdout) == (0, ""), cause.stderr
         assert [call.argv for call in stub.calls()] == [production_shfmt_argv()[1:], ["--version"]]
 
-    def test_a_version_at_the_floor_with_a_mismatching_tree_yields_the_probe_clause_and_not_the_below_floor_line(
+    def test_the_required_version_with_a_mismatching_tree_yields_the_probe_clause_and_not_the_version_line(
         self, tmp_path: Path
     ) -> None:
         path, _stub = path_with_stub_shfmt(
-            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_FLOOR_VERSION
+            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_REQUIRED_VERSION
         )
 
         cause = _run_cause(tmp_path, path)
 
         assert cause.returncode == _PROBE_MISMATCH_STATUS, cause.stderr
         _only_this_clause_is_in(cause.stdout, _PROBE_MISMATCH_STATUS)
-        assert "older than" not in cause.stdout
 
     @pytest.mark.usefixtures("real_shfmt")
     def test_a_stub_printing_no_version_and_passing_the_probe_yields_nothing_after_both_calls(
@@ -358,9 +358,14 @@ class TestWithNoCapTool:
     @pytest.mark.parametrize(
         ("version_line", "expected_status", "expected_stdout"),
         [
-            pytest.param(SHFMT_BELOW_FLOOR_VERSION, _BELOW_FLOOR_STATUS, f"{BELOW_FLOOR_CLAUSE}\n", id="below-the-floor"),
             pytest.param(
-                SHFMT_FLOOR_VERSION, _PROBE_MISMATCH_STATUS, f"{PROBE_MISMATCH_CLAUSE}\n", id="a-mismatching-tree"
+                SHFMT_NEWER_VERSION,
+                _WRONG_VERSION_STATUS,
+                f"{wrong_shfmt_version_clause(SHFMT_NEWER_VERSION)}\n",
+                id="another-version",
+            ),
+            pytest.param(
+                SHFMT_REQUIRED_VERSION, _PROBE_MISMATCH_STATUS, f"{PROBE_MISMATCH_CLAUSE}\n", id="a-mismatching-tree"
             ),
         ],
     )
@@ -378,7 +383,7 @@ class TestWithNoCapTool:
         _stub_path, _stub = path_with_stub_shfmt(
             tmp_path / "stubs",
             tree=tree_real_shfmt_prints_for(probe_command(tmp_path)),
-            version_line=SHFMT_FLOOR_VERSION,
+            version_line=SHFMT_REQUIRED_VERSION,
         )
 
         cause = _run_cause(tmp_path, _path_with_no_cap_tool(tmp_path, tmp_path / "stubs"))
@@ -390,15 +395,15 @@ class TestWithNoCapTool:
 
 
 class TestNoToolTextReachesTheCauseLine:
-    def test_a_marker_in_a_below_floor_version_line_does_not_reach_the_line(self, tmp_path: Path) -> None:
+    def test_a_marker_in_a_wrong_version_line_does_not_reach_the_line(self, tmp_path: Path) -> None:
         path, _stub = path_with_stub_shfmt(
-            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=f"{SHFMT_BELOW_FLOOR_VERSION}-{STDERR_MARKER}"
+            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=f"{SHFMT_OLDER_VERSION}-{STDERR_MARKER}"
         )
 
         cause = _run_cause(tmp_path, path)
 
-        assert cause.returncode == _BELOW_FLOOR_STATUS, cause.stderr
-        assert cause.stdout == f"{BELOW_FLOOR_CLAUSE}\n"
+        assert cause.returncode == _WRONG_VERSION_STATUS, cause.stderr
+        assert cause.stdout == f"{wrong_shfmt_version_clause(SHFMT_OLDER_VERSION)}\n"
         assert STDERR_MARKER not in cause.stdout + cause.stderr
 
     def test_a_marker_in_a_failing_stubs_stderr_does_not_reach_the_line(self, tmp_path: Path) -> None:
@@ -441,7 +446,7 @@ def test_a_shfmt_that_hangs_on_the_parse_returns_a_cap_kill_status_with_its_clau
         tmp_path / "stubs",
         tree=CLEAN_COMMAND_TREE,
         hang_parse_seconds=scaled_shim_sleep(10),
-        version_line=SHFMT_FLOOR_VERSION,
+        version_line=SHFMT_REQUIRED_VERSION,
     )
     write_scaled_timeout_shim(tmp_path / "stubs")
 
@@ -474,13 +479,13 @@ def test_a_shfmt_that_answers_the_parse_and_hangs_on_the_version_reads_as_no_ver
     assert [call.argv for call in stub.calls()] == [production_shfmt_argv()[1:], ["--version"]]
 
 
-# --- No gate consults the floor or the probe ---------------------------------------
+# --- No gate consults the version or the probe -------------------------------------
 
-_SHARED_SHFMT_CHECK_NAMES = ("_shfmt_floor_status", "_lib_shell_parse_probe", "_lib_shfmt_dependency_cause")
+_SHARED_SHFMT_CHECK_NAMES = ("_shfmt_version_status", "_lib_shell_parse_probe", "_lib_shfmt_dependency_cause")
 _DEFINING_FILES = frozenset(
     (HOOKS_DIR / file_name).relative_to(REPO_ROOT).as_posix() for file_name in ("_lib.sh", "_config.sh")
 )
-# install.sh enforces the floor when a human runs it, and the SessionStart hook only reports.
+# install.sh enforces the version when a human runs it, and the SessionStart hook only reports.
 # The scan is a text match, so it sees neither the Cursor adapter's Python call to the check nor a wrapper added inside _lib.sh.
 _ALLOWED_CALLERS = frozenset(
     ["install.sh", (HOOKS_DIR / "check-hook-dependencies.sh").relative_to(REPO_ROOT).as_posix()]
@@ -506,13 +511,15 @@ def _files_naming_a_shfmt_check(texts_by_path: dict[str, str]) -> set[str]:
     }
 
 
-class TestNoGateConsultsTheFloorOrTheProbe:
+class TestNoGateConsultsTheVersionOrTheProbe:
     """A gate that denied on status 9 or 10 would deny every command on a build the strict check accepts.
 
     See `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md` § "One place diagnoses the parse path".
     """
 
-    def test_only_install_sh_and_the_session_start_check_call_the_floor_the_probe_or_the_shared_check(self) -> None:
+    def test_only_install_sh_and_the_session_start_check_call_the_version_check_the_probe_or_the_shared_check(
+        self,
+    ) -> None:
         texts_by_path = {path: _read_text(path) for path in _shipped_shell_files()}
 
         assert set(_REDACTION_GATES) <= set(texts_by_path), "the scan no longer covers the three redaction gates"
@@ -531,11 +538,11 @@ class TestNoGateConsultsTheFloorOrTheProbe:
         assert _files_naming_a_shfmt_check(commenting) == set()
 
 
-# --- A below-floor shfmt that parses correctly still parses ------------------------
+# --- Another version of shfmt that parses correctly still parses -------------------
 
 
-class TestABelowFloorShfmtThatParsesCorrectlyStillParses:
-    """On the hook path the floor and the probe only diagnose a cause.
+class TestAnotherVersionThatParsesCorrectlyStillParses:
+    """On the hook path the version check and the probe only diagnose a cause.
 
     So `_lib_command_words` never reads the version or the probe's words.
     """
@@ -545,7 +552,7 @@ class TestABelowFloorShfmtThatParsesCorrectlyStillParses:
         path, stub = path_with_stub_shfmt(
             tmp_path / "stubs",
             tree=tree_real_shfmt_prints_for("git status"),
-            version_line=SHFMT_BELOW_FLOOR_VERSION,
+            version_line=SHFMT_NEWER_VERSION,
         )
 
         words = _run_lib(tmp_path, '_lib_command_words "git status"', path=path)
@@ -557,7 +564,7 @@ class TestABelowFloorShfmtThatParsesCorrectlyStillParses:
         self, tmp_path: Path
     ) -> None:
         path, stub = path_with_stub_shfmt(
-            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_BELOW_FLOOR_VERSION
+            tmp_path / "stubs", tree=CLEAN_COMMAND_TREE, version_line=SHFMT_NEWER_VERSION
         )
 
         probe = _run_lib(tmp_path, "_lib_shell_parse_probe 5", path=path)

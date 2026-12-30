@@ -87,7 +87,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ".github/workflows/macos-gate-tests.yml": (
         f"{_CLAUDE_TESTS}/test_ci_macos_gate_workflow.py",
         f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
-        f"{_HOOKS_TESTS}/test_shfmt_floor.py",
+        f"{_HOOKS_TESTS}/test_shfmt_version.py",
     ),
     ".github/workflows/tests.yml": (
         f"{_CLAUDE_TESTS}/test_ci_path_filter.py",
@@ -95,7 +95,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_CLAUDE_TESTS}/test_ci_workflow_gates.py",
         f"{_HOOKS_TESTS}/test_git_floor.py",
         f"{_HOOKS_TESTS}/test_python_floor.py",
-        f"{_HOOKS_TESTS}/test_shfmt_floor.py",
+        f"{_HOOKS_TESTS}/test_shfmt_version.py",
         f"{_SCRIPTS_TESTS}/test_ci_python_pin_lib.py",
         f"{_SCRIPTS_TESTS}/test_select_tests.py",
     ),
@@ -158,6 +158,14 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_named_tests.py",
         f"{_SCRIPTS_TESTS}/test_select_tests*.py",
         f"{_SCRIPTS_TESTS}/test_transcript_analysis_module_test_files.py",
+    ),
+    # Selection follows no import from a source file, so the tests of the scripts that import this module are listed.
+    "claude/.claude/scripts/_preflight_common.py": (
+        f"{_SCRIPTS_TESTS}/test__preflight_common.py",
+        f"{_SCRIPTS_TESTS}/test_plan_push_preflight.py",
+        f"{_SCRIPTS_TESTS}/test_plan_shape.py",
+        f"{_SCRIPTS_TESTS}/test_pr_create_preflight.py",
+        f"{_SCRIPTS_TESTS}/test_ready_for_review_run.py",
     ),
     "claude/.claude/scripts/_plugin-install-lib.sh": (
         f"{_HOOKS_TESTS}/test_install_sh_project_scope_plugins.py",
@@ -244,7 +252,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         "plugins/lovable-cloud/tests/test_new_migration.py",
         "plugins/lovable-cloud/tests/test_validate_migration_filename.py",
     ),
-    "scripts/ci-install-pinned-shfmt.sh": (f"{_HOOKS_TESTS}/test_shfmt_floor.py",),
+    "scripts/ci-install-pinned-shfmt.sh": (f"{_HOOKS_TESTS}/test_shfmt_version.py",),
     "scripts/dev/fork-topology-probe.sh": (),
     # test_shellcheck.py runs this script too. It is left to CI because it lints every shell file.
     "scripts/list-shell-files.sh": (

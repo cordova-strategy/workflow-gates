@@ -2,6 +2,8 @@
 
 *2026-12-06.*
 
+**Partially superseded by [One consult process re-arms every three reviewed states](round-cap-consult-rearm.md) (2026-12-29):** a dispatch led by `MODE=consult-before-asking` runs as a consult but does not restart the round-cap count.
+
 `claude-skills/skills/code-review/SKILL.md`'s `DISPOSITION_RULE:code-review-disposition-challenge` region is canonical for the rule. This record does not restate it and states why the rule has this shape. It supersedes [the pilot record](architect-disposition-challenge-pilot.md) where that record's supersession block says so.
 
 ## Scope

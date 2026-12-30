@@ -53,13 +53,13 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     write_sh_script,
 )
 from hooks.tests._shell_parse_expectations import (  # noqa: E402 (the import needs the sys.path entry above)
-    BELOW_FLOOR_CLAUSE,
     CAP_KILL_STATUSES,
     PARSE_STEP_FAILED_CLAUSE,
     PROBE_MISMATCH_CLAUSE,
-    SHFMT_BELOW_FLOOR_VERSION,
+    SHFMT_NEWER_VERSION,
     UNRECOGNIZED_TREE_CLAUSE,
     cap_kill_clause,
+    wrong_shfmt_version_clause,
 )
 from hooks.tests.test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY  # noqa: E402
 
@@ -853,7 +853,7 @@ REPORT_SURFACES = ["check", HOOK_ENV_SURFACE]
 EMPTY_FILE_TREE = '{"Type":"File","Pos":{"Offset":0,"Line":1,"Col":1},"End":{"Offset":1,"Line":1,"Col":2},"Stmts":[]}'
 # One shfmt build per failure class, with the cause line the hooks' shared check prints for it.
 SHFMT_FAILURES = {
-    "below-the-floor": ({"version_line": SHFMT_BELOW_FLOOR_VERSION}, BELOW_FLOOR_CLAUSE),
+    "another-version": ({"version_line": SHFMT_NEWER_VERSION}, wrong_shfmt_version_clause(SHFMT_NEWER_VERSION)),
     "tree-not-recognized": ({"tree": '{"Type":"nonsense"}'}, UNRECOGNIZED_TREE_CLAUSE),
     "parse-step-failed": ({"exit_status": 1}, PARSE_STEP_FAILED_CLAUSE),
     "probe-words-changed": ({"tree": EMPTY_FILE_TREE}, PROBE_MISMATCH_CLAUSE),

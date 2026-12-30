@@ -62,6 +62,7 @@
 # - A continuation split of the gated command word or subcommand, such as
 #   `gh \<newline>pr create`, allows before the parse runs.
 #   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+# - A gated command directly after `!`, `{` or a reserved word such as `then` or `do` on the same line, as in `! ( gh pr create )`, allows before the parse runs.
 # - A gated command inside a quoted string a builtin evaluates as shell, such
 #   as `eval` or `bash -c`, sits in a word no parser reads.
 #   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".

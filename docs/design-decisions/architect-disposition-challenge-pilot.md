@@ -2,6 +2,8 @@
 
 *2026-10-29.*
 
+**Partially superseded by [One consult process re-arms every three reviewed states](round-cap-consult-rearm.md) (2026-12-29):** a dispatch led by `MODE=consult-before-asking` does not count as a consult in either classifier, although `plan-architect` runs it as one.
+
 **Superseded in part by [The `/code-review` disposition challenge is a standing rule that stops only on a DEFER row](architect-disposition-challenge-standing-rule.md) (2026-12-06):** the pilot ends without evaluation, the rule runs on every qualifying round with no key, and the key's schema row is deleted. That bears on these sites:
 - The evaluation, both windows, the ad-hoc note, the Reader contract, "Enabling, checking, disabling" and the Revert contract no longer run. No outcome triggers a revert. The Revert contract's "not the rollback" line does not apply to the new record's change. Any artifact outside the repository they set up serves no step.
 - "How a flip is resolved" and "Why a missing verdict stops": the flip stop and the no-verdict stop apply to DEFER rows only, and an unconceded flip leaves an ADDRESS row ADDRESS.
