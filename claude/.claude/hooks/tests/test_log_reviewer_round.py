@@ -621,11 +621,22 @@ class TestPlanArchitectModeLiteralTripwire:
     def test_non_consult_mode_heading_present(self, mode_heading):
         """A wiring-presence tripwire only -- plan-architect.md is
         LLM-consumed prose with no runtime to assert behavior against.
-        Covers the two first lines the hook excludes from the consult latch,
-        each anchored on its section heading, the more structurally stable
+        Anchored on the section heading, the more structurally stable
         occurrence of the literal, not the prose sentence describing it."""
         body = PLAN_ARCHITECT_AGENT.read_text()
         assert mode_heading in body
+
+    def test_global_instructions_name_the_uncounted_consult_first_line(self):
+        """A wiring-presence tripwire: without this literal in CLAUDE.md, the
+        consult before a question carries a first line the hook counts, which
+        restarts the round-cap count."""
+        first_line = next(
+            line
+            for line, _, row_id in CONSULT_CLASSIFICATION_TABLE
+            if row_id == "mode_consult_before_asking"
+        )
+        body = (CLAUDE_DIR / "CLAUDE.md").read_text()
+        assert first_line in body
 
 
 class TestLogReviewerRoundConcurrency:

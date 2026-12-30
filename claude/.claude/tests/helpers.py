@@ -4689,6 +4689,7 @@ CONSULT_CLASSIFICATION_TABLE: list[tuple[str, bool, str]] = [
     ("MODE=consult", True, "mode_consult"),
     ("MODE=plan-sections", False, "mode_plan_sections"),
     ("MODE=challenge", False, "mode_challenge"),
+    ("MODE=consult-before-asking", False, "mode_consult_before_asking"),
     (
         "MODE=challenge\n"
         "1. Finding: a docstring cites a retired section number.\n"
