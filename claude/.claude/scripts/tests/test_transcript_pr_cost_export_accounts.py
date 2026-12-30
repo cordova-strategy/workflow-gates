@@ -184,8 +184,19 @@ class TestPrCostExportOptIn:
         parsed = _parse_pr_cost_export_provenance_line(lines[0])
         assert parsed["opted_in"] == "2"
 
-    def test_toml_true_is_included(self, tmp_path, fake_projects, monkeypatch):
-        (tmp_path / "claude-config.toml").write_text("pr_cost_recording = true\n")
+    @pytest.mark.parametrize(
+        ("config_row", "expected_row_count", "expected_opted_in", "expected_skipped"),
+        [
+            ("pr_cost_recording = true\n", 1, "1", "0"),
+            ("pr_cost_recording = false\n", 0, "0", "1"),
+        ],
+        ids=["true", "false"],
+    )
+    def test_config_row_value_decides_inclusion(
+        self, tmp_path, fake_projects, monkeypatch,
+        config_row, expected_row_count, expected_opted_in, expected_skipped,
+    ):
+        (tmp_path / "claude-config.toml").write_text(config_row)
         pr_cost_ledger._write_pr_cost_ledger_file(tmp_path / "pr-cost-ledger.tsv", [_sample_pr_cost_row(pr_number=1)])
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run())
         out_path = tmp_path / "export.tsv"
@@ -193,10 +204,10 @@ class TestPrCostExportOptIn:
         pr_cost_export.cmd_pr_cost_export(_pr_cost_export_args(out=str(out_path)))
 
         text = out_path.read_text()
-        assert len(text.splitlines()[2:]) == 1
+        assert len(text.splitlines()[2:]) == expected_row_count
         parsed = _parse_pr_cost_export_provenance_line(text.splitlines()[0])
-        assert parsed["opted_in"] == "1"
-        assert parsed["skipped_not_opted_in"] == "0"
+        assert parsed["opted_in"] == expected_opted_in
+        assert parsed["skipped_not_opted_in"] == expected_skipped
 
     def test_leftover_legacy_file_does_not_opt_an_account_in(
         self, tmp_path, fake_projects, monkeypatch,

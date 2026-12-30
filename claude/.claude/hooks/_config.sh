@@ -692,9 +692,9 @@ _config_memo_reset() {
 # This function performs no memoization itself -- see _config_lookup below
 # for the single memo gate shared by _config_value and _config_enabled.
 # Exit 0: resolved (_CONFIG_RESOLVED_VALUE set). Exit 2: the config dir could
-# not be resolved, and each caller chooses its own fail direction (recorded
-# per key in tests/config-schema-audit.md) — see _config_enabled below for why
-# this 2 is a different meaning from config-get.sh's own exit code 2. Exit 1
+# not be resolved. Each caller chooses its own fail direction, recorded per key
+# in tests/config-schema-audit.md. See _config_enabled below for why this 2 is
+# a different meaning from config-get.sh's own exit code 2. Exit 1
 # is never returned by this function itself: it calls _config_schema_row, not
 # _config_schema_field, and _config_schema_row takes no FIELD argument to get
 # wrong. Exit 3 and exit 4 are both propagated unchanged from
