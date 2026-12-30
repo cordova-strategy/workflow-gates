@@ -95,11 +95,14 @@
 #     the session's working directory.
 #   - A command the Bash tool runs as zsh is judged on bash's reading of it.
 #     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
-#   - The cut residual's classes (odd heredoc delimiters, a heredoc inside
-#     backticks, some extglob patterns, standard input fed to a command
-#     interpreter, backslash-newline joins, and the flush-comment class, a
-#     `#` with no whitespace after a word part) can show shfmt's tree a command
-#     other than the one bash runs, so a git write they hide is not judged.
+#   - shfmt's tree can show this gate a command other than the one bash runs, so a
+#     git write hidden that way is not judged. The cut residual's classes do so:
+#     - Odd heredoc delimiters.
+#     - A heredoc inside backticks.
+#     - Some extglob patterns.
+#     - Standard input fed to a command interpreter.
+#     - Backslash-newline joins.
+#     - The flush-comment class, a `#` with no whitespace after a word part.
 #     Each is a command construction a cooperative agent does not write, which
 #     the cooperative tier waives.
 #     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
