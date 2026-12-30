@@ -57,6 +57,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **A plan's `Series:` list now has a fixed format with a branch name for each PR, `plan-shape.py` enforces it, and the post-merge report says from GitHub which PR is next.** A new script, `plan_series.py`, does the lookup, and its docstring gives the format.
+  - `plan-shape.py` refuses a list in any other form, and a list that lacks the plan's own branch.
+  - A list in the old form is still quoted unchecked, until `/plan-it` reopens the plan or a review round changes it and the list has to be converted.
 - **The Quickstart clones over HTTPS instead of SSH, and `install.sh`'s missing-dependency message no longer sends you to the system package manager for `claude`.**
 - **On Linux amd64 and arm64, `install.sh` now installs shfmt 3.14.0 itself when shfmt is missing or reports another version.** It downloads the mvdan/sh release binary at v3.14.0, checks its SHA-256 against a digest held in the repo, and installs it as `~/.local/bin/shfmt` without `sudo`, replacing any file there. A failed download, a digest mismatch, or a PATH where the shell does not find that file first stops the install. On those two platforms this replaces the exit on another version that the entry "shfmt 3.14.0 exactly is now required" below describes.
 - **A failing `claude plugin ... list` command during install is now reported.**
