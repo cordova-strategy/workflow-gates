@@ -360,7 +360,7 @@ fi
 # denied above (it cannot tell read from write on its own). Parse it
 # properly.
 if ! command -v python3 >/dev/null 2>&1; then
-  emit_deny "python3 is required to parse this command safely and was not found on PATH. Install python3 (see claude-config README). ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
+  emit_deny "python3 is required to parse this command safely and was not found on PATH. $(_lib_shell_parse_deny_tail "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS" without-file-workaround) ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 

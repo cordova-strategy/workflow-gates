@@ -646,7 +646,7 @@ These commands reach it:
 - `gh issue create`, `gh issue comment` and `gh issue edit`, and a mutating `gh api` call, only where `deny-private-project-refs.sh` runs its content scans, which is a repository with `.claude/private-projects-optin` at its toplevel; claude-config commits that file. Elsewhere that gate exits before any parse.
 - A command holding `git` that `require-worktree-for-git-writes.sh` parses, a read such as `git status` included, where worktree enforcement is active.
 
-Read-only `gh` commands such as `gh pr view` and a GET `gh api` call never reach it. A machine without `python3` denies the same commands.
+A machine without `python3` denies the same commands.
 
 - Run each diagnostic below in a separate terminal, from the shell that launches Claude Code.
   The reason is that the hooks and `check-hook-dependencies.sh` run whichever shfmt and `python3` that shell's PATH resolves, from the session's working directory.
@@ -655,7 +655,7 @@ Read-only `gh` commands such as `gh pr view` and a GET `gh api` call never reach
 - Every item that says to install shfmt means a route in `README.md` § "Requirements", which also gives the prerequisites and the PATH placement.
 - After a fix to shfmt or `python3`, re-run `./install.sh` and restart Claude Code, and under Cursor re-run the adapter's `install` and relaunch Cursor.
 
-`check-hook-dependencies.sh` and the Cursor adapter's report name the same causes at session start, except a fault in `git-records` alone, because both parse with `words`. For a worktree-gate deny, run `git-records` wherever an item below runs `words`, and skip its `awk` checks, because that gate's parse runs no `awk`. Each item below gives a parse status, the cause its line states, and the fix:
+`check-hook-dependencies.sh` and the Cursor adapter's report name the same causes at session start, except a fault in `git-records` alone. For a worktree-gate deny, run `git-records` wherever an item below runs `words`, and where an item leaves only `awk` to check, rewrite the command instead. Each item below gives a parse status, the cause its line states, and the fix:
 - **6, shfmt missing:** run `command -v shfmt`. The outcomes:
   - It prints nothing: install shfmt at the floor.
   - It prints a path, and the hook still denies that shfmt is not on PATH: the hook runs with a PATH that lacks shfmt's directory.
