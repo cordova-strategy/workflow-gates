@@ -143,7 +143,7 @@ Verify: `command -v cleanup-merged-branches` should print the wrapper path.
 
 **Existing users:** `git pull` does not apply the owner-only permissions on `~/.claude` and `~/.claude.json`; only `./install.sh` does. "Updating after git pull" above says when new wrappers need it too. Re-run it once to apply the permissions.
 
-Before pulling a change that raises a floor, changes a required version or adds a required tool, update or install it from a terminal, restart any running Claude Code session, and pull from a separate terminal. `update-claude-config-plugins` is such a pull when the account has a plugin that loads from this checkout. `docs/hooks.md` § "Gate deadlock recovery" gives the full procedure, including what to do if gates deny after a pull.
+Before pulling a change that raises a floor, changes a required version or adds a required tool, update or install it from a terminal, restart any running Claude Code session, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull when the account has a plugin that loads from this checkout. `docs/hooks.md` § "Gate deadlock recovery" says what to do if gates deny after a pull.
 
 ## What this installs
 

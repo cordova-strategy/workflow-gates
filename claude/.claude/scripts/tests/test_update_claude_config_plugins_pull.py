@@ -11,6 +11,8 @@ from helpers import _run_git, head_sha, init_git_repo, isolated_git_config_env
 
 from ._update_claude_config_plugins_helpers import (
     NO_OUTDATED_COPIES_MESSAGE,
+    NO_TTY_SKIP_MESSAGE,
+    OUTDATED_LIST_HEADER,
     _make_claude_shim,
     _make_installed_plugin,
     _make_marketplace_dir,
@@ -159,7 +161,7 @@ def test_unrelated_local_change_does_not_block_the_pull_under_pull_rebase(tmp_pa
     ("installed_beta_version", "args", "stdin_data", "plugins_in_manifest", "exit_only_output"),
     [
         pytest.param("1.0.0", (), None, True, NO_OUTDATED_COPIES_MESSAGE, id="nothing-outdated"),
-        pytest.param("0.9.0", (), b"\n", True, "(no TTY for prompt; rerun with --yes", id="no-tty-skip"),
+        pytest.param("0.9.0", (), b"\n", True, NO_TTY_SKIP_MESSAGE, id="no-tty-skip"),
         pytest.param(
             "0.9.0", (), None, False, "No plugins found in the claude-config marketplace manifest.",
             id="empty-manifest",
@@ -215,6 +217,11 @@ def _check_out_feature_branch_with_new_commits(upstream: Path, folder: Path) -> 
     _publish(upstream, "notes.txt")
 
 
+def _detach_head_with_new_commits(upstream: Path, folder: Path) -> None:
+    _run_git(folder, "checkout", "-q", "--detach")
+    _publish(upstream, "notes.txt")
+
+
 def _unset_origin_head_with_new_commits(upstream: Path, folder: Path) -> None:
     _run_git(folder, "remote", "set-head", "origin", "--delete")
     _publish(upstream, "notes.txt")
@@ -230,6 +237,7 @@ def _unset_origin_head_with_new_commits(upstream: Path, folder: Path) -> None:
             id="branch-tracks-a-non-default-branch",
         ),
         pytest.param(_unset_origin_head_with_new_commits, "git remote set-head origin --auto", id="origin-head-unset"),
+        pytest.param(_detach_head_with_new_commits, "upstream is missing", id="detached-head"),
     ],
 )
 def test_folder_not_tracking_the_default_branch_is_not_pulled_and_copied_installs_are_still_updated(
@@ -257,7 +265,7 @@ def test_dry_run_over_a_refused_folder_reports_the_refusal(tmp_path: Path) -> No
     result = _run_with_installs(tmp_path, folder, [_in_place_install(folder), copied], "--dry-run")
 
     assert result.returncode == 1
-    assert "Outdated @claude-config plugins:" in result.stdout
+    assert OUTDATED_LIST_HEADER in result.stdout
     assert f"Not pulled: {folder}" in result.stderr
     assert "would run git pull" not in result.stdout
 

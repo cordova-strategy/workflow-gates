@@ -14,9 +14,8 @@
 # settings.json makes an agent ask for permission to run this script by command name or
 # ~/.claude/scripts/ path. --dry-run skips the fast-forward.
 #
-# Run this script from the root of the consumer repo whose plugins you want to
-# update. Project- and local-scope plugin entries are filtered to those installed
-# in the current project root; user-scope entries are shown regardless of cwd.
+# Project- and local-scope plugin entries are filtered to those installed in the
+# current project root; user-scope entries are shown regardless of cwd.
 # Pass --all-projects to sweep project- and local-scope entries across every repo
 # the active account records instead. Either way, a project- or local-scope
 # update is applied by cd-ing into the entry's own project root, since the claude

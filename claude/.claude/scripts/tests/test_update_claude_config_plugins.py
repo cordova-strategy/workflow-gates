@@ -9,6 +9,8 @@ from helpers import init_git_repo
 
 from ._update_claude_config_plugins_helpers import (
     NO_OUTDATED_COPIES_MESSAGE,
+    NO_TTY_SKIP_MESSAGE,
+    OUTDATED_LIST_HEADER,
     _make_claude_shim,
     _make_installed_plugin,
     _make_marketplace_dir,
@@ -210,7 +212,7 @@ class TestNonTTY:
 
         assert result.returncode == 0
         assert _read_update_log(update_log) == []
-        assert "Skipped" in result.stdout
+        assert NO_TTY_SKIP_MESSAGE in result.stdout
 
 
 class TestProjectScopeFiltering:
@@ -733,7 +735,7 @@ class TestReadFromFolder:
 
         assert result.returncode == 0
         assert "1 @claude-config install(s) recorded as loading straight from" in result.stdout
-        assert "Outdated" not in result.stdout
+        assert OUTDATED_LIST_HEADER not in result.stdout
         assert "up to date" not in result.stdout
         assert not update_log.exists()
 

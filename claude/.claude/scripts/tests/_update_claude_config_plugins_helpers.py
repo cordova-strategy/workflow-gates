@@ -16,6 +16,8 @@ from pathlib import Path
 _SCRIPT = Path(__file__).parent.parent / "update-claude-config-plugins.sh"
 
 NO_OUTDATED_COPIES_MESSAGE = "No outdated copied installs found among those checked."
+OUTDATED_LIST_HEADER = "Outdated @claude-config plugins:"
+NO_TTY_SKIP_MESSAGE = "(no TTY for prompt; rerun with --yes or from a terminal)"
 
 
 # ---------------------------------------------------------------------------
