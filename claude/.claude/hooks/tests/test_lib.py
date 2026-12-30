@@ -509,14 +509,10 @@ def test_hung_jq_denied_within_timeout(tmp_path: Path) -> None:
     # Symlink real timeout and bash so the harness can find them.
     (tmp_path / "timeout").symlink_to(timeout_path)
     (tmp_path / "bash").symlink_to(bash_path)
-    # Also symlink standard commands needed by the harness. dirname is
-    # required too: _lib.sh's own sourcing of _config.sh resolves its path
-    # via `$(dirname "${BASH_SOURCE[0]}")`, and a failed source aborts
-    # _lib.sh's own sourcing entirely (see _lib.sh's header comment on that
-    # source line). sleep must be symlinked too: the fake jq's body shells
-    # out to it, and a missing sleep would return instantly instead of
-    # stalling.
-    for cmd in ["head", "tail", "cat", "cut", "printf", "dirname", "sleep"]:
+    # Also symlink standard commands needed by the harness. sleep must be
+    # symlinked too: the fake jq's body shells out to it, and a missing
+    # sleep would return instantly instead of stalling.
+    for cmd in ["head", "tail", "cat", "cut", "printf", "sleep"]:
         cmd_path = shutil.which(cmd)
         if cmd_path:
             (tmp_path / cmd).symlink_to(cmd_path)
@@ -550,11 +546,7 @@ def test_timeout_absent_fallback_valid_payload_returns_ok(tmp_path: Path) -> Non
     # Symlink jq and bash into tmp_path but intentionally omit timeout.
     (tmp_path / "jq").symlink_to(jq_path)
     (tmp_path / "bash").symlink_to(bash_path)
-    # dirname is required too: _lib.sh's own sourcing of _config.sh
-    # resolves its path via `$(dirname "${BASH_SOURCE[0]}")`, and a failed
-    # source now aborts _lib.sh's own sourcing entirely (see _lib.sh's
-    # header comment on that source line).
-    for cmd in ["head", "tail", "cat", "cut", "printf", "dirname"]:
+    for cmd in ["head", "tail", "cat", "cut", "printf"]:
         cmd_path = shutil.which(cmd)
         if cmd_path:
             (tmp_path / cmd).symlink_to(cmd_path)

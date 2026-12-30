@@ -1,4 +1,4 @@
-"""Enforce consistency of the ## Reconciliation block across code-review/SKILL.md
+"""Enforce consistency of the ## Reconciliation block across code-review/parts/DISPOSITION.md
 and plan-review/ROUTING.md.
 
 The block is intentionally duplicated (no shared partials — root CLAUDE.md;
@@ -7,7 +7,7 @@ shared include, so the two Reconciliation sections must each stand alone.
 `ROUTING.md` carries a length cap (`check-skill-length.sh`) and the same
 review-marker requirement (`require-skill-review.sh`) as `SKILL.md` files,
 but neither mechanism diffs `ROUTING.md`'s content against
-`code-review/SKILL.md`'s — a length cap and a review marker each look at one
+`code-review/parts/DISPOSITION.md`'s — a length cap and a review marker each look at one
 file at a time, not at cross-file agreement. Semantic drift between the two
 Reconciliation blocks is still invisible to both, which is what this test
 watches for.
@@ -43,11 +43,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, code_review_part_path
 
 REPO_ROOT = CLAUDE_DIR.parent.parent
 
-_SKILL_MD = REPO_ROOT / "claude-skills" / "skills" / "code-review" / "SKILL.md"
+_DISPOSITION_MD = code_review_part_path("DISPOSITION.md")
 _ROUTING_MD = REPO_ROOT / "claude-skills" / "skills" / "plan-review" / "ROUTING.md"
 
 _SECTION_START_HEADING = "## Reconciliation"
@@ -57,7 +57,7 @@ _SECTION_START_HEADING = "## Reconciliation"
 # all), so the map is keyed by path rather than derived uniformly the way the
 # template derives one token from path.stem.
 _TOKEN_MAP: dict[Path, dict[str, str]] = {
-    _SKILL_MD: {
+    _DISPOSITION_MD: {
         "Implementation-wrong-shape": "WRONG_SHAPE_LABEL",
         "implementation-wrong-shape": "wrong_shape_label",
         "Step 1": "STEP_N",
@@ -135,18 +135,18 @@ def _normalize_tokens(block: str, path: Path) -> str:
 
 
 class TestReconciliationBlockConsistency:
-    """Enforce that code-review/SKILL.md and plan-review/ROUTING.md carry the
+    """Enforce that code-review/parts/DISPOSITION.md and plan-review/ROUTING.md carry the
     same Reconciliation rule, modulo the two known per-file token pairs."""
 
     def test_reconciliation_blocks_identical_modulo_known_tokens(self):
-        skill_block = _normalize_tokens(
-            _extract_reconciliation_block(_SKILL_MD), _SKILL_MD
+        disposition_block = _normalize_tokens(
+            _extract_reconciliation_block(_DISPOSITION_MD), _DISPOSITION_MD
         )
         routing_block = _normalize_tokens(
             _extract_reconciliation_block(_ROUTING_MD), _ROUTING_MD
         )
-        assert skill_block == routing_block, (
-            "code-review/SKILL.md and plan-review/ROUTING.md Reconciliation "
+        assert disposition_block == routing_block, (
+            "code-review/parts/DISPOSITION.md and plan-review/ROUTING.md Reconciliation "
             "blocks have diverged beyond the known per-file token pairs "
             "(Implementation-wrong-shape/Design-wrong-shape, "
             "Step 1/Step 4). Update both files to match, or extend "
@@ -157,7 +157,7 @@ class TestReconciliationBlockConsistency:
         """Presence, not only equality — a future edit that deletes the
         collapsing rule, the discriminator, or the co-ownership disclaimer
         from both files symmetrically would still pass byte-equivalence."""
-        for path in (_SKILL_MD, _ROUTING_MD):
+        for path in (_DISPOSITION_MD, _ROUTING_MD):
             block = _extract_reconciliation_block(path)
             assert _COLLAPSING_RULE_MARKER in block, (
                 f"{path}: collapsing rule sentence "

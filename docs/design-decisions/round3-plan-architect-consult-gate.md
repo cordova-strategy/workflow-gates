@@ -2,6 +2,8 @@
 
 *2026-09-02. Formerly `docs/design-decisions.md` §45.*
 
+**Partially superseded by [One consult process re-arms every three reviewed states](round-cap-consult-rearm.md) (2026-12-29):** a dispatch led by `MODE=consult-before-asking` also writes no latch, although `plan-architect` runs it as a consult.
+
 **Partially superseded by [branch-scoped-review-ledger.md](branch-scoped-review-ledger.md) (2026-09-30):** the ledger's rejection as a round counter no longer holds for its session keying or its disable-ability, because the ledger is branch-keyed and its kill-switch sentinel is no longer honored. The `(HEAD, staged-diff)` counter stays, and everything else here stands.
 
 **Partially superseded by [architect-disposition-challenge-pilot.md](architect-disposition-challenge-pilot.md) (2026-10-29):** a `MODE=challenge` dispatch, like a `MODE=plan-sections` one, writes no latch, because `plan-architect` does not run it as a consult. The latch's content-free shape stands.

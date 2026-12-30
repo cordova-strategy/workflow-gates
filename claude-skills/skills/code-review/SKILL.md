@@ -24,35 +24,63 @@ Apply the **Base checklist** always. Apply each **Domain checklist** only when a
 
 Before anything else, track this invocation's **round number**: a 1-based count of `/code-review` invocations on this branch's ledger, including every prior Step 0.1 short-circuit. Pass the same value to every `review-ledger.sh append` call this round, so the ledger's round sequence never drifts from how many times this skill actually ran. At a session's first round, and after a compaction or session resume, this in-memory count is gone — run `~/.claude/scripts/review-ledger.sh show > /dev/null` and continue from one past the max round its stderr header reports, rather than assuming round=1. If `show` prints no header, report that to the engineer instead of restarting at round 1. Also fix this round's pass kind and pass `--pass-kind <kind>` to every append after this step. Where `<kind>` is `cumulative` in `/ready-for-review` step 3's cumulative pass, `review-pr` in a `/review-pr` pass, `staged` in any other round whose diff under review is exactly `git diff --cached`, a default-branch commit included, and `other` for any other subject.
 
+Unless this context has read every part that `## Parts and round order` names since its last compaction, Read each one whole now, because the gate denies any append or marker write until it has.
+
 Run `~/.claude/scripts/marker.sh check code-review` bare: its stdout and the Bash tool's own exit-code report already carry the verdict. Do not append `; echo $?`, since the marker-script-shape gate denies that shape. Stdout `match age_seconds=<N>` (exit 0) means the staged diff's hash matches a clean code-review marker written within the freshness bound. Call `~/.claude/scripts/review-ledger.sh append code-review --disposition CLEAN --round <N> --authoring-agent code-writer|inline|mixed|unknown --authoring-effort high --pass-kind staged` (`<N>` is this round's number). Report "the staged diff already matches a clean code-review marker written <age> ago — skipping" (substituting a human-readable age for `<age>`) and stop, skipping every step below. Any other exit means proceed to Step 0.5.
 
 ## Step 0.5 — Load project-specific layer
 
-If a project-specific layer exists for this skill, load it now. Glob for `.claude/skills/code-review-*/SKILL.md` from the repo root (resolved via `git rev-parse --show-toplevel`); if exactly one matches, read it with the Read tool and merge its checklist into the items below. If multiple match, list them and stop — that's a config error in the project, not something this review resolves. If none match, proceed without a layer.
+If a project-specific layer exists for this skill, load it now. Glob for `.claude/skills/code-review-*/SKILL.md` from the repo root (resolved via `git rev-parse --show-toplevel`); if exactly one matches, read it with the Read tool and merge its checklist into the items in `code-review/parts/CHECKLIST.md` § "Base checklist" and in `code-review/parts/DOMAINS.md`. If multiple match, list them and stop — that's a config error in the project, not something this review resolves. If none match, proceed without a layer.
 
-## Step 0.6 — Pre-judgment table check
+## Parts and round order
 
-Before forming any ripple judgment in Step 1 or the checklist, enumerate every row in the Change-type table (under *Ripple effect triage*) that matches the diff. Hold the list in working memory through the rest of the review — each row is an anchor the spawn decision must address. Form judgment *against* the table, not in lieu of it. For compound diffs that match multiple rows, narrow the diff scope per spawn — pass each specialist only the file(s) within their lane, not the full diff, so their findings stay in-scope. Match rows and judge lanes by what each file's change does, never by file type: a markdown-only diff that restructures how operators provision secrets or find deploy targets matches the runtime-config or CI/CD row. The comment-discipline row's spawn instruction exempts that row from this per-spawn narrowing.
+Each file under `parts/`, beside this one, holds sections of this skill. Read it whole with the Read tool, because a Bash read does not count. After a compaction mid-round, Read every part again before continuing. A part first read after a step it governs, such as a checklist, a spawn decision or a disposition, has not been applied: redo that step before recording.
 
-<!-- SCOPE_RULE:code-review-staged-diff-only start -->
-When the diff under review is the currently-staged diff and `HEAD` is not the default branch, every spawned row's responsibility is bounded to that diff. The default branch is resolved via the same mechanism `require-ready-for-review.sh` uses: `git symbolic-ref --quiet refs/remotes/origin/HEAD`, falling back to checking `main`/`master`/`develop` as candidates only when that ref is unset. A spawn's exhaustive-enumeration duty covers only the boundary. <!-- SCOPE_RULE:code-review-causal-reach start -->A defect outside the boundary that the change causes, activates, or newly reaches stays in scope for that spawn's flagging duty.<!-- SCOPE_RULE:code-review-causal-reach end --> The boundary is passed as file paths with added/modified line ranges, not a ref expression, because not every reviewer carries `Bash`. <!-- SCOPE_RULE:code-review-disclosure-not-suppressed start -->This narrows only speculative, undirected search for unrelated defects — it never suppresses disclosure of a defect a spawn already noticed during the full-file read required elsewhere in this skill.<!-- SCOPE_RULE:code-review-disclosure-not-suppressed end --> Two exceptions stay in scope regardless of the boundary:
+- `parts/CHECKLIST.md`: Step 1.5 and the Base checklist.
+- `parts/DOMAINS.md`: the six Domain checklists.
+- `parts/SPAWNING.md`: Step 0.6 and Ripple effect triage.
+- `parts/CHANGE_TYPES.md`: the Change-type table and spawn mechanics, and Item ownership.
+- `parts/LEDGER.md`: the Review-narrative ledger and Review-findings persistence.
+- `parts/ROUND_CAP.md`: the Round-cap architect consult.
+- `parts/DISPOSITION.md`: Reconciliation and Finding disposition.
+- `parts/DEFER_AND_CHALLENGE.md`: the DEFER criteria and the disposition challenge.
 
-- A matched Change-type row's own directed causal-reach instruction (e.g. "verify all consumers," "trace all auth paths").
-- Checklist item 14's duty to always flag a pre-existing issue you notice, which is unconditional and unaffected by this rule.
+A round's steps, in execution order:
 
-Every other context enumerates and is responsible for the full diff, unnarrowed, as these do unless the boundary applies:
-
-- The cumulative PR-vs-base pass.
-- A presentation-path review.
-- An ad-hoc review.
-- A commit to the default branch.
-
-The row <!-- SCOPE_EXEMPT_ROW start -->Adds or modifies a comment or durable-doc prose beyond a hygiene tweak (code comments, docstrings, `REFERENCES.md`, doc files, README sections, skill/agent bodies, instruction files such as `CLAUDE.md`, `AGENTS.md`, and `.claude/rules/*.md`)<!-- SCOPE_EXEMPT_ROW end --> is deferred rather than narrowed: <!-- SCOPE_RULE:code-review-comment-row-deferred start -->whenever this boundary applies, that row does not spawn, whatever prose the boundary carries. Its exhaustive pass runs in the cumulative unnarrowed review at `ready-for-review/SKILL.md` § "3. Code review (halt on findings)" rather than once per commit-gate round. Still enumerate the row in this step and report it on the `Spawn decisions:` line as `skipped: <row> — deferred to ready-for-review's cumulative pass`, per the Output format section's own convention. Every context where this boundary does not apply spawns the row as it spawns any other.<!-- SCOPE_RULE:code-review-comment-row-deferred end -->
-<!-- SCOPE_RULE:code-review-staged-diff-only end -->
+<!-- ROUND_ORDER_INDEX start -->
+- Classify the changed files: `code-review/SKILL.md` § "Step 0 — Detect changed domains"
+- Short-circuit an already-reviewed diff: `code-review/SKILL.md` § "Step 0.1 — Short-circuit already-reviewed diff"
+- Load the project layer: `code-review/SKILL.md` § "Step 0.5 — Load project-specific layer"
+- Enumerate the matching rows: `code-review/parts/SPAWNING.md` § "Step 0.6 — Pre-judgment table check"
+- Judge implementation fitness: `code-review/SKILL.md` § "Step 1 — Implementation-fitness gate"
+- Run the judgment pass: `code-review/parts/CHECKLIST.md` § "Step 1.5 — Judgment-activation pass"
+- Apply the base checklist: `code-review/parts/CHECKLIST.md` § "Base checklist"
+- Infrastructure files: `code-review/parts/DOMAINS.md` § "Domain: Infrastructure"
+- Data files: `code-review/parts/DOMAINS.md` § "Domain: Data"
+- Frontend files: `code-review/parts/DOMAINS.md` § "Domain: Frontend"
+- Backend files: `code-review/parts/DOMAINS.md` § "Domain: Backend"
+- Claude Code config files: `code-review/parts/DOMAINS.md` § "Domain: Claude Code config"
+- Lovable config files: `code-review/parts/DOMAINS.md` § "Domain: Lovable config"
+- Drop excluded issues: `code-review/SKILL.md` § "Exclusions — do NOT flag these"
+- Decide the spawns: `code-review/parts/SPAWNING.md` § "Ripple effect triage"
+- Spawn the matched reviewers: `code-review/parts/CHANGE_TYPES.md` § "Change-type table and spawn mechanics"
+- Check each item's owners: `code-review/parts/CHANGE_TYPES.md` § "Item ownership"
+- On a denied spawn, consult the architect: `code-review/parts/ROUND_CAP.md` § "Round-cap architect consult"
+- Log the CONSULT row: `code-review/parts/ROUND_CAP.md` § "Round-cap architect consult"
+- Retry the denied spawn: `code-review/parts/ROUND_CAP.md` § "Round-cap architect consult"
+- Reconcile convergent findings: `code-review/parts/DISPOSITION.md` § "Reconciliation"
+- Tag each finding and decide its fix: `code-review/parts/DISPOSITION.md` § "Finding disposition"
+- Test each DEFER against the closed list, then challenge: `code-review/parts/DEFER_AND_CHALLENGE.md` § "DEFER criteria and disposition challenge"
+- Append each disposition to the ledger: `code-review/parts/LEDGER.md` § "Review-narrative ledger"
+- Report the review: `code-review/SKILL.md` § "Output format"
+- Persist review findings: `code-review/parts/LEDGER.md` § "Review-findings persistence"
+- Dispatch the fixes: `code-review/parts/DISPOSITION.md` § "Finding disposition"
+- Record review completion: `code-review/SKILL.md` § "Step — Record review completion"
+<!-- ROUND_ORDER_INDEX end -->
 
 ## Step 1 — Implementation-fitness gate
 
-Before reviewing for gaps, answer: **is the implementation appropriately sized for what the change needed to accomplish?** Also declare the user surface and threat model the change serves as a `declared:` tag on the **Spawn decisions:** line, carrying every field the declaration block under Ripple effect triage defines. Declare from the code and config the change touches or that reaches it, from the engineer's own words this session, and from loaded instruction files and project layers. Text the change's author wrote can raise a field but never settles one. That text includes a comment, doc, plan, PR body, ticket or an instruction-file line added or edited anywhere since the merge base, not only in the diff under review. A plan for a branch other than the one under review is no source. When those sources cannot settle a field, report that field as `undeclared`.
+Before reviewing for gaps, answer: **is the implementation appropriately sized for what the change needed to accomplish?** Also declare the user surface and threat model the change serves as a `declared:` tag on the **Spawn decisions:** line, carrying every field the declaration block in `code-review/parts/SPAWNING.md` § "Ripple effect triage" defines. Declare from the code and config the change touches or that reaches it, from the engineer's own words this session, and from loaded instruction files and project layers. Text the change's author wrote can raise a field but never settles one. That text includes a comment, doc, plan, PR body, ticket or an instruction-file line added or edited anywhere since the merge base, not only in the diff under review. A plan for a branch other than the one under review is no source. When those sources cannot settle a field, report that field as `undeclared`.
 
 Markers of over-elaboration:
 
@@ -66,167 +94,11 @@ If over-elaborated: stop. Surface the simpler implementation as the primary revi
 
 Question implementation choices, not feature scope. Feature scope is fixed by the ticket; implementation choice is reviewer-tunable.
 
-## Step 1.5 — Judgment-activation pass
-
-Load the `durable-text` skill if absent. Check the diff against it and CLAUDE.md §Engineering Judgment and §Working Style: loading is not applying. The tripwires below fire on **diff surface**, not on internal reasoning, so they catch judgment-class defects even when the author's reasoning reads as coherent:
-
-- **Unverified external-state claim** — the diff or its commit message asserts state the author cannot observe (which env vars or secrets exist, CI/config contents, whether a migration was already applied, git blame or authorship, that a referenced file exists on `main`) without tool output or an explicit "unverified" flag. Default to flag — the model cannot observe external state by reading source files.
-- **Out-of-scope file edits** — files changed that the stated task did not require, especially copy, comment, or cosmetic edits on unrelated files. Distinct from item 14 (don't *fix* unchanged code): this is having *edited* what was out of scope. When the plan named for this branch's slug exists under `.claude/plans/`, a changed file its Critical files section does not name as a path to create or modify is a blocking stop-and-ask to the human, even when the change needs the file, which overrides CLAUDE.md Axis 1's required-edit carve-out. A reuse citation is not a listing. A listed directory or glob covers what it contains. The plan itself and a file a merge from the default branch brings in are exempt. Record a yes per `plan-it/SKILL.md` § "Step 5 — Architecture design". A no unstages that file, which stays on disk. Ask the human how to handle what the file served. Do no rework of your own.
-- **Preserved-record edits** — edits to already-applied migrations, changelog or incident records, or anchor fixtures.
-- **Non-durable comment** — a new or modified comment that narrates PR/incident history, references "this diff," or re-litigates a rejected alternative at length, rather than stating a durable fact about the code. This check always runs inline, regardless of whether `comment-discipline-reviewer` (checklist item 12a) is spawned for exhaustive enumeration.
-- **Stale claim in unchanged prose** — find a comment or durable-doc passage the diff leaves unchanged that still states the old contract of a name the diff changed: read the changed files' own comments, then `Grep` the repository for each such name's literal token.
-  - Trigger: the diff renames or removes a name other code or docs refer to (an exported function or class, CLI flag, config key, environment variable, file path, script, hook or heading), or changes what one accepts, returns, prints, exits with, allows or defaults to.
-  - Hit: counts only in prose that describes that name.
-  - Never a hit: a record, meaning a class "Preserved-record edits" names, a plan under `.claude/plans/`, or a design-decision record with a dated provenance line.
-  - A diff changing no such name searches nothing.
-  - Classification: a hit the change makes false is a defect the change causes (Step 0.6's causal-reach rule), not an item 14 pre-existing issue. Its fix takes the new value from the changed code or deletes prose restating the code.
-  - This check always runs inline, including rounds where Step 0.6 defers `comment-discipline-reviewer`.
-
-## Base checklist
-
-Evaluate the code against each item. Only flag items where there is a concrete issue — do not flag items just to show you checked them.
-
-**Read every changed file fully, including generated ones.** Generated files (Supabase types, OpenAPI clients, GraphQL codegen) need the same scrutiny — runners like Vitest+esbuild strip types without validating, so npm warnings or build noise can leak into the file head undetected. Check `head -5` of generated files even when tests are green.
-
-### Correctness
-
-1. **API misuse** — Are libraries, frameworks, and language APIs used as designed? Flag any reliance on accidental or undocumented behavior (passing invalid arguments that happen to work, using internal methods, relying on side effects of unrelated calls).
-
-2. **Error handling changes** — Are there catch blocks, fallback defaults, or error handlers that hide failures the caller would want to know about? Empty catches, catch-and-return-null, and catch-and-log-only are all suspects. If this change modifies error/fallback behavior, trace the error paths — most production incidents come from changed catch blocks and silent fallbacks, not happy-path logic. If the change touches error response shape, code namespace, or call-site mapping, invoke the `error-handling` skill for the standard.
-
-3. **Race conditions** — Is shared mutable state accessed concurrently without synchronization? Check module-level variables, singletons, caches, and lazy-init patterns.
-
-4. **Silent defaults for unexpected values** — Does the code silently substitute a default for an unexpected value (unknown enum variant, unrecognized config key)? In infrastructure and test code, prefer throwing over guessing.
-
-5. **Feature flag coverage** — If the change adds or modifies feature flags or conditional rollout logic, are all flag states tested? Check for stale flags that are always-on/always-off and should be removed; verify the default-off state doesn't break existing behavior. For where the toggle should live in the first place, invoke the `feature-flags` skill.
-
-### Hygiene
-
-6. **Dead exports** — Are there exported types, functions, or constants not imported by any other file? Check with grep before flagging.
-
-7. **Unnecessary wrappers** — Are there functions that simply delegate to another function without adding logic, type narrowing, or meaningful naming? The same principle applies at module level: if a file's entire post-refactor content is re-export statements from a single other module (and it no longer holds any unique declarations), suggest deleting the shim and updating importers directly. This is not a breaking change if all callers are in the same repo.
-
-8. **Inline business logic where a library method exists** — Is there hand-rolled logic (regex parsing, string manipulation, date math, data structure ops) where the project's existing dependencies already provide a tested function for the same thing?
-
-9. **Repeated in-house logic that should be extracted** — Is the same non-trivial logic block (≥~5 lines, or any block with semantic identity beyond formatting) repeated in three or more sites in this codebase, where a single shared helper would carry the same behavior? The default threshold is three instances, but it's a default, not a floor or ceiling: extraction can be right below it for a single domain concept, and wrong above it when the repetition is coincidental rather than semantic. Suggest the extraction site (`_shared/<helper>.ts`, `lib/<helper>.ts`, or the codebase's established shared-utility location) and name what the helper should encapsulate, not just "DRY this up." Carve-out: in test code, at two sites and whatever the size, flag a second test file's copy of a helper or of setup steps whose details its assertions do not depend on, and a value two test files must keep equal, such as fixed text or a fixed number the code under test emits or parses outside its process, even when each file spells it inline or only asserts it. A result each test works out from its own input, such as `"3 items"` from `render(3)`, is not such a value. Point to one shared definition, spelling out such fixed text or number there, or taking it from a source the code under test does not read, rather than deriving it from that code or from where that code gets it, per `test-conventions/SKILL.md` § "6. Test data". Outside those cases test code is DAMP, so do not flag repeated inline arrange/assert blocks unless they obscure the test's intent.
-
-9a. **Repeated domain discriminants without a shared type** — Is the same string literal representing a domain concept (tier, role, status, event type) used as a discriminator at 3 or more sites without a shared named type? Flag and suggest the language's idiomatic named-type construct (TypeScript string-literal union, Java/Kotlin/C# enum, Python `Literal[...]` or `Enum`, Rust enum, Go typed-string constant set) declared at the canonical module for that domain, with call sites replaced by the named type. Neither count nor replace a test's use of a value the code under test emits or parses outside its process, since importing the type from that code would make the test pass whatever the value.
-
-9b. **Unnamed semantic bounds in slicing/truncation** — Does the code pass a bare numeric literal as a length, prefix, or offset bound when slicing, truncating, or windowing a string or collection in non-test code? If the number represents a semantic bound (prefix length for redaction, maximum field width, ID segment length), it should be a named constant expressing the intent, not a bare number. Suggest a named constant at the shared-utility level if the bound is used across files, or at the top of the file in the language's idiomatic constant declaration if local.
-
-9c. **Ungrounded numeric literal in network/timeout/retry context** — Does the diff introduce a bare numeric literal as a timeout, retry count, interval, or network parameter without a citation of the vendor or protocol documentation that specifies the value? Flag and require a primary-source citation or a named constant with a link in a comment.
-
-9d. **Lint or type-check suppression without rationale** — Run a literal text search of the diff for suppression tokens (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `# noqa`, `# type: ignore`, `//nolint`, `# pylint: disable`, `istanbul ignore`); do not rely on noticing directives during read-through. For each hit the diff adds: is there a one-line comment naming the alternative considered and why it does not apply? Flag — presence of a reason, not its quality, is the check.
-
-9e. **New third-party dependency without provenance research** — Does the diff add a new runtime or dev dependency (any package.json, requirements.txt, go.mod, Cargo.toml addition) without evidence of vulnerability-history and maintenance-health research? Flag and require the source-of-choice rationale to be named (in the PR description, a comment, or a commit message note).
-
-9f. **Brittle structural test assertion** — Does the diff add a test that asserts on specific field values in runtime/structured output (log lines, JSON, XML, generated config) by applying regex or string-matching to raw text rather than (a) parsing with a library and asserting on the resulting object, or (b) calling the production parse/validate function? The regex re-implements logic the code owns: the test passes when production parsing is broken and breaks on format changes. Does not apply when the assertion only checks the output's format envelope (e.g., that the output is valid JSON or matches a known line format) rather than asserting on specific field values — that is a legitimate format-contract test. See `test-conventions` §9.
-
-9g. **Source-scanning test assertion** — Does the diff add a test that reads a source, DDL, or generated file as a string and regex-matches or substring-matches against its literal text rather than executing the code and asserting on observable behavior? Reading source proves the literal text exists, not that it runs, is reachable, or behaves correctly; the assertion passes on dead code and fails on cosmetic renames. See `test-conventions` §9.
-
-9h. **Construct-substitution suppression** — Does the diff silence a warning via a language construct rather than a directive — `void` applied to a promise in an async/dispatch context, an empty catch, a broad type assertion, an unused-variable rename that hides a real value? Check whether the construct introduces its own defect class or is itself flagged by standard analyzers under stricter reliability configurations — either way it hides the signal without handling the condition, equivalent to a disable directive minus the rationale comment. Prefer explicit handling: an explicit catch, or an intentional, named fire-and-forget wrapper. For casts reaching mock state in test files, `test-conventions` §8 names the prescriptive fix (the framework's typed mock accessor) — prefer that over a rationale-commented cast.
-
-### Clarity
-
-10. **Undocumented limitations** — Can even a rare case in the code's typical use break an assumption or constraint invisible to future readers, such as handling only the first element?
-
-11. **Misleading names** — Do function or variable names promise more or less than they deliver? A `validateUser` that only checks one field, an `allItems` that holds a filtered subset.
-
-12. **Stripped WHY comments** — In modified files, were comments documenting a non-obvious constraint, subtle invariant, bug workaround, or surprising behavior deleted? Stripping these regresses documentation that the original author judged worth keeping. A preference for minimal comments governs whether to *add* one; it does not authorize bulk removal during unrelated edits. Apply the same WHY test to existing comments: keep if it meets the standard, remove only if it restates WHAT the code does. Check `git diff` for deleted comment lines in changed hunks.
-
-12a. **Comment/prose discipline on added or modified text** — Does a new or modified comment or durable-doc paragraph violate `durable-text`, CLAUDE.md §Prose and Output Format's "Lead with the answer", "Shape follows content", and "One idea per sentence" bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, or §Working Style's "Be precise" bullet?
-   - Comment verbosity — a multi-paragraph rationale where one line suffices
-   - Multi-fact comment structure — several independent facts chained into one run-on instead of split or listed
-   - Paragraph readability — parallel rules stacked as sentences, or an instruction placed after its rationale or exception
-   - Prose at the wrong altitude — for its reader
-   - Prose restating the code — a comment, docstring, or doc passage stating what the code shows
-   - PR-defined terminology
-   - "Used to be X" framing
-   - Survives-the-PR self-test on durable-doc content — a durable-doc paragraph that fails it
-   - Restated canonical rule — a record-style doc paragraph restating a rule stated canonically elsewhere instead of citing it
-   - False or unsourced claim — a claim its subject contradicts, or a number or causal claim naming no source
-
-### Security
-
-13. **Test adequacy for security controls** — Does each control that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" covers have one allow test and one deny test, however many arms or sites enforce it? This overrides the general "add tests" exclusion.
-
-### Scope discipline
-
-14. **Pre-existing issues in unchanged code** — If you notice issues in code NOT written or modified in this change, flag them in a separate "Pre-existing issues" section. Do NOT fix them — informational only, out of scope.
-
-14a. **Config-file change without stated intent** — Does the diff change a project config file (build config, tooling config, dependency manifest, lockfiles — `package-lock.json` and equivalents, compiler/analyzer options, infrastructure-as-code such as Terraform or Kubernetes manifests) without its intent being evident — an inline comment where the format allows comments, or an explicit mention in the PR description or commit message? A config diff reads as structural; a reviewer cannot distinguish intentional cleanup from accidental deletion without stated rationale. Flag when neither exists. When the changed file also matches an Infrastructure-domain item (15–19) and the finding content overlaps (the same permission/trigger/idempotency delta), report once under the more specific item and note the missing rationale there — reserve 14a for config changes no domain item absorbs.
-
-## Domain: Infrastructure
-
-15. **Concurrency and parallelism scoping** — Do concurrency groups, mutex locks, or job dependencies match their intended scope? A workflow-level concurrency group affects all jobs, including no-op or unrelated ones — check that cancel-in-progress won't kill an important job due to an unrelated trigger.
-
-16. **Secret exposure** — Are secrets used in contexts that could log them? Check for secrets in `run:` commands that echo or pipe output, in `env:` blocks visible to steps that don't need them, and in artifact uploads. Ensure secrets are not passed as command-line arguments (visible in process lists).
-
-17. **Permissions least privilege** — Are workflow permissions, IAM roles, or service accounts scoped to what's actually needed? Flag `contents: write` when only `read` is required, `admin` when `write` suffices, or wildcard permissions.
-
-18. **Idempotency** — Is the workflow/script safe to re-run? Check for unconditional creates (without "if not exists"), non-atomic operations that leave partial state on failure, and missing cleanup on retry.
-
-19. **Trigger-condition alignment** — Do trigger filters (branch, path, actor, event type) match the job's purpose? A job intended only for bot commits but triggered on all pushes is a mismatch even if individual steps have `if` guards.
-
-## Domain: Data
-
-20. **Migration reversibility** — Destructive operations (`DROP COLUMN`, type narrowing, table drops) need a backup or reversal path.
-
-21. **Index coverage** — New `WHERE`/`JOIN`/`ORDER BY` columns and foreign keys need supporting indexes, especially on growing tables.
-
-22. **Lock safety** — Flag long-locking DDL on large tables — `ALTER` with defaults, `CREATE INDEX` without `CONCURRENTLY`, in-migration backfills.
-
-23. **RLS and access control on new tables** — New tables exposed via auto-generated APIs (PostgREST, Hasura, generated resolvers) need row-security enabled with policies.
-
-## Domain: Frontend
-
-24. **Accessibility** — Do interactive elements have accessible names (aria-label, visible label, alt text)? Are click handlers on non-button elements keyboard-accessible? Check for missing focus management in modals and drawers.
-
-25. **Render performance** — Are there new inline object/array/function literals in JSX props that would cause child re-renders on every parent render? Check for missing `key` props on list items and expensive computations not wrapped in `useMemo`/`useCallback` where the component re-renders frequently.
-
-26. **Bundle impact** — Does the change add a large new dependency where a smaller alternative or existing utility exists? Flag full-library imports (e.g., all of lodash) when only one function is used.
-
-27. **State-dependent rendering coverage** — Does the change modify which UI state a component enters (conditional branches, state machines, context-driven rendering)? If so, check whether tests verify the affected states render correctly. For each new or changed condition, is there a test that the component renders the expected output for each branch?
-
-## Domain: Backend
-
-28. **Auth boundary coverage** — Every new endpoint or RPC needs both authentication (who) and authorization (can they) — and the check must not be bypassable by hitting the endpoint outside the UI flow.
-
-29. **Input validation at system boundaries** — Validate/sanitize user input before SQL, shell, file paths, or outbound API calls — framework parameterization counts, string concatenation does not.
-
-30. **Error response leakage** — Error responses must not expose internal details (stack traces, internal IDs, DB error text, file paths) — log server-side, return generic to the client. For the canonical error envelope shape and code-namespace rules, invoke the `error-handling` skill.
-
-31. **Dependency upgrades** — Does the change upgrade a runtime or build dependency? Read the changelog for breaking changes. Check for peer dependency conflicts and, for frontend deps, bundle size regression.
-
-32. **Third-party API integration** — Does the change add or modify a third-party API call? Verify retry/timeout behavior, credential scoping (least-privilege keys), and failure modes (API down, unexpected data).
-
-33. **Sensitive data in logs** — Does the change add or modify logging? Verify logs do not include tokens, credentials, PII, or full API responses from auth/OAuth endpoints. Extract only the fields needed for debugging.
-
-34. **Performance-sensitive code paths** — Does the change modify a hot path (queries in loops, N+1, cache read/write, large list ops)? Verify with representative data volumes, not just test fixtures. For read-path SELECT query conventions (explicit limits, N+1 from SELECT iteration, explicit column selection), invoke the `sql-query-conventions` skill.
-
-34a. **Untyped error raised where the file uses typed-error dispatch** — If the file defines or imports typed error variants and dispatches on them by type (catch-arm narrowing, `instanceof` / `isinstance` / `errors.As`, sum-type pattern match), any untyped/generic error raised for a parallel failure path will bypass the typed arm and fall to the generic handler. Flag any generic-error raise, throw, or error-return in the same file that shares the logical shape of an existing typed variant. The fix is a typed variant — not widening the dispatch.
-
-## Domain: Claude Code config
-
-For `.claude/skills/**/SKILL.md` review, invoke `skill-review`. For `claude/.claude/agents/*.md` and `plugins/*/agents/*.md` review, invoke `agent-review`. Each owns frontmatter contract, trigger design, voice, length, behavior test, cross-reference vs duplication, and behavioral-equivalence audit on compressions for its file type — do not assert behavioral equivalence on prose compressions yourself; that audit belongs to the dispatched skill.
-
-For `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`, and `<config-dir>/projects/*/memory/` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`) review, invoke `ai-instruction-and-memory-files`. It owns placement (which surface), duplication, length cap, and behavior test for instruction and memory files.
-
-35. **Permission scope** — Do `permissions.allow` rules in settings.json or `settings.base.json` follow least-privilege? Flag blanket allows (`"Bash"`) where scoped (`"Bash(git:*)"`) would suffice. Invoke `/review-permissions` for deep security analysis when permissions.allow rules were added or modified, a bare permissions.deny entry was added, permissions.defaultMode changed, or autoMode changed in `settings.overlay.json`.
-
-For hook reviews (`claude/.claude/hooks/*.sh`, hook entries in `settings.json` or `settings.base.json`), invoke the `claude-hook-review` skill.
-
-When changed files are inside a plugin directory (identified by `.claude-plugin/plugin.json` present in the plugin's tree), or when `.claude-plugin/marketplace.json` is modified, invoke `plugin-semver` for version-bump discipline.
-
-## Domain: Lovable config
-
-Apply when changed files match `.lovable/**`. Invoke the `lovable-cloud-knowledge` skill for the review checklist (perspective, specificity, scope split between project/workspace knowledge, char budget, sync status).
-
 ## Exclusions — do NOT flag these
 
 - Issues that a linter, typechecker, or compiler would catch (imports, type errors, formatting)
 - Stylistic nitpicks in unchanged code (naming conventions, whitespace, comment style)
-- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist above
+- Generic improvement suggestions ("add tests," "add docs," "improve error messages") not tied to a specific finding from the checklist in `code-review/parts/CHECKLIST.md` § "Base checklist" and `code-review/parts/DOMAINS.md`
 
 ## Output format
 
@@ -253,273 +125,9 @@ For each finding, state:
 
 If no issues are found, say: "No issues found" — do not pad with praise or generic observations.
 
-## Ripple effect triage
-
-Spawn every Change-type table row that matches the diff (per Step 0.6's enumeration). High-stakes rows — data migration, row-security policy changes, auth model changes, billing or payment, access-control restrictions, re-pointed reads on shared data — are near-mandatory: skip only when Step 1's declaration reads `surface=dev-only`, `agent=cooperative`, `caller=operator-only` and `input=trusted`, and name the surface in the output. Any other row skip that rests on Step 1's declaration needs the same four values.
-
-This is the last gate before ship — a specialist miss here ships as a regression. Lean conservative; misses are not recoverable downstream the way they are at plan-review. The criteria below anchor when a small diff still fires and when a matched row can be skipped with rationale:
-
-- **Contract blast radius — not LOC.** A small diff that re-points a shared internal contract (a helper read by many callsites, a config consumed by many flows, a rename that propagates to many policies/functions) fires the relevant Change-type rows even when the line count is small. Count *consumers of the contract*, not changed lines. A 10-line helper rename consumed by 30+ row-security policies is a high-stakes data-model change, not a hygiene refactor.
-- **Below-staff-level depth.** Specialized kernels (query-planner internals, cryptography primitives, fine-grained a11y, kernel-level concurrency) — not "general knowledge in domain X."
-- **High-stakes boundary.** RLS, auth, billing, payment, data migration, privileged ops — a specialist's eyes are worth it even at generalist depth.
-- **Holistic-reasoning overload.** Multi-domain ripple you can't hold in working memory at once.
-- **Convergence-as-design-tell** from a prior round (see Reconciliation).
-- **Explicit user request.**
-
-The two always-spawn rules:
-
-- Always spawn `ciso-reviewer` when the change touches auth/authz, secrets, tokens, data exposure (including prose that identifies a private project, organization, codename, internal product or tool, person, hostname, internal URL, email address, tracker ID, or filesystem path embedding a project name — a documentation-only diff is not exempt), sensitive-data logging, third-party data sharing, or infra permissions — high-stakes-boundary case is non-optional, **unless** Step 1's declaration carries the four values the high-stakes skip rule above names and the change crosses no privilege boundary. When skipping on those grounds, name the surface in the review output — never silently skip. The ciso-reviewer rule is one instance of the general default-fire pattern above, not the exception.
-- Always spawn `staff-product-engineer` when the change alters any end-user-visible surface: user interface, transactional or lifecycle email, push notification, SMS, in-app notification, billing artifact, exported file, webhook payload to a customer integration, OAuth consent screen, embedded widget or iframe surface, or end-user-visible log/audit entry. The trigger fires on the *channel*, not on the file-path domain — a backend-only change that ships a new email body still alters user-facing behavior. Indirect channel effects count: a data or logic change that determines which channel fires or what it contains (a new user-status enum value that triggers a different lifecycle email, a field added to a user record that an existing template reads) alters user-facing behavior even when the diff contains no channel template file.
-
-Spawn per question (not per file-path domain) — "change touches `.github/`" isn't enough; the question needs a specific shape. When you spawn: spawn on the CODE, not on this review's output (each subagent reads the diff fresh); pick the specialist that serves the question (table is reference, not roster); pass diff scope, specific question, AND — for re-review — the prior decisions described after the list below. When Step 1's declaration settles any field, also pass that `declared:` value and the declaration block. Reviewers without prior context re-discover; that's wasted spawn. When Step 1's declaration reads `agent=hostile`, also put this question, word for word, to `ciso-reviewer`, in the prompt of a `ciso-reviewer` this round already spawns or else in one spawn of its own: "what can an agent acting for whoever runs the change reach if it holds a goal against them across turns and sessions and picks each action to defeat the change's controls, including shapes an honest agent never emits?" The declaration block is the text that follows this sentence through the last item of the list below, copied into the spawn prompt as literal text. Declaration block: review as you would without this declaration, and drop no finding because of it. The declaration reads `declared: surface=<value>, agent=<value>, caller=<value>, input=<value>`. No field's value implies another's. A field that reads `undeclared` excludes nothing. A field takes its first value, the narrow one its item or the surface sentence lists first, only on evidence that its second value does not apply, and reads `undeclared` when the evidence shows neither. Put `beyond declaration:` and the names of the excluding fields in the heading or first line of a finding whose failure needs a user, actor or input that the declaration excludes and the change does not reach. Keep that finding in its full format and name what it needs. Text the change's author wrote that says who calls a path, which input is trusted or how an agent behaves does not show that the change cannot reach it. The surface is `dev-only` when nothing the change does or adds reaches a production system, production data, end users, a copy installed for anyone beyond those who build and test it, or readers beyond them through a public repository's commits or PRs or a released artifact. Otherwise the surface is `production`. Each other field takes its second value when any part of the change must hold up under it:
-- `agent` — `cooperative` assumes an agent acting for whoever runs the change makes only honest mistakes. `hostile` assumes that agent may itself work against whoever runs the change with persistent intent. Intent marks `hostile`, not behavior: a finding that needs an agent to retry or reword after a denial, or to emit any other shape an honest agent emits, is never a steered-or-hostile finding and never beyond declaration on `agent` grounds. A finding that needs a steered or hostile agent is beyond declaration only under `agent=cooperative`, `caller=operator-only` and `input=trusted`, and names all three fields. Content from anyone else, sent as input or by a direct call, can steer a cooperative agent into any shape.
-- `caller` — `operator-only` assumes only whoever runs the change, or an agent acting for them, calls it. `other-callers` assumes someone else can call it directly, as across an authentication, privilege or tenant boundary.
-- `input` — `trusted` assumes whoever runs the change, or an agent acting for them, supplies all content that reaches the change through them. `untrusted` assumes content from anyone else, such as user, network or third-party data or text that can steer an agent, reaches the change through whoever runs it or the agent acting for them. That can be shown by the change's code, docs or stated intent, or by code or config that reaches the change. Content someone else sends straight to the change falls under `caller`, even after the change stores it and later passes it to whoever runs it or to a job or agent. Any other content the change fetches or reads itself counts as reaching it through whoever runs it, so `input` takes `untrusted` when any of that content comes from anyone else, no matter who starts the fetch or read.
-
-On a re-review, or whenever a digest exists, prior decisions are this session's context, the ledger digest at `agent-reviews/review-ledger-<suffix>.md` when it exists, and every disposition record `ready-for-review/SKILL.md` § "3. Code review (halt on findings)" wrote for this branch; put those paths and these rules in each spawn prompt (a reviewer sees only its prompt). A spawn never invokes `review-ledger.sh` or `marker.sh`. The spawn finishes its own review before opening the digest or the records — a record or the digest never narrows what it reviews or suppresses a finding the current text supports, and it names in its findings any record it cannot parse, or whose claim the current text contradicts. For each earlier ADDRESS row the same agent raised whose Outcome names a fix, it confirms the fix landed as the finding required; a missing or partial fix is a new finding for any reviewer that sees it, whichever agent raised the row. It re-flags a site an earlier fix or verdict rewrote only under a different rule than the one behind the rewrite, and when its fix would move a site back toward its earlier wording it names the finding it contradicts.
-
-| Change type | Spawn / invoke |
-|-------------|----------------|
-| Restricts DB access (RLS revocation, GRANT removal, trigger tightening) | `ciso-reviewer` + `staff-backend-engineer` — trace restrictions against caller code and check for privilege escalation |
-| Re-points a read to a different data source while both stay populated | `staff-data-engineer` + `staff-backend-engineer` + `ciso-reviewer` (when the read feeds an access-control decision) — verify every write path to the prior source also writes to the new one |
-| Changes API response shape | `staff-product-engineer` + `staff-backend-engineer` — verify all consumers handle new shape |
-| Adds/modifies security controls | `staff-sdet` + `ciso-reviewer` — verify test pyramid, coverage, and threat model |
-| Adds or modifies test code | `staff-sdet` — verify test-pyramid placement, behavioral-vs-structural fidelity, fixture realism, and mock design; invoke `test-conventions` for the authoring standard |
-| Changes auth model (JWT, roles, permissions) | `ciso-reviewer` + `staff-backend-engineer` — trace all auth paths including token refresh, session expiry, and error fallbacks |
-| Modifies shared utilities (helpers, hooks, contexts) | `staff-backend-engineer` + `staff-frontend-engineer` — verify all call sites and check for behavioral assumptions |
-| Changes data model (columns, types, defaults, migrations) | Route by change type: new nullable column, index, or view → `staff-backend-engineer` only; new table → `staff-backend-engineer` + `staff-analytics-engineer`; rename, drop, type change, NOT NULL constraint added, partition key, or RLS policy → `staff-backend-engineer` + `staff-data-engineer` + `staff-analytics-engineer`. Add `staff-product-engineer` if user-visible. |
-| Adds or changes warehouse models / dbt transformations / semantic-layer files | `staff-analytics-engineer` (modeling, transformation correctness, materialization, test coverage) |
-| Adds or changes CDC / change-stream / ETL/ELT pipeline / warehouse ingestion connector | `staff-data-engineer` (transport, schema-drift, observability) + `staff-platform-engineer` (operational footprint) |
-| Modifies CI/CD pipelines or deploy config | `staff-platform-engineer` + `staff-backend-engineer` — verify pipelines and environment consistency |
-| Adds or modifies a comment or durable-doc prose beyond a hygiene tweak (code comments, docstrings, `REFERENCES.md`, doc files, README sections, skill/agent bodies, instruction files such as `CLAUDE.md`, `AGENTS.md`, and `.claude/rules/*.md`) | `comment-discipline-reviewer` — enumerate every site violating one of its core review angles (item 12a indexes them). Its lane is every comment and durable-doc prose site in the diff, whatever the file's language or type. Hand it the whole diff, never a per-spawn file subset, since it scopes itself to those sites. Its prompt carries only `diff:`, `findings_path:` and, when the prior-decisions paragraph above applies, `prior_decisions:`, each as `claude/.claude/agents/comment-discipline-reviewer.md` § "Input contract" defines it. Send it no diff scope, specific question, declared value or declaration block from the "Spawn per question" paragraph, and no return budget from the "Other spawned specialists" paragraph below this table. Resolve its diff artifact per the note directly below this table before spawning it, because this reviewer carries no `Bash`. Step 0.6 defers this row out of staged-diff commit-gate rounds. A plan (`.md` or `.txt`) directly under the repository root's `.claude/plans/` does not match this row, because the agent's own Scope puts a plan file in a diff outside its lane. |
-| Adds or modifies a skill, agent, instruction-file rule, or hook | **Invoke** (via the Skill tool — these are skills, not agents; do not spawn them) `skill-review`, `agent-review`, `ai-instruction-and-memory-files`, or `claude-hook-review`, per the dispatcher (Domain: Claude Code config). **Separately, spawn** a `staff-*` agent only when the edit demonstrably changes the *output* or *decision* that lane's specialist would review — not merely because the lane's name appears in the edited rule (e.g., a rule change that alters when `staff-backend-engineer` is consulted → spawn `staff-backend-engineer`; a typo or formatting fix in the same rule → do not spawn). Apply that test to every lane the edited artifact governs, not only lanes whose own files appear in the diff: an agent file left untouched while the skill governing its behavior changed is still in scope. For substantive routing-table edits specifically, defer to the *Reshapes reviewer ownership* row below, which has the precise pre/post-edit-union spawn rule. |
-| Changes runtime config (env vars, secrets, feature flags) | `staff-platform-engineer` + `ciso-reviewer` — verify config is consistent across environments, check for leaked secrets |
-| Reshapes reviewer ownership (substantive edits to plan-review/code-review skill routing tables, or scope language in `agents/*.md`) | Spawn every persona named in the pre- or post-edit table — each evaluates whether their row (or its removal) is accurate, scoped, and not bleeding into another lane. The pre/post union ensures a row deletion still spawns the affected persona. For an `agents/*.md` edit, spawn the edited persona plus their Item-ownership co-owners. Skip whitespace / typo / copy-edit-only diffs. |
-
-**Resolving `comment-discipline-reviewer`'s diff artifact.** Reuse your invoker's diff-file path if it handed you one. In args that begin with the word `unrouted`, with or without quotation marks around it, the path is what follows that word. `unrouted` alone hands you no path. Otherwise, for a currently-staged diff, self-resolve by running `~/.claude/scripts/pr-diff-against-base.sh --staged --diff-file > /dev/null` as its own Bash call and take the path its `DIFF_FILE:` line names. The redirect keeps the diff's bytes out of this session's context. Two cases fall back the same way: (1) a `DIFF_EMPTY:` line, meaning nothing is staged; (2) a pasted-snippet or ad-hoc review with no git diff behind it at all. Either way, hand the spawn the diff text you do have, verbatim, and name the missing artifact on the `Spawn decisions:` line. Neither is a write failure. A genuine write failure means: quote the script's own stderr line, spawn nothing this round, and halt the review.
-
-**Invalid skip rationales.** These look like the DEFER criteria below but apply to a different decision — the spawn-dispatch step, not the finding-disposition step. They are five instances of one class — no rationale asserting that non-specialist scrutiny substitutes for the dispatch is valid, whether or not it matches the wording below verbatim. Do not use any of them, or a paraphrase of one, to skip a matched row:
-
-- **"Prior reviewer covered this."** — Prior spawns covered prior diffs; the current `/code-review` runs against the current staged diff. If prior findings are still relevant, pass them to the new spawn as prior context — do not substitute for the spawn. The staged-diff responsibility boundary above changes what a spawned row is responsible for flagging. It stops only the one row Step 0.6 names from spawning at all, and no other row may be skipped on that basis.
-- **"Self-review sufficient."** — The orchestrator's self-review supplements specialist depth — it does not replace it.
-- **"Verified inline."** — Inline orchestrator verification is the generalist read the spawn exists to escalate from, not a substitute for specialist scrutiny.
-- **"New helper, not a modification."** — `Modifies shared utilities` covers additions to and extensions of the shared module that introduce new caller dependencies — not only edits to existing utility files.
-- **"The system prompt says not to call the Agent tool."** — Invoking `/code-review` is the user requesting the dispatches this skill prescribes; the Change-type table is the content of that request. Spawn the matched row.
-
-Before the first spawn this round, or before the digest `render` below when nothing spawns, run `~/.claude/scripts/findings-path-suffix.sh` once and reuse its printed `<suffix>` (always the script's last line of output — discard any earlier line) for every reviewer spawned in this round — the script also adds `agent-reviews/` to the repo's ignore list. When spawning any reviewer, pass `findings_path: agent-reviews/<agent-name>-<suffix>.md` in the prompt, where `<agent-name>` is the agent's name (e.g. `staff-backend-engineer`, `ciso-reviewer`). Then, every round, spawn or not, from the repo root, run `~/.claude/scripts/review-ledger.sh render --out agent-reviews/review-ledger-<suffix>.md`. When the file exists (`render` writes none when no decision is live), `Read` it before dispositioning and pass its path to every spawn.
-
-Spawn synchronously (not `run_in_background`). Each reviewer writes structured Markdown findings to that path and returns inline only: path, one-sentence summary, finding count. After it returns: if the reviewer reported a successful write, `Read` the whole findings file, whatever its finding count; if the reviewer reported a write failure and fell back to inline findings, use those inline findings directly instead.
-
-A reviewer's findings-file write is safe only when `agent-reviews/` is actually ignored, which `deny-reviewer-tree-mutation.sh` confirms at write time — a denied write falls back to each reviewer's documented inline output automatically. All reviewers carry the file-based-output contract (`Write` tool plus a `### File-based output` section — see `agent-review` checklist item 15). It activates only when `findings_path` is present in the prompt, so reviewers not passed one continue to return findings inline.
-
-Other spawned specialists must return ≤2K tokens of structured findings (checklist-item-keyed bullets), not narrative prose; if they exceed the budget, prioritize by severity and explicitly note that lower-severity items were omitted. Include this constraint in each agent's prompt.
-
-### Round-cap architect consult
-
-<!-- DISPOSITION_RULE:code-review-round-cap-consult-verdict start -->
-**When `require-architect-consult.sh` denies a spawn, dispatch `plan-architect` with `MODE=consult` as the prompt's first line, relay its return verbatim, and read that return as exactly one of three verdicts.** The consult answers whether this branch's foundation is wrong — never whether a matched Change-type row is covered. Put in its prompt the branch's `.claude/plans/` plan file path and the ledger digest path, each when it exists. Also put in the previous round's findings files. This round has no findings files of its own, because the denial stops this round's reviewers before any runs. So the previous round's findings files are the `agent-reviews/<agent-name>-<suffix>.md` files that reviewer spawns wrote with this round's slug after the suffix's first hyphen, at the newest epoch below this round's that has any. Pass only reviewer findings files: never a `review-ledger-`, `review-history-`, `code-review-dispositions-` or `pr-body-` file.
-
-- **Foundation is wrong — re-plan.** The round ends: no further spawns, no fix dispatch. Revise the branch's `.claude/plans/<slug>.md` through `plan-it` Step 5's revision re-dispatch, or run `/plan-it` when the branch has no plan file. The rows enumerated this round spawn again against the replaced surface.
-- **Foundation is fine, the review loop is the noise — stop escalating.** Finish this round on the rows already enumerated and open no new one. The verdict re-affirms Step 1's implementation-fitness judgment, so it is evidence a given finding meets the gold-plating-beyond-declared-user-surface DEFER criterion, applied per finding. This is not a blanket DEFER and not a new criterion. When this round has a finding and the ledger holds two or more `noise` `CONSULT` rows in any rounds, this verdict's own included, the verdict is also a blocking stop-and-ask. A re-plan does not reset the count. Grep a fresh `show --out` copy, written and read as the contradiction route below does, for `"disposition":"CONSULT","rationale":"noise"`. An `unchanged` after the append is uncertain, not zero. Treat an uncertain count as two. Ask once this round's findings are tagged, before any is logged or fixed, naming the trigger (the two rows' rounds, or "ledger read failed, count unknown"), and let the engineer pick one of:
-  - *Ship with the live DEFER and SETTLED rows.* A finding the enforcement-invariant rule covers is outside this answer and takes that rule's own stop, which names it. Nothing else is fixed. Give the contradiction route's notice, then log each other finding as that route logs a human keep.
-  - *Re-plan*, as the first verdict does.
-  - *Continue review*, dispositioning this round as this verdict does.
-- **Foundation is fine, one concrete defect remains — fix it.** Only when the return names the defect's `file:line` and a concrete fix: add it as an ordinary ADDRESS row, routed by `subagent-delegation`'s "Implementation work → `code-writer`" rule like any other. A return that leaves the fix still to be designed is not this verdict.
-
-A verdict never discharges a matched Change-type row's spawn obligation, so retry the denied spawn unless the round ended above. A return that reads as none of the three, or one the orchestrator disagrees with, is a blocking stop-and-ask to the human. When the gate fired this round, report the verdict as an `architect-consult: <verdict>` tag on the *Spawn decisions:* line, where `<verdict>` is `re-plan`, `noise` or `one-defect`. Once the round acts on a verdict, and before retrying the denied spawn, log it with `~/.claude/scripts/review-ledger.sh append code-review --disposition CONSULT --rationale '<verdict>' --round <N> --pass-kind <kind>`. At a `/ready-for-review` step-4 denial, relay the verdict to the engineer and log no CONSULT row, so a step-4 verdict is not counted. A repeat of a verdict at one session and round number dedups to no new row, so count a repeated noise verdict as one more yourself. An append that still fails after one retry is a blocking stop relaying the script's reason, deliberately for every verdict alike.
-<!-- DISPOSITION_RULE:code-review-round-cap-consult-verdict end -->
-
-## Reconciliation
-
-After spawned reviewers return findings, pause if findings concentrate on a single surface — the same feature, implementation detail, or design choice attracting multiple gaps. If two specialists flag the same `file:line` with the same root cause, present the finding once with both reviewer attributions rather than as duplicate findings.
-
-**Reconciliation decides escalation only, never a finding's survival.** A reconciliation reading never removes a finding, never changes how it is dispositioned downstream, and is never a reason to skip a spawn — every converged finding proceeds exactly as it would have. The only question in play: does this convergence justify replacing the surface and re-running Step 1?
-
-Two readings:
-
-- **Implementation-wrong-shape.** The surface is the wrong abstraction; gaps will keep multiplying as you patch. Replace, don't patch-by-patch.
-- **Correlated-reviewer artifact.** Reviewers converge without independent corroboration — either similar prompts producing N voices of the same observation (prompt overlap), or a shared base model drawing convergent flags on a pattern over-represented as a smell in training data regardless of whether it's wrong here (shared-model prior). Convergence looks like signal but isn't. Tighter prompts fix the former on the next spawn; they do nothing for the latter.
-
-**Discriminator:** read what each convergent finding *names as the failure*. Distinct failure modes on one surface — a lock-budget risk, a consumer-contract break, a missing rollback — support escalation, because the surface is load-bearing in several directions. One failure mode in N voices, or findings that fail to name a consequence traceable in this code, do not.
-
-Convergence the Item-ownership table itself prescribes (two reviewers assigned to the same item by the routing contract, not by independent discovery) disclaims independence — it does not disqualify escalation. It is still escalation-eligible on the discriminator's own terms: `staff-data-engineer` flagging an RLS object as unenforceable and `ciso-reviewer` flagging the same line as a cross-tenant read path are two distinct failure modes on one surface and should escalate.
-
-If implementation-wrong-shape, replace the surface and re-run Step 1. If correlated-reviewer artifact, present the finding once with both reviewer attributions; when the cause is prompt overlap, note it so the next spawn uses tighter prompts.
-
-## Finding disposition
-
-After Reconciliation, before producing the recommendation, walk every reviewer-spawned finding, plus any break the orchestrator's own pass noticed that the enforcement-invariant rule below covers, and tag it ADDRESS or DEFER. ADDRESS is the default for in-diff, tested code. A finding that shows no shipped code, test or text wrong and whose fix only adds a test, check or doc coverage the diff did not remove is ADDRESS only when its rationale names a checklist item above requiring the addition at the item's unit, or a real use reaching what it covers. A real use is typical use of the change's code path or of the writer of the data it reads. Otherwise the finding is DEFER under criterion 3, and its rationale says why no real use reaches what the fix covers in place of criterion 3's declared-field rationale.
-
-Format: inline `ADDRESS:` / `DEFER (<criterion>):` tags when there are ≤2 findings, each ending with the finding's lanes; a four-column table — Finding | Lane | Disposition | Rationale — when there are 3+. A Lane value is the full roster `<agent-name>` of the findings file the finding came from, or of the reviewer that returned it inline. Separate the lanes with commas when several raised the finding. Never write a Lane value as an abbreviation (`sdet`), a round-suffixed name (`ciso R1`) or a consult label (`plan-architect consult`). `skill-tool` marks a Skill-tool review's finding, `unrostered-agent` marks a finding a spawned reviewer agent outside the roster raised, and `orchestrator` marks any finding no reviewer agent or Skill-tool review raised. A finding several lanes raised stays one table row. The orchestrator's recommendation that follows can still propose grouping fixes into this PR vs follow-ups.
-
-**Fix strategy.** Outside a `/review-pr` pass, before the `Fix route:` line, decide every ADDRESS row's fix together, as one strategy for the round, and write each fix after its row's inline tag or in its Rationale cell. A row's block is the contiguous block its `--source` names, as the contradiction route below uses the term, whatever other blocks its finding's text cites. A row's fix edits only its own block, and any copy of that block's changed text that a test requires to match, which takes no row. A fix that deletes its whole block may also delete the blank lines on one side of it, which belong to no block. Findings that share a cause or a block get one coordinated fix, whose edit at each block a row at that block carries. One row carries each edit. A row left with no edit names the row whose edit closes its finding. Every ADDRESS row is in one coordinated fix, whose rows are each row whose finding it closes and each row that carries one of its edits, a row added for an edit it needs at another block included. Match the contradiction route below only once every fix is decided, since a fix that would undo an earlier round's fix puts its row there. A row's edits land in a round only with every edit its finding needs, counting an edit as needed when unsure, so a row whose finding needs another row's edit waits for any consult or stop that takes that row. When a row whose finding the enforcement-invariant rule below or a loaded project layer bars from DEFER, counting a finding as barred when unsure, cannot land every edit its finding needs this round, it takes the stop-and-ask the rule that bars it prescribes, and an answer to fix there lands those edits, reopening any row whose keep held one back. Each fix is the simplest one that closes its finding: prefer rewriting or deleting what the finding names, or reusing a shape the file already uses, to adding text or a mechanism. Each fix meets the bar set above for a reviewer's **Suggested fix**, and is concrete enough that `code-writer` makes no design choice. An edit at another block that a fix cannot close its finding without becomes a finding of its own, which the contradiction route matches like any other. A row's fix replaces its reviewer's suggested fix as the one its `code-writer` dispatch carries.
-
-Follow the disposition with a mandatory **Fix route:** line, mirroring **Spawn decisions:** above. Write `code-writer` when every ADDRESS row is dispatched as one round per `subagent-delegation`'s "Implementation work → `code-writer`" rule. Otherwise write `inline — <reason>`, naming whichever of that rule's carve-outs applies. An ADDRESS row whose fix edits a plan from its `## Approach` heading down, whichever rule made it ADDRESS, sends that edit to `plan-architect` as `plan-it/SKILL.md` § "Step 5 — Architecture design" says, and this line names `plan-architect — plan revision` for it. The rest of its fix keeps its usual route, which runs first because a plan edit re-arms `require-plan-review.sh`. An ADDRESS row for a finding the enforcement-invariant rule below covers, whose `plan-architect — plan revision` return gives it no `accept` line once `plan-it` Step 5 has nothing left to ask or re-dispatch, ends in that rule's blocking stop-and-ask with the keep logged as that rule says, and is not left standing as ADDRESS. DEFER rows carry no route — they produce no fix.
-
-<!-- DISPOSITION_RULE:code-review-new-primitive-route start -->
-**A fix that would introduce a mechanism heavier, more privileged, or wider-scope than the surface already under review is a design question, not a fix.** Per `subagent-delegation`'s "Still being re-decided" carve-out, it routes to `plan-architect` for that one finding, not to `code-writer`. Either limb below fires the gate on whether the fix introduces such a mechanism — not on whether it merely touches a file outside the diff; a new test, fixture, or doc file alone does not fire it.
-
-- **Primary (observable).** The fix cannot be expressed as a change to a file already in the diff under review.
-- **Secondary (judgment).** The fix adds a new mechanism inside a file already in the diff, heavier, more privileged, or wider-scope than that file's own existing mechanism — CLAUDE.md §Engineering Judgment's over-powered-primitive vocabulary: a heavier abstraction, a more privileged execution context, a more complex coordination pattern, a more invasive integration.
-
-Not a valid reason to skip the dispatch:
-
-- Reuses an existing mechanism — valid only when nothing new is added; a new arm or instance of an already-generic, already-tested mechanism still fires the gate.
-- The reviewer's Suggested-fix field already names the fix — naming a fix is not a design review of it.
-
-Always dispatch `plan-architect` first, with `MODE=consult` as the prompt's first line, carrying the finding, the fix, the paths it would touch, and — when `.claude/plans/<slug>.md` exists on the branch — that file's path for `plan-architect` to read.
-
-Relay the return verbatim. A disagreement between the orchestrator and the returned recommendation is a blocking stop-and-ask to the human, per the enforcement-invariant rule below.
-
-The return decides what, if anything, follows:
-
-- **Endorsed, plan file exists.** Follow with `plan-it` Step 5's revision re-dispatch against that plan's path.
-- **Endorsed, no plan file.** No second dispatch — the endorsed mechanism enters through `/plan-it` on its own terms, not as a review fix.
-- **Rejected.** No second dispatch and no plan edit.
-
-For a finding the enforcement-invariant rule below covers, Endorsed with no plan file and Rejected each end in that rule's blocking stop-and-ask, since neither fixes the hole.
-
-The gate diverts the finding that trips it, not the round: state `plan-architect — consult` on the `Fix route:` line for that finding, and leave the remaining ADDRESS rows on whichever route they would otherwise have had. State the gate's verdict even when it doesn't fire, per the *Spawn decisions:* no-match precedent above.
-<!-- DISPOSITION_RULE:code-review-new-primitive-route end -->
-
-<!-- DISPOSITION_RULE:code-review-contradiction-route start -->
-**A finding whose fix would undo a fix an earlier round applied is also a design question, in every round, staged commit-gate rounds included.** Write `plan-architect — consult` for it on the `Fix route:` line. Dispatch, verbatim relay, and the disagreement stop-and-ask follow the heavier-mechanism rule directly above, and the consult prompt also carries the earlier finding and its fix (the consult never invokes `review-ledger.sh` or `marker.sh`). A site is the file plus the contiguous block — paragraph, list item, table row, or function — that an earlier round's fix edited, that a live DEFER or SETTLED decision's `--source` names, or, when the earlier round's outcome was *keep current text* with nothing edited, the block the settled finding's own cited location named. A finding's location is matched against that site via the ledger's `--source` field or the fix commit's own diff hunk, read generously enough to include an adjacent or wrapped continuation of the same clause and any duplicate expression of the same defect elsewhere in the block — a finding is not a different site merely because its cited location sits just outside the literal edited or cited range. A finding against a site an earlier verdict already settled, or whose site count below is two or more, also takes this consult unless it carries as below. For such a finding, the consult prompt also carries the earlier decision's words, date and round, the history file below by path, the ids of the site's earlier rows, and the site count. Three kinds of such finding go straight to the human instead, as a blocking stop-and-ask with no consult: an invariant-class finding, a same-failure-mode repeat at a live engineer SETTLED that does not carry, and a finding at a site whose count is three or more or unknown. On the contradiction route, a finding counts as one of them when unsure. Count from the ledger, never from recall: write the branch's rows with `~/.claude/scripts/review-ledger.sh show --out agent-reviews/review-history-<suffix>.md`, Grep that file for the finding's path, and the site count is the number of earlier rounds holding an ADDRESS row, or a SETTLED row `plan-architect` decided, on that path whose `finding` and `rationale` concern this block. The path is the key, because a row's range gives its own round's lines and later fixes shift them, so the range is a hint, never a test. A row the recorded text cannot place in or out of this block counts its round toward the site count, so that error over-fires: toward the consult at two, and toward the human at three. The count sees only where findings pointed, so a fix that landed at another path is not counted, an accepted miss. `unchanged` writes no file. It counts zero only when no earlier round of this session logged a row. Otherwise, and after a non-zero exit, the count is unknown. That stop names its trigger — an invariant-class finding, the engineer's own decision (relay any script rejection), the site count, or an unknown count (relay any script error) — and quotes the earlier decision's words, date and round. The consult's judgment standard is that the current text wins unless the finding names a defect, under a stated rule, that the current text actually has. At a settled or twice-rewritten site, a fix that would make a change an earlier keep there declined, or break the rule an earlier fix there applied, is never applied: such a finding is *keep current text* when the standard above keeps the text, and *cannot choose* otherwise. One consult carries every such finding in the round and returns exactly one of the three verdicts per finding:
-
-- *Keep current text* resolves it with nothing dispatched, logged as `--disposition SETTLED --decided-by plan-architect` with the verdict in `--rationale`, a range-form `--source` naming the whole block, and `--ref <id>` to any live earlier `plan-architect` decision on the same failure mode. It is never available to a finding the enforcement-invariant rule below covers, and such a finding ends in that rule's blocking stop-and-ask.
-- *Apply this round's fix* is an ordinary ADDRESS row on the `code-writer` route, except at a site holding a live engineer SETTLED, where it is a blocking stop-and-ask that relays the consult's argument beside the engineer's quote.
-- *Cannot choose* is a blocking stop-and-ask to the human.
-
-A finding with no explicit per-finding verdict from the consult (failed dispatch, empty, hedged, or partial coverage) is likewise a blocking stop-and-ask, never *keep current text*. A human keep is logged `--disposition SETTLED --decided-by engineer --engineer-quote '<their words>'` with a range naming the whole block (widen when unsure). It also carries `--ref <id>` to the live earlier decision on the same failure mode, if any (take ids from the digest's Id column; `append` prints none). It adds `--carry-forward` only when the engineer's answer states no scope or time limit, neither declines carries nor asks to be asked again, and the enforcement-invariant rule below does not apply. A keep "for now" or "just this file", a decline, or an ask to be asked again is logged without `--carry-forward`. Relay the `stored engineer quote:` line. Every stop-and-ask in this section whose keep is logged this way first tells the engineer that the answer is quoted in the public PR body, where tracker IDs, UUIDs, long hex runs, home paths and blocklisted names block the update, and, except at the enforcement-invariant stop, that the keep also applies without asking to same-failure-mode repeats on this unchanged block unless they decline or limit it. A same-failure-mode repeat at a live DEFER decision, or at a live engineer SETTLED logged `--carry-forward`, carries without a stop. Apply the enforcement-invariant rule to the new finding first, since an invariant-class finding never carries. Then log it with the decision's disposition, `--decided-by carry --ref <id>`, `--rationale` naming the shared defect, the reviewer's `--cited-line`, and a `--source` range reproducing the decided text at its current lines (rules: `--help`). A DEFER carry also restates `--defer-criterion` after re-running the closed list. A repeat that does not carry is routed as above at a SETTLED site, and takes a fresh disposition against the closed list at a DEFER site. An ADDRESS or fresh DEFER of a repeat carries `--ref <id>` so the old row retires; another finding at the site leaves it live. The round report relays each `carry of decision` line, and a reopen is logged `ADDRESS --ref <id> --relog` with the decision's `--source`, which retires the decision and its carries from the PR block.<!-- DISPOSITION_RULE:code-review-contradiction-route end -->
-
-**DEFER criteria (closed list).** A finding may be tagged DEFER only when it matches one of:
-
-1. **Orthogonal scope** — addresses code or a concern truly unrelated to this change and not covered by tests already running in this PR's verification. Not orthogonal if this change touches the code the finding lands in, or if this change is what activates the finding (a new caller reaching a latent bug, a migration that flips a table a bug reads) — those are ADDRESS: scope is set by the bug, not by where the symptom first surfaced.
-2. **Coordinated multi-PR effort, with design-tell test passed** — the fix requires changes across repos, services, or sequenced migrations that exceed this PR's coordination boundary. Before tagging DEFER here, run the design-tell test: if the coordination requirement signals the current PR's design is wrong-shape, re-run Step 1 instead of deferring. If it's pre-existing structural debt, DEFER is valid only when the issue is surfaced to the human in the recommendation. The DEFER row's `--rationale` names where the remediation would land. `review-ledger.sh render` carries that row into the PR body as the documented limit (see "Review-findings persistence" below), so file a ticket only when the engineer asks for one.
-3. **Gold-plating beyond declared user surface** — Step 1's implementation-fitness gate established the user surface and threat model; the finding adds a layer beyond it. The DEFER's rationale quotes the `declared:` value the **Spawn decisions:** line reports and names each field that excludes the finding, or quotes the declaration a loaded project layer states where it routes the finding here. When any field the declaration block requires to exclude the finding reads `undeclared`, the rationale rests on such a route or on Step 1's implementation-fitness answer.
-4. **Contract pinned at another layer** — test coverage suggested for a contract already enforced by another layer's test or invariant.
-5. **Edge case below current scale, or never shown to fire** — a failure mode that doesn't fire at operating scale, or one never shown to fire. A failure mode is never shown to fire when all of these hold:
-   - The rationale names the input, edit or error event it needs and the `declared:` fields that include it, so an `undeclared` field never qualifies.
-   - No hostile agent, other caller or untrusted content the declaration does not exclude could produce it.
-   - No code, test, finding or ledger row shows it occurred, and the only path to it is one the reviewer constructed.
-   - No ordinary caller, reader or editor hits it.
-
-**Invalid DEFER rationales.** These look like dispositions but aren't — do not use them:
-
-- **"Informational only" / "FYI"** — reviewer severity labels are triage signals, not dispositions. The orchestrator runs its own test against the five criteria above. A reviewer's "FYI: X is stale" produces orchestrator disposition ADDRESS unless one of the criteria genuinely applies.
-- **"No correctness impact"** — stale comments, misleading names, and outdated docs cost future readers (often future agent sessions priming on the comment to build context). Mechanical fixes are ADDRESS.
-- **"General skill guidance, not PR scope"** — narrowing the PR boundary to dismiss a finding is scope-shrinking, not disposition. If the guidance has a durable home (header comment, migration note, runbook line in the file), ADDRESS it there.
-- **"Pre-existing gap"** — pre-existing is a fact about the gap's age, not a disposition. A pre-existing gap that closes a correctness or security-invariant hole is ADDRESS.
-- **"Small" / "quick" / "cosmetic" / "non-blocking" / "advisory"** — implementation size and merge-blocking severity are not disposition axes.
-<!-- DISPOSITION_RULE:code-review-defer-invariant start -->
-- **"Enforcement invariant weakened, but disclosed"** — a finding that the diff opens a path around an enforcement invariant (a gate, hook, permission check, required-approval, or marker guarantee some mechanism currently makes unbypassable) is never DEFER-eligible, regardless of which criterion above seems to match. Disposition is ADDRESS (fix the hole) or a blocking stop-and-ask to the human, whose keep is logged with `--enforcement-invariant` and without `--carry-forward`: it is asked again on every re-raise, never carried, and never DEFERred. Approval of a diff or PR does not function as informed consent for an invariant-break buried in the body. The bar applies to an invariant break a round notices anywhere in the PR, not only inside the diff that round enumerates (the staged diff in a staged round, the PR against its base in the cumulative pass). Checklist item 14's informational-only route does not apply to such a break.
-<!-- DISPOSITION_RULE:code-review-defer-invariant end -->
-
-If you find yourself tagging 3+ findings DEFER in a single review, re-read the criteria.
-
-<!-- DISPOSITION_RULE:code-review-disposition-challenge start -->
-**Once dispositions are tagged, outside a `/review-pr` pass, this rule applies when any ADDRESS or DEFER is the orchestrator's own decision.** A `/review-pr` pass is one run under that skill's standing override to report findings and change nothing. This rule runs after the contradiction route's carries and settled-site stops, and the round's heavier-mechanism and contradiction-route consults and any `code-writer` dispatch wait for its result.
-
-A row is the orchestrator's own unless the human decided it, it is a carry, or it is on the contradiction route. An ADDRESS row the heavier-mechanism rule routes to a consult is the orchestrator's own. Mark as barred each of those rows whose finding the enforcement-invariant rule above or a loaded project layer bars from DEFER, counting a finding as barred when unsure. Also mark as barred each of those rows whose coordinated fix holds a row with such a finding. A barred row is not challenged: a barred ADDRESS stays ADDRESS, and a barred DEFER becomes ADDRESS or the stop-and-ask the rule that bars it prescribes.
-
-Number the unbarred rows from 1, and with none dispatch nothing. Dispatch `plan-architect` once, with an explicit `model: "opus"`, and with a prompt whose first line is exactly `MODE=challenge` and nothing else. The prompt carries the numbered rows, each with its finding, disposition and rationale, and an ADDRESS row with its fix from the **Fix strategy.** paragraph above; this file's path, naming this section as the rules a row must meet; this round's findings-file paths; the diff artifact resolved as for `comment-discipline-reviewer`; the plan file's path when one exists; and the project layer's path when Step 0.5 loaded one. Take a verdict line only from the opening run: the consecutive verdict-shaped lines from the return's first line, none when that line is not one. A row with a verdict-shaped line outside the opening run has no verdict. Take a `strategy:` line only as the first non-blank line after the opening run. Then, per row of its return:
-- **`<n>. uphold`** keeps the row.
-- **`<n>. flip`.** Re-evaluate the row once under the rules above and a loaded project layer's bar from DEFER, with the architect's argument in front of you, and concede, applying the flip, only when you then reach its result. Concede an ADDRESS row's flip only when every other finding of its coordinated fix still closes without that row's edits. Otherwise an ADDRESS row stays ADDRESS, and a DEFER row is a blocking stop-and-ask to the human, relaying the row, your reasoning, and the flip line and its argument verbatim.
-- **`<n>. narrow` and `strategy: revise`.** Once every flip is resolved, re-evaluate the revision and then each narrow, once each, with the architect's fixes and argument in front of you. Concede one, making each of its fixes its row's, only when you then find each passes three tests, with the round's other fixes as they now stand. It closes its finding and every other finding of its rows' coordinated fixes. It edits only where the **Fix strategy.** paragraph above lets its row's fix edit. It undoes no fix an earlier round applied. Those are the only tests: a fix that adds a heavier mechanism passes them. Otherwise its rows keep their fixes, with no stop. A narrow on a DEFER row is no verdict, and a revision that names a row without an `uphold` line, or a DEFER row, is no revision.
-- **A row without exactly one such line**, and every row when the dispatch failed or its return ends in a `Stance:` line, which only a consult writes, has no verdict. Such an ADDRESS row stays ADDRESS, and such DEFER rows are one blocking stop-and-ask, relaying the return verbatim. Nothing re-dispatches, and a row the human does not decide keeps its disposition.
-
-Before the human answers a stop here, give the contradiction route's notice once. Log a row the human decides at such a stop ADDRESS when it is to be fixed, and otherwise as the contradiction route logs a human keep. After the last concession and stop, re-state the disposition and the `Fix route:` line of each row whose disposition or fix changed, giving each row that became ADDRESS here its fix under the **Fix strategy.** paragraph above, and matching the contradiction route to that fix and to each row it adds. Apply the heavier-mechanism rule to each row now ADDRESS and to each fix taken from the architect, and apply the 3+ DEFER re-read above to the new count. Start the `--rationale` of each barred and each numbered row with `challenge:<outcome>:<scope>`. `<scope>` is `narrowed` or `unnarrowed`, as the `Spawn decisions:` line's scope tag says. `<outcome>` is `barred` on a barred row, and on a numbered row is:
-- `upheld` on a row the architect upheld.
-- `fix-architect`, in place of `upheld`, on a row with a `<n>. narrow` verdict or a row a revision names, when it took the architect's fix.
-- `fix-orchestrator`, in place of `upheld`, on such a row that kept its own fix.
-- `conceded` on a flip you conceded.
-- `disputed-orchestrator` on an ADDRESS row whose flip you did not concede.
-- `escalated-architect` when the human, at a flip's stop, chose the flip.
-- `escalated-orchestrator` when the human, at a flip's stop, chose the row's original disposition.
-- `ran-as-consult` on every numbered row when the return ends in a `Stance:` line.
-- `no-verdict` otherwise, on a row without a verdict.<!-- DISPOSITION_RULE:code-review-disposition-challenge end -->
-
-## Review-narrative ledger
-
-Immediately once dispositions are finalized, before dispatching or applying any fix and before review-findings persistence below, call `~/.claude/scripts/review-ledger.sh append code-review --finding '<summary>' --disposition ADDRESS|DEFER|SETTLED --rationale '<one line>' --round <N> --source '<file:line>' [--decided-by engineer|plan-architect|carry --engineer-quote '<words>' --enforcement-invariant --carry-forward --stop '<rule id>' --architect-matched yes|no|neither --defer-criterion '<name>' --ref '<id>' --relog --cited-line '<file:line>'] --reviewer '<lane>' --authoring-agent code-writer|inline|mixed|unknown --authoring-effort high --pass-kind <kind>` once per finding, on every invocation. `--authoring-effort` is always `high`. The script enforces which flags each disposition needs and the `--source` grammar. CLEAN, CONSULT and STOP take no lanes; ADDRESS, DEFER and SETTLED take at least one lane (`--reviewer`) or `--relog`, never both. Pass `--reviewer` once per Lane value, in that finding's one append, whoever decided it. Pass `--relog` instead of `--reviewer` only when the row records no raise of its own and only re-logs its `--ref` decision. Such rows re-log their decision as a reopen, a gate-denial recovery and a `--carry-forward` withdrawal do. `--relog` copies that decision's lanes. A landed row's lanes are final. Pass every value you fill in, paths included, in single quotes, writing an embedded `'` as `'\''` and never using double quotes, so a backtick or `$(...)` in an answer is not executed and no word changes. ADDRESS, DEFER and SETTLED require `--source`:
-
-- Cite the file the finding concerns (the nearest in-repo file when it names none) on every ADDRESS, DEFER and SETTLED row.
-- With no in-repo file, a DEFER or SETTLED finding takes the blocking stop, and an ADDRESS one cites the file its fix edits.
-- Range the whole block in an ADDRESS or DEFER `--source`, as for a keep.
-- Name the created path alone when an ADDRESS's fix creates a file.
-
-An engineer quote keeps its qualifying clauses, or the engineer is asked for a shorter statement. `--authoring-agent` names whichever authored the diff under review: `code-writer` (that subagent), `inline` (this session directly), `mixed` (both), or `unknown` (undeterminable, e.g. a handoff from a prior session).
-
-- **Stop records.** Once the engineer answers a blocking stop-and-ask, or the no-in-repo-file stop above, the ADDRESS, DEFER or SETTLED row their answer appends about a finding passes `--stop '<rule id>'`. Such a SETTLED row is `--decided-by engineer`, even when the engineer chose an architect's verdict.
-- A stop about a file or the round, such as Step 1.5's out-of-scope-file stop and the round-cap consult's stops, appends `~/.claude/scripts/review-ledger.sh append code-review --disposition STOP --stop '<rule id>' --rationale '<the option chosen>' --round <N> --pass-kind <kind>` instead, even in a round its answer ends. So does a stop after which no new row records the engineer's answer, such as the heavier-mechanism disagreement stop, a fix answer about a finding whose ADDRESS row already landed, and the disposition challenge's no-verdict stop when the engineer decides no row. A landed row is never appended again to carry `--stop`. A STOP row's rationale is the offered option's label, or `other` and a one-line paraphrase in the orchestrator's own words, never the engineer's words, followed by the file or finding its stop is about.
-- At the round-cap consult's stop over a verdict the orchestrator disagrees with, and at the heavier-mechanism and contradiction-route disagreement stops, the row carrying `--stop` also passes `--architect-matched yes` when the engineer chose the architect's position, `--architect-matched no` when they chose the orchestrator's, and `--architect-matched neither` otherwise. The architect's position is the one stated in the return the stop relays.
-- A row logged because of an answer a STOP row records passes no `--stop`, and neither does a gate-denial recovery row. Neither a stop that relays a failure nor a stop after a `/ready-for-review` step-4 consult is logged.
-- A rejected `--stop` or `--architect-matched` is corrected as the script's message says, or both are dropped, and never becomes a stop. A STOP append that still fails after one retry is reported, never a stop.
-
-The rule id is the first of these that applies:
-- `code-review-defer-invariant`, for a stop about a finding the enforcement-invariant rule covers, counting a finding as covered when unsure.
-- `code-review-project-layer`, for a stop a loaded project layer raises.
-- `code-review-out-of-scope-file-edits` for Step 1.5's stop, and `code-review-review-narrative-ledger` for the no-in-repo-file stop.
-- Otherwise, the name of the `DISPOSITION_RULE` block whose text raises the stop. A stop about a finding on the contradiction route takes that route's block name, the disagreement stop it borrows from the heavier-mechanism rule included.
-
-If the review is clean — zero findings — call `~/.claude/scripts/review-ledger.sh append code-review --disposition CLEAN --round <N> --authoring-agent code-writer|inline|mixed|unknown --authoring-effort high --pass-kind <kind>` instead (the script rejects a present `--finding`/`--rationale` for `CLEAN`). Make this call in addition to, not instead of, the marker write at the end of this skill. By failure case:
-
-- A call rejected for an over-length `--finding`/`--rationale`, a row too long after escaping, an invalid `--authoring-agent`/`--authoring-effort`/`--round`/`--pass-kind` value, a rejected `--source`, `--ref` or `--cited-line`, or a rejected or missing lane is summarized more tightly (or corrected) and retried, never skipped. A rejection with no correction is reported to the engineer with the script's reason. A call that cannot resolve the ledger file is retried once, then reported to the engineer, and a ledger file is never written by hand.
-- An ADDRESS, DEFER or SETTLED append that still fails after the correction and retry above, a non-zero PR-body `render`, or a `gh pr edit` that fails for any reason, including a denial by the redaction or escaped-backtick gate, is a blocking stop relaying the script's or gate's reason. A rejected carry is not a failure. A digest `render` is retried once, then the round proceeds without one and says so. A `render` failure caused by the PR body's delimiters is fixed by hand in the body.
-- Recovery for a gate denial is a superseding row with `--ref` naming the denied row's decision and cleaned text. Every recovery row takes `--relog`, never `--reviewer`. After the superseding row, re-run the PR-open path. The orchestrator never edits a stored quote, a rendered row or the body file's block. The kinds differ as follows:
-  - An engineer decision recovers as a fresh SETTLED carrying the engineer's own restated words after they see the denial, with `--enforcement-invariant` again on an invariant decision.
-  - A DEFER recovers as a fresh DEFER.
-  - A consult decision recovers as a fresh row of the same kind.
-- A denied carry row leaves only by superseding its decision, which drops its carries. An engineer who withdraws `--carry-forward` logs a fresh engineer SETTLED `--ref <id> --relog` without `--carry-forward`, which drops the logged carries, keeps the decision and stops future carries.
-
-## Review-findings persistence
-
-When a round logged a DEFER, SETTLED or `--ref` row, or the PR body already holds the `<!-- code-review:deferred:start -->` / `<!-- code-review:deferred:end -->` block, run `render` so the PR description carries the ledger's live decisions. It builds the block's `## Deferred review findings` and `## Settled review findings` tables, so never hand-write a row or paraphrase a quote.
-
-**If a PR is already open** (`gh pr view --json number,body` succeeds): from the repo root, run `gh pr view --json body | ~/.claude/scripts/review-ledger.sh render --pr-json - --out agent-reviews/pr-body-<suffix>.md`, then `gh pr edit <n> --body-file agent-reviews/pr-body-<suffix>.md` only after a `changed:` line (`unchanged` needs no edit). Run `render` and `gh pr edit` as separate Bash calls, never chained, since the gates read the body file before a call runs.
-
-**If no PR is open yet** (pre-`/ready-for-review` path): persist nothing here. `/ready-for-review` step 8 runs the PR-open path above once it creates the PR.
-
-## Item ownership
-
-Routes each checklist item to the reviewer subagent(s) that file findings on it. Bold shorthands match titles above; numbers are the dispatcher's primary key. **Primary owner** files findings; **co-owners** are spawned where the item touches their turf. When in doubt, this table wins over inline mentions. Each agent self-scopes against the diff and returns early ("No X concerns") when out of lane.
-
-| Item | Primary owner | Co-owners |
-|------|---------------|-----------|
-| **1. API misuse** | `staff-backend-engineer` (server-side library / SDK use) | `staff-platform-engineer` (build / CI tools), `staff-frontend-engineer` (client-side library use) |
-| **2. Error handling changes** | `staff-backend-engineer` (server error paths), `staff-frontend-engineer` (client UX) | `ciso-reviewer` (sensitive-data leak), `staff-sdet` (catch-branch coverage) |
-| **3. Race conditions** | `staff-backend-engineer` | — |
-| **4. Silent defaults** | `staff-backend-engineer`, `staff-platform-engineer` (infra / test code) | — |
-| **5. Feature flag coverage** | `staff-product-engineer` (default-off semantics) | `staff-platform-engineer` (rollout) |
-| **6–9, 9a, 9b, 9d, 12, 14** | judgment (any reviewer) | — |
-| **9c. Ungrounded numeric literal in network/timeout/retry context** | `staff-backend-engineer` (timeout/retry in server paths), `staff-platform-engineer` (CI/infra timeouts) | — |
-| **9e. New third-party dependency without provenance research** | `staff-backend-engineer` (runtime deps) | `staff-platform-engineer` (build/CI deps), `staff-frontend-engineer` (frontend/client-side deps) |
-| **9f. Brittle structural test assertion** | `staff-sdet` | `staff-backend-engineer` (backend tests asserting on structured API response output) |
-| **9g. Source-scanning test assertion** | `staff-sdet` | — |
-| **9h. Construct-substitution suppression** | judgment (any reviewer) | `staff-sdet` (suppression constructs inside test files or test-double setup; see `test-conventions` §8) |
-| **10. Undocumented limitations** | `staff-product-engineer` (user-visible limitations) | judgment (others) |
-| **11. Misleading names** | `staff-product-engineer` (API / copy facing) | `staff-frontend-engineer` (component / hook), `staff-backend-engineer` (server) |
-| **12a. Comment/prose discipline on added or modified text** | `comment-discipline-reviewer` (when spawned) | judgment (any reviewer, via Step 1.5's inline "Non-durable comment" tripwire) |
-| **13. Test adequacy for security controls** | `ciso-reviewer` (designated writer) | `staff-sdet` (second-reader) |
-| **14a. Config-file change without stated intent** | judgment (any reviewer) | `staff-platform-engineer` (build/CI/IaC configs) |
-| **15–19. Infrastructure** | `staff-platform-engineer` | `ciso-reviewer` (16 secret exposure, 17 least-privilege) |
-| **20. Migration reversibility** | `staff-data-engineer` (rollback safety, pipeline impact) | `staff-backend-engineer` |
-| **21. Index coverage** | `staff-backend-engineer` (app-query coverage) | `staff-data-engineer` (DDL risk and bloat) |
-| **22. Lock safety** | `staff-data-engineer` (DDL execution shape, pipeline impact) | `staff-platform-engineer` (deploy-window, lock-budget) |
-| **23. RLS / access control on new tables** | `staff-data-engineer` (enforceability) | `ciso-reviewer` (threat framing) |
-| **24. Accessibility** | `staff-frontend-engineer` (technical a11y) | `staff-product-engineer` (a11y as spec fidelity) |
-| **25. Render performance** | `staff-frontend-engineer` | — |
-| **26. Bundle impact** | `staff-frontend-engineer` | `staff-platform-engineer` (build tooling) |
-| **27. State-dependent rendering coverage** | `staff-frontend-engineer` (branch implementation) | `staff-sdet` (test coverage), `staff-product-engineer` (right branches for spec) |
-| **28–30** | `staff-backend-engineer` | `ciso-reviewer` |
-| **31. Dependency upgrades** | `staff-backend-engineer` (runtime deps) | `staff-platform-engineer` (CI / build deps), `staff-frontend-engineer` (frontend/client-side deps) |
-| **32. Third-party API integration** | `staff-backend-engineer` | `ciso-reviewer` (credential scoping) |
-| **33. Sensitive data in logs** | `staff-backend-engineer` | `ciso-reviewer` |
-| **34. Performance-sensitive paths** | `staff-backend-engineer` (app-level query patterns) | `staff-data-engineer` (DDL / index / read-path) |
-| **34a. Untyped error raised where the file uses typed-error dispatch** | `staff-backend-engineer` (server-side throw paths), `staff-frontend-engineer` (client-side throw paths) | — |
-| **35. Permission scope** | `ciso-reviewer` | — |
-| **36. Hook correctness** — reviewed via `claude-hook-review` skill | `staff-platform-engineer` | `ciso-reviewer` |
-
 ## Step — Record review completion
+
+A round that reaches this step ends with a `review-ledger.sh append code-review` row, CLEAN or a disposition, whose syntax is in `code-review/parts/LEDGER.md` § "Review-narrative ledger".
 
 A finding logged DEFER or SETTLED (by a consult, the human, or a carry) counts as resolved. If the review is **clean** (no blockers, no unresolved critical findings, and you reviewed the currently staged changes), record it by running this command exactly once:
 

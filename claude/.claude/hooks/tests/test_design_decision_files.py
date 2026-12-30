@@ -39,7 +39,7 @@ DESIGN_DECISIONS_DIR directly, so TestFaultInjection below can exercise the
 same logic against a synthetic tmp_path corpus instead of only the real one.
 
 Assertion 7 is unrelated to the split described above: it pins
-code-review/SKILL.md's item 12a sub-bullet list to
+code-review/parts/CHECKLIST.md's item 12a sub-bullet list to
 comment-discipline-reviewer.md's core-review-angle list, name-for-name and
 in order, so the index can't silently drift stale when the agent's angle
 list gains, loses, renames, or reorders an angle. It lives here because
@@ -76,7 +76,7 @@ import re
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR
+from helpers import CLAUDE_DIR, code_review_part_path
 
 # CLAUDE_DIR is defined in helpers.py as Path(__file__).resolve().parent.parent,
 # anchored to the stow-source path, not the symlink target (~/.claude/).
@@ -588,7 +588,7 @@ def _item_12a_index_violations(skill_text: str, agent_text: str) -> list[str]:
     headers = _core_review_angle_headers(agent_text)
     if not bullets:
         return [
-            "code-review/SKILL.md: item 12a's sub-bullet list not found or "
+            "code-review/parts/CHECKLIST.md: item 12a's sub-bullet list not found or "
             "reworded -- update _ITEM_12A_HEADING/_ITEM_12A_SECTION_RE to "
             "match its current phrasing."
         ]
@@ -607,7 +607,7 @@ def _item_12a_index_violations(skill_text: str, agent_text: str) -> list[str]:
     bullet_names = [bullet.split(" — ", 1)[0].strip() for bullet in bullets]
     if bullet_names != headers:
         violations.append(
-            f"code-review/SKILL.md's item 12a bullet names {bullet_names} "
+            f"code-review/parts/CHECKLIST.md's item 12a bullet names {bullet_names} "
             "don't match comment-discipline-reviewer.md's core review angle "
             f"headers {headers}, in order -- keep the index bullet list in "
             "lockstep with the agent's angle list, in the same order."
@@ -622,7 +622,7 @@ def test_item_12a_index_matches_agent_angle_headers() -> None:
     as a header (known limitation; the mismatch violation fails closed).
     Angle headers placed under a new '## ' heading inside the agent file fall
     outside the parsed section, and so outside the index."""
-    skill_path = REPO_ROOT / "claude-skills" / "skills" / "code-review" / "SKILL.md"
+    skill_path = code_review_part_path("CHECKLIST.md")
     agent_path = CLAUDE_DIR / "agents" / "comment-discipline-reviewer.md"
     violations = _item_12a_index_violations(
         skill_path.read_text(encoding="utf-8"),

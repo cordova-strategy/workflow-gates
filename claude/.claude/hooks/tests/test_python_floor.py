@@ -1,6 +1,4 @@
 """Tests for the Python floor: the constants and probe in `_config.sh`, install.sh's check, and the statements tied to CI's pin.
-
-`_config.sh` is sourced before PATH narrows to the stub directory, because it calls `dirname` while loading.
 """
 from __future__ import annotations
 

@@ -108,6 +108,8 @@ import stat
 import sys
 from typing import NamedTuple
 
+from _preflight_common import _emit
+
 _MODE_PREPARE = "prepare"
 _MODE_CHECK = "check"
 _MODES = (_MODE_PREPARE, _MODE_CHECK)
@@ -227,12 +229,6 @@ def _line(key: str, value: str) -> str:
     if key not in _KEYS:
         raise RuntimeError("not an output key")
     return key + ": " + value
-
-
-def _emit(lines: list[str]) -> None:
-    # One write of UTF-8 bytes, so an encoding error never leaves partial output on stdout.
-    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
-    sys.stdout.buffer.flush()
 
 
 def _render_reason(reason: Reason) -> str:

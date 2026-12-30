@@ -182,7 +182,10 @@ _lib_resolve_timeout_binary() {
   fi
 }
 
-_CONFIG_SCHEMA_FILE="$(dirname "${BASH_SOURCE[0]}")/config-keys.psv"
+case ${BASH_SOURCE[0]} in
+  */*) _CONFIG_SCHEMA_FILE="${BASH_SOURCE[0]%/*}/config-keys.psv" ;;
+  *) _CONFIG_SCHEMA_FILE=./config-keys.psv ;;
+esac
 _CONFIG_STATE_FILENAME="claude-config.toml"
 
 # _CONFIG_MEMO_CACHE: per-process memo of already-resolved _config_value/

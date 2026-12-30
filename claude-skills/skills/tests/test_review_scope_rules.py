@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 from _skill_md_helpers import (
+    _CODE_REVIEW_CHANGE_TYPES_PATH,
+    _CODE_REVIEW_SPAWNING_PATH,
     _all_skill_runtime_paths,
     _change_type_table_left_columns,
     _extract_scope_anchor_region,
@@ -15,11 +17,12 @@ from _skill_md_helpers import (
     _scope_exempt_change_type_row_text,
     _section_between,
     _skill_file,
+    _write_skill_files,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
-from helpers import DIFF_EMPTY_LINE_PREFIX, SCRIPTS_DIR
+from helpers import DIFF_EMPTY_LINE_PREFIX, SCRIPTS_DIR, skill_runtime_text
 
 _INVALID_SKIP_HEADING = "**Invalid skip rationales.**"
 _SKIP_RATIONALE_LABEL_RE = re.compile(r'^[-*] \*\*"(?P<label>[^"]+)"\*\*')
@@ -29,9 +32,9 @@ _TOP_LEVEL_LIST_ITEM_RE = re.compile(r"^[-*] ")
 def _invalid_skip_rationale_labels(path: Path) -> set[str]:
     """Bolded-and-quoted labels under a file's "Invalid skip rationales" list.
 
-    Scoped to that one list rather than the whole file: code-review/SKILL.md
-    carries further bolded-quoted labels in its DEFER-criteria section, which an
-    unscoped scan would silently fold in and make the comparison meaningless.
+    Scoped to that one list rather than the whole file: a file can carry further
+    bolded-quoted labels outside it, which an unscoped scan would silently fold
+    in and make the comparison meaningless.
 
     The list is delimited by indentation, not by "first line that isn't a
     bullet". Blank lines and indented continuations or sub-bullets stay inside
@@ -68,20 +71,20 @@ def test_invalid_skip_rationale_labels_match_across_review_skills() -> None:
     is skill-specific by design and is not compared; the label set is shared, and
     nothing else keeps the two files in step when one is edited on its own.
     """
-    code_review_labels = _invalid_skip_rationale_labels(_skill_file("code-review"))
+    code_review_labels = _invalid_skip_rationale_labels(_CODE_REVIEW_CHANGE_TYPES_PATH)
     routing_labels = _invalid_skip_rationale_labels(
         _skill_file("plan-review").parent / "ROUTING.md"
     )
 
     # Guards against both extractions returning empty — a bullet-format change
     # would otherwise make set equality pass vacuously.
-    assert code_review_labels, "extracted no skip rationales from code-review/SKILL.md"
+    assert code_review_labels, "extracted no skip rationales from code-review/parts/CHANGE_TYPES.md"
 
     assert code_review_labels == routing_labels, (
-        "Invalid skip rationale labels drifted between code-review/SKILL.md and "
+        "Invalid skip rationale labels drifted between code-review/parts/CHANGE_TYPES.md and "
         "plan-review/ROUTING.md — both lists must name the same rationales.\n"
-        f"  only in code-review/SKILL.md:    {sorted(code_review_labels - routing_labels)}\n"
-        f"  only in plan-review/ROUTING.md:  {sorted(routing_labels - code_review_labels)}"
+        f"  only in code-review/parts/CHANGE_TYPES.md:  {sorted(code_review_labels - routing_labels)}\n"
+        f"  only in plan-review/ROUTING.md:             {sorted(routing_labels - code_review_labels)}"
     )
 
 
@@ -102,6 +105,11 @@ _EXPECTED_SCOPE_ANCHORS = {
 }
 
 _SECURITY_CONTROLS_ROW = "Adds/modifies security controls"
+
+
+def _scope_anchor_file(skill_name: str) -> Path:
+    """The file that holds `skill_name`'s SCOPE_RULE anchor regions."""
+    return _CODE_REVIEW_SPAWNING_PATH if skill_name == "code-review" else _skill_file(skill_name)
 
 
 class TestExtractScopeAnchorRegion:
@@ -181,6 +189,9 @@ def test_scope_rule_anchors_present() -> None:
             marker_names.add("SCOPE_EXEMPT_ROW")
 
         for marker_name in marker_names:
+            assert (skill_name, marker_name) not in found, (
+                f"{runtime_path}: {marker_name} is already anchored in another file of {skill_name}"
+            )
             found.add((skill_name, marker_name))
             enclosed = _extract_scope_anchor_region(runtime_path, marker_name)
             assert len(enclosed) >= MIN_SCOPE_TEXT_CHARS, (
@@ -229,7 +240,7 @@ def test_nested_anchor_fully_contained_within_outer_rule(
     outer region while the inner start stays correctly nested would pass a
     start-only check silently.
     """
-    skill_md_path = _skill_file(skill_name)
+    skill_md_path = _scope_anchor_file(skill_name)
     # Validates presence and rejects a duplicated marker before offsets are
     # computed below — text.find() alone would silently resolve a
     # duplicated marker to its first occurrence.
@@ -274,10 +285,10 @@ _PINNED_SCOPE_CLAUSES: dict[tuple[str, str], str] = {
     ),
     ("ready-for-review", "SCOPE_RULE:ready-for-review-cumulative-unnarrowed"): (
         "This pass reviews the cumulative diff with no responsibility-boundary "
-        "narrowing — see `code-review/SKILL.md`'s Step 0.6 for the rule and why. "
+        "narrowing — see `code-review/parts/SPAWNING.md`'s Step 0.6 for why. "
         "Decisions from earlier in this branch's fix loop — per-commit rounds "
-        "and prior cumulative passes alike — feed in as context per "
-        '`code-review/SKILL.md` § "Ripple effect triage", never as a '
+        "and prior cumulative passes alike — are context per "
+        '`code-review/parts/SPAWNING.md` § "Ripple effect triage", never a '
         "substitute for this pass. The cache marker is written "
         "only from a clean pass of this step's own cumulative `/code-review`, "
         "never from a fix commit's staged-diff pass."
@@ -292,7 +303,7 @@ def test_pinned_scope_clause_matches_live_text(skill_name: str, marker_name: str
     could derive it is local-only by cost. On failure, re-read the guarantee
     and update the constant only if the new wording preserves it.
     """
-    skill_md_path = _skill_file(skill_name)
+    skill_md_path = _scope_anchor_file(skill_name)
     live_text = _normalized_anchor_text(skill_md_path, marker_name)
     pinned_text = " ".join(_PINNED_SCOPE_CLAUSES[(skill_name, marker_name)].split())
     assert live_text == pinned_text, (
@@ -433,10 +444,13 @@ class TestChangeTypeTableLeftColumns:
         helper's current split-based behavior rather than changing it.
         """
         path = tmp_path / "SKILL.md"
-        path.write_text(
-            "| Change type | Spawn / invoke |\n"
-            "|-------------|----------------|\n"
-            "| Uses inline code `a | b` in shorthand | `some-reviewer` |\n"
+        _write_skill_files(
+            tmp_path,
+            {
+                "parts/CHANGE_TYPES.md": "| Change type | Spawn / invoke |\n"
+                "|-------------|----------------|\n"
+                "| Uses inline code `a | b` in shorthand | `some-reviewer` |\n"
+            },
         )
         assert _change_type_table_left_columns(path) == ["Uses inline code `a"]
 
@@ -453,11 +467,14 @@ class TestScopeExemptChangeTypeRowText:
         AssertionError names both the path and the shorthand.
         """
         path = tmp_path / "SKILL.md"
-        path.write_text(
-            "<!-- SCOPE_EXEMPT_ROW start -->Some other row<!-- SCOPE_EXEMPT_ROW end -->\n"
-            "| Change type | Spawn / invoke |\n"
-            "|-------------|----------------|\n"
-            "| A different row entirely | `some-reviewer` |\n"
+        _write_skill_files(
+            tmp_path,
+            {
+                "parts/SPAWNING.md": "<!-- SCOPE_EXEMPT_ROW start -->Some other row<!-- SCOPE_EXEMPT_ROW end -->\n",
+                "parts/CHANGE_TYPES.md": "| Change type | Spawn / invoke |\n"
+                "|-------------|----------------|\n"
+                "| A different row entirely | `some-reviewer` |\n",
+            },
         )
         with pytest.raises(AssertionError) as excinfo:
             _scope_exempt_change_type_row_text(path)
@@ -470,12 +487,11 @@ def test_scope_exempt_row_resolves_to_real_change_type_row() -> None:
     Change-type table row's left column — guards against silent drift if
     that row is reworded without updating the anchor.
     """
-    skill_md_path = _skill_file("code-review")
-    exempt_shorthand = _extract_scope_anchor_region(skill_md_path, "SCOPE_EXEMPT_ROW")
-    real_rows = _change_type_table_left_columns(skill_md_path)
+    exempt_shorthand = _extract_scope_anchor_region(_CODE_REVIEW_SPAWNING_PATH, "SCOPE_EXEMPT_ROW")
+    real_rows = _change_type_table_left_columns(_skill_file("code-review"))
     assert exempt_shorthand in real_rows, (
         f"SCOPE_EXEMPT_ROW's shorthand {exempt_shorthand!r} does not exact-match "
-        f"any Change-type table row in {skill_md_path}"
+        f"any Change-type table row in {_CODE_REVIEW_CHANGE_TYPES_PATH}"
     )
 
 
@@ -485,13 +501,12 @@ def test_scope_exempt_row_excludes_security_controls_row() -> None:
     security spawn decisions — the match-narrowing carve-out is prose-only
     by design.
     """
-    skill_md_path = _skill_file("code-review")
-    exempt_shorthand = _extract_scope_anchor_region(skill_md_path, "SCOPE_EXEMPT_ROW")
+    exempt_shorthand = _extract_scope_anchor_region(_CODE_REVIEW_SPAWNING_PATH, "SCOPE_EXEMPT_ROW")
     assert exempt_shorthand != _SECURITY_CONTROLS_ROW
 
-    real_rows = _change_type_table_left_columns(skill_md_path)
+    real_rows = _change_type_table_left_columns(_skill_file("code-review"))
     assert _SECURITY_CONTROLS_ROW in real_rows, (
-        f"{skill_md_path}: expected Change-type row {_SECURITY_CONTROLS_ROW!r} not "
+        f"{_CODE_REVIEW_CHANGE_TYPES_PATH}: expected Change-type row {_SECURITY_CONTROLS_ROW!r} not "
         "found — test fixture drifted from the table"
     )
 
@@ -525,9 +540,9 @@ def test_code_review_staged_diff_instruction_lives_in_its_own_note_only() -> Non
     diff stays out of the session's context while the script's stderr signals
     still reach it.
     """
-    skill_md_path = _skill_file("code-review")
+    skill_md_path = _CODE_REVIEW_CHANGE_TYPES_PATH
     text = skill_md_path.read_text()
-    row_text = _scope_exempt_change_type_row_text(skill_md_path)
+    row_text = _scope_exempt_change_type_row_text(_skill_file("code-review"))
 
     note_heading = "**Resolving `comment-discipline-reviewer`'s diff artifact.**"
     next_heading = "**Invalid skip rationales.**"
@@ -547,8 +562,8 @@ def test_code_review_staged_diff_instruction_lives_in_its_own_note_only() -> Non
         f"{skill_md_path}: the resolution note no longer carries the "
         "diff-artifact-resolution instruction"
     )
-    assert text.count(staged_diff_literal) == 1, (
-        f"{skill_md_path}: {staged_diff_literal!r} must appear exactly once, inside "
+    assert skill_runtime_text(_skill_file("code-review")).count(staged_diff_literal) == 1, (
+        f"code-review: {staged_diff_literal!r} must appear exactly once, inside "
         "the resolution note only -- not duplicated into Step 0 or the row"
     )
 
@@ -633,7 +648,7 @@ def test_step_0_6_narrowing_keys_lanes_by_change_not_file_type() -> None:
     that the comment/prose row is exempt from per-spawn narrowing, the guard
     against narrowing by file type dropping a reviewer's in-lane files.
     """
-    skill_md_path = _skill_file("code-review")
+    skill_md_path = _CODE_REVIEW_SPAWNING_PATH
     section_text = _heading_section_text(skill_md_path, _CODE_REVIEW_STEP_0_6_HEADING)
     for literal in (
         "Match rows and judge lanes by what each file's change does, never by "
@@ -652,7 +667,7 @@ def test_unnarrowed_context_list_yields_to_the_staged_diff_boundary() -> None:
     """The unnarrowed-context list keeps its condition, the guard against
     reading a listed trigger as overriding the staged-diff boundary.
     """
-    skill_md_path = _skill_file("code-review")
+    skill_md_path = _CODE_REVIEW_SPAWNING_PATH
     section_text = _heading_section_text(skill_md_path, _CODE_REVIEW_STEP_0_6_HEADING)
     lead_in = (
         "Every other context enumerates and is responsible for the full diff, "

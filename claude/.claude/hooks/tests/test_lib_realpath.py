@@ -179,9 +179,8 @@ class TestLibNormalizePathLexically:
         assert _normalize_lexically("*/x/../y", tmp_path=tmp_path) == "*/y"
 
     def test_runs_no_external_command(self, tmp_path: Path) -> None:
-        """Sourcing _lib.sh needs `dirname`; the call itself runs with an empty
-        PATH, so any external command it ran would fail. A builtin-only
-        command substitution would still pass."""
+        """The call runs with an empty PATH, so any external command it ran
+        would fail. A builtin-only command substitution would still pass."""
         empty_bin = tmp_path / "empty-bin"
         empty_bin.mkdir()
         script = (
@@ -370,9 +369,7 @@ class TestLibRealpathM:
         shim_dir = tmp_path / "realpath_shim"
         shim_dir.mkdir()
         stub_dirname = shim_dir / "dirname"
-        # Scoped to the `--`-prefixed argument shape the fallback loop
-        # passes, so it doesn't also intercept _lib.sh's and _config.sh's
-        # own bare, load-time `dirname "${BASH_SOURCE[0]}"` bootstrap calls.
+        # Scoped to the `--`-prefixed argument shape the fallback loop passes.
         stub_dirname.write_text(
             "#!/bin/bash\n"
             'if [ "$1" = "--" ]; then\n'
@@ -409,8 +406,7 @@ class TestLibRealpathM:
         shim_dir = tmp_path / "realpath_shim"
         shim_dir.mkdir()
         stub_basename = shim_dir / "basename"
-        # Scoped the same way as the dirname stub above, for consistency,
-        # though basename has no load-time bootstrap caller today.
+        # Scoped the same way as the dirname stub above, for consistency.
         stub_basename.write_text(
             "#!/bin/bash\n"
             'if [ "$1" = "--" ]; then\n'

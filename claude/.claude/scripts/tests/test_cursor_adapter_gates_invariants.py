@@ -411,7 +411,7 @@ class TestAdapterGateInvariants:
     @pytest.mark.parametrize("gate", ADAPTER_GATES, ids=lambda gate: gate.name)
     def test_jq_absent_takes_the_scripts_fault_outcome(self, gate: Path, tmp_path: Path) -> None:
         """The PATH holds every utility but jq, so a gate-class script's deny comes from `_lib_emit_deny`'s fallback and not
-        from the bootstrap stub, which a PATH missing `dirname` would reach first."""
+        from the bootstrap stub."""
         farm = tmp_path / "path-without-jq"
         farm.mkdir()
         entry = FIRST_ENTRY_OF[gate]

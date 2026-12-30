@@ -12,6 +12,7 @@ from _skill_md_helpers import (
     _assert_citation_resolves_to_heading,
     _heading_section_text,
     _skill_file,
+    _skill_file_with_heading,
 )
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
@@ -146,7 +147,7 @@ _REVIEW_PR_STEP5_HEADING = "## Step 5 — Line-level pass"
         ),
         pytest.param(
             "code-review",
-            "## Ripple effect triage",
+            "## Change-type table and spawn mechanics",
             "the path is what follows that word",
             "the skill must take the diff-file path after the leading word, or "
             "every diff-file pass hands comment-discipline-reviewer the word "
@@ -161,8 +162,8 @@ def test_code_review_args_carry_unrouted_before_path(
     """The review-pr row pins a span unique to the line-level-pass sentence,
     which keeps a dropped word from becoming routine cost. The code-review row
     pins that the skill reads the diff-file path after the leading word."""
-    assert phrase in _heading_section_text(_skill_file(skill), heading), (
-        f"{skill}/SKILL.md {heading!r} no longer contains {phrase!r}: {invariant}. "
+    assert phrase in _heading_section_text(_skill_file_with_heading(skill, heading), heading), (
+        f"{skill} {heading!r} no longer contains {phrase!r}: {invariant}. "
         f"See {_ROUTING_GATE_DESIGN_RECORD}."
     )
 
@@ -219,7 +220,7 @@ def test_review_orchestrator_return_item_named_at_both_ends(item: str) -> None:
     "cited_target, cited_heading",
     [
         ("code-review/SKILL.md", normalize_heading(_CODE_REVIEW_OUTPUT_FORMAT_HEADING)),
-        ("code-review/SKILL.md", "Review-findings persistence"),
+        ("code-review/parts/LEDGER.md", "Review-findings persistence"),
         (
             "subagent-delegation/SKILL.md",
             normalize_heading(_SUBAGENT_DELEGATION_GATE_LOOP_HEADING),
