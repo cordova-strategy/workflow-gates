@@ -21,15 +21,18 @@ from pathlib import Path
 import pytest
 from config_rows import append_config_rows
 from helpers import (
+    HOOKS_DIR,
     WORKTREE_OPTOUT_RELPATH,
     absolute_git_dir,
     add_linked_worktree,
     build_path_without,
     git_toplevel,
+    init_git_repo,
     init_git_repo_with_commit,
     install_shell_exec_guard,
     install_unwarmed_stub_guard,
     live_process,
+    require_shfmt,
     run_autonomous_shipping_statement,
     scaled_shim_sleep,
     symlink_hooks_lib_chain,
@@ -48,16 +51,23 @@ TIMEOUT_SHIM_SLEEP_SECONDS = 10
 requires_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="jq not found in PATH")
 
 
+@pytest.fixture
+def real_shfmt() -> None:
+    """For a case whose verdict rests on real shfmt: skips without it, and fails under GITHUB_ACTIONS."""
+    require_shfmt()
+
+
 def pytest_report_header(config):
-    """Name a missing shfmt once, so a skipped shell-syntax-tree test has a stated cause.
+    """Name a missing shfmt once, so a skipped or failing test that needs it has a stated cause.
 
     pytest calls this hook only for initial conftests, so the line prints for a run that names a path under
     claude/.claude/hooks and not for the full-suite command, where `require_shfmt()`'s skip text names the cause.
     """
     if shutil.which("shfmt") is None:
         return (
-            "shfmt: not on PATH; the shell-syntax-tree tests skip without it."
-            " Install the build that .github/workflows/tests.yml pins."
+            "shfmt: not on PATH; the shell-syntax-tree tests skip without it,"
+            " and the hooks that parse Bash commands with it deny every command they parse."
+            ' Install it by a route in the shfmt bullet of README.md § "Requirements".'
         )
     return None
 
@@ -124,6 +134,16 @@ def _dead_pid() -> int:
     proc = subprocess.Popen(["true"])
     proc.wait()
     return proc.pid
+
+
+def _run_sourced_library_function(library: Path, function_name: str, argument: str) -> subprocess.CompletedProcess:
+    """Sources the library without _lib.sh, so one that depends on _lib.sh fails here."""
+    return subprocess.run(
+        ["bash", "-c", 'set -euo pipefail; . "$1"; "$2" "$3"', "bash", str(library), function_name, argument],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def _build_path_without_cap_binaries(farm_dir: Path) -> str:
@@ -733,6 +753,43 @@ def non_repo_dir(tmp_path):
     directory = tmp_path / "not-a-repo"
     directory.mkdir()
     return directory
+
+
+RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
+# The prefix and trailer that review-pr-check-attribution.sh requires of a posted body.
+ATTRIBUTION_PREFIX = "**[Claude Code]**"
+ATTRIBUTION_TRAILER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+
+
+@pytest.fixture
+def current_repo_foo_bar(tmp_path):
+    """Git repo whose origin is https://github.com/foo/bar.git.
+
+    Most respond-pr tests target `foo/bar` in the command URL. The
+    cross-repo bypass compares COMMAND_REPO against the current git origin,
+    so we need the current repo to also be `foo/bar` for the gate to fire
+    as expected on same-repo commands.
+    """
+    repo = init_git_repo(tmp_path / "foo-bar-repo")
+    subprocess.run(
+        ["git", "remote", "add", "origin", "https://github.com/foo/bar.git"],
+        cwd=repo,
+        check=True,
+    )
+    return repo
+
+
+@pytest.fixture
+def current_repo_no_origin(tmp_path):
+    """Git repo with no `origin` remote configured.
+
+    `git config --get remote.origin.url` returns empty for this repo, so
+    CURRENT_REPO is empty. The cross-repo release block is guarded on
+    CURRENT_REPO being non-empty, so it is skipped entirely here -- every
+    gated shape denies unconditionally, including reads that explicitly
+    target a different repo.
+    """
+    return init_git_repo(tmp_path / "no-origin-repo")
 
 
 @pytest.fixture

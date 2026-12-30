@@ -102,7 +102,6 @@ gate_tests=(
   claude/.claude/scripts/tests/test_cursor_adapter_*.py
   --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor
   --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor
-  --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs
   --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::\
 test_xargs_zero_composition_exits_nonzero_on_empty_input
 )
@@ -324,7 +323,6 @@ def test_the_version_step_fails_on_a_non_gnu_build(tmp_path: Path, non_gnu_tool:
 _UBUNTU_SETUP_CHECKS = (
     "claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor",
     "claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor",
-    "claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs",
     "claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::"
     "test_xargs_zero_composition_exits_nonzero_on_empty_input",
 )

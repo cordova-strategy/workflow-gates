@@ -137,12 +137,11 @@ not confirm that marker.
 - **Body by file.** `--body-file` makes the bytes the engineer approved, the
   bytes the redaction gate scans, and the bytes GitHub receives the same
   bytes, and no memory-derived text passes through shell interpretation.
-- **Flag order (`--body-file` before `--title`).** `--body-file` first keeps
-  the flag ahead of any `xargs` failure point, so the fallback tokenizer's
-  residual misses, listed in the module docstring of
-  `claude/.claude/hooks/split-command-words.py`, cannot drop it. A command
-  neither tokenizer can split is denied, under the conditions in the header of
-  `_lib_command_words` in `claude/.claude/hooks/_lib.sh`.
+- **Flag order (`--body-file` before `--title`).** The parser the redaction
+  gates use, `_lib_shell_parse` in `claude/.claude/hooks/_lib.sh`, finds
+  `--body-file` in any position, so the order does not change what the gate
+  reads. A command the parser cannot parse is denied, and `docs/hooks.md`
+  § "Gate deadlock recovery" gives the conditions.
 - **Title allowlist.** The title has to sit inside a single-quoted shell
   argument, so allowing only ASCII letters, digits, spaces, and `-_.,:/`
   rules out quote, backtick, `$`, backslash, and control-character injection.

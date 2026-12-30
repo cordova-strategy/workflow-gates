@@ -1,7 +1,7 @@
 """The routing-guard command: `--capture` publishes one write-once file per sampled branch, else it computes the guard.
 
 A file holds the token counts of a branch's review loops, so a later run can price them at the
-rate table current then. `docs/transcript-analysis.md` § "routing-guard" states what compute reads and prints.
+rate table current then. `docs/transcript-analysis-routing-gate.md` § "routing-guard" states what compute reads and prints.
 
 OUTPUT INVARIANT, each clause pinned by the tests it names:
 - Free text (assistant and user message text, `Skill` and `Agent` arguments, denial text, a dispatch's meta description)
@@ -104,7 +104,7 @@ _UNAUTHENTICATED_INPUTS_LINE = f"{_COMMAND}: {_UNAUTHENTICATED_INPUTS_STATEMENT}
 _DROPPED_DENY_NOTICE = (
     f"{_COMMAND}: a routing-labeled denial whose tool_use is not in its session was not counted;"
     " if it is a real routing deny, its branch may be missing from the note;"
-    ' see docs/transcript-analysis.md routing-guard "Deny reconciliation"'
+    ' see docs/transcript-analysis-routing-gate.md routing-guard "Deny reconciliation"'
 )
 
 _NOTE_COLUMN_COUNT = 3
@@ -229,7 +229,7 @@ _NEXT_ACTION_ACT_ON_LINES = (
 _PRICING_DRIFT_REMEDY = (
     "resolve the usage drift in pricing, then delete the capture file of every row published by a run that printed"
     " the PRICING INTEGRITY line and capture those rows again while their sessions are inside retention,"
-    ' before running compute; see docs/transcript-analysis.md routing-guard "The captures directory"'
+    ' before running compute; see docs/transcript-analysis-routing-gate.md routing-guard "The captures directory"'
 )
 _NEXT_ACTION_RESOLVE_PRICING_DRIFT = f"{_COMMAND}: next: {_PRICING_DRIFT_REMEDY}"
 _NEXT_ACTION_ACT_ON_LINES_AND_RESOLVE_DRIFT = f"{_NEXT_ACTION_ACT_ON_LINES}; and also: {_PRICING_DRIFT_REMEDY}"
@@ -1330,7 +1330,7 @@ def _reconcile_denies(
             " directory given to capture> review-trace --deny-only --this-repo; match the row at that minute,"
             " then add a note row for its branch:"
             f" {_STATUS_MERGED} if the branch belongs in the sample, else {_STATUS_EXCLUDED};"
-            ' see docs/transcript-analysis.md routing-guard "Deny reconciliation"'
+            ' see docs/transcript-analysis-routing-gate.md routing-guard "Deny reconciliation"'
         )
 
     for row in note_rows:

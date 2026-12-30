@@ -44,6 +44,7 @@ from helpers import (
 )
 
 from ._lib_sh_helpers import _build_conflicted_merge_via_origin, _merge_tree_base
+from ._skill_part_helpers import SKILL_PARTS_PATHSPEC, SKILL_REVIEW_PATHSPECS
 from .conftest import _seed_session
 
 _PLUGINS_DIR = HOOKS_DIR.parent.parent.parent / "plugins"
@@ -511,7 +512,7 @@ class TestRequireSkillReview:
         self, isolated_home, git_repo
     ):
         """The same recipe-vs-hook agreement as the tests above, for the
-        fifth of the five pathspecs the write side scopes its hash to.
+        ROUTING.md pathspec the write side scopes its hash to.
 
         Staging a ROUTING.md-only diff is what makes this pathspec
         load-bearing for the assertion — a drift here would leave both sides
@@ -546,8 +547,8 @@ class TestRequireSkillReview:
     def test_skill_marker_write_command_excludes_unrelated_staged_file(
         self, isolated_home, git_repo
     ):
-        """The write-side recipe's hash must stay scoped to the SKILL.md/ROUTING.md
-        pathspecs even with an unrelated file also staged (git_repo already stages
+        """The write-side recipe's hash must stay scoped to the gated pathspecs
+        even with an unrelated file also staged (git_repo already stages
         file.txt). An allow/deny assertion alone can't catch a bug that empties the
         pathspec array on both the read and write side identically: `git diff
         --cached --` with nothing following the `--` matches the entire staged
@@ -575,11 +576,7 @@ class TestRequireSkillReview:
                 "diff",
                 "--cached",
                 "--",
-                "claude-skills/skills/**/SKILL.md",
-                "plugins/*/skills/**/SKILL.md",
-                "skills/**/SKILL.md",
-                ".claude/skills/**/SKILL.md",
-                "claude-skills/skills/plan-review/ROUTING.md",
+                *SKILL_REVIEW_PATHSPECS,
             ],
             capture_output=True,
             check=True,
@@ -588,7 +585,7 @@ class TestRequireSkillReview:
         expected_hash = hashlib.sha256(scoped_diff).hexdigest()
         assert actual_hash == expected_hash, (
             "marker.sh's write-side hash must match hashing only the scoped "
-            "SKILL.md/ROUTING.md diff"
+            "gated diff"
         )
 
         unscoped_diff = subprocess.run(
@@ -2658,24 +2655,7 @@ def _assert_armed_fixture_preimages_differ(repo, pathspecs=None):
 _WELL_FORMED_SKILL_MD = "---\nname: clean\ndescription: ok\n---\n# body\n"
 _BROKEN_SKILL_MD = "---\nname: broken\ndescription: [unclosed\n---\n# body\n"
 
-_MARKER_PATHSPECS = (
-    "claude-skills/skills/**/SKILL.md",
-    "plugins/*/skills/**/SKILL.md",
-    "skills/**/SKILL.md",
-    ".claude/skills/**/SKILL.md",
-    "claude-skills/skills/plan-review/ROUTING.md",
-)
 
-
-# Merge-aware, marker-agreement, and conflict-marker-scan fixtures below all
-# stage the gated file under only the `claude-skills/skills/**/SKILL.md`
-# pathspec form; the other three `SKILL_CONTENT_PATHSPECS` forms
-# (`plugins/*/skills/**/SKILL.md`, `skills/**/SKILL.md`,
-# `.claude/skills/**/SKILL.md`) are exercised only by
-# TestSkillReviewPathspecParity's static equality check, never through an
-# actual base-relative-diff or conflict-marker scenario -- an accepted,
-# deliberately deferred test-coverage gap (GH-1076: edge case below
-# current scale).
 class TestSkillReviewGateMergeAwareVerdict:
     """The gate's verdict, end to end, mid-merge (GH-1076): an
     upstream-reviewed SKILL.md edit allows with no marker, plus the
@@ -2780,7 +2760,7 @@ class TestSkillReviewGateMergeAwareVerdict:
         SKILL.md (even one entirely separate from the untouched-upstream
         file) denies."""
         repo = _build_armed_fixture(tmp_path)
-        _assert_armed_fixture_preimages_differ(repo, _MARKER_PATHSPECS)
+        _assert_armed_fixture_preimages_differ(repo, SKILL_REVIEW_PATHSPECS)
         reason = run_hook_reason(
             SKILL_REVIEW_HOOK,
             bash_input("git commit -m merge", session_id="still-armed-session"),
@@ -2789,7 +2769,7 @@ class TestSkillReviewGateMergeAwareVerdict:
         assert reason is not None and _MARKER_GATE_TOKEN in reason
 
     def test_resolution_editing_routing_md_still_denies(self, isolated_home, tmp_path):
-        """Still armed where it must be, ROUTING_DIFF arm: ROUTING_DIFF and
+        """Still armed where it must be, ROUTING_AND_PARTS_DIFF arm: it and
         SKILL_DIFF are separate variables feeding different downstream
         consumers, so this is checked independently of the SKILL.md arm
         above."""
@@ -2823,8 +2803,8 @@ class TestSkillReviewGateMergeAwareVerdict:
             "precondition failed: _lib_gate_diff_base did not return the subtraction tree mid-revert"
         )
         assert staged_diff_hash_at_base(
-            git_repo, "", *_MARKER_PATHSPECS
-        ) != staged_diff_hash_at_base(git_repo, subtraction_base, *_MARKER_PATHSPECS), (
+            git_repo, "", *SKILL_REVIEW_PATHSPECS
+        ) != staged_diff_hash_at_base(git_repo, subtraction_base, *SKILL_REVIEW_PATHSPECS), (
             "precondition failed: HEAD-relative and subtraction-relative gated preimages are identical"
         )
 
@@ -2928,8 +2908,8 @@ class TestSkillReviewGateMarkerAgreement:
 
     def test_head_relative_marker_denies_mid_merge(self, isolated_home, tmp_path):
         repo = _build_armed_fixture(tmp_path)
-        _assert_armed_fixture_preimages_differ(repo, _MARKER_PATHSPECS)
-        head_relative_value = staged_diff_hash_at_base(repo, "", *_MARKER_PATHSPECS)
+        _assert_armed_fixture_preimages_differ(repo, SKILL_REVIEW_PATHSPECS)
+        head_relative_value = staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS)
         marker = skill_review_marker_path(isolated_home, repo, session_id="head-relative-marker-session")
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(head_relative_value + "\n")
@@ -2944,9 +2924,9 @@ class TestSkillReviewGateMarkerAgreement:
 
     def test_base_relative_marker_allows_mid_merge(self, isolated_home, tmp_path):
         repo = _build_armed_fixture(tmp_path)
-        _assert_armed_fixture_preimages_differ(repo, _MARKER_PATHSPECS)
+        _assert_armed_fixture_preimages_differ(repo, SKILL_REVIEW_PATHSPECS)
         base = _merge_tree_base(repo)
-        base_relative_value = staged_diff_hash_at_base(repo, base, *_MARKER_PATHSPECS)
+        base_relative_value = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         marker = skill_review_marker_path(isolated_home, repo, session_id="base-relative-marker-session")
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text(base_relative_value + "\n")
@@ -3051,7 +3031,7 @@ class TestSkillReviewGateStructuralValidatorScoping:
         base = _merge_tree_base(repo)
         marker = skill_review_marker_path(isolated_home, repo, session_id="malformed-y-session")
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(staged_diff_hash_at_base(repo, base, *_MARKER_PATHSPECS) + "\n")
+        marker.write_text(staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS) + "\n")
 
         assert (
             run_hook(
@@ -3150,7 +3130,7 @@ class TestSkillReviewGateStatusVisibility:
             isolated_home, repo, session_id="undetermined-base-allow-session"
         )
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(staged_diff_hash_at_base(repo, "", *_MARKER_PATHSPECS) + "\n")
+        marker.write_text(staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n")
 
         bin_dir = tmp_path / "bin-exiting-with-status"
         _make_git_exiting_with_status(bin_dir, "merge-tree", 137)
@@ -3901,16 +3881,17 @@ class TestSkillReviewGateConflictMarkerHardDeny:
             "plugins/demo-plugin/skills/demo-skill/SKILL.md",
             "skills/demo-skill/SKILL.md",
             ".claude/skills/demo-skill/SKILL.md",
+            "claude-skills/skills/demo-skill/parts/ALPHA.md",
         ],
-        ids=["routing-md", "plugin-skill", "root-skills", "dot-claude-skills"],
+        ids=["routing-md", "plugin-skill", "root-skills", "dot-claude-skills", "skill-part"],
     )
     def test_unresolved_markers_in_each_gated_pathspec_arm_deny(
         self, isolated_home, tmp_path, gated_path
     ):
-        """The scan reuses every gated pathspec: ROUTING.md is a separate arm
-        from the SKILL.md layouts, and a scan narrowed to SKILL.md alone would
-        let an unresolved ROUTING.md that equals the base blob disarm."""
-        render_body = _plain_body if gated_path.endswith("ROUTING.md") else _skill_body
+        """The scan reuses every gated pathspec: ROUTING.md and parts are separate
+        arms from the SKILL.md layouts, and a scan narrowed to SKILL.md alone would
+        let an unresolved one of them that equals the base blob disarm."""
+        render_body = _skill_body if gated_path.endswith("SKILL.md") else _plain_body
         repo, gated = _build_merge_conflicting_in_two_gated_skills(
             tmp_path,
             merge_target="oid",
@@ -4527,6 +4508,8 @@ _CONFLICT_MARKER_SCAN = '[[ " $* " == *" -G "* ]]'
 _CONFLICT_MARKER_BLOB_SCAN = '[[ " $* " == *" grep "* ]]'
 _ROUTING_PATHSPEC_LISTING = f'{_NAME_ONLY_LISTING} && [[ "$*" == *ROUTING.md* ]]'
 _SKILL_PATHSPEC_LISTING = f'{_NAME_ONLY_LISTING} && [[ "$*" != *ROUTING.md* ]]'
+# The one listing that carries both ROUTING.md and the parts pathspec.
+_PARTS_PATHSPEC_LISTING = f'{_ROUTING_PATHSPEC_LISTING} && [[ "$*" == *"{SKILL_PARTS_PATHSPEC}"* ]]'
 
 
 class TestSkillReviewGateListingOnlyFailureBackstop:
@@ -4561,7 +4544,7 @@ class TestSkillReviewGateListingOnlyFailureBackstop:
         pass `--name-only`, so this listing failure cannot weaken it into
         writing an empty or wrong marker."""
         repo = _build_armed_fixture(tmp_path)
-        _assert_armed_fixture_preimages_differ(repo, _MARKER_PATHSPECS)
+        _assert_armed_fixture_preimages_differ(repo, SKILL_REVIEW_PATHSPECS)
         extra_env = _listing_only_failure_shim_env(tmp_path)
 
         reason = run_hook_reason(
@@ -4587,7 +4570,7 @@ class TestSkillReviewGateListingOnlyFailureBackstop:
         assert result.returncode == 0, result.stderr
 
         base = _merge_tree_base(repo)
-        expected = staged_diff_hash_at_base(repo, base, *_MARKER_PATHSPECS)
+        expected = staged_diff_hash_at_base(repo, base, *SKILL_REVIEW_PATHSPECS)
         marker = skill_review_marker_path(isolated_home, repo, session_id=sid)
         assert marker.read_text().strip() == expected
 
@@ -4635,7 +4618,7 @@ class TestSkillReviewGateListingOnlyFailureBackstop:
         session_id = f"{failing_listing}-listing-marker-session"
         marker = skill_review_marker_path(isolated_home, git_repo, session_id=session_id)
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(staged_diff_hash_at_base(git_repo, "", *_MARKER_PATHSPECS) + "\n")
+        marker.write_text(staged_diff_hash_at_base(git_repo, "", *SKILL_REVIEW_PATHSPECS) + "\n")
         env = git_timeout_shim(listing_predicate, exit_status=1)
 
         reason = run_hook_reason(
@@ -4663,7 +4646,7 @@ class TestSkillReviewGateListingOnlyFailureBackstop:
         session_id = f"non-ascii-{'chained' if chained else 'plain'}-session"
         marker = skill_review_marker_path(isolated_home, git_repo, session_id=session_id)
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(staged_diff_hash_at_base(git_repo, "", *_MARKER_PATHSPECS) + "\n")
+        marker.write_text(staged_diff_hash_at_base(git_repo, "", *SKILL_REVIEW_PATHSPECS) + "\n")
         command = "git commit -m broken"
         if chained:
             command = f"~/.claude/scripts/marker.sh write skill-review && {command}"
@@ -4812,7 +4795,7 @@ def _stage_gated_file(repo, skill_rel, content):
 def _write_matching_marker(isolated_home, repo, session_id):
     marker = skill_review_marker_path(isolated_home, repo, session_id=session_id)
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(staged_diff_hash_at_base(repo, "", *_MARKER_PATHSPECS) + "\n")
+    marker.write_text(staged_diff_hash_at_base(repo, "", *SKILL_REVIEW_PATHSPECS) + "\n")
 
 
 def _commit_command(chained):
@@ -5266,6 +5249,118 @@ class TestSkillReviewGateDenyAndTraceText:
         assert reason is not None and _MARKER_GATE_TOKEN in reason
 
 
+_PART_REL = "claude-skills/skills/code-review/parts/ALPHA.md"
+# An unclosed `---` opener: the structural validator would reject either body.
+_PART_CONTENT = "---\n# Alpha\n\nfirst body line\n"
+_EDITED_PART_CONTENT = "---\n# Alpha\n\nsecond body line\n"
+
+
+class TestSkillReviewGateSkillParts:
+    """A skill part is gated by the marker and has no frontmatter check."""
+
+    @pytest.mark.parametrize("change", ["edit", "deletion"])
+    def test_a_part_only_change_without_marker_denies_at_the_marker_gate(self, isolated_home, git_repo, change):
+        _stage_gated_file(git_repo, _PART_REL, _PART_CONTENT)
+        subprocess.run(["git", "commit", "-qm", "add part"], cwd=git_repo, check=True)
+        if change == "edit":
+            _stage_gated_file(git_repo, _PART_REL, _EDITED_PART_CONTENT)
+        else:
+            subprocess.run(["git", "rm", "-q", _PART_REL], cwd=git_repo, check=True)
+
+        reason = run_hook_reason(
+            SKILL_REVIEW_HOOK,
+            bash_input("git commit -m change", session_id=f"part-{change}-nomarker"),
+            cwd=git_repo,
+        )
+
+        assert reason is not None and _MARKER_GATE_TOKEN in reason
+        assert "structural validator" not in reason
+
+    @pytest.mark.parametrize("beside_skill", [False, True], ids=["part-alone", "beside-unchanged-skill"])
+    def test_a_marker_written_for_a_part_allows_until_the_part_changes_again(
+        self, isolated_home, git_repo, beside_skill
+    ):
+        sid = f"part-marker-{beside_skill}-session"
+        _seed_session(isolated_home, sid)
+        if beside_skill:
+            _stage_gated_file(git_repo, "claude-skills/skills/code-review/SKILL.md", _WELL_FORMED_SKILL_MD)
+        _stage_gated_file(git_repo, _PART_REL, _PART_CONTENT)
+        skill_command = extract_skill_command(SKILL_REVIEW_SKILL, "skill-review-marker-write")
+        run_skill_command(skill_command, cwd=git_repo, isolated_home=isolated_home)
+        commit = bash_input("git commit -m change", session_id=sid)
+
+        assert run_hook(SKILL_REVIEW_HOOK, commit, cwd=git_repo) == "allow"
+
+        _stage_gated_file(git_repo, _PART_REL, _EDITED_PART_CONTENT)
+        reason = run_hook_reason(SKILL_REVIEW_HOOK, commit, cwd=git_repo)
+        assert reason is not None and _MARKER_GATE_TOKEN in reason
+
+    def test_a_failed_listing_of_a_staged_part_denies(self, isolated_home, git_repo, git_timeout_shim):
+        _stage_gated_file(git_repo, _PART_REL, _PART_CONTENT)
+        env = git_timeout_shim(_PARTS_PATHSPEC_LISTING, exit_status=1)
+
+        reason = run_hook_reason(
+            SKILL_REVIEW_HOOK,
+            bash_input("git commit -m change", session_id="part-listing-failure-session"),
+            cwd=git_repo,
+            extra_env=env,
+        )
+
+        assert reason is not None and _LISTING_FAILURE_TOKEN in reason
+
+    @pytest.mark.parametrize(
+        ("staged_rel", "content", "names_runbook"),
+        [
+            (_PART_REL, _PART_CONTENT, True),
+            ("claude-skills/skills/code-review/SKILL.md", _WELL_FORMED_SKILL_MD, False),
+            ("claude-skills/skills/plan-review/ROUTING.md", "## test routing\n", False),
+        ],
+        ids=["part-only", "skill-md-only", "routing-only"],
+    )
+    def test_on_an_ordinary_commit_only_a_part_deny_names_the_recovery_runbook(
+        self, isolated_home, git_repo, staged_rel, content, names_runbook
+    ):
+        _stage_gated_file(git_repo, staged_rel, content)
+
+        reason = run_hook_reason(
+            SKILL_REVIEW_HOOK,
+            bash_input("git commit -m change", session_id="part-runbook-session"),
+            cwd=git_repo,
+        )
+
+        assert reason is not None and _MARKER_GATE_TOKEN in reason
+        assert ("Gate deadlock recovery" in reason) is names_runbook
+
+    def test_a_part_added_during_a_merge_denies_with_only_the_merge_note(self, isolated_home, tmp_path):
+        repo = build_conflicted_merge_via_origin_with_upstream_skill_edit(tmp_path)
+        _stage_gated_file(repo, _PART_REL, _PART_CONTENT)
+
+        reason = run_hook_reason(
+            SKILL_REVIEW_HOOK,
+            bash_input("git commit -m merge", session_id="part-mid-merge-session"),
+            cwd=repo,
+        )
+
+        assert reason is not None and "novel-content base" in reason
+        assert reason.count("Gate deadlock recovery") == 1
+
+    def test_an_upstream_part_edit_carried_in_by_a_merge_allows_with_no_marker(self, isolated_home, tmp_path):
+        bare, clone = bare_remote_with_default_branch(tmp_path)
+        _stage_gated_file(clone, _PART_REL, _PART_CONTENT)
+        subprocess.run(["git", "commit", "-qm", "add part"], cwd=clone, check=True)
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=clone, check=True)
+        _stage_gated_file(clone, "f", "ours-edit\n")
+        subprocess.run(["git", "commit", "-qm", "ours edits f"], cwd=clone, check=True)
+        push_conflicting_edit_to_origin(tmp_path, bare, _PART_REL, _EDITED_PART_CONTENT)
+        subprocess.run(["git", "fetch", "-q", "origin"], cwd=clone, check=True)
+        subprocess.run(["git", "merge", "-q", "--no-commit", "origin/main"], cwd=clone, check=True)
+        _assert_trusted_anchor(clone)
+        assert (clone / _PART_REL).read_text() == _EDITED_PART_CONTENT
+
+        commit = bash_input("git commit -m merge", session_id="upstream-part-session")
+        assert run_hook(SKILL_REVIEW_HOOK, commit, cwd=clone) == "allow"
+
+
 class TestSkillReviewPathspecParity:
     """The hook's MARKER_PATHSPECS and the marker script's
     SKILL_REVIEW_PATHSPECS are separate literals; a drift makes markers for
@@ -5294,23 +5389,17 @@ class TestSkillReviewPathspecParity:
         return elements
 
     def test_hook_and_marker_script_pathspec_sets_are_equal(self):
-        """Dropping ROUTING_PATHSPEC from the hook's composition fails here."""
-        hook_content_pathspecs = self._evaluated_array(
-            SKILL_REVIEW_HOOK, "SKILL_CONTENT_PATHSPECS", "SKILL_CONTENT_PATHSPECS"
-        )
+        """Dropping ROUTING_PATHSPEC or PARTS_PATHSPEC from the hook's composition fails here."""
         hook_pathspecs = self._evaluated_array(
             SKILL_REVIEW_HOOK,
-            "SKILL_CONTENT_PATHSPECS|ROUTING_PATHSPEC|MARKER_PATHSPECS",
+            "SKILL_CONTENT_PATHSPECS|ROUTING_PATHSPEC|PARTS_PATHSPEC|MARKER_PATHSPECS",
             "MARKER_PATHSPECS",
         )
         marker_pathspecs = self._evaluated_array(
             SCRIPTS_DIR / "marker.sh", "SKILL_REVIEW_PATHSPECS", "SKILL_REVIEW_PATHSPECS"
         )
 
-        routing_pathspecs = [
-            pathspec for pathspec in hook_pathspecs if pathspec not in hook_content_pathspecs
-        ]
-        assert len(routing_pathspecs) == 1
+        assert hook_pathspecs == list(SKILL_REVIEW_PATHSPECS)
         assert hook_pathspecs == marker_pathspecs
 
 
@@ -5875,8 +5964,8 @@ class TestSkillReviewGateContinueFormsReachBase:
             "precondition failed: _lib_gate_diff_base did not return the subtraction tree mid-revert"
         )
         assert staged_diff_hash_at_base(
-            git_repo, "", *_MARKER_PATHSPECS
-        ) != staged_diff_hash_at_base(git_repo, subtraction_base, *_MARKER_PATHSPECS), (
+            git_repo, "", *SKILL_REVIEW_PATHSPECS
+        ) != staged_diff_hash_at_base(git_repo, subtraction_base, *SKILL_REVIEW_PATHSPECS), (
             "precondition failed: HEAD-relative and subtraction-relative gated preimages are identical"
         )
 

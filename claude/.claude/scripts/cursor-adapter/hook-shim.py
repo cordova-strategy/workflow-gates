@@ -1325,7 +1325,7 @@ def carries_unknown_field(parsed):
 def _ask_in_chat(event, reason):
     subjects = {"beforeSubmitPrompt": "This prompt", "subagentStart": "This subagent start"}
     subject = subjects.get(event, "This call")
-    unenforced = "" if event in ("beforeSubmitPrompt", "subagentStart") else ", which Cursor does not enforce for this tool"
+    unenforced = "" if event in ("beforeSubmitPrompt", "subagentStart") else ", which Cursor does not enforce for this call"
     return (
         f"{subject} is refused on every retry: the hook asks for the engineer's approval{unenforced}. "
         "Do not retry it or route around it, even after the engineer replies. The engineer makes the change themselves. "

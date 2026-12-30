@@ -18,12 +18,16 @@ PYTHON_FLOOR = (3, 14)
 # The bash floor of hooks/_config.sh, which the hooks' `#!/usr/bin/env bash` needs.
 BASH_FLOOR = (5, 2)
 # A project choice: how long one version or floor probe may run. The same bound ends every probe in every entry point.
-# It equals the 2-second probe cap in claude/.claude/hooks/check-python-floor.sh.
+# It equals the 2-second probe cap in claude/.claude/hooks/check-hook-dependencies.sh.
 PROBE_BOUND_SECONDS = 2
-# A project choice, equal to the timeout of the SessionStart check-python-floor.sh registration in settings.base.json.
-CHECK_ENTRY_TIMEOUT_SECONDS = 10
+# The exit statuses a capped child ends with when its cap or a signal kills it. `_lib_status_consistent_with_cap_kill` in
+# claude/.claude/hooks/_lib.sh holds the same set.
+CAP_KILL_STATUSES = (124, 137, 143)
+# A project choice: the sessionStart entry's worst case, which is the shim's 2-second stdin read (MIN_DEADLINE_SECONDS in
+# hook-shim.py), four probes at PROBE_BOUND_SECONDS, HOST_WALK_BOUND_SECONDS and 1 second of headroom.
+CHECK_ENTRY_TIMEOUT_SECONDS = 12
 # A project choice: how long the sessionStart entry's host walk may run.
-# With the stdin read and the three probes at their bound, it keeps the entry inside CHECK_ENTRY_TIMEOUT_SECONDS.
+# With the stdin read and the four probes at their bound, it keeps the entry inside CHECK_ENTRY_TIMEOUT_SECONDS.
 HOST_WALK_BOUND_SECONDS = 1
 # A project choice: a log past this size is renamed to the one older file kept.
 LOG_ROTATE_BYTES = 16 * 1024 * 1024
@@ -37,6 +41,9 @@ LOG_STATUS_READ_BYTES = 4 * 1024 * 1024
 LOG_STATUS_MAX_LINES = 50_000
 # A project choice: the longest escaped value printed for an event key or a field.
 PRINT_VALUE_MAX_CHARS = 200
+# A project choice: the longest escaped shfmt cause line printed. It must exceed the longest clause
+# `_lib_shell_parse_failure_clause` prints.
+CAUSE_LINE_MAX_CHARS = 400
 # The most digits one version field of a probe's first output line may hold, as hooks/_config.sh reads it.
 PROBE_VERSION_FIELD_MAX_DIGITS = 9
 
@@ -65,16 +72,16 @@ SANDBOX_PATHS_KEY = "additionalReadwritePaths"
 SANDBOX_PRE_IMAGE_NAME = "sandbox.json.pre-install"
 SANDBOX_PRE_IMAGE_NONE_NAME = "sandbox.json.pre-install.none"
 SANDBOX_PENDING_NAME = "sandbox.pending.json"
-# The grant waits while this parity entry is listed in the parity exceptions, whatever its reason, because that gate is what
-# denies a `marker.sh` shape the engineer's permissions do not allow in a mode that gives no prompt.
-SANDBOX_GRANT_PREREQUISITE = ("adapter-gate", "gate-settings-permissions.sh")
+SETTINGS_PERMISSIONS_GATE_FILE_NAME = "gate-settings-permissions.sh"
+# The grant waits while this parity entry is listed in the parity exceptions, whatever its reason.
+SANDBOX_GRANT_PREREQUISITE = ("adapter-gate", SETTINGS_PERMISSIONS_GATE_FILE_NAME)
 SANDBOX_KEPT_SENTENCE = "Its saved pre-install file and the record stay, so a later `uninstall` can finish."
 SANDBOX_GRANT_PENDING_LINE = (
-    "sandbox grant: pending. `install` writes no sandbox.json until the permissions gate (gate-settings-permissions.sh) is "
-    "delivered, so an agent Shell call under a sandboxed mode cannot write a marker."
+    "sandbox grant: pending. `install` writes no sandbox.json until the permissions gate "
+    f"({SETTINGS_PERMISSIONS_GATE_FILE_NAME}) is delivered, so an agent Shell call under a sandboxed mode cannot write a marker."
 )
-SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = "while its prerequisite (gate-settings-permissions.sh) is pending"
-SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker that no gate denies"
+SANDBOX_GRANT_PREREQUISITE_PENDING_TEXT = f"while its prerequisite ({SETTINGS_PERMISSIONS_GATE_FILE_NAME}) is pending"
+SANDBOX_GRANT_MARKER_WRITE_CLAUSE = "so an agent Shell call under a sandboxed mode can write a marker"
 # The routed config dir's directories that agent-run scripts write. The routed config dir itself is never listed.
 # The writers that are identity consumers: marker.sh, pr-diff-against-base.sh, the review-pr scripts and review-ledger.sh.
 # ready-for-review-run.py also writes one, and reads no session identity.
@@ -223,9 +230,12 @@ SELF_CHECK_INTERPRETER_KEYS = ("executable", "version", "isolated", "no_site")
 PROBE_PYTHON_PROGRAM = 'import sys; print("%d %d" % sys.version_info[:2])'
 QUERY_PYTHON_PROGRAM = "import json, sys; print(json.dumps([sys.executable, sys.prefix, sys.base_prefix]))"
 PROBE_BASH_PROGRAM = 'printf "%d %d\\n" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}"'
+# The shfmt check: $1 is the hooks directory, and $2 and $3 are the parse cap and the version cap in seconds.
+# A failed source exits 1, because the check then did not run. _lib_shfmt_dependency_cause prints the cause line, if any.
+SHFMT_CHECK_BASH_PROGRAM = '. "$1/_lib.sh" >/dev/null 2>&1 || exit 1; _lib_shfmt_dependency_cause "$2" "$3"'
 
 # The tools `install` records after python3, in order. `timeout` or `gtimeout` joins at its place, and `gh` only when present.
-RECORDED_TOOLS = ("bash", "jq", "git", "ps", "sha256sum")
+RECORDED_TOOLS = ("bash", "jq", "git", "ps", "sha256sum", "shfmt")
 WRAPPER_CANDIDATES = ("timeout", "gtimeout")
 OPTIONAL_TOOLS = ("gh",)
 
@@ -272,6 +282,7 @@ AGENT_RESTRAINT_SENTENCE = (
     "The engineer, not the agent, acts on the findings below. An agent runs no command a finding names "
     "and reports the findings in chat."
 )
+FIRST_RUN_SLOW_CLAUSE = "A first run after an install or a boot can be slow"
 # The single retry is a project choice.
 RERUN_WRAPPER_SENTENCE = (
     "Re-run the command once. If the same outcome repeats, replace that file or put another GNU build first on PATH, "

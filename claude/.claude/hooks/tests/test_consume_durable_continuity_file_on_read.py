@@ -6,7 +6,6 @@ import os
 import shutil
 import stat
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -28,6 +27,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
+from ._lib_sh_helpers import resume_context_day_file, resume_context_destinations
 from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror, _write_recording_timeout_stub
 
 CONSUME_HOOK = HOOKS_DIR / "consume-durable-continuity-file-on-read.sh"
@@ -131,7 +131,7 @@ class TestConsumeDurableContinuityFileOnRead:
         )
         assert result.returncode == 0
         assert not fixture.exists()
-        moved = [p for p in tmpdir_root.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmpdir_root)
         assert len(moved) == 1
         dest = str(moved[0])
         payload = json.loads(result.stdout)
@@ -160,11 +160,9 @@ class TestConsumeDurableContinuityFileOnRead:
             extra_env={"RESUME_CONTEXT_TMPDIR": str(tmpdir_root)},
         )
         assert result.returncode == 0
-        moved = [p for p in tmpdir_root.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmpdir_root)
         assert len(moved) == 1
-        today = time.strftime("%Y-%m-%d", time.gmtime())
-        index = tmpdir_root / f"resume-context-index-{os.geteuid()}" / f"consumed.{today}.tsv"
-        rows = index.read_text().splitlines()
+        rows = resume_context_day_file(tmpdir_root).read_text().splitlines()
         assert len(rows) == 1
         assert rows[0].split("\t")[1] == str(moved[0])
 
@@ -427,7 +425,7 @@ class TestConsumeDurableContinuityFileOnRead:
         assert result.returncode == 0
         assert result.stderr == ""
         assert not fixture.exists()
-        moved = [p for p in tmpdir_root.iterdir() if p.name.startswith("resume-context.")]
+        moved = resume_context_destinations(tmpdir_root)
         assert len(moved) == 1
         dest = str(moved[0])
         payload = json.loads(result.stdout)

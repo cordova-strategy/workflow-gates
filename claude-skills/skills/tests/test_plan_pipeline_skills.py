@@ -24,6 +24,7 @@ from _skill_md_helpers import (
     _STEP4_HEADING,
     _SUPERSEDED_ROW_MARKER,
     _assert_citation_resolves_to_heading,
+    _assert_phrase_in_section,
     _assert_pinned_clause_right_bounded,
     _extract_citations,
     _heading_section_text,
@@ -917,8 +918,4 @@ def test_pinned_phrase_present_in_section(
     doc_path: Path, section_heading: str, phrase: str
 ) -> None:
     """Claims presence only, not that any session follows the phrase."""
-    section_text = _heading_section_text(doc_path, section_heading)
-    assert " ".join(phrase.split()) in section_text, (
-        f"{doc_path}: {section_heading!r} no longer carries {phrase!r}. "
-        "Restore the phrase, or update this pin only if the new wording keeps the rule."
-    )
+    _assert_phrase_in_section(doc_path, section_heading, phrase)

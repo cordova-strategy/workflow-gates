@@ -1,18 +1,12 @@
 """Args factories shared by test_transcript_turn_shape.py,
 test_transcript_analysis_listing_scope.py and test_transcript_analysis_multi_root_scope.py."""
+from .conftest import _scope_since_args as _turn_shape_args
 
-
-def _turn_shape_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    since: str | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "since": since,
-    })()
+__all__ = [
+    "_turn_shape_args",
+    "_turn_shape_holdout_samples_args",
+    "_turn_shape_samples_args",
+]
 
 
 def _turn_shape_samples_args(

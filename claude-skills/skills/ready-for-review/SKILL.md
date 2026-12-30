@@ -54,7 +54,7 @@ If the chain fails (empty `SESSION_ID`), `marker.sh` could not resolve this sess
 - Continue silently in every other case — `"status":"ok"` under threshold, or any other status including `cannot-resolve`/`schema-drift`. This gate's outcome never depends on the tool's own success.
 - Do not quote the raw `session_id` into prose that may reach the PR body.
 - See `handoff/SKILL.md` § "Before writing: is a handoff warranted?" for the remaining fields.
-- If a PR exists for the branch, capture its number and base: `gh pr view --json number,baseRefName`.
+- If a PR exists for the branch, capture its number and base: `gh pr view --json number,baseRefName,url`.
 - **Stacked branch (only when no PR exists).** When the engineer has said this branch is stacked on another branch, run `git config 'branch.<branch>.gh-merge-base' '<stack-base>'` before the next bullet. `<branch>` is the current branch (`git branch --show-current`).
   - Only `<stack-base>` comes from the engineer's words, with no `origin/` prefix and never inferred.
   - Run the command only when both `<branch>` and `<stack-base>` hold just A-Z, a-z, 0-9, `.`, `_`, `/` and `-`, and neither starts with `-`. Otherwise, ask the engineer.
@@ -121,7 +121,7 @@ Name the pipeline's own skills **out of scope** in the prompt (the agent body al
 
 ## 5. PR description (unconditional; warn + fix)
 
-Invoke the `pr-description` skill via the Skill tool. It owns body content in both directions and runs the same checks either way; the standard lives there, not here — don't restate it. Never skipped — markdown, skill, and config diffs benefit from the same pass. Pass it this run's `$ARGUMENTS` and step 1's derived `<TICKET-ID>` (if any). With a PR open it applies the fix itself via `gh pr edit --body-file`; with none, it writes the body to a temp file and reports its path on a `BODY_FILE: <path>` line. Neither outcome is this gate's stopping point — continue to the next step in the same turn.
+Invoke the `pr-description` skill via the Skill tool. It owns body content in both directions and runs the same checks either way; the standard lives there, not here — don't restate it. Pass it this run's `$ARGUMENTS` and step 1's derived `<TICKET-ID>` (if any). With a PR open it applies the fix itself via `gh pr edit --body-file`; with none, it writes the body to a temp file and reports its path on a `BODY_FILE: <path>` line. Neither outcome is this gate's stopping point — continue to the next step in the same turn.
 
 ## 6. Final hygiene recheck (halt on fail)
 
@@ -169,7 +169,7 @@ Create it ready for review, not `--draft`: this gate has already verified the wo
 ~/.claude/scripts/marker.sh deactivate ready-for-review
 ```
 
-Removes only this session's file. Only `deactivate` removes the empty run record step 0's `activate` writes. If the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends. The hook checks PID liveness on each gate hit.
+Removes only this session's file. Only `deactivate` removes the empty run record step 0's `activate` writes. If the skill errors before reaching this step, the gate evicts only the orphaned marker, once the session's process ends.
 
 ## Completion
 
@@ -178,13 +178,15 @@ Signal the branch ready for human review only if `record` is `written`. First, s
 - Verification: commands run and their results, or "skipped — cache hit." If local tests ran only a subset and CI is unresolved, report "local subset passed."
 - Code review: findings fixed, "none," or "skipped — cache hit."
 - PR description: authored for a new PR, updated / "already in sync," or "not updated."
-- CI: watch still running — it will report when checks resolve. If it already resolved, report that result instead.
+- CI and merge watches: whether each still runs, or what it reported.
 - Branch: clean, pushed, PR #N against the base. For an existing PR, name its `baseRefName`. Otherwise name the branch on step 6's `Default branch:` or `Base branch:` line. Add step 6's branch and behind-count when step 6 found the branch behind with a clean trial merge.
 - Context budget: re-run `~/.claude/hooks/nudge-handoff-near-context-cap.sh --check`. Report the fresh `estimate`/`threshold` with a handoff recommendation when `over_threshold` or `already_fired` is true, naming `nudge_disabled` inline when it is also true. Omit this line entirely when under threshold. Do not quote the raw `session_id` into prose that may reach the PR body.
 
 ## CI watch (out-of-band)
 
-**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. The CI watch is not a gate step. The script prints `LAUNCH_SHA: <oid>` when it starts and one terminal line the harness returns with its completion notification:
+**Launch.** Run `~/.claude/scripts/ci-watch.sh <pr-number>` via `Bash` with `run_in_background: true` and continue the gate immediately. Run `~/.claude/scripts/merge-watch.sh <pr-url>` the same way unless one still runs for this PR. When it ends, follow the line in its output file. Neither is a gate step.
+
+`ci-watch.sh` prints `LAUNCH_SHA: <oid>` at start and one terminal line the harness returns with its completion notification:
 
 | Terminal line | Do this |
 |---|---|

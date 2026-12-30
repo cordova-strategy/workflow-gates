@@ -132,7 +132,7 @@ class TestFailSeqEndToEnd:
         assert "opus" in out and "1 failing (100.0%)" in out
 
     def test_redirected_failing_run_reads_as_passing(self, fake_projects, capsys):
-        """Pins the limit `docs/transcript-analysis.md` § "fail-seq" states."""
+        """Pins the limit `docs/transcript-analysis-activity.md` § "fail-seq" states."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _asst(_SONNET, branch="feat", ts=_attr_ts(1),
                   content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),
@@ -143,7 +143,7 @@ class TestFailSeqEndToEnd:
         assert "Failing: 0 " in out
 
     def test_each_search_of_a_runner_named_log_counts_as_a_run(self, fake_projects, capsys):
-        """Pins the limit `docs/transcript-analysis.md` § "fail-seq" states."""
+        """Pins the limit `docs/transcript-analysis-activity.md` § "fail-seq" states."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _asst(_SONNET, branch="feat", ts=_attr_ts(1),
                   content=[_bash_use("t1", "pytest > /tmp/checks/pytest.log 2>&1")]),

@@ -9,7 +9,8 @@ set -uo pipefail
 # The response body is not checked.
 # The credit is keyed by the payload's `session_id`, and by `agent_id` or `main`.
 #
-# SessionStart(compact) removes the credit of the compacted context, because the compaction drops the Read text.
+# SessionStart(compact) removes the credit of the compacted context, because a compaction can leave that context
+# without the Read text.
 #
 # Writes nothing to stdout and always exits 0.
 # A `_lib.sh` that does not load, a failed field read, and a failed write or clear each leave a line on stderr.

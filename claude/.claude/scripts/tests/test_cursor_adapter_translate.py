@@ -259,7 +259,7 @@ class TestOutputTable:
         assert "The engineer makes the change themselves" in text
         assert "The hook's message: Ask first" in text
         # Only a tool call is a tool Cursor leaves unenforced.
-        assert ("which Cursor does not enforce for this tool" in text) is (event != "subagentStart")
+        assert ("which Cursor does not enforce for this call" in text) is (event != "subagentStart")
         assert text.startswith("This subagent start" if event == "subagentStart" else "This call")
         assert mapped["out"]["user_message"] == text
 

@@ -3,7 +3,7 @@ main-session AskUserQuestion exchange and each typed prompt in the window, each 
 as JSON Lines to one owner-only file, and its subparser registration.
 
 The typed-prompt definition is docs/transcript-analysis.md's "Terms" entry, and the record schema is
-that doc's correction-candidates section.
+docs/transcript-analysis-corrections.md's correction-candidates section.
 
 Reaches every `transcript_analysis` module by attribute access, not by name; see `scope.py`'s top-of-file comment.
 """

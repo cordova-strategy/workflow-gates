@@ -27,29 +27,60 @@
 #   is not a regular file, is not readable, or whose capped read ends in any
 #   nonzero status. The deny text says "killed" only for the statuses
 #   _lib_status_consistent_with_cap_kill accepts.
-# - Blocks a command when `_lib_command_words` returns nonzero, because a
-#   body-source flag after the unsplittable value cannot be located. The
-#   conditions are in that function's header in _lib.sh. The fallback
-#   tokenizer is uncapped without timeout or gtimeout; see
-#   split-command-words.py's docstring.
-# - A deny reason that concerns one body-source file names its path. That path
-#   is a command argument already in the Bash tool call, so naming it
-#   discloses nothing new (the rationale deny-pii-in-commits.sh's header
-#   states for its -F deny messages). The tokenizer deny names no path and
-#   echoes none of the command, because an unsplittable value is unbounded.
+# - A parse failure denies with a reason that names the cause, and docs/hooks.md § "Gate deadlock recovery" gives the recovery.
+# - A deny reason that concerns one body-source file names its path, except for a
+#   path _lib_is_unscannable_unexpanded_path accepts. A named path is a command
+#   argument already in the Bash tool call, so naming it discloses nothing new
+#   (the rationale deny-pii-in-commits.sh's header states for its -F deny
+#   messages). The parse-failure deny names no path and echoes none of the
+#   command, because an unparsed command can hold anything.
 #
 # Known gaps (documented, not closed):
 # - The pseudo-file guard's alias-spelling gap and its unconfirmed over-64-KiB
 #   path-list residual are in `_lib_is_pseudo_file_path`'s header in _lib.sh.
-# - The `xargs -n1` fast path's miss is listed in `_lib_command_words`'s header
-#   in _lib.sh.
-#   The fallback tokenizer's residual over-denies and misses are listed in
-#   split-command-words.py's module docstring.
 # - A body-source file whose content changes after the hook fires is not
 #   re-read, such as when another command in the same call rewrites an
 #   already-existing path.
 #   deny-pii-in-commits.sh's Known gaps bullet on a `-F <path>` message file
 #   holds the example shape.
+# - A bundled or attached short `-F` or `-T` on `gh pr`, such as `-Fbody.md`, is
+#   not matched, so its file is neither read nor rejected and its content goes
+#   unscanned.
+# - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+# - The cut residual's classes (odd heredoc delimiters, a heredoc inside
+#   backticks, an extglob holding `${ cmd; }`, standard input fed to an
+#   interpreter, the backslash-newline hides, and the flush-comment class of a
+#   `#` with no whitespace after a word part) can show shfmt's tree a command
+#   other than the one bash runs, so a file or standard input they hide is
+#   neither read nor rejected and its content goes unscanned.
+#   Each is a command construction a cooperative agent does not write, which the cooperative tier waives.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+# - A file whose name equals the fixed placeholder an expansion becomes is
+#   scanned in place of the variable's real target.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Placeholder decoy".
+# - A continuation split of the gated command word or subcommand, such as
+#   `gh \<newline>pr create`, allows before the parse runs.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Prefilter".
+# - A gated command inside a quoted string a builtin evaluates as shell, such
+#   as `eval` or `bash -c`, sits in a word no parser reads.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+# - A flag and path that bash joins only at run time, such as an array that
+#   ends in the flag, are neither read nor rejected and their content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Run-time argument".
+# - A flag built by brace expansion, such as `{-F,/path}`, stays one word in shfmt's
+#   tree, so its file is neither read nor rejected and its content goes unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Brace-built flags".
+# - A flag that bash decodes at parse time, such as `$'-F'`, `-$'F'`, `$'--body-file'` or `$"-F"`,
+#   is projected with the expansion placeholder in place of the decoded part, so `-$'F'` becomes a dash plus the placeholder.
+#   `$'-F'` becomes the placeholder alone.
+#   Neither equals `-F` in the extractors' exact flag matches, so the flag's file is neither read nor rejected.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Flags decoded at parse time".
+# - A body-source file whose name starts with `-` can be taken by `cat` as an option, so content can go unscanned.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dash-led file names".
+# - A shfmt that stops writing a key a valid command can omit, or that writes
+#   the same words another way, can leave a flag unread without any gate denying.
+#   docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
 
 # grep -q reads a here-string, never a pipe: see test_no_pipe_into_early_exit_grep in hooks/tests/test_hook_alignment.py.
 set -uo pipefail
@@ -106,12 +137,16 @@ SCAN_TARGET+=$'\n'"$COMMAND"
 BODY_SOURCES=$(_lib_gh_body_source_paths "$COMMAND")
 BODY_SOURCES_STATUS=$?
 if [ "$BODY_SOURCES_STATUS" -ne 0 ]; then
-  emit_deny "$(_lib_command_words_deny_reason 'gh pr' '--body-file/--template/-F/-T' "$BODY_SOURCES_STATUS")"
+  emit_deny "$(_lib_command_words_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS" "$BODY_SOURCES_STATUS")"
   exit 0
 fi
 if [ -n "$BODY_SOURCES" ]; then
   while IFS= read -r body_source_path; do
     [ -z "$body_source_path" ] && continue
+    if _lib_is_unscannable_unexpanded_path "$body_source_path"; then
+      emit_deny "$(_lib_unexpanded_path_deny_reason 'gh pr' "$_LIB_GH_BODY_SOURCE_FLAGS")"
+      exit 0
+    fi
     if _lib_is_pseudo_file_path "$body_source_path"; then
       emit_deny "gh pr command passes a body-source flag pointing at a pseudo-file path ('${body_source_path}'). The backtick-escape gate cannot statically verify what gh will read from there — '-' / '/dev/stdin' / '/dev/fd/*' resolve to the hook's own stdin or a process-specific fd, not gh's future stdin. Inline the content with --body or prepare a real on-disk file. See ~/.claude/skills/ready-for-review/SKILL.md 'Backtick hygiene' for the full rationale."
       exit 0

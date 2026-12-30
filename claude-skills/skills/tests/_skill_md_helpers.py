@@ -5,9 +5,12 @@ Keep this basename unique across every unpackaged test tree and pythonpath entry
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
+
+import pytest
 
 # pyproject.toml's pythonpath also puts claude/.claude/tests on the import
 # path, where these shared test helpers live.
@@ -94,6 +97,23 @@ def _all_skill_md_paths() -> list[Path]:
     if _PLUGINS_DIR.exists():
         paths += sorted(_PLUGINS_DIR.glob("*/skills/*/SKILL.md"))
     return paths
+
+
+def _with_skill_parts(skill_md_paths: list[Path]) -> list[Path]:
+    return [
+        path
+        for skill_md_path in skill_md_paths
+        for path in (skill_md_path, *sorted(skill_md_path.parent.glob("parts/*.md")))
+    ]
+
+
+def _all_skill_runtime_paths() -> list[Path]:
+    return _with_skill_parts(_all_skill_md_paths())
+
+
+def _owning_skill_name(runtime_path: Path) -> str:
+    skill_dir = runtime_path.parent.parent if runtime_path.parent.name == "parts" else runtime_path.parent
+    return skill_dir.name
 
 
 _TRIGGER_A_EXCLUSION_MARKER_RE = re.compile(r"<!-- (HOOK_TEST_FIXTURE|HOOK_SCRIPT_CONTENT_EXAMPLE):")
@@ -242,6 +262,10 @@ def _all_skill_md_files() -> list[Path]:
         assert matched, f"{base}/{pattern} matched no SKILL.md — this glob root is wrong"
         found.extend(matched)
     return sorted(found)
+
+
+def _all_skill_runtime_files() -> list[Path]:
+    return _with_skill_parts(_all_skill_md_files())
 
 
 # --- Cross-reference integrity: `target` § "Heading" citations resolve ---
@@ -536,6 +560,14 @@ def _raw_subsection_text(skill_md_path: Path, heading: str) -> str:
     return "".join(lines[start_idx:end_idx])
 
 
+def _assert_phrase_in_section(doc_path: Path, section_heading: str, phrase: str) -> None:
+    section_text = _heading_section_text(doc_path, section_heading)
+    assert " ".join(phrase.split()) in section_text, (
+        f"{doc_path}: {section_heading!r} no longer carries {phrase!r}. "
+        "Restore the phrase, or update this pin only if the new wording keeps the rule."
+    )
+
+
 _LIST_MARKER_RE = re.compile(r"(?:[-*]|\d+\.)\s")
 
 
@@ -682,3 +714,16 @@ def _write_skill_md_fixture(skills_dir: Path, skill_name: str, text: str) -> Pat
     skill_file.parent.mkdir(parents=True)
     skill_file.write_text(text)
     return skill_file
+
+
+def _write_skill_files(root: Path, files: dict[str, str]) -> None:
+    for relative_path, content in files.items():
+        file_path = root / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text(content)
+
+
+def _point_skill_roots_at(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", root)
+    monkeypatch.setattr(sys.modules[__name__], "SKILLS_DIR", root / "claude-skills" / "skills")
+    monkeypatch.setattr(sys.modules[__name__], "_PLUGINS_DIR", root / "plugins")

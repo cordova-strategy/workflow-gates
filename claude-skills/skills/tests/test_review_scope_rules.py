@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 from _skill_md_helpers import (
-    _all_skill_md_paths,
+    _all_skill_runtime_paths,
     _change_type_table_left_columns,
     _extract_scope_anchor_region,
     _heading_section_text,
     _normalized_anchor_text,
+    _owning_skill_name,
     _scope_exempt_change_type_row_text,
     _section_between,
     _skill_file,
@@ -171,9 +172,9 @@ def test_scope_rule_anchors_present() -> None:
     MIN_SCOPE_TEXT_CHARS = 20  # a single stripped char would pass a bare "non-empty" check
 
     found: set[tuple[str, str]] = set()
-    for skill_md_path in _all_skill_md_paths():
-        text = skill_md_path.read_text()
-        skill_name = skill_md_path.parent.name
+    for runtime_path in _all_skill_runtime_paths():
+        text = runtime_path.read_text()
+        skill_name = _owning_skill_name(runtime_path)
 
         marker_names = {f"SCOPE_RULE:{m.group(1)}" for m in _SCOPE_RULE_ANCHOR_RE.finditer(text)}
         if _SCOPE_EXEMPT_ROW_ANCHOR_RE.search(text):
@@ -181,9 +182,9 @@ def test_scope_rule_anchors_present() -> None:
 
         for marker_name in marker_names:
             found.add((skill_name, marker_name))
-            enclosed = _extract_scope_anchor_region(skill_md_path, marker_name)
+            enclosed = _extract_scope_anchor_region(runtime_path, marker_name)
             assert len(enclosed) >= MIN_SCOPE_TEXT_CHARS, (
-                f"{skill_md_path}: {marker_name} encloses only {len(enclosed)} "
+                f"{runtime_path}: {marker_name} encloses only {len(enclosed)} "
                 f"non-whitespace chars after stripping — looks deleted or gutted"
             )
 
@@ -358,17 +359,17 @@ def test_cache_rule_anchors_present() -> None:
     MIN_CACHE_TEXT_CHARS = 20  # a single stripped char would pass a bare "non-empty" check
 
     found: set[tuple[str, str]] = set()
-    for skill_md_path in _all_skill_md_paths():
-        text = skill_md_path.read_text()
-        skill_name = skill_md_path.parent.name
+    for runtime_path in _all_skill_runtime_paths():
+        text = runtime_path.read_text()
+        skill_name = _owning_skill_name(runtime_path)
 
         marker_names = {f"CACHE_RULE:{m.group(1)}" for m in _CACHE_RULE_ANCHOR_RE.finditer(text)}
 
         for marker_name in marker_names:
             found.add((skill_name, marker_name))
-            enclosed = _extract_scope_anchor_region(skill_md_path, marker_name)
+            enclosed = _extract_scope_anchor_region(runtime_path, marker_name)
             assert len(enclosed) >= MIN_CACHE_TEXT_CHARS, (
-                f"{skill_md_path}: {marker_name} encloses only {len(enclosed)} "
+                f"{runtime_path}: {marker_name} encloses only {len(enclosed)} "
                 f"non-whitespace chars after stripping — looks deleted or gutted"
             )
 

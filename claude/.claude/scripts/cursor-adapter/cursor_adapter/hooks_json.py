@@ -1,4 +1,4 @@
-"""Generating the hooks.json entries, comparing them with the live ones, and checking the rendered settings.json hooks."""
+"""Generating the hooks.json entries, comparing them with the live ones, and checking the rendered settings.json files."""
 
 import functools
 import json
@@ -26,6 +26,7 @@ from .core import (
     PRINT_VALUE_MAX_CHARS,
     RENDER_FIX_SENTENCE,
     SELF_PROTECTION_GATE_FILE_NAME,
+    SETTINGS_PERMISSIONS_GATE_FILE_NAME,
     SHIM_MODES,
     SHIM_SWITCH_FLAGS,
     SHIM_VALUE_FLAGS,
@@ -350,6 +351,7 @@ GATE_ENTRY_SPECS = (
     ("beforeReadFile", "credential-read", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, None, True),
     ("preToolUse", "credential-shell", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Shell$", True),
     ("preToolUse", "credential-grep", CREDENTIAL_EXPOSURE_GATE_FILE_NAME, "^Grep$", True),
+    ("preToolUse", "permissions-deny", SETTINGS_PERMISSIONS_GATE_FILE_NAME, "^Shell$", True),
     ("postToolUse", "credential-mcp", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "MCP:", False),
     ("postToolUse", "credential-output", CREDENTIAL_OUTPUT_GATE_FILE_NAME, "Shell|Grep", False),
 )
@@ -664,15 +666,43 @@ def read_live_hooks(path):
     return raw, document, hooks
 
 
-def settings_render_findings(record):
-    """A rendered settings.json that is missing, unreadable, or whose `hooks` member differs from settings.base.json's.
+_RENDER_CHECKED_PERMISSION_LISTS = ("deny", "ask")
 
-    The render takes `hooks` from the base alone, so on a current render the two members are equal whatever else the
-    rendered file carries."""
+
+def base_permission_lists(base):
+    """The base's `permissions.deny` and `permissions.ask` lists by name.
+
+    Raises AdapterError when `permissions` or either list has the wrong JSON type."""
+    permissions = base.get("permissions", {})
+    if isinstance(permissions, dict):
+        lists = {name: permissions.get(name, []) for name in _RENDER_CHECKED_PERMISSION_LISTS}
+        if all(isinstance(entries, list) for entries in lists.values()):
+            return lists
+    raise AdapterError(f"The permissions member of {settings_base_json_path()} is not an object whose deny and ask are lists.")
+
+
+def missing_permission_counts(base_lists, rendered_permissions):
+    rendered = rendered_permissions if isinstance(rendered_permissions, dict) else {}
+    counts = {}
+    for name, base_entries in base_lists.items():
+        rendered_entries = rendered.get(name)
+        if not isinstance(rendered_entries, list):
+            rendered_entries = []
+        counts[name] = sum(1 for entry in base_entries if entry not in rendered_entries)
+    return counts
+
+
+def settings_render_findings(record):
+    """A rendered settings.json that is missing, unreadable, differs from settings.base.json in `hooks`, or lacks one of its
+    deny or ask entries.
+
+    The render takes `hooks`, `permissions.deny` and `permissions.ask` from the base alone, so a current render passes."""
     try:
-        base_hooks = read_json_object(settings_base_json_path()).get("hooks")
+        base = read_json_object(settings_base_json_path())
+        base_hooks = base.get("hooks")
         if not isinstance(base_hooks, dict):
             raise AdapterError(f"The hooks member of {settings_base_json_path()} is not a JSON object.")
+        base_lists = base_permission_lists(base)
     except AdapterError as error:
         return [f"{error} The rendered settings.json files cannot be compared with it."]
     bare_path = os.path.join(home_directory(), ".claude", "settings.json")
@@ -691,15 +721,23 @@ def settings_render_findings(record):
         ),
     ):
         if not os.path.isfile(path):
-            findings.append(f"{label} is missing at {path}, so its hooks do not match settings.base.json. {fix_sentence}")
+            findings.append(
+                f"{label} is missing at {path}, so its hooks and permissions do not match settings.base.json. {fix_sentence}"
+            )
             continue
         try:
-            rendered_hooks = read_json_object(path).get("hooks")
+            rendered = read_json_object(path)
         except AdapterError as error:
             findings.append(f"{label}: {error} {fix_sentence}")
             continue
-        if rendered_hooks != base_hooks:
+        if rendered.get("hooks") != base_hooks:
             findings.append(f"{label} at {path} registers different hooks than settings.base.json. {fix_sentence}")
+        missing = missing_permission_counts(base_lists, rendered.get("permissions"))
+        if any(missing.values()):
+            counts = ", ".join(f"{name}: {count}" for name, count in missing.items())
+            findings.append(
+                f"{label} at {path} lacks permissions entries that settings.base.json holds ({counts}). {fix_sentence}"
+            )
     return findings
 
 
@@ -718,11 +756,11 @@ def escape_text(text):
     return "".join(pieces)
 
 
-def bounded_text(text):
+def bounded_text(text, max_chars=PRINT_VALUE_MAX_CHARS):
     escaped = escape_text(text)
-    if len(escaped) <= PRINT_VALUE_MAX_CHARS:
+    if len(escaped) <= max_chars:
         return escaped
-    return f"{escaped[:PRINT_VALUE_MAX_CHARS]}... [cut; {len(escaped)} characters in all]"
+    return f"{escaped[:max_chars]}... [cut; {len(escaped)} characters in all]"
 
 
 def describe_entry(event, index, item):

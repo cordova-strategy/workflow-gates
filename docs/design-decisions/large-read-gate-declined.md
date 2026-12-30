@@ -12,7 +12,7 @@ Figures come from `transcript-analysis.py read-cost --this-repo`, which refuses 
 
 - Whole-file reads over 350 lines: 41 calls.
 - Of those, 17 target a file the main thread itself edited later, where the agent needed the exact content.
-- The other 24 are the only reads a gate could help, as far as the main thread's own edits show. Those 24 reads' share of total spend rounds to 0.0%, before subtracting the cost of the worker's answer and the denied turn. Edits made through Bash are invisible, which overstates never-edited. Failed edits and edits after a compaction count as edits, which understates it (`docs/transcript-analysis.md` `read-cost` Known limits).
+- The other 24 are the only reads a gate could help, as far as the main thread's own edits show. Those 24 reads' share of total spend rounds to 0.0%, before subtracting the cost of the worker's answer and the denied turn. Edits made through Bash are invisible, which overstates never-edited. Failed edits and edits after a compaction count as edits, which understates it (`docs/transcript-analysis-context.md` `read-cost` Known limits).
 - A threshold of 800 lines catches 2 calls.
 - Long-line files mean a token threshold catches more: reads of 2,000+ tokens are 43% of main-thread whole-file read calls. That population includes files later edited.
 
@@ -48,7 +48,7 @@ Run `read-cost` again if the workload changes. The result binds this repo's mix,
 ## Limits
 
 - One price ratio is applied across models, so Opus-pinned `plan-architect` is understated relative to Sonnet agents. Per-model cache-read exceptions, the fast-mode multiplier and the inference-geo multiplier are not applied either, so every share is a token-equivalent share, not a dollar share.
-- Each read is priced as one 5-minute cache write plus cache reads, which understates some reads and overstates others (`docs/transcript-analysis.md` `read-cost` Known limits).
+- Each read is priced as one 5-minute cache write plus cache reads, which understates some reads and overstates others (`docs/transcript-analysis-context.md` `read-cost` Known limits).
 - `read-cost` measures the `Read` tool only. The considered design also covered Bash reads, which are not measured, so the reachable set is understated.
 - The main/subagent shares in `docs/case-studies/targeted-read-discipline.md` come from `read-scope` runs that counted any `api-request-blob` records present, and are not re-derived here.
 

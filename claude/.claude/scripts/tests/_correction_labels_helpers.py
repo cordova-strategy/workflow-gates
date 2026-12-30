@@ -6,7 +6,7 @@ These literals are spelled out, not imported from the module:
 - the starts of the line that names the second pass's stops, the `models:` line and the two `WARNING` lines;
 - the dispatch sentence, its pass suffix, the second pass's name and the `--pass` flags;
 - the labeler's agent type, tool names and prompt;
-- the batch caps and the lead page size, which `docs/transcript-analysis.md` § "correction-labels" documents;
+- the batch caps and the lead page size, which `docs/transcript-analysis-corrections.md` § "correction-labels" documents;
 - the refusal prefix on stderr, and the starts of the totals, `units`, `acts`, `problems`, leads and `sample` lines;
 - the eight problem names and the order the `problems` line prints them in;
 - the Bash tool's truncation threshold and the name of the entry that arms the data-file read guard.

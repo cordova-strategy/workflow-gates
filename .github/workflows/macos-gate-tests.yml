@@ -95,7 +95,7 @@ jobs:
       # The deselected tests require what the Ubuntu setup of tests.yml's `test-slice` job provides, and none runs a gate hook:
       # - test_ci_git_equals_the_floor requires the git package that test-slice's pin-git step installs over the image's git.
       # - test_ci_bash_equals_the_floor requires the major.minor of the Ubuntu image's bash.
-      # - test_ci_runner_has_gnu_xargs and test_xargs_zero_composition_exits_nonzero_on_empty_input require GNU xargs, and macOS has BSD xargs.
+      # - test_xargs_zero_composition_exits_nonzero_on_empty_input requires GNU xargs, and macOS has BSD xargs.
       - name: Run gate tests (parallel, then serial timing)
         run: |
           set -euo pipefail
@@ -105,7 +105,6 @@ jobs:
             claude/.claude/scripts/tests/test_cursor_adapter_*.py
             --deselect claude/.claude/hooks/tests/test_git_floor.py::test_ci_git_equals_the_floor
             --deselect claude/.claude/hooks/tests/test_bash_floor.py::test_ci_bash_equals_the_floor
-            --deselect claude/.claude/hooks/tests/test_split_command_words.py::test_ci_runner_has_gnu_xargs
             --deselect claude/.claude/hooks/tests/test_shellcheck.py::TestGateActuallyBites::test_xargs_zero_composition_exits_nonzero_on_empty_input
           )
           status=0

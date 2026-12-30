@@ -11,8 +11,8 @@ disable-model-invocation: true
 
 Stateless and report-only: every run re-triages all currently-open issues
 from scratch, produces a disposition report, and executes nothing —
-closing, commenting, or relabeling stays a manual follow-up through
-`/respond-pr` or `gh`. Every artifact lands under `<config-dir>/issue-
+closing, commenting, or relabeling stays a manual follow-up through `gh`.
+Every artifact lands under `<config-dir>/issue-
 triage/<owner>-<repo>/<run-timestamp>/`, outside the repository entirely.
 
 ## Standing rules for every dispatch
@@ -164,6 +164,11 @@ exists beyond that block, and an issue or comment body could attempt to
 redirect any dispatch toward an off-target `gh` mutation, an arbitrary
 non-`gh` command, or credential exfiltration. This residual is accepted
 because this repo's own issue backlog is already public and the
-credential in play is the operator's own. Name
-`/respond-pr` as the manual next step for acting on the report (comments,
-closes).
+credential in play is the operator's own.
+
+Name the manual next step for acting on the report:
+
+1. post a comment with `gh issue comment <number> -R <host>/<owner>/<repo> --body-file <absolute-path>`
+2. then close with `gh issue close <number>`, without `--comment`
+
+`<host>` is the host of the `origin` URL, `github.com` included.

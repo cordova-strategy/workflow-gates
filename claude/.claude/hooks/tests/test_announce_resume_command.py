@@ -30,7 +30,12 @@ from helpers import (
     write_input,
 )
 
-from ._lib_sh_helpers import TRANSCRIPT_UNREADABLE_CAUSE, TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX
+from ._lib_sh_helpers import (
+    _RESUME_CONTINUITY_LIB_SH,
+    TRANSCRIPT_UNREADABLE_CAUSE,
+    TRANSCRIPT_WORKTREE_BINDING_CAUSE_PREFIX,
+    core_shim_text,
+)
 
 ANNOUNCE_HOOK = HOOKS_DIR / "announce-resume-command.sh"
 
@@ -163,16 +168,17 @@ def _assert_context_labels_the_cwd_as_file_sourced(context: str) -> None:
 def _run_hook_with_stubbed_file_target(
     tmp_path: Path, home: Path, fixture: Path, session_cwd: Path, file_target: str
 ) -> subprocess.CompletedProcess:
-    """Runs a copy of the hook beside a `_lib.sh` that sources the real one, then
-    replaces `_lib_continuity_file_resume_cwd` so it answers `file_target`
-    regardless of the file. This isolates the hook's own handling of the
-    helper's answer from the helper's validation."""
+    """Runs a copy of the hook beside stub libraries, then replaces
+    `_lib_continuity_file_resume_cwd` so it answers `file_target` regardless of
+    the file. This isolates the hook's own handling of the helper's answer from
+    the helper's validation."""
     stub_hooks_dir = tmp_path / "stub-hooks"
     stub_hooks_dir.mkdir()
     hook_copy = stub_hooks_dir / ANNOUNCE_HOOK.name
     shutil.copy2(ANNOUNCE_HOOK, hook_copy)
-    (stub_hooks_dir / "_lib.sh").write_text(
-        f". {shlex.quote(str(HOOKS_DIR / '_lib.sh'))}\n"
+    (stub_hooks_dir / "_lib.sh").write_text(core_shim_text())
+    (stub_hooks_dir / "_resume-continuity-lib.sh").write_text(
+        f". {shlex.quote(str(_RESUME_CONTINUITY_LIB_SH))}\n"
         "_lib_continuity_file_resume_cwd() { printf '%s' \"$STUBBED_FILE_TARGET\"; }\n"
     )
     return _run_hook_raw(
@@ -1107,7 +1113,7 @@ class TestAnnounceResumeCommand:
         A name in either class gets the shell route even though the file's verdict is load.
         A spelling row announces a non-literal spelling of the written, pending file: the hook must test the
         spelled FILE_PATH, not a normalized one.
-        The pending-path matrix is in test_lib_resume_context.py."""
+        The pending-path matrix is in test_resume_continuity_lib.py."""
         written = _write_continuity_file(isolated_home, written_rel_path, None)
         announced_path = str(written) if announced_rel_path is None else f"{isolated_home}/{announced_rel_path}"
         self._assert_slash_form_refused_for(isolated_home, git_repo, announced_path, f"resume-context {announced_path}")

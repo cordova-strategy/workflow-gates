@@ -81,10 +81,8 @@ LARGE_MULTILINE_TAIL = "\n" + "\n".join(["x" * 10_000] * 32)
 # The size keeps the mask scan exercised at scale while staying under that cap.
 MASK_SAFE_MULTILINE_TAIL = "\n" + "\n".join(["x" * 10_000] * 8)
 
-# The lone apostrophe sits between two closed double-quote regions, so a tokenizer that
-# skips the heredoc-body strip finds an unterminated single quote. xargs fails on the
-# newline inside the double-quoted value either way.
-# An allow guard built on this body passes only because the heredoc-body strip ran.
+# In a double-quoted word, the lone apostrophe leaves a quote open for a reader that takes the body as shell text.
+# An allow guard built on this body passes only when the parser reads it as heredoc text.
 HEREDOC_BODY_WITH_GAP_APOSTROPHE = 'Summary line\n\nCall it "it\'s" fine.'
 
 
@@ -117,20 +115,7 @@ SLUG_PAIRS = (
 )
 
 
-@functools.cache
-def xargs_is_gnu() -> bool:
-    """True when the `xargs` on PATH is GNU findutils. BSD xargs rejects `--version`, so its
-    output lacks the marker. Tests that pin GNU-specific xargs failures skip on a non-GNU xargs."""
-    xargs_path = shutil.which("xargs")
-    if xargs_path is None:
-        return False
-    result = subprocess.run(
-        [xargs_path, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
-    )
-    return "GNU" in result.stdout + result.stderr
-
-
-# Bounds a hung shell read; no vendor value applies, and a real read finishes in well under a second.
+# No vendor value applies. The guard only ends a hung shell read.
 _SHELL_READ_HANG_GUARD_SECONDS = 60
 
 # Sources the file named by the script's first argument, then drops that argument. A source that fails
@@ -1498,6 +1483,8 @@ READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
 DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
 # Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
 DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
+# The installed path merge-watch.sh's ending lines and the ready-for-review, handoff and post-merge SKILL.md files give.
+MERGE_WATCH_INSTALLED_PATH = "~/.claude/scripts/merge-watch.sh"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:
@@ -1532,14 +1519,13 @@ def run_hook_until_marker_exists(
 
 
 def marker_sh_array(name: str) -> list[str]:
-    """The members of the array `name` that marker.sh declares."""
-    result = subprocess.run(
-        ["bash", "-c", f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"'],
-        capture_output=True,
-        text=True,
-        check=True,
+    return _nonempty_shell_lines(
+        f'. "{SCRIPTS_DIR / "marker.sh"}"; printf "%s\\n" "${{{name}[@]}}"', f"{name} from marker.sh"
     )
-    return [line for line in result.stdout.splitlines() if line]
+
+
+def assert_one_stderr_line(result: subprocess.CompletedProcess) -> None:
+    assert len(result.stderr.splitlines()) == 1, result.stderr
 
 
 # -- Gated skill parts -------------------------------------------------------
@@ -1549,6 +1535,8 @@ def marker_sh_array(name: str) -> list[str]:
 
 GATED_SKILL_NAME = "code-review"
 SKILL_PART_CREDIT_DIR_NAME = ".skill-part-reads.d"
+# A part's file name is this stem followed by `.md`.
+SKILL_PART_STEM_PATTERN = r"[A-Z][A-Z0-9_]*"
 
 
 def skill_part_credit_root(config_dir: Path) -> Path:
@@ -1562,14 +1550,12 @@ def skill_part_credit_dir(
 
 
 def write_skill_part_credit(config_dir: Path, session_id: str, context: str = "main", part_name: str = "ALPHA.md") -> Path:
-    """Put `part_name`'s credit file where the recorder would, and return it."""
     credit = skill_part_credit_dir(config_dir, session_id, context) / part_name
     credit.parent.mkdir(parents=True, exist_ok=True)
     credit.write_text("")
     return credit
 
 
-# Where on a credit path the refused symlink sits, and what it points at.
 # A link to a real directory is the case a write would follow and succeed through.
 SKILL_PART_REFUSED_LINK_POSITIONS = ("credit-root", "session", "context", "skill", "part")
 SKILL_PART_REFUSED_LINK_TARGETS = ("dangling", "file", "directory")
@@ -1584,7 +1570,6 @@ def plant_refused_skill_part_link(
     part_name: str,
     context: str = "main",
 ) -> Path:
-    """Put a symlink at `position` on `part_name`'s credit path and return the link's target."""
     credit_root = skill_part_credit_root(config_dir)
     credit_dir = skill_part_credit_dir(config_dir, session_id, context)
     link = {
@@ -3514,7 +3499,7 @@ def build_path_without(binary: str, farm_dir: Path) -> str:
 
 def build_path_with_silent_python3(shim_dir: Path) -> str:
     """Build a PATH whose first entry holds a `python3` that exits 0 with empty stdout, so a
-    caller sees a tokenizer that runs cleanly and prints nothing. `shim_dir` is caller-supplied
+    caller sees a script that runs cleanly and prints nothing. `shim_dir` is caller-supplied
     and already created."""
     shim = shim_dir / "python3"
     shim.write_text("#!/bin/bash\nexit 0\n")
@@ -3705,7 +3690,7 @@ def require_shfmt() -> None:
         return
     if os.environ.get("GITHUB_ACTIONS"):
         pytest.fail("shfmt missing in CI — .github/workflows/tests.yml must install it")
-    pytest.skip("shfmt not installed; install the build that .github/workflows/tests.yml pins")
+    pytest.skip('shfmt not installed; install it by a route in the shfmt bullet of README.md § "Requirements"')
 
 
 def decode_shfmt_argv(printed_words: bytes) -> list[str]:
@@ -3719,7 +3704,7 @@ def decode_shfmt_argv(printed_words: bytes) -> list[str]:
 
 
 def production_shfmt_argv() -> list[str]:
-    """`_LIB_SHFMT_ARGV` from _lib.sh -- the argv the shell-syntax-tree tests run shfmt with by default.
+    """`_LIB_SHFMT_ARGV` from _lib.sh -- the argv `_lib_shell_parse` runs shfmt with, and the shell-syntax-tree tests' default.
 
     A test that checks another dialect or builds a control argv does not use it.
 
@@ -3780,7 +3765,7 @@ def write_stub_shfmt(
     Either call first writes `stderr_line` to stderr, when given.
     A hang ends the call: the stub then execs `sleep`, so a cap's SIGTERM reaches the sleeping process itself.
     `ignore_sigterm` ignores SIGTERM from the first line, so the sleep outlasts a cap's SIGTERM.
-    A logged call then shows the signal is already ignored.
+    A call that shows up in the log therefore ran with SIGTERM already ignored.
     Each call logs its argv, stdin and working directory under a directory beside `path`.
     A call with no argument logs an empty argv, distinct from one empty argument.
     The stub uses only bash builtins and `sleep`, so a curated PATH needs only the latter.
@@ -4210,27 +4195,34 @@ def assert_cap_not_engaged(bin_dir: Path, production_cap: float | None = None):
     )
 
 
-def _installed_utf8_locale_names() -> list[str]:
-    """Every UTF-8 locale name `locale -a` reports as installed, in its order.
+def _installed_locale_names() -> list[str]:
+    """Every locale name `locale -a` reports as installed, in its order.
     Empty when `locale` is missing or fails, as on a minimal container image."""
     try:
         result = subprocess.run(["locale", "-a"], capture_output=True, text=True, check=True)
     except (FileNotFoundError, subprocess.CalledProcessError):
         return []
-    return [name for name in result.stdout.split() if "utf8" in name.lower() or "utf-8" in name.lower()]
+    return result.stdout.split()
+
+
+def _installed_utf8_locale_names() -> list[str]:
+    return [name for name in _installed_locale_names() if "utf8" in name.lower() or "utf-8" in name.lower()]
 
 
 def installed_locale_where(
-    bash_condition: str, probe_argument: str, *, absent_message: str, absent_on_macos: bool = False
+    bash_condition: str, probe_argument: str, *, absent_message: str,
+    every_locale: bool = False, skip_under_ci: bool = False, absent_on_macos: bool = False,
 ) -> str:
-    """The first installed UTF-8 locale under which bash's `bash_condition` holds for `probe_argument` (its `$1`).
+    """The first installed locale under which bash's `bash_condition` holds for `probe_argument` (its `$1`).
+    Only UTF-8 locales are searched, unless `every_locale` widens the search to every encoding.
     A test of a locale-dependent bash behaviour takes its locale from here, because `C.UTF-8` is not guaranteed to show it.
     With no such locale installed, fails under CI so a runner that lost its locale cannot lose the discrimination unnoticed.
+    Skips otherwise, and under CI too with `skip_under_ci`, which is for a locale CI cannot be made to provide.
     `absent_on_macos` declares that no macOS locale shows the behaviour, so CI on macOS skips it.
     An empty locale list still fails there, because no locale was searched."""
     import pytest  # imported here because the module header keeps pytest out of the runtime imports
 
-    installed_names = _installed_utf8_locale_names()
+    installed_names = _installed_locale_names() if every_locale else _installed_utf8_locale_names()
     for name in installed_names:
         probe = subprocess.run(
             ["bash", "-c", bash_condition, "bash", probe_argument],
@@ -4239,7 +4231,7 @@ def installed_locale_where(
         if probe.returncode == 0:
             return name
     expected_absent_here = absent_on_macos and sys.platform == "darwin" and bool(installed_names)
-    if os.environ.get("CI") and not expected_absent_here:
+    if os.environ.get("CI") and not skip_under_ci and not expected_absent_here:
         pytest.fail(f"{absent_message}; CI must provide one")
     pytest.skip(absent_message)
 

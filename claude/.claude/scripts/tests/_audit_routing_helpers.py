@@ -3,6 +3,15 @@
 cross-subcommand tables."""
 from __future__ import annotations
 
+from .conftest import _scope_since_args as _audit_routing_shape_args
+
+__all__ = [
+    "_audit_routing_samples_args",
+    "_audit_routing_shape_args",
+    "_extract_corpus_class_tokens",
+    "_extract_shape_d1",
+]
+
 
 def _extract_corpus_class_tokens(out: str, cls: str) -> int:
     """Parse output-token value for a class from the corpus aggregate section."""
@@ -17,19 +26,6 @@ def _extract_corpus_class_tokens(out: str, cls: str) -> int:
             if len(parts) > out_idx:
                 return int(parts[out_idx].replace(",", ""))
     return 0
-
-
-def _audit_routing_shape_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    since: str | None = None,
-) -> object:
-    return type("A", (), {
-        "projects": projects,
-        "this_repo": this_repo,
-        "since": since,
-    })()
 
 
 def _extract_shape_d1(out: str, bucket: str) -> tuple[int, int]:

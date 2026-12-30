@@ -587,7 +587,7 @@ class TestCostCounts:
         self, fake_projects, tmp_path, monkeypatch, capsys,
     ):
         """Pins current behavior for a record in sess/subagents/*.jsonl that lacks isSidechain (see
-        docs/transcript-analysis.md, Limits): it is treated as a main-thread record and keeps its own
+        docs/transcript-analysis-attribution.md, Limits): it is treated as a main-thread record and keeps its own
         gitBranch tag. A flagless review-orchestrator dispatch there therefore opens a code-review
         round and counts as a spawn under that tag, and under no other branch."""
         self._isolate_allowlist(tmp_path, monkeypatch, tracked=["review-orchestrator"])

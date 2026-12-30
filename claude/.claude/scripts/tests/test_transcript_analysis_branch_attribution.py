@@ -138,7 +138,7 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
             _signed_turn(self.TURN_AFTER_RETURN_TO_DEFAULT, branch="main", minute=15),
         ]
         # Every subagent turn resolves to its spawn record's branch: review-round-cost prices a dispatch at its spawn
-        # branch, while per-record consumers split one that straddles a switch (docs/transcript-analysis.md, Limits).
+        # branch, while per-record consumers split one that straddles a switch (docs/transcript-analysis-attribution.md, Limits).
         subagent_turns = [
             _signed_turn(
                 self.SIDECHAIN_PREFIX_TURN, branch="main", minute=5, sidechain=True,
@@ -225,7 +225,7 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
         )
 
     def _buckets_observation(self, corpus_root, capsys) -> _CountObservation:
-        buckets.cmd_buckets(type("A", (), {"projects": "*", "this_repo": False, "branches": _AGREEMENT_BRANCH})())
+        buckets.cmd_buckets(_branch_args(branches=_AGREEMENT_BRANCH))
         row = _table_cols(capsys.readouterr().out, header_contains="Branch", row_contains=_AGREEMENT_BRANCH, max_labels=8)
         return _CountObservation(self.MAIN_THREAD_TURNS, int(row["Total"]))
 
@@ -305,7 +305,7 @@ class TestConsumersAgreeOnWhichRecordsFallUnderTheBranchEntered:
 class TestPerRecordConsumersCreditPrefixToTheBranchEntered:
     """A session that opens on the default branch and then enters a feature branch:
     each shim subcommand credits the leading default-branch records to that branch
-    (docs/transcript-analysis.md, "Pre-branch default-branch attribution")."""
+    (docs/transcript-analysis-attribution.md, "Pre-branch default-branch attribution")."""
 
     def test_buckets_date_range_starts_at_prefix_and_main_row_counts_drop(self, fake_projects, capsys):
         _write_jsonl(fake_projects / "sess.jsonl", [
@@ -530,7 +530,7 @@ class TestSubagentRecordsFollowTheDispatchingBranch:
     ):
         """Pins a disclosed flow: a subagent dispatched into another repo has its skill
         names counted under the dispatching branch, so --branches X --include-subagents
-        prints them whatever the subagent's own cwd (docs/transcript-analysis.md, Limits)."""
+        prints them whatever the subagent's own cwd (docs/transcript-analysis-attribution.md, Limits)."""
         session_id = "sess-cross-repo"
         _write_jsonl(fake_projects / f"{session_id}.jsonl", [
             _asst(_SONNET, branch="feature-x", ts=_attr_ts(1)),

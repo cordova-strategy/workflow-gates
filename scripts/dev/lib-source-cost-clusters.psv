@@ -5,7 +5,6 @@
 # Several rows with one cluster label make a non-contiguous cluster.
 # A renamed or deleted function stops the script until its row is updated.
 # Lines starting with `#` and blank lines are skipped.
-resume-context|_lib.sh|_lib_resume_context_tmpdir_root|_lib_sanitize_for_terminal
 plugin-reconcile|_lib.sh|_lib_validate_plugin_id|_lib_missing_plugin_ids_for_content
 worktree-lock|_lib.sh|_lib_worktree_lock_pid|_lib_worktree_collision_guard
 review-pr|_lib.sh|_lib_review_pr_marker_repo_hash|_lib_review_pr_marker_repo_hash

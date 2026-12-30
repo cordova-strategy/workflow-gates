@@ -2510,9 +2510,10 @@ _lib_push_protected_branches() {
 }
 
 # _lib_gh_api_call_is_mutating TEXT
-# Exit 0 when TEXT holds a `gh api` request-body spelling: an explicit
-# -X/--method POST|PATCH|PUT|DELETE, or any -f/-F/--field/--raw-field/--input
-# flag, which gh promotes to POST.
+# Exit 0 when TEXT holds either `gh api` spelling:
+# - an explicit -X/--method POST|PATCH|PUT|DELETE
+# - a body flag (-f/-F/--field/--raw-field/--input, which gh promotes to POST) between a blank or line start and `=` or a blank
+# An attached or bundled short body flag, such as -Fbody=@f, does not meet the second.
 # Keys on flags, not the endpoint.
 # Scans the whole TEXT rather than one fragment, leaning toward a match: a false
 # negative lets a mutating call through.
@@ -2586,19 +2587,19 @@ _lib_commit_fragment_has_worktree_target() {
 
 # The shfmt command that prints a Bash command's syntax tree as typed JSON on stdout, reading the command on stdin.
 # shfmt infers the dialect from a leading shebang on stdin, and `-ln bash` pins it, so a first line like `#!/usr/bin/env bats` cannot pick another one.
-# The shell-syntax-tree tests run shfmt with this argv by default.
+# _lib_shell_parse runs shfmt with this argv, and so do the shell-syntax-tree tests by default.
 # A test that checks another dialect or a control builds its own argv.
 _LIB_SHFMT_ARGV=(shfmt -ln bash --to-json)
 
-# Prints the path of split-command-words.py, the fallback tokenizer of _lib_command_words.
+# Prints the path of shell-syntax-tree.py, the projection module _lib_shell_parse pipes shfmt's tree into.
 # Prefers the sibling of this file, then the sibling of this file's link target one `readlink` hop away.
 # Plain `readlink` with no `-f`, because older macOS lacks it.
-# The readlink hop finds the tokenizer when only this file is a stow link and the tokenizer has no link of its own yet.
+# The readlink hop finds the module when only this file is a stow link and the module has no link of its own yet.
 # Prints the sibling path even when it is unreadable, so a caller can test it with `-r`.
-_lib_command_words_tokenizer_path() {
+_lib_shell_syntax_tree_path() {
   local lib_path="${BASH_SOURCE[0]}" lib_dir sibling_path link_target link_dir
   lib_dir=$(dirname "$lib_path")
-  sibling_path="$lib_dir/split-command-words.py"
+  sibling_path="$lib_dir/shell-syntax-tree.py"
   if [ ! -r "$sibling_path" ]; then
     link_target=$(readlink "$lib_path" 2>/dev/null)
     if [ -n "$link_target" ]; then
@@ -2607,8 +2608,8 @@ _lib_command_words_tokenizer_path() {
         *) link_target="$lib_dir/$link_target" ;;
       esac
       link_dir=$(dirname "$link_target")
-      if [ -r "$link_dir/split-command-words.py" ]; then
-        printf '%s\n' "$link_dir/split-command-words.py"
+      if [ -r "$link_dir/shell-syntax-tree.py" ]; then
+        printf '%s\n' "$link_dir/shell-syntax-tree.py"
         return 0
       fi
     fi
@@ -2616,88 +2617,543 @@ _lib_command_words_tokenizer_path() {
   printf '%s\n' "$sibling_path"
 }
 
-# Status _lib_command_words returns when the fallback tokenizer exits 0 with no words.
-# It is distinct from the tokenizer's own statuses (2 and 3), the cap-kill statuses (124, 137, 143), and 127.
+# The statuses _lib_shell_parse sets itself, beside 2 (the module is not linked) and 3 (a carriage return, or shfmt's syntax error).
+_LIB_SHELL_PARSE_OVERSIZE_STATUS=7
+# The most command bytes _lib_shell_parse accepts, counted before any tool runs.
+# On flat input of this size, shfmt takes about 2.35 s and writes about 21 MB of JSON, both scaled down from one 1 MB flat run on one macOS machine and excluding python3's share.
+# The limit bounds flat input only, not nested input (docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Memory on nested input and long chains").
+_LIB_SHELL_PARSE_MAX_BYTES=65536
+# The status the python3 call itself returns when python3 is absent.
+_LIB_SHELL_PARSE_NO_PYTHON3_STATUS=127
+_LIB_SHELL_PARSE_NO_SHFMT_STATUS=6
+_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS=8
+# The status _lib_shell_parse_probe returns when the probe's words differ from the expected ones.
+_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS=9
+# The status _lib_shfmt_dependency_cause returns when shfmt reports a version below the floor in _config.sh.
+# It is a version verdict, not a parse status, so a caller must not map it through the parse clause table.
+_LIB_SHFMT_BELOW_FLOOR_STATUS=10
+
+# _lib_shell_parse CMD PROJECTION [CAP_SECONDS]
+# Parses CMD with shfmt and prints the PROJECTION of its syntax tree that shell-syntax-tree.py makes.
+# Each stage (shfmt, python3) runs under its own CAP_SECONDS cap, which defaults to _lib_capped's 5.
+# The cap applies only with timeout or gtimeout on PATH, and without either both stages run uncapped (_lib_capped_for).
+# Returns 0 on success, and only then is stdout usable, because python3 can print before shfmt's status is known.
+# On any other status a caller discards stdout and denies.
+# The byte cap and carriage-return checks read CMD alone and run first, so those denies are the same on every machine.
+# python3 is checked before shfmt, so a machine missing both is told about python3.
+# Every stage discards stderr, because shfmt's parse message can quote the command.
+_lib_shell_parse() {
+  local command_text="${1-}" projection="${2-}" cap_seconds="${3:-5}" module_path
+  local -a pipe_statuses
+  local LC_ALL=C # ${#command_text} counts bytes, and the carriage return matches as a byte.
+  [ "${#command_text}" -le "$_LIB_SHELL_PARSE_MAX_BYTES" ] || return "$_LIB_SHELL_PARSE_OVERSIZE_STATUS"
+  # shfmt reads a carriage return as a blank and bash does not.
+  [[ $command_text != *$'\r'* ]] || return 3
+  command -v python3 >/dev/null 2>&1 || return "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS"
+  command -v "${_LIB_SHFMT_ARGV[0]}" >/dev/null 2>&1 || return "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS"
+  module_path=$(_lib_shell_syntax_tree_path)
+  # 2 is also what python3 returns for a script it cannot open.
+  [ -r "$module_path" ] || return 2
+  # -I keeps PYTHONPATH and user-site modules from shadowing the stdlib `json`.
+  # -S skips the `site` module, so no .pth file or sitecustomize code runs inside the gate.
+  printf '%s' "$command_text" 2>/dev/null \
+    | _lib_capped_for "$cap_seconds" "${_LIB_SHFMT_ARGV[@]}" 2>/dev/null \
+    | _lib_capped_for "$cap_seconds" python3 -I -S "$module_path" "$projection" 2>/dev/null
+  pipe_statuses=("${PIPESTATUS[@]}")
+  _lib_shell_parse_pipeline_status "${pipe_statuses[1]}" "${pipe_statuses[2]}"
+}
+
+# _lib_shell_parse_pipeline_status SHFMT_STATUS PYTHON3_STATUS
+# Returns the one status _lib_shell_parse reports for its two stages. The first case that matches wins.
+_lib_shell_parse_pipeline_status() {
+  local shfmt_status="$1" python3_status="$2"
+  [ "$shfmt_status" -ne 0 ] || return "$python3_status"
+  # 141 is death by SIGPIPE, which beside a failed python3 means python3 closed the pipe first.
+  if [ "$shfmt_status" -eq 141 ] && [ "$python3_status" -ne 0 ]; then
+    return "$python3_status"
+  fi
+  if _lib_status_consistent_with_cap_kill "$shfmt_status"; then
+    return "$shfmt_status"
+  fi
+  # shfmt exits 1 on a syntax error.
+  [ "$shfmt_status" -ne 1 ] || return 3
+  return "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS"
+}
+
+# The text shell-syntax-tree.py writes in place of each part of a word that expands at run time.
+# SC2016 suggests double quotes, which would run `expansion` as a command, and the value is this literal text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER='$(expansion)'
+
+# _lib_is_unscannable_unexpanded_path PATH
+# True when PATH holds the expansion placeholder and is a pseudo-file path or not a readable regular file.
+# A gate asks this ahead of its pseudo-file check, because that deny quotes the path.
+_lib_is_unscannable_unexpanded_path() {
+  [[ ${1-} == *"$_LIB_SHELL_PARSE_EXPANSION_PLACEHOLDER"* ]] || return 1
+  _lib_is_pseudo_file_path "$1" || [ ! -f "$1" ] || [ ! -r "$1" ]
+}
+
+# _lib_unexpanded_path_deny_reason SURFACE FLAGS
+# Prints the deny reason for a source path that holds the placeholder.
+# It leaves the path out and names no file to create, because the user never typed the placeholder.
+# It does not say SURFACE's command passed the flag, because the extractors read flags from every command in the Bash call.
+_lib_unexpanded_path_deny_reason() {
+  printf "While checking the %s command, this gate read a value passed by %s in this Bash call as a path. The value holds text this gate does not expand, such as a variable, a substitution or \$'...' quoting, so no file can be located and scanned. If the flag belongs to another chained or substituted command, run that command in its own Bash call. Otherwise, if the command reads the value as a file, pass a literal path to a file whose final content an earlier Bash call wrote, because the gate reads the file before the command runs." "${1-}" "${2-}"
+}
+
+# Status _lib_command_words returns when the parse succeeds with no non-blank word.
 _LIB_COMMAND_WORDS_NO_WORDS_STATUS=4
 
 # _lib_command_words CMD
-# Prints the words of CMD, one per line.
-# After an xargs failure it prints xargs's partial words, one blank line, then the fallback tokenizer's words.
-# Returns nonzero with nothing printed when the fallback tokenizer cannot split CMD, cannot run (missing, killed by the cap, or faulted), or prints no words (_LIB_COMMAND_WORDS_NO_WORDS_STATUS).
+# Prints the words of CMD's word groups, one per line, with a blank line between one group and the next.
+# shell-syntax-tree.py's docstring defines the word groups.
+# Returns nonzero with nothing printed when _lib_shell_parse fails or finds no non-blank word (_LIB_COMMAND_WORDS_NO_WORDS_STATUS).
 # Every caller must capture that status on the next line and deny.
-# Empty fallback output is denied, so a command made only of comments that reaches the retry is denied.
-# The fast path is `xargs -n1`; the fallback runs only when xargs exits nonzero.
-# A backslash-newline between a source flag and its value makes `xargs -n1` exit 0 with a blank word between them, so a caller reads the value as empty and skips that file without scanning or denying it.
-# The fallback is calibrated for cooperative callers.
-# split-command-words.py lists the quote-blind drops it does not close.
 _lib_command_words() {
-  local xargs_words xargs_status tokenizer_path retry_words retry_status
-  xargs_words=$(printf '%s\n' "$1" | xargs -n1 2>/dev/null)
-  xargs_status=$?
-  if [ "$xargs_status" -eq 0 ]; then
-    printf '%s\n' "$xargs_words"
-    return 0
-  fi
-  tokenizer_path=$(_lib_command_words_tokenizer_path)
-  # -I keeps PYTHONPATH and user-site modules from shadowing the stdlib `shlex`.
-  # -S skips the `site` module, so no .pth file or sitecustomize code runs inside the gate.
-  retry_words=$(_lib_capped python3 -I -S "$tokenizer_path" <<< "$1" 2>/dev/null)
-  retry_status=$?
-  if [ "$retry_status" -ne 0 ]; then
-    return "$retry_status"
-  fi
-  [ -n "$retry_words" ] || return "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS"
-  if [ -n "$xargs_words" ]; then
-    printf '%s\n' "$xargs_words"
-  fi
-  printf '\n'
-  printf '%s\n' "$retry_words"
+  local words parse_status
+  words=$(_lib_shell_parse "${1-}" words)
+  parse_status=$?
+  [ "$parse_status" -eq 0 ] || return "$parse_status"
+  [[ $words == *[![:space:]]* ]] || return "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS"
+  printf '%s\n' "$words"
 }
 
-# _lib_command_words_failure_clause STATUS
-# Prints one clause saying why _lib_command_words returned STATUS, for a deny reason.
-# The classification only picks the wording: every caller denies on any nonzero status.
-# The tokenizer-not-linked check runs first, so an awk failure on a single-line command with an unlinked tokenizer names the missing link.
-_lib_command_words_failure_clause() {
-  local status="${1-}" tokenizer_path
-  tokenizer_path=$(_lib_command_words_tokenizer_path)
-  if [ ! -r "$tokenizer_path" ]; then
-    printf 'the fallback tokenizer split-command-words.py is not linked into the hooks directory — the human runs ./install.sh from the claude-config checkout, and the agent must stop and ask instead of working around this gate'
-  elif _lib_status_consistent_with_cap_kill "$status"; then
-    printf 'the fallback tokenizer was killed (exit %s) by the scan cap or a signal' "$status"
-  elif [ "$status" = "3" ]; then
-    printf 'neither xargs nor the fallback tokenizer could split it, which happens on an unbalanced quote, on nested quotes inside a command substitution or backticks, or on input over 2 MiB'
-  elif [ "$status" = "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
-    printf 'the fallback tokenizer found no command words to check, which happens when the command holds only comments or the tokenizer produced no output'
-  else
-    printf 'a tool in the extraction step failed (exit %s): python3, awk, or temp-file creation for a here-string — check that each runs and that TMPDIR is writable first' "$status"
+# _lib_shell_parse_failure_clause STATUS
+# Prints one clause saying why a parse or extraction step returned STATUS.
+# Every clause but status 9's states the cause only, so each caller adds its own instruction.
+# Status 9's clause also states a consequence: the hooks keep running on that build.
+# The classification only picks the wording.
+# A denying caller (_lib_command_words_deny_reason) denies on any nonzero status.
+# An advisory caller (_lib_shfmt_dependency_cause, for the SessionStart hook and the Cursor report) prints the clause and denies nothing.
+_lib_shell_parse_failure_clause() {
+  local status="${1-}"
+  if [ ! -r "$(_lib_shell_syntax_tree_path)" ]; then
+    printf 'the projection module shell-syntax-tree.py is not linked into the hooks directory'
+    return 0
   fi
+  if _lib_status_consistent_with_cap_kill "$status"; then
+    printf 'shfmt or python3 was killed (exit %s) by the parse cap or a signal' "$status"
+    return 0
+  fi
+  case "$status" in
+    # The source-path extractors return awk's own status, so the clauses for 2 and 127 name awk too.
+    2) printf 'the projection module or awk faulted (exit 2)' ;;
+    3) printf 'shfmt rejected the command as invalid bash, or the command holds a carriage return, which shfmt reads differently from bash' ;;
+    "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS") printf 'the parse found no command words to check, as in a command of only comments or scalar assignments' ;;
+    5) printf 'shfmt printed a syntax tree that the projection module does not recognize' ;;
+    "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS") printf 'shfmt is not on PATH' ;;
+    "$_LIB_SHELL_PARSE_OVERSIZE_STATUS") printf 'the command is over the %s-byte parse cap' "$_LIB_SHELL_PARSE_MAX_BYTES" ;;
+    "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS") printf 'the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash' ;;
+    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against, and the hooks keep running on this build and can miss a file a command passes by a flag' ;;
+    "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS") printf 'python3 or awk is not on PATH or not runnable' ;;
+    *) printf "a tool in the parse or extraction step failed (exit %s): python3, its cap wrapper, awk, or the temp file that awk's here-string can need" "$status" ;;
+  esac
+}
+
+# The command _lib_shell_parse_probe parses, and never runs.
+# It holds each node type that can hold a command, each binary operator and an array and a for-list literal.
+# A cd stands in for the command in each position, each with its own argument, so a dropped position shows in the words.
+# Its heredoc is at the top level with the delimiter EOF, and it holds no carriage return and no extglob.
+# Its two function definitions start after a space so the function-liveness scan does not read them as _lib.sh functions.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal command text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_COMMAND='git commit -F msg.txt
+gh pr create --body-file "$F"
+cd a1 && cd a2 || cd a3
+cd b1 | cd b2
+cd c1 |& cd c2
+cd d1 &
+! cd e1
+( cd f1 )
+{ cd g1; }
+time cd h1
+coproc cd i1
+coproc J { cd j1; }
+ k() { cd k1; }
+ l() ( cd l1 )
+if cd m1; then cd m2; elif cd m3; then cd m4; else cd m5; fi
+while cd n1; do cd n2; done
+until cd o1; do cd o2; done
+for p in list_item; do cd p1; done
+select q in 1; do cd q1; done
+for r in $(cd r1); do cd r2; done
+for ((s=0; s<$(cd s1); s++)); do cd s2; done
+case $(cd t1) in $(cd t2)) cd t3;; esac
+[[ $(cd u1) == x ]]
+[[ -n $(cd u2) ]]
+[[ ( -n $(cd u3) ) ]]
+(( $(cd v1) + 1 ))
+(( -$(cd v2) ))
+(( ($(cd v3)) ))
+let w=$(cd w1)
+echo $(( $(cd w2) ))
+echo $[ $(cd w3) ]
+echo "$(cd x1)"
+echo `cd x2`
+cat <(cd y1)
+tee >(cd y2)
+z=$(cd z1)
+Z=$(cd z2) cd z3
+arr=(array_element $(cd z4))
+declare -a dd=$(cd z5)
+true > $(cd z6)
+cat <<EOF
+$(cd h2)
+`cd h3`
+EOF
+echo ${x:-$(cd p2)}
+echo ${x/$(cd p3)/y}
+echo ${x:$(cd p4):1}
+echo ${a[$(cd p5)]}
+builtin cd bb
+pushd pp'
+
+# What _lib_shell_parse prints for _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection, less its trailing newlines.
+# The expansion placeholder is spelled out here, so a changed placeholder fails the probe.
+# SC2016 suggests double quotes, which would expand the text, and the value is this literal text.
+# shellcheck disable=SC2016
+_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS='git
+commit
+-F
+msg.txt
+
+gh
+pr
+create
+--body-file
+$(expansion)
+
+cd
+a1
+
+cd
+a2
+
+cd
+a3
+
+cd
+b1
+
+cd
+b2
+
+cd
+c1
+
+cd
+c2
+
+cd
+d1
+
+cd
+e1
+
+cd
+f1
+
+cd
+g1
+
+cd
+h1
+
+cd
+i1
+
+cd
+j1
+
+cd
+k1
+
+cd
+l1
+
+cd
+m1
+
+cd
+m2
+
+cd
+m3
+
+cd
+m4
+
+cd
+m5
+
+cd
+n1
+
+cd
+n2
+
+cd
+o1
+
+cd
+o2
+
+list_item
+
+cd
+p1
+
+1
+
+cd
+q1
+
+$(expansion)
+
+cd
+r1
+
+cd
+r2
+
+cd
+s1
+
+cd
+s2
+
+cd
+t1
+
+cd
+t2
+
+cd
+t3
+
+cd
+u1
+
+cd
+u2
+
+cd
+u3
+
+cd
+v1
+
+cd
+v2
+
+cd
+v3
+
+cd
+w1
+
+echo
+$(expansion)
+
+cd
+w2
+
+echo
+$(expansion)
+
+cd
+w3
+
+echo
+$(expansion)
+
+cd
+x1
+
+echo
+$(expansion)
+
+cd
+x2
+
+cat
+$(expansion)
+
+cd
+y1
+
+tee
+$(expansion)
+
+cd
+y2
+
+cd
+z1
+
+cd
+z3
+
+cd
+z2
+
+array_element
+$(expansion)
+
+cd
+z4
+
+cd
+z5
+
+true
+
+cd
+z6
+
+cat
+
+cd
+h2
+
+cd
+h3
+
+echo
+$(expansion)
+
+cd
+p2
+
+echo
+$(expansion)
+
+cd
+p3
+
+echo
+$(expansion)
+
+cd
+p4
+
+echo
+$(expansion)
+
+cd
+p5
+
+builtin
+cd
+bb
+
+pushd
+pp'
+
+# _lib_shell_parse_probe PARSE_CAP
+# Parses _LIB_SHELL_PARSE_PROBE_COMMAND under the words projection and PARSE_CAP, and compares the words with the expected ones.
+# Returns 0 on a match and _LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS on a mismatch.
+# Otherwise returns _lib_shell_parse's status, with 3 turned into 8, because the probe is valid bash with no carriage return.
+# Prints nothing.
+_lib_shell_parse_probe() {
+  local parse_cap="${1:?_lib_shell_parse_probe requires a parse cap argument}" probe_words probe_status
+  probe_words=$(_lib_shell_parse "$_LIB_SHELL_PARSE_PROBE_COMMAND" words "$parse_cap")
+  probe_status=$?
+  case "$probe_status" in
+    0) ;;
+    3) return "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS" ;;
+    *) return "$probe_status" ;;
+  esac
+  [ "$probe_words" = "$_LIB_SHELL_PARSE_PROBE_EXPECTED_WORDS" ] || return "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS"
+}
+
+# _lib_shfmt_dependency_cause PARSE_CAP VERSION_CAP
+# Prints nothing and returns 0 when shfmt passes. Otherwise prints one cause line and returns the status that decided it.
+# Both caps are required, so each caller states its own.
+# The probe runs first, and a cap-kill status ends the check, so a hung shfmt costs one capped call.
+# A version below the floor then outranks any other probe failure, and a build that prints no version is judged by the probe alone.
+# Status 10 is a version-policy verdict independent of the probe, so it can be returned while every gate still parses correctly.
+# The line holds fixed text, a status number, and a digit-validated version and floor, so no tool output reaches it.
+# It does not look for a cap tool, which is each caller's concern.
+_lib_shfmt_dependency_cause() {
+  local parse_cap="${1:?_lib_shfmt_dependency_cause requires a parse cap argument}"
+  local version_cap="${2:?_lib_shfmt_dependency_cause requires a version cap argument}"
+  local probe_status=0 floor_status=0 found_version
+  _lib_shell_parse_probe "$parse_cap" || probe_status=$?
+  if _lib_status_consistent_with_cap_kill "$probe_status"; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
+  found_version=$(_shfmt_floor_status _lib_capped_for "$version_cap") || floor_status=$?
+  if [ "$floor_status" -eq 1 ]; then
+    printf 'shfmt %s is older than the shfmt %s.%s.%s these hooks require\n' \
+      "$found_version" "$_SHFMT_FLOOR_MAJOR" "$_SHFMT_FLOOR_MINOR" "$_SHFMT_FLOOR_PATCH"
+    return "$_LIB_SHFMT_BELOW_FLOOR_STATUS"
+  fi
+  if [ "$probe_status" -ne 0 ]; then
+    printf '%s\n' "$(_lib_shell_parse_failure_clause "$probe_status")"
+    return "$probe_status"
+  fi
+}
+
+# _lib_shell_parse_deny_tail STATUS WORKAROUND
+# Prints the instruction, if any, that follows the failure clause in a deny.
+# WORKAROUND is with-file-workaround or without-file-workaround.
+_lib_shell_parse_deny_tail() {
+  local status="${1-}" workaround="${2-}"
+  local stop_and_ask='stop and ask the user instead of working around this deny. For the recovery, see docs/hooks.md § "Gate deadlock recovery" in the claude-config repository.'
+  local file_workaround='Write the content to a file in an earlier Bash call and pass it with the flag, or split the command into separate Bash calls.'
+  # An unlinked module outranks the status, because no rewrite of the command fixes it.
+  if [ -r "$(_lib_shell_syntax_tree_path)" ]; then
+    case "$status" in
+      3)
+        [ "$workaround" != with-file-workaround ] || printf '%s ' "$file_workaround"
+        # A shfmt shim or wrapper that exits 1 gets status 3 too, and shfmt rejects some valid bash.
+        printf 'If the command holds no carriage return and no rewrite gets it through, %s' "$stop_and_ask"
+        return 0
+        ;;
+      "$_LIB_SHELL_PARSE_OVERSIZE_STATUS")
+        [ "$workaround" != with-file-workaround ] || printf '%s' "$file_workaround"
+        return 0
+        ;;
+      "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS")
+        printf 'Keep the name of a gated command out of comments and scalar variable values. If the command does run a gated command, %s' "$stop_and_ask"
+        return 0
+        ;;
+    esac
+  fi
+  printf 'Stop%s' "${stop_and_ask#stop}"
 }
 
 # _lib_command_words_deny_reason SURFACE FLAGS STATUS
-# Prints the deny reason for a command _lib_command_words could not split.
-# Only status 3 says "could not be tokenized"; any other status names the failed step through the clause.
-# The workaround sentence is left out when the tokenizer is not linked, because a human fixes that and the agent must not work around it.
-# It is also left out for _LIB_COMMAND_WORDS_NO_WORDS_STATUS, because there is no file-bearing content to move.
-# Echoes no part of the command or the interpreter's stderr, because an untokenizable value can hold the content a gate guards.
+# Prints the deny reason for a command whose source-file paths _lib_command_words or an extractor could not give.
+# Echoes no part of the command or a tool's stderr, because an unparsed value can hold the content a gate guards.
 _lib_command_words_deny_reason() {
-  local surface="${1-}" flags="${2-}" status="${3-}" clause lead workaround=""
-  clause=$(_lib_command_words_failure_clause "$status")
-  case "$status" in
-    3) lead="could not be tokenized" ;;
-    *) lead="could not be checked" ;;
-  esac
-  if [ -r "$(_lib_command_words_tokenizer_path)" ] && [ "$status" != "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
-    workaround=' Write multi-line or nested-quoted content to a file in an earlier Bash call and pass it with the flag, or split the command into separate Bash calls.'
+  local surface="${1-}" flags="${2-}" status="${3-}" clause deny_tail headline verdict="could not be checked" module_linked=false
+  clause=$(_lib_shell_parse_failure_clause "$status")
+  deny_tail=$(_lib_shell_parse_deny_tail "$status" with-file-workaround)
+  # An unlinked module takes the plain headline at every status, because the command is not what has to change.
+  [ ! -r "$(_lib_shell_syntax_tree_path)" ] || module_linked=true
+  if $module_linked && [ "$status" = "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS" ]; then
+    # The parse found no command, so the headline names no file.
+    headline="The command text mentions $surface and $verdict"
+  else
+    if $module_linked && [ "$status" = "3" ]; then
+      verdict="could not be tokenized"
+    fi
+    headline="The $surface command $verdict, so any file passed by $flags cannot be located and scanned"
   fi
-  printf 'The %s command %s, so the file named by %s cannot be located and scanned: %s.%s' \
-    "$surface" "$lead" "$flags" "$clause" "$workaround"
+  printf '%s: %s.%s' "$headline" "$clause" "${deny_tail:+ $deny_tail}"
 }
+
+# The flags _lib_gh_body_source_paths reads, as a deny reason names them.
+_LIB_GH_BODY_SOURCE_FLAGS='--body-file/--template/-F/-T'
 
 # _lib_gh_body_source_paths CMD
 # Prints, one per line, the paths passed to a gh-pr body-source flag in CMD: --body-file, --template, -F, -T, in both the spaced and `=` forms.
-# Tokenizes through _lib_command_words so flag-shaped text inside a quoted value is never matched as a flag.
-# Returns _lib_command_words's nonzero status unchanged when CMD cannot be split, else awk's status.
+# Reads _lib_command_words' parsed words, so flag-shaped text in quoted literal text stays part of its word.
+# A command nested in a quoted `$(...)` has words of its own, so its flags match too.
+# Returns _lib_command_words's nonzero status unchanged when it fails, else awk's status.
 _lib_gh_body_source_paths() {
   local words words_status
   words=$(_lib_command_words "$1")
@@ -2712,6 +3168,9 @@ _lib_gh_body_source_paths() {
     /^(--body-file=|--template=|-F=|-T=)/ { sub(/^[^=]*=/, ""); print }
   ' <<< "$words"
 }
+
+# The flags _lib_git_commit_message_source_paths reads, as a deny reason names them.
+_LIB_GIT_COMMIT_MESSAGE_SOURCE_FLAGS='-F/--file'
 
 # _lib_git_commit_message_source_paths CMD
 # Prints, one per line, the paths passed to a git-commit message-source flag in CMD: --file and -F, in both the spaced and `=` forms.
@@ -6080,479 +6539,4 @@ _lib_review_ledger_path() {
     branch_key=$(_lib_reviewer_round_state_key_for_branch "$repo_root" "$branch") || return 1
     printf 'branch %s/review-narrative-ledger/%s.jsonl' "$config_dir" "$branch_key"
   fi
-}
-
-# _lib_resume_context_tmpdir_root
-# The one home for resume-context.sh's temp-dir-root formula
-# (${RESUME_CONTEXT_TMPDIR:-${TMPDIR:-/tmp}}), shared by the move itself and
-# by _lib_resume_context_index_dir below -- a second independent copy of
-# this formula would silently split the index from the destinations it
-# indexes on any future rename.
-_lib_resume_context_tmpdir_root() {
-  printf '%s\n' "${RESUME_CONTEXT_TMPDIR:-${TMPDIR:-/tmp}}"
-}
-
-# _lib_resume_context_index_dir
-# Prints the path to the per-uid consumed-continuity-file index directory
-# (<tmpdir-root>/resume-context-index-$EUID), creating and
-# permission-guarding it first. Rows live in day-files named
-# consumed.<UTC YYYY-MM-DD>.tsv inside it:
-#   - the writer composes today's name
-#   - the reader globs consumed.*.tsv in name order (chronological, since
-#     the names are fixed-width ASCII digits)
-#   - retention deletes whole files by mtime
-# That naming contract is stated once, here, and enforced across the
-# writer/reader boundary by their shared end-to-end test rather than by a
-# third helper.
-# Returns 1, printing nothing, if the directory is a symlink or not owned
-# by $EUID. /tmp's predictable per-uid path makes it plantable by another
-# local user, so ownership -- not the chmod below -- is the actual control.
-# mkdir(2)'s atomicity plus the -O check closes the race. A successful call
-# always yields a directory owned by the calling EUID. A failed call is
-# caught by `[ -O ]` evaluating false, since forging EUID ownership needs
-# privilege an attacker doesn't have. The different-owner pre-creation case
-# this closes can't be reproduced in single-uid CI -- see
-# TestLibResumeContextIndexDir's docstring in test_lib_resume_context.py for
-# the full POSIX argument, recorded there rather than as an executable test.
-# Also returns 1 if the tmpdir root is other- or group-writable without the
-# sticky bit -- see the guard below for why.
-_lib_resume_context_index_dir() {
-  local dir tmpdir_root
-  tmpdir_root="$(_lib_resume_context_tmpdir_root)"
-  dir="$tmpdir_root/resume-context-index-$EUID"
-  # A world- or group-writable tmpdir root needs the sticky bit to stop
-  # another local user from unlinking/renaming our directory entry in the
-  # mkdir-to-chmod window below.
-  # This is verified here rather than assumed, since
-  # RESUME_CONTEXT_TMPDIR/TMPDIR can point anywhere, not only at a sticky
-  # production /tmp.
-  # A root writable by neither the "other" nor the "group" permission class
-  # has no other uid able to race this entry in the first place, sticky bit
-  # or not.
-  # That is also what keeps this guard from rejecting pytest's private
-  # tmp_path fixture, which is writable by neither class.
-  if [ -n "$(find "$tmpdir_root" -maxdepth 0 \( -perm -0002 -o -perm -0020 \) 2>/dev/null)" ] && [ ! -k "$tmpdir_root" ]; then
-    return 1
-  fi
-  # EEXIST here is the expected steady state from the second call onward;
-  # left unguarded by design — safe under `set -e` only because this
-  # function always runs inside a command substitution (`$(...)`), never
-  # called directly. A future direct call would need its own `|| true`.
-  ( umask 077; mkdir -- "$dir" ) 2>/dev/null
-  [ ! -L "$dir" ] && [ -d "$dir" ] && [ -O "$dir" ] || return 1
-  # The repair chmod below closes a check-then-act window against another
-  # local user racing our directory entry, now that the guard above has
-  # confirmed $tmpdir_root is not other- or group-writable without the
-  # sticky bit.
-  chmod -- 700 "$dir" 2>/dev/null
-  printf '%s\n' "$dir"
-}
-
-# _lib_print_recovery_hint DEST
-# Prints, to stderr, the reload command a human would run to load a moved
-# continuity file back into a session's system prompt. Shared by
-# resume-context.sh (after a launch-mode move) and
-# find-consumed-continuity-file.sh (after resolving a slug to a still-live
-# destination), so the reload string can't drift between the two callers.
-# Uses the literal `claude`, not $RESUME_CONTEXT_LAUNCHER: this is a hint
-# for a human to run manually, potentially in a later shell/session where
-# that override won't be set.
-_lib_print_recovery_hint() {
-  local dest="$1"
-  printf 'reload with: claude --append-system-prompt-file %s\n' "$dest" >&2
-}
-
-# _lib_linked_worktree_root DIR
-# Prints the root of the linked worktree containing DIR. Three outcomes:
-#   - exit 0, root printed: DIR is in a linked worktree and the root passes
-#     _lib_passes_path_char_allowlist.
-#   - exit 0, empty stdout: git answered "not linked" -- the git dir equals the
-#     common dir, or `rev-parse --git-dir` exited 128 (not a repository).
-#   - exit 1, empty stdout: unknown -- an empty DIR (no git runs), any other git
-#     status (a fired cap, a missing git, a later call failing), a git dir or
-#     common dir that is not a single-line absolute path, or a linked root that
-#     fails the allowlist.
-# 128 is also git's status for other fatal errors, so each of these reads as
-# "not linked": a dubious-ownership refusal, a DIR that no longer exists, and a
-# linked worktree whose gitdir entry was pruned. A caller then loads a file that
-# names no worktree into such a session.
-# Callers capture it as `if root=$(...); then ...; else ...; fi`, which is safe
-# under `set -euo pipefail`.
-_lib_linked_worktree_root() {
-  local dir="${1-}" git_dir_status=0 absolute_git_dir common_git_dir root
-  [ -n "$dir" ] || return 1
-  _lib_capped git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || git_dir_status=$?
-  case "$git_dir_status" in
-    0) ;;
-    128) return 0 ;;
-    *) return 1 ;;
-  esac
-  absolute_git_dir=$(_lib_capped git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || return 1
-  common_git_dir=$(_lib_capped git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-  case "$absolute_git_dir" in
-    /*) ;;
-    *) return 1 ;;
-  esac
-  case "$common_git_dir" in
-    /*) ;;
-    *) return 1 ;;
-  esac
-  case "$absolute_git_dir$common_git_dir" in
-    *$'\n'*) return 1 ;;
-  esac
-  [ "$absolute_git_dir" != "$common_git_dir" ] || return 0
-  root=$(_lib_capped git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
-  _lib_passes_path_char_allowlist "$root" || return 1
-  printf '%s' "$root"
-}
-
-# _lib_transcript_worktree_binding TRANSCRIPT
-# Prints the worktree of the session's active EnterWorktree binding, read from the last top-level
-# `worktree-state` record in the Claude Code transcript TRANSCRIPT. Three outcomes:
-#   - exit 0, path printed: that record's worktreeSession is an object whose worktreePath is a
-#     single-line absolute path, holding no JSON-escaped U+0000, that passes _lib_passes_path_char_allowlist.
-#   - exit 0, empty stdout: no line of TRANSCRIPT holds the worktree-state type text, or the last
-#     top-level worktree-state record's worktreeSession is null.
-#   - exit 1, empty stdout, and one stderr line naming the cause, with no path in it:
-#     - `_lib_transcript_worktree_binding: transcript unreadable`: TRANSCRIPT is empty, or not a
-#       readable, non-empty regular file.
-#     - `_lib_transcript_worktree_binding: transcript read failed (status N)`: grep exits with any
-#       status but 0 or 1, a fired cap's 124, 137 or 143 included.
-#     - `_lib_transcript_worktree_binding: record parse failed (status N)`: jq exits non-zero.
-#     - `_lib_transcript_worktree_binding: no top-level worktree-state record parsed`: a line holds the
-#       worktree-state type text, but none parses as a top-level worktree-state record.
-#     - `_lib_transcript_worktree_binding: last worktree-state record reshaped`: the last record lacks
-#       the worktreeSession key, holds a non-null value that is not an object, or names no usable
-#       worktreePath.
-# Raw NUL bytes in a matching line are removed before the line is parsed, so a raw NUL inside worktreePath drops out of the printed path rather than taking the reshaped exit 1.
-# Callers capture it as `if path=$(...); then ...; else ...; fi`, which is safe under
-# `set -euo pipefail`.
-# Claude Code does not document the worktree-state record format.
-_lib_transcript_worktree_binding() {
-  local transcript="${1-}" matching_lines parsed grep_status=0 jq_status=0 binding_path
-  if [ -z "$transcript" ] \
-    || ! _lib_capped test -f "$transcript" 2>/dev/null \
-    || ! _lib_capped test -r "$transcript" 2>/dev/null \
-    || ! _lib_capped test -s "$transcript" 2>/dev/null; then
-    printf '_lib_transcript_worktree_binding: transcript unreadable\n' >&2
-    return 1
-  fi
-  # The group's `2>/dev/null` also silences bash's own notes on the capture, such as an ignored NUL byte or a killed child.
-  { matching_lines=$(_lib_capped grep -a -F -e '"type":"worktree-state"' -- "$transcript" 2>/dev/null); } 2>/dev/null \
-    || grep_status=$?
-  case "$grep_status" in
-    0) ;;
-    1) return 0 ;;
-    *)
-      printf '_lib_transcript_worktree_binding: transcript read failed (status %s)\n' "$grep_status" >&2
-      return 1
-      ;;
-  esac
-  # The capture above has already removed raw NUL bytes, so a line holding them parses as the line without them.
-  # Each matching line parses on its own, so a torn or non-JSON line is skipped rather than failing the whole read.
-  # The records are collected into an array, because last/1 on an empty stream yields null on jq 1.7.1 and no output on 1.8.0 (older versions unchecked).
-  # A grep hit that parses as no top-level record reads as drift or a forged line, not as no binding.
-  { parsed=$(printf '%s\n' "$matching_lines" | _lib_jq -n -R -r '
-      [inputs | fromjson? | select(type == "object") | select(.type == "worktree-state")]
-      | if length == 0 then "unparsed"
-        else last
-          | if has("worktreeSession") | not then "reshaped"
-            elif .worktreeSession == null then empty
-            elif (.worktreeSession | type) == "object"
-              and (.worktreeSession.worktreePath | type) == "string"
-              and (.worktreeSession.worktreePath | startswith("/"))
-              and (.worktreeSession.worktreePath | contains("\n") | not)
-              and (.worktreeSession.worktreePath | explode | all(. != 0))
-            then "bound:" + .worktreeSession.worktreePath
-            else "reshaped" end
-        end' 2>/dev/null); } 2>/dev/null || jq_status=$?
-  if [ "$jq_status" -ne 0 ]; then
-    printf '_lib_transcript_worktree_binding: record parse failed (status %s)\n' "$jq_status" >&2
-    return 1
-  fi
-  case "$parsed" in
-    "") return 0 ;;
-    unparsed)
-      printf '_lib_transcript_worktree_binding: no top-level worktree-state record parsed\n' >&2
-      return 1
-      ;;
-    bound:/*)
-      binding_path="${parsed#bound:}"
-      if _lib_passes_path_char_allowlist "$binding_path"; then
-        printf '%s' "$binding_path"
-        return 0
-      fi
-      ;;
-  esac
-  printf '_lib_transcript_worktree_binding: last worktree-state record reshaped\n' >&2
-  return 1
-}
-
-# _lib_continuity_file_resume_cwd FILE
-# Prints what FILE's own `resume-context` commands say about --cwd. An own
-# command is a line holding a `resume-context` or `*/resume-context` word and a
-# word naming FILE's basename anywhere (handoff §7 and brief §7.5 are the last
-# numbered sections). On an own line, a `--cwd TOKEN` must be followed directly
-# by that basename, or the line's token is unusable. Three answers:
-#   - nothing: absent -- FILE holds no `--cwd` text anywhere, so it names no
-#     worktree. This is the only answer that rests on a whole-file search.
-#   - a path: usable -- FILE holds `--cwd` text and the scanned tail has own
-#     commands whose --cwd all name that one absolute path, with backticks and
-#     one trailing `/` stripped and the allowlist satisfied.
-#   - $_LIB_RESUME_CWD_UNUSABLE: anything else -- an own --cwd that cannot be
-#     used (`--cwd=/x`, a missing, quoted, relative, `~`, non-allowlisted or
-#     space-split token), two own --cwd tokens that disagree, FILE holds
-#     `--cwd` text but the tail has no own command carrying one, or FILE cannot
-#     be read or searched.
-# An own command without --cwd does not override an own command with one. A
-# line ending in a backslash joins the next non-empty line, so a blank line does not end
-# the command as it would in a shell; a trailing CR is ignored.
-# Only lines containing `resume-context` within the last
-# _LIB_RESUME_CWD_TAIL_BYTES of FILE are tokenized, so tokenizing is bounded.
-# The whole-file `--cwd` search is linear in the file's size.
-# Always exits 0. The body is a subshell so `set -f` (no globbing of the words
-# read from FILE) does not leak into the caller.
-_LIB_RESUME_CWD_UNUSABLE="unknown"
-_LIB_RESUME_CWD_TAIL_BYTES=8192
-_LIB_RESUME_CWD_LINE_TOKEN=""
-_LIB_RESUME_CWD_NORMALIZED=""
-_lib_continuity_file_resume_cwd() (
-  set +e
-  set -f
-  IFS=$' \t\n'
-  local file="${1-}" own_basename tail_text raw_line line carried="" backslash=$'\\' cwd_search_status=0
-  local file_token="" file_is_unusable=0
-  [ -f "$file" ] || { printf '%s' "$_LIB_RESUME_CWD_UNUSABLE"; exit 0; }
-  grep -q -F -e --cwd -- "$file" 2>/dev/null || cwd_search_status=$?
-  case "$cwd_search_status" in
-    0) ;;
-    1) exit 0 ;;
-    *) printf '%s' "$_LIB_RESUME_CWD_UNUSABLE"; exit 0 ;;
-  esac
-  own_basename="${file##*/}"
-  # Byte semantics, so ${#tail_text} counts bytes against _LIB_RESUME_CWD_TAIL_BYTES.
-  LC_ALL=C
-  # One byte beyond the window shows the file is longer; the `x` sentinel keeps trailing newlines.
-  # The group's `2>/dev/null` silences bash's "ignored null byte in input" warning for a NUL-bearing file.
-  { tail_text=$(tail -c "$((_LIB_RESUME_CWD_TAIL_BYTES + 1))" < "$file" 2>/dev/null && printf x); } 2>/dev/null || { printf '%s' "$_LIB_RESUME_CWD_UNUSABLE"; exit 0; }
-  tail_text="${tail_text%x}"
-  if [ "${#tail_text}" -gt "$_LIB_RESUME_CWD_TAIL_BYTES" ]; then
-    # The first line of the window may be cut mid-line, so it is dropped.
-    case "$tail_text" in
-      *$'\n'*) tail_text="${tail_text#*$'\n'}" ;;
-      *) tail_text="" ;;
-    esac
-  fi
-  # Splitting in memory avoids the per-byte reads of a `read` loop; the trailing
-  # empty argument flushes a final backslash continuation.
-  IFS=$'\n'
-  # shellcheck disable=SC2086 # splitting on newlines is intended; globbing is off via set -f.
-  set -- $tail_text ""
-  IFS=$' \t\n'
-  for raw_line; do
-    line="$carried${raw_line%$'\r'}"
-    carried=""
-    case "$line" in
-      *\\) carried="${line%"$backslash"} "; continue ;;
-      *resume-context*) ;;
-      *) continue ;;
-    esac
-    _lib_resume_cwd_scan_line "$line" "$own_basename" || continue
-    case "$_LIB_RESUME_CWD_LINE_TOKEN" in
-      "") ;;
-      "$_LIB_RESUME_CWD_UNUSABLE") file_is_unusable=1 ;;
-      *)
-        if [ -z "$file_token" ]; then
-          file_token="$_LIB_RESUME_CWD_LINE_TOKEN"
-        elif [ "$file_token" != "$_LIB_RESUME_CWD_LINE_TOKEN" ]; then
-          file_is_unusable=1
-        fi
-        ;;
-    esac
-  done
-  if [ "$file_is_unusable" -eq 1 ] || [ -z "$file_token" ]; then
-    printf '%s' "$_LIB_RESUME_CWD_UNUSABLE"
-  else
-    printf '%s' "$file_token"
-  fi
-)
-
-# _lib_resume_cwd_scan_line LINE OWN_BASENAME
-# Exit 0 when LINE is an own command of OWN_BASENAME's file (see
-# _lib_continuity_file_resume_cwd), exit 1 otherwise. On exit 0 sets
-# _LIB_RESUME_CWD_LINE_TOKEN to "" (no --cwd on the line), to the one usable
-# token, or to $_LIB_RESUME_CWD_UNUSABLE. An accepted --cwd token must be
-# followed directly by OWN_BASENAME, else the line is unusable. Relies on the
-# caller's `set -f` and IFS.
-_lib_resume_cwd_scan_line() {
-  local line="$1" own_basename="$2" word trimmed backtick='`' previous_was_cwd_flag=0 word_is_own_file
-  local expects_own_file=0
-  local is_resume_command=0 names_own_file=0 line_token="" line_is_unusable=0
-  # shellcheck disable=SC2086 # word splitting is the tokenizer here; globbing is off via the caller's set -f.
-  for word in $line; do
-    word="${word//$backtick/}"
-    trimmed="$word"
-    while :; do
-      case "$trimmed" in
-        '('* | '"'* | "'"*) trimmed="${trimmed#?}" ;;
-        *'.' | *',' | *';' | *':' | *')' | *'"' | *"'") trimmed="${trimmed%?}" ;;
-        *) break ;;
-      esac
-    done
-    case "$trimmed" in
-      resume-context | */resume-context) is_resume_command=1 ;;
-    esac
-    word_is_own_file=0
-    case "$trimmed" in
-      "$own_basename" | */"$own_basename") word_is_own_file=1; names_own_file=1 ;;
-    esac
-    if [ "$expects_own_file" -eq 1 ]; then
-      expects_own_file=0
-      [ "$word_is_own_file" -eq 1 ] || line_is_unusable=1
-    fi
-    if [ "$previous_was_cwd_flag" -eq 1 ]; then
-      previous_was_cwd_flag=0
-      if [ "$word_is_own_file" -eq 0 ] && _lib_normalize_resume_cwd_token "$word"; then
-        expects_own_file=1
-        if [ -z "$line_token" ]; then
-          line_token="$_LIB_RESUME_CWD_NORMALIZED"
-        elif [ "$line_token" != "$_LIB_RESUME_CWD_NORMALIZED" ]; then
-          line_is_unusable=1
-        fi
-      else
-        line_is_unusable=1
-      fi
-      continue
-    fi
-    case "$word" in
-      --cwd) previous_was_cwd_flag=1 ;;
-      --cwd=*) line_is_unusable=1 ;;
-    esac
-  done
-  [ "$previous_was_cwd_flag" -eq 0 ] && [ "$expects_own_file" -eq 0 ] || line_is_unusable=1
-  [ "$is_resume_command" -eq 1 ] && [ "$names_own_file" -eq 1 ] || return 1
-  if [ "$line_is_unusable" -eq 1 ]; then
-    _LIB_RESUME_CWD_LINE_TOKEN="$_LIB_RESUME_CWD_UNUSABLE"
-  else
-    _LIB_RESUME_CWD_LINE_TOKEN="$line_token"
-  fi
-}
-
-# _lib_normalize_resume_cwd_token TOKEN
-# Sets _LIB_RESUME_CWD_NORMALIZED to TOKEN minus one trailing `/` and exits 0
-# when it is an absolute path passing _lib_passes_path_char_allowlist; exits 1
-# otherwise. Acceptance is judged after the one trailing `/` is stripped, so `/`
-# is rejected and `//` is accepted as `/`.
-# Sets a global instead of printing so no command substitution forks.
-_lib_normalize_resume_cwd_token() {
-  local token="${1%/}"
-  _LIB_RESUME_CWD_NORMALIZED=""
-  case "$token" in
-    /*) ;;
-    *) return 1 ;;
-  esac
-  _lib_passes_path_char_allowlist "$token" || return 1
-  _LIB_RESUME_CWD_NORMALIZED="$token"
-}
-
-# _lib_resume_context_verdict STATE ROOT FILE_TARGET
-# Prints `load` when a continuity file belongs to this session's worktree and
-# `shell` when it must be resumed through the shell `resume-context` instead.
-# STATE is `linked`, `not-linked` or `unknown` (the three outcomes of
-# _lib_linked_worktree_root). ROOT is the linked root, FILE_TARGET the file's
-# own --cwd (_lib_continuity_file_resume_cwd, including its
-# $_LIB_RESUME_CWD_UNUSABLE answer, which never equals a root).
-# The comparison is a literal string equality, so a caller that passes a
-# non-canonical spelling of the same directory gets `shell`.
-#   - linked: load only when FILE_TARGET equals ROOT.
-#   - not-linked: load only when FILE_TARGET is empty.
-#   - unknown, or any other STATE: shell.
-# Always exits 0.
-_lib_resume_context_verdict() {
-  local state="${1-}" root="${2-}" file_target="${3-}"
-  case "$state" in
-    linked)
-      if [ -n "$root" ] && [ "$file_target" = "$root" ]; then
-        printf 'load\n'
-      else
-        printf 'shell\n'
-      fi
-      ;;
-    not-linked)
-      if [ -z "$file_target" ]; then
-        printf 'load\n'
-      else
-        printf 'shell\n'
-      fi
-      ;;
-    *) printf 'shell\n' ;;
-  esac
-}
-
-# _lib_collect_pending_continuity_files CONFIG_DIR
-# Call it directly in the current shell, not in `$(...)` or a pipeline.
-# Sets _LIB_PENDING_CONTINUITY_FILES to the pending /handoff and /brief files, handoffs first.
-# This glob is the one definition the slash script and the announce hook's slash-form check consult.
-# The same two globs are spelled in announce-resume-command.sh and consume-durable-continuity-file-on-read.sh as `case` patterns, and as suffixes in resume-context-same-session.sh.
-# The glob runs in a process substitution that resets the expansion options the result depends on, so the caller's settings neither change the result nor are changed.
-# A failure inside that subshell is not reported to the caller.
-# Entries are not filtered by the path-character allowlist and may hold any byte except NUL, so callers allowlist before interpolating.
-_lib_collect_pending_continuity_files() {
-  local config_dir="$1" path
-  _LIB_PENDING_CONTINUITY_FILES=()
-  while IFS= read -r -d '' path; do
-    _LIB_PENDING_CONTINUITY_FILES+=("$path")
-  done < <(
-    unset GLOBIGNORE
-    set +f
-    shopt -u dotglob nocaseglob nullglob failglob
-    for path in "$config_dir"/handoffs/*-handoff.md "$config_dir"/briefs/*-task.md; do
-      if [ -f "$path" ] && [ ! -L "$path" ]; then
-        printf '%s\0' "$path"
-      fi
-    done
-  )
-}
-
-# _lib_is_pending_continuity_file CONFIG_DIR PATH
-# Exits 0 when PATH is, spelled exactly, a member of _lib_collect_pending_continuity_files.
-# It overwrites _LIB_PENDING_CONTINUITY_FILES.
-# Membership does not imply the slash script lists PATH, because the script also applies the path-character allowlist.
-# The caller allowlists PATH before this call.
-_lib_is_pending_continuity_file() {
-  local pending_path
-  _lib_collect_pending_continuity_files "$1"
-  for pending_path in "${_LIB_PENDING_CONTINUITY_FILES[@]}"; do
-    if [ "$pending_path" = "$2" ]; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-# _lib_sanitize_for_terminal VALUE
-# Prints VALUE with raw control bytes (0x01-0x08, 0x0a-0x1f, 0x7f) stripped.
-# Tab (0x09) is preserved: it is a legitimate field separator in at least
-# one caller's format, not a byte that caller needs guarding against. See
-# docs/scripts.md's find-consumed-continuity-file.sh entry for the shared
-# callers, threat model, and the C1/bidi/zero-width residual-scope
-# rationale.
-# Pure-bash loop, not `tr -d`, so a PATH missing `tr` can't abort this
-# always-on-success-path sanitizer.
-# `local LC_ALL=C` forces byte-wise indexing (`${value:i:1}`, `${#value}`)
-# over VALUE, which need not be valid UTF-8: every UTF-8 continuation and
-# lead byte is >=0x80, so this byte-wise indexing never splits a multi-byte
-# sequence at a strip point.
-_lib_sanitize_for_terminal() {
-  local value="$1" out="" i len char
-  local LC_ALL=C
-  len=${#value}
-  for (( i = 0; i < len; i++ )); do
-    char="${value:i:1}"
-    case "$char" in
-      [$'\x01'-$'\x08']|[$'\x0a'-$'\x1f']|$'\x7f') continue ;;
-    esac
-    out+="$char"
-  done
-  printf '%s' "$out"
 }

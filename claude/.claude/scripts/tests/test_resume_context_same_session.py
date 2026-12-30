@@ -14,12 +14,14 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from helpers import (
+    CLAUDE_DIR,
     HOOKS_DIR,
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
@@ -46,6 +48,10 @@ from helpers import (
 )
 
 from .conftest import _make_worktree
+
+# claude/.claude/ itself, so `hooks.tests...` below resolves, as in test_find_consumed_continuity_file.py.
+sys.path.insert(0, str(CLAUDE_DIR))
+from hooks.tests._lib_sh_helpers import resume_context_destinations  # noqa: E402
 
 _SCRIPT = SCRIPTS_DIR / "resume-context-same-session.sh"
 _REAL_CONSUMER = SCRIPTS_DIR / "resume-context.sh"
@@ -263,7 +269,7 @@ class _Sandbox:
         return path
 
     def moved_copies(self) -> list[Path]:
-        return sorted(self.tmpdir_root.glob("resume-context.*"))
+        return resume_context_destinations(self.tmpdir_root)
 
     def assert_nothing_moved(self, *pending: Path) -> None:
         assert self.moved_copies() == []

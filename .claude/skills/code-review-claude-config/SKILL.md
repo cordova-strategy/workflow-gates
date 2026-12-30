@@ -22,7 +22,7 @@ So is any of:
   agent's own context, never to publish from
 - `review-round-cost --pooled --show-withheld` output in any artifact — it is
   barred outright with no owner-authorization path; see
-  `docs/transcript-analysis.md` § "review-round-cost"
+  `docs/transcript-analysis-review-rounds.md` § "review-round-cost"
 - a figure citing no command, or citing one that cannot refuse a wider
   corpus, unless the artifact cites the owner's timestamped
   authorization naming the exact figure and the command that produced

@@ -1,8 +1,7 @@
 ---
 name: review-permissions
 description: >
-  Security review of permissions.allow rules, bare permissions.deny
-  entries, and permissions.defaultMode changes in settings files.
+  Security review of permission changes in settings files.
   TRIGGER when: permissions.allow changes, a bare permissions.deny
   entry is added, or permissions.defaultMode changes, in any
   .claude/settings.json, settings.base.json, or settings.overlay.json;

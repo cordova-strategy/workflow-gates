@@ -10,7 +10,7 @@ from _skill_md_helpers import (
     _GLOBAL_CLAUDE_MD,
     _PLUGINS_DIR,
     _all_doc_paths,
-    _all_skill_md_paths,
+    _all_skill_runtime_paths,
     _fence_excluded_by_marker,
     _fenced_code_blocks,
     _skill_body,
@@ -135,12 +135,12 @@ class TestPerAccountStatePathContract:
         match = _PER_ACCOUNT_STATE_PATH_RE.search("<config-dir>/claude-config.toml")
         assert match is None
 
-    @pytest.mark.parametrize("skill_md_path", _all_skill_md_paths(), ids=lambda p: str(p))
-    def test_skill_body_has_no_state_path(self, skill_md_path):
-        body = _strip_yaml_frontmatter(skill_md_path.read_text())
+    @pytest.mark.parametrize("runtime_path", _all_skill_runtime_paths(), ids=lambda p: str(p))
+    def test_skill_body_has_no_state_path(self, runtime_path):
+        body = _strip_yaml_frontmatter(runtime_path.read_text())
         match = _PER_ACCOUNT_STATE_PATH_RE.search(body)
         assert match is None, (
-            f"{skill_md_path} contains a hardcoded per-account-state path "
+            f"{runtime_path} contains a hardcoded per-account-state path "
             f"{match.group(0)!r} — use <config-dir>/... (skill/agent prose) "
             "or push resolution into the invoked script via its own "
             "config_dir()/_lib_config_dir call (a runnable command needing "
@@ -272,11 +272,11 @@ class TestStowedScriptPathContract:
         text = 'mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoffs"'
         assert _stowed_path_templating_matches(text) == []
 
-    @pytest.mark.parametrize("skill_md_path", _all_skill_md_paths(), ids=lambda p: str(p))
-    def test_skill_body_has_no_templated_stowed_path(self, skill_md_path):
-        matches = _stowed_path_templating_matches(skill_md_path.read_text())
+    @pytest.mark.parametrize("runtime_path", _all_skill_runtime_paths(), ids=lambda p: str(p))
+    def test_skill_body_has_no_templated_stowed_path(self, runtime_path):
+        matches = _stowed_path_templating_matches(runtime_path.read_text())
         assert not matches, (
-            f"{skill_md_path} templates $CLAUDE_CONFIG_DIR or <config-dir> in "
+            f"{runtime_path} templates $CLAUDE_CONFIG_DIR or <config-dir> in "
             f"front of a scripts/hooks path {matches!r} — every script/hook "
             "under claude/.claude/ is stow-shared and machine-invariant, so "
             "name it literally (~/.claude/scripts/<name> or "
