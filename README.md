@@ -8,7 +8,7 @@
 
 Portable [Claude Code](https://claude.ai/claude-code) global configuration: custom skills, PreToolUse hooks that gate `git commit` and PR-comment flows, and a custom statusline. Runs on any Unix-like system (Linux, macOS, WSL). Managed with [GNU Stow](https://www.gnu.org/software/stow/).
 
-It adds hooks that gate commits, pushes and PR comments until review has run, a pipeline from `/plan-it` to `/respond-pr`, specialist reviewer agents, and private-project redaction.
+It adds a pipeline from `/plan-it` to `/respond-pr`, specialist reviewer agents, and private-project redaction.
 
 Maintained by [Cordova Strategy](https://cordovastrategy.com).
 
@@ -65,7 +65,7 @@ A CLAUDE.md instruction says "run code-review before committing"; the model can 
 Transferable ideas, if that is what you came for:
 
 - [Content-addressed review markers](docs/design-decisions/content-addressed-review-markers.md): a marker hashes exactly what was reviewed, so any change invalidates it.
-- [Continuity across compaction and sessions](#context-management): hooks restore gate state after compaction, and handoff files are consumed when read.
+- [Continuity across compaction and sessions](#context-management): hooks report gate state after compaction, and handoff files are consumed when read.
 - [Project-layer skills](docs/design-decisions/project-layer-composition.md): a consuming repo extends a base skill without forking it.
 - [Round-capped review loops](docs/design-decisions/round-cap-consult-rearm.md): a review that is not converging must consult an architect.
 - [Read-before-dispatch routing gate](docs/hooks.md): `require-routing-read.sh` blocks subagent spawns in `/plan-review` until `ROUTING.md` is read.
@@ -88,9 +88,16 @@ This links each entry of `claude/.claude/` into a real `$HOME/.claude/` director
 
 ### Updating after git pull
 
-`git pull` is enough for edits to existing files and new files inside already-linked directories. A running session may need a restart.
+Edits to existing files and new files inside already-linked directories are on disk after `git pull`. A running session may need a restart.
 
-Re-run `./install.sh` after a pull that adds an entry directly under `claude/.claude/` or a wrapper under `claude/.local/bin/`, or that changes what only the installer produces: the `~/.local/bin` copy of `relocate-claude-config`, plugin registrations, migrations, the stow package list in `claude/.claude/scripts/stow-packages.sh`, or `install.sh` itself. To check a new file, run `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/<path under claude/.claude/>"` (assuming no local file of yours has that name). "No such file or directory" means re-run the installer.
+Re-run `./install.sh` after a pull that:
+
+- adds an entry directly under `claude/.claude/`;
+- adds a wrapper under `claude/.local/bin/`;
+- changes what only the installer produces: the `~/.local/bin` copy of `relocate-claude-config`, plugin registrations or migrations;
+- changes the stow package list in `claude/.claude/scripts/stow-packages.sh`, or `install.sh` itself.
+
+To check a new file, run `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/<path under claude/.claude/>"` (assuming no local file of yours has that name). "No such file or directory" means re-run the installer.
 
 If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py check` after a pull and follow any finding ([commands](docs/cursor-adapter.md)).
 
@@ -100,15 +107,16 @@ If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapte
 - **Shell:** bash 5.2 or newer, first on the PATH Claude Code starts with. macOS ships 3.2. Below the floor, `install.sh` exits and every gate denies with "could not source _lib.sh" (see `docs/hooks.md` § "Bash version").
 - **Tools:** `stow`, `git`, `gh`, `jq`, `sha256sum`, `python3`, the `claude` CLI, and `timeout` or `gtimeout`. `install.sh` exits early if any are missing.
 - **`git` version:** git 2.43 or newer, first on the PATH Claude Code starts with. Debian 12 and Ubuntu 22.04 ship older ones. Only `install.sh` checks this, so re-run it from the shell that launches Claude Code to check.
-- **`jq` version:** `review-pr-checkout.sh` needs a `jq` whose `jq -R -s` keeps NUL bytes (verified on 1.7 and 1.8.2 only). Otherwise every stacked PR with a non-empty delta exits 2.
+- **`jq` version:** `review-pr-checkout.sh` needs a `jq` whose `jq -R -s` keeps NUL bytes (verified on 1.7 and 1.8.2 only). Otherwise the script exits 2 on every stacked PR with a non-empty delta.
 - **`gh` version:** 2.50.0 or newer. Ubuntu 24.04's archive has 2.45.0, which is too old.
-- **`timeout` version:** must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer), or every gate hook denies. The Cursor adapter [needs GNU coreutils](docs/cursor-adapter.md). `install.sh` checks only its own shell's PATH. With neither tool on Claude Code's PATH, [some hooks run uncapped or skip work](docs/hooks.md#running-without-timeout).
-- **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with, the version CI tests. `install.sh` exits if it is older; session start only warns. A project's `.python-version` pin can put an older one in front of the hooks, and `install.sh` checks only the directory it runs in (see `docs/hooks.md` § "Python version").
+- **`timeout` version:** must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer), or every gate hook denies. The Cursor adapter [needs GNU coreutils](docs/cursor-adapter.md). `install.sh` checks only its own shell's PATH. With neither `timeout` nor `gtimeout` on Claude Code's PATH, [some hooks run uncapped or skip work](docs/hooks.md#running-without-timeout).
+- **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with. `install.sh` exits if it is older; session start only warns. A project's `.python-version` pin can put an older one in front of the hooks, and `install.sh` checks only the directory it runs in (see `docs/hooks.md` § "Python version").
 - **`shfmt` version:** shfmt 3.14.0 exactly, first on the PATH Claude Code starts with. Hooks that parse a command deny it without a working shfmt, so install it before pulling. On Linux amd64 and arm64, `install.sh` installs a checksum-verified binary to `~/.local/bin/shfmt` when yours is missing or a different version, replacing any file there. On other platforms it exits instead. See `docs/hooks.md` § "Gate deadlock recovery". To install it yourself:
   - **Release binary:** download the v3.14.0 asset for your platform, check it with `sha256sum --check` against the digest from `gh release verify v3.14.0 -R mvdan/sh` (needs a logged-in `gh` with that command), name it `shfmt`, and make it executable.
   - **Go:** `go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.0`, never `@latest`.
 
-  Put its directory first on the PATH Claude Code starts with. Everything in that directory then shadows the hooks' own tools, so prefer a directory that holds only shfmt and that only you can write to. `go install`'s shared directory cannot meet that. Hooks parse every command as bash, so zsh-only syntax is denied, and some zsh behavior is [judged wrongly](docs/design-decisions/tokenizing-gates-parse-with-shfmt.md).
+  Put its directory first on the PATH Claude Code starts with. Everything in that directory then shadows the hooks' own tools, so prefer a directory that holds only shfmt and that only you can write to. `go install`'s shared directory cannot meet that.
+- **zsh:** Hooks parse every command as bash, so zsh-only syntax is denied, and some zsh behavior is [judged wrongly](docs/design-decisions/tokenizing-gates-parse-with-shfmt.md).
 - **Optional:** `pytest`, to run the [tests](#tests).
 - **Claude Code CLI:** 2.1.295 or newer, because every gate sets `onFailure: "block"`, which older versions may ignore or reject (unverified). Update Claude Code before pulling; `install.sh` only warns. If you pulled first, update, restart, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules.
 
@@ -142,7 +150,7 @@ Then, before the [Quickstart](#quickstart) commands:
 
 **Existing users:** re-run `./install.sh` once to apply owner-only permissions to `~/.claude` and `~/.claude.json`, which `git pull` does not do.
 
-Before pulling a change that raises a version floor or adds a tool, install it from a terminal, restart running Claude Code sessions, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull. If gates deny afterward, see `docs/hooks.md` § "Gate deadlock recovery".
+Before pulling a change that raises a version floor, changes a required version or adds a required tool, install it from a terminal, restart running Claude Code sessions, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull. If gates deny afterward, see `docs/hooks.md` § "Gate deadlock recovery".
 
 ## What this installs
 
@@ -191,36 +199,36 @@ flowchart LR
 
 | Hook | Gates or does | Cleared by |
 |---|---|---|
-| `require-plan-review.sh` | File writes and `ExitPlanMode` while a plan in `.claude/plans/` is unreviewed (the plan itself is writable) | `/plan-review` |
+| `require-plan-review.sh` | `Write`, `Edit`, `MultiEdit` and `ExitPlanMode` while an uncommitted or modified plan in `.claude/plans/` is unreviewed (the plan itself is writable) | `/plan-review` |
 | `require-code-review.sh` | `git commit` | `/code-review` on the staged state |
 | `require-skill-part-read.sh` | Closing a review while `code-review` has part files | Reading each named part |
 | `require-skill-review.sh` | `git commit` of skill changes | Validation and `/skill-review` |
 | `require-plugin-version-bump.sh` | `git commit` under a [plugin](#plugins-marketplace) without a version bump | Bump `version` |
-| `deny-private-project-refs.sh` | Commits and GitHub writes naming private projects or tracker IDs | Remove the text |
+| `deny-private-project-refs.sh` | Some `git` and `gh` commands naming private projects or tracker IDs, in opted-in repos | Remove the text |
 | `deny-pii-in-commits.sh` | Commits containing credential-shaped values, or PII/PHI (opt-in) | Remove the content |
 | `deny-data-file-reads.sh` | `Read` of data files (opt-in) | No clear |
 | `deny-credential-bash-reads.sh` | `Bash` referencing credential paths | No clear |
 | `deny-credential-file-reads.sh` | `Read` of credential paths, symlinks included | No clear |
-| `deny-network-installs.sh` | `Bash` installing new packages or piping downloads to a shell | Run it yourself in a terminal |
+| `deny-network-installs.sh` | Some `Bash` commands that install or run a named npm or Python package, or pipe a download to a shell. Bare `npx` and `uvx` pass. | Run it yourself in a terminal |
 | `ask-new-dependency-disclosure.sh` | Asks when an edit adds a `package.json` dependency | Your answer |
-| `redact-credential-values.sh` | Redacts credential values in tool results | Informational |
+| `redact-credential-values.sh` | Redacts a few fixed credential shapes (GitHub tokens, AWS access key IDs, PEM private keys) in some tool results | Informational |
 | `deny-reviewer-tree-mutation.sh` | Review-only and plan-writer agents changing the tree under review | No clear |
-| `deny-plan-writer-off-plan-writes.sh` | Plan-writer agents writing outside existing plan files | No clear |
+| `deny-plan-writer-off-plan-writes.sh` | Every `Write`/`MultiEdit` by plan-writer agents, and their `Edit` outside an existing plan file | No clear |
 | `require-architect-consult.sh` | Reviewer spawns on a third reviewed state, then every third | `plan-architect MODE=consult`, or `round_consult_gate = false` |
-| `require-diff-size-prompt.sh` | `git commit` that brings the branch's diff to 400 or more changed lines outside plans | Your `Proceed anyway` |
+| `require-diff-size-prompt.sh` | `git commit` that brings the branch's diff to 400 or more changed lines outside plans | Your `Proceed anyway`, once per branch |
 | `deny-no-op-dispatch.sh` | Agent spawns with a short no-work prompt | State real work |
 | `require-ready-for-review.sh` | `git push`, `gh pr ready`, `gh pr create` | `/ready-for-review` since the last commit |
 | `deny-default-branch-push.sh` | Pushes to protected branches. Best effort, so also [protect them server-side](docs/security-hardening.md) | Push a feature branch |
 | `require-respond-pr.sh` | PR and issue comment reads and posts | `/respond-pr` |
-| `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing ([shipping](#autonomous-shipping)) | Informational |
-| `send-back-skipped-self-review.sh` | Sends `code-writer` back once if it skipped self-review | Informational |
+| `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing ([shipping](#autonomous-shipping)) | — |
+| `send-back-skipped-self-review.sh` | Sends `code-writer` back once if it skipped self-review | — |
 | `capture-session-id.sh` | Records the session ID for marker names | Informational |
-| `nudge-handoff-near-context-cap.sh` | Reminds you near the [context cap](docs/handoff-nudge.md) | Advisory |
+| `nudge-handoff-near-context-cap.sh` | Reminds you near the [context cap](docs/handoff-nudge.md) | — |
 | `nudge-error-mode-analysis.sh` | Suggests [`/error-mode-analysis`](docs/error-mode-nudge.md) (opt-in) | Advisory |
 | `nudge-memory-store-audit.sh` | Suggests [auditing large memory stores](docs/memory-audit-nudge.md) | Advisory |
-| `nudge-worktree-anchor.sh` | Warns when working from the main tree while a worktree exists | Advisory |
+| `nudge-worktree-anchor.sh` | In an enforced repo, warns when working from the main tree while a non-review worktree exists | Advisory |
 | `check-branch-divergence.sh` | Reports divergence from the default branch | Advisory |
-| `set-session-title-from-branch.sh` | Titles the terminal `<repo>/<branch>` | Advisory |
+| `set-session-title-from-branch.sh` | Titles the terminal `<repo>/<branch>` on feature branches | Advisory |
 | `bootstrap-project-plugins.sh` | Installs a trusted repo's enabled plugins (`plugin_bootstrap = false` disables) | Informational |
 | `track-permission-prompts.sh` | Logs [permission prompts](#permission-prompt-tracking) (opt-in) | Informational |
 
@@ -230,23 +238,23 @@ flowchart LR
 Opus 4.7 [###-------] 32% • 5h:7% • 7d:24% • $1.24 • ~/MyCode/proj • (main)
 ```
 
-`statusline-command.sh` shows model, context used, 5-hour and 7-day capacity (subscription), session cost (API), directory, branch, and a link to the branch's open PR. The account segment follows `CLAUDE_CONFIG_DIR`.
+`statusline-command.sh` shows model, context used, 5-hour and 7-day capacity (subscription), session cost (API), directory, branch, a link to the branch's open PR colored by review state, and the account email and plan. The account segment follows `CLAUDE_CONFIG_DIR`.
 
 ### Plugins (marketplace)
 
-Skills that apply to only a few projects are plugins under `plugins/<name>/` (manifest in `.claude-plugin/plugin.json`, skills under `skills/<name>/SKILL.md`), listed in `.claude-plugin/marketplace.json`. `./install.sh` registers the `claude-config` marketplace and, from this checkout, installs the plugins `.claude/settings.json` enables. To register without it, run `claude plugin marketplace add <path-to-claude-config>`, or `CLAUDE_CONFIG_DIR=<profile-dir> register-marketplace` per profile.
+Skills that apply to only a few projects are plugins under `plugins/<name>/`, listed in `.claude-plugin/marketplace.json`. `./install.sh` registers the `claude-config` marketplace and, from this checkout, installs the plugins `.claude/settings.json` enables. To register without it, run `claude plugin marketplace add <path-to-claude-config>`. After an install, `CLAUDE_CONFIG_DIR=<profile-dir> register-marketplace` registers another profile.
 
 Install one in a consumer repo with `claude plugin install <name>@claude-config --scope project`:
 
 - **`lovable-cloud`**: Lovable Cloud knowledge fields, edge-function auth and migration sync.
-- **`skill-management`**: a commit-time `SKILL.md` validator and `/skill-review`.
+- **`skill-management`**: a commit-time `SKILL.md` validator and `/skill-review`. When needed, it creates a venv at session start and `pip install`s `pyyaml` from PyPI.
 - **`claude-hook-review`**: review playbook for hooks.
 - **`plugin-semver`**: versioning rules for Claude Code plugins, with a commit gate.
 - **`npm-semver`**: versioning rules for published npm packages, with a commit gate.
 - **`linear-formatting`**: Linear comment and issue-link formatting.
-- **`issue-triage`**: report-only triage of open issues via `/issue-triage`. It runs agents with your `gh` credentials and unrestricted `Bash` on untrusted issue text, with only prompt rules against writes, and keeps unredacted artifacts. Install only where that is acceptable.
+- **`issue-triage`**: report-only triage of open issues via `/issue-triage`. It runs agents with your `gh` credentials and unrestricted `Bash` on untrusted issue text, with only prompt rules against writes and against targeting other repos, and keeps unredacted artifacts. Install only where that is acceptable.
 
-`skill-management`, `plugin-semver`, `npm-semver` and `lovable-cloud` ship gates that need the bash and Claude Code versions in [Requirements](#requirements), so upgrade both before installing or updating them (a plugin loaded from this checkout updates on pull). Below the bash floor a gate denies every call it is registered for: all `Bash` (`skill-management`), all `Write` (`lovable-cloud`), or `git commit` (the two semver plugins). Below the Claude Code minimum, a crashed or timed-out gate may not block.
+Upgrade bash and Claude Code to the versions in [Requirements](#requirements) before installing or updating `skill-management`, `plugin-semver`, `npm-semver` or `lovable-cloud`, which ship gates (a plugin loaded from this checkout updates on pull). Below the bash floor a gate denies every call it is registered for: all `Bash` (`skill-management`), all `Write` (`lovable-cloud`), or `git commit` (the two semver plugins). Below the Claude Code minimum, a crashed or timed-out gate may not block.
 
 ### Agents
 
@@ -273,8 +281,6 @@ See why the [roster](docs/design-decisions/specialist-reviewer-roster.md) is wha
 
 ### Configuration files
 
-- **`CLAUDE.md`**: global engineering instructions.
-- **`.claude/rules/`** and **`claude/.claude/rules/`**: path-scoped rules for this repo and for every repo.
 - **`settings.json`**: hooks, statusline, hard `permissions.deny` rules, and **sonnet** as the default model. Opus judgment comes through `plan-architect`. For session-only overrides use `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL` or `/effort`.
 
 ### Scripts
@@ -294,13 +300,18 @@ Concurrent sessions sharing a working tree can wipe each other's uncommitted wor
 
 The config key is [`worktree_required`](docs/config-file.md). A committed `.claude/worktree-required` overrides every opt-out.
 
-Both hooks also lock a linked worktree to the first session that writes into it. A dead session's lock is [taken over automatically](docs/design-decisions/auto-clear-dead-pid-worktree-lock.md); if that fails, the deny says what to do. The hooks never clear the lock on an `isolation: worktree` subagent's worktree, and also deny when a lock is unreadable. You clear either with `git worktree unlock <path>` once no agent is working there.
+Both hooks also lock a linked worktree to the first session that writes into it. A dead session's lock is [taken over automatically](docs/design-decisions/auto-clear-dead-pid-worktree-lock.md); if that fails, the deny says what to do. The hooks also deny writes, and never clear the lock, for:
+
+- another session's `isolation: worktree` subagent lock, whether that subagent is running or has exited;
+- an unreadable lock.
+
+Once no agent is working there, clear either with `git worktree unlock <path>`.
 
 Limits: a git write redirected in a way the hook does not read (such as `--git-dir` or `GIT_DIR=`) is judged in the wrong directory, so it can reach the main tree or another session's worktree. The git hook judges nothing when the session's directory is not in an enforced working tree. Each hook's header lists other known gaps.
 
 #### Requiring enforcement for every contributor
 
-Commit the sentinel so no contributor's opt-out or machine setting turns enforcement off:
+Commit `.claude/worktree-required` so no contributor's opt-out or machine setting turns enforcement off:
 
 ```bash
 cd path/to/your/repo
@@ -358,18 +369,16 @@ grep -qxF .claude/worktree-optout "$f" 2>/dev/null || printf '\n%s\n' .claude/wo
 You, not the agent, run this. A repo needs it when:
 
 - An unattended `claude -p` run writes in the main tree.
-- A git command targets another repository, or a non-repository, via a literal `cd` or `-C`. Opt out the tree the session runs in, linked worktrees included.
+- A git write targets another repository, or a non-repository, via a literal `cd` or `-C`. Opt out the tree the session runs in, linked worktrees included.
 - The build or tests need git-ignored files. A new worktree holds only tracked files.
 
 A new worktree starts from the fetched default branch, so move any uncommitted or unpushed main-tree work yourself.
 
-To turn enforcement off machine-wide, set `worktree_required` to `false` (`./install.sh` also offers this). An agent runs this only if you ask in that session, and it affects the config dir the shell resolves:
+To turn enforcement off in every repo, for one config dir, set `worktree_required` to `false` (`./install.sh` also offers this). An account with its own `CLAUDE_CONFIG_DIR` runs the command itself. An agent runs this only if you ask in that session:
 
 ```bash
 ~/.claude/scripts/config-set.sh worktree_required false
 ```
-
-A committed `.claude/worktree-required` still overrides both.
 
 Where `worktree-ensure.sh` cannot make a worktree:
 
@@ -377,22 +386,22 @@ Where `worktree-ensure.sh` cannot make a worktree:
 - `origin` added without a clone: run `git fetch origin`, then `git remote set-head origin --auto`.
 - Branch checked out in the main tree, or without a worktree: follow the script's output.
 
-If `$HOME` is itself a git work tree, every directory under it outside a nested repo counts as its main tree, so writes, `git init` and `git clone` there are denied. Create `$HOME/.claude/worktree-optout`, and remove any `~/.claude/worktree-required`, which would override it.
+If `$HOME` is itself a git work tree, every directory under it outside a nested repo counts as its main tree, so writes, `git init` and `git clone` there are denied, except file writes under `~/.claude/` or `$CLAUDE_CONFIG_DIR`. Create `$HOME/.claude/worktree-optout`, and remove any `~/.claude/worktree-required`, which would override it.
 
 ### Autonomous shipping
 
 Asked to do work, the agent commits, pushes the feature branch and opens the PR without pausing, and stops before merge. This applies in every repository.
 
-- `require-diff-size-prompt.sh` denies a large commit until you answer `Proceed anyway`. It is a size prompt, [not a security control](docs/hooks.md#threat-model-tiers): it does not verify your answer and allows commits it cannot measure.
-- `advance-past-commit-stall.sh` continues the turn past a permission question on non-default branches. `commit_stall_block = false` turns it off per account (not per repo, and not while `config-keys.psv` is unreadable or lacks the row).
-- No setting turns off the CLAUDE.md rule, though a hold you state in-session wins. Whether the agent honors a hold under the Stop hook is unmeasured.
-- Open sessions need a restart after a pull to see an updated rule.
+- `require-diff-size-prompt.sh` denies a large commit until you answer `Proceed anyway`, once per branch. It is a size prompt, [not a security control](docs/hooks.md#threat-model-tiers): it does not verify your answer and allows commits it cannot measure.
+- `advance-past-commit-stall.sh`, a Stop hook, continues the turn past a permission question on non-default branches. `commit_stall_block = false` turns it off per account, not per repo.
+- No setting turns off the Shipping rule in `claude/.claude/CLAUDE.md`. It tells the agent that a hold you state in-session wins, but nothing enforces that.
+- Open sessions need a restart after a pull to see an updated Shipping rule.
 
 See [`docs/commit-stall-block.md`](docs/commit-stall-block.md) and [what remains unchecked](docs/security-hardening.md).
 
 ### PR cost disclosure
 
-`pr-description` can add session count, token volume and list-price dollars to PR bodies. Off by default, set per account. These figures can be sensitive, so read [what they disclose](docs/transcript-analysis-cost.md) first.
+`pr-description` can add session count, token volume and list-price dollars to PR bodies. Off by default. Read [what they disclose](docs/transcript-analysis-cost.md) first, because these figures can be sensitive. The setting applies to every repo on the account, public ones included.
 
 ```bash
 ~/.claude/scripts/config-set.sh pr_cost_disclosure dollars
@@ -410,7 +419,7 @@ See [`docs/config-file.md`](docs/config-file.md) for how the key resolves.
 
 ### Permission-prompt tracking
 
-Opt in to log which commands still prompt for approval in `auto` mode (redacted, local; [details](docs/permission-prompt-tracking.md)):
+Opt in to log which commands still prompt for approval in `auto` mode (local, only partly redacted; [details](docs/permission-prompt-tracking.md)):
 
 ```bash
 ~/.claude/scripts/config-set.sh permission_prompt_tracking true
@@ -434,11 +443,11 @@ Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO w
 
 ### Private-project redaction
 
-Three tiers keep private names out of this public repo:
+Three tiers help keep private names out of this public repo. They catch honest mistakes and are [not a confidentiality control](SECURITY.md):
 
-1. **Tracker-ID and structural scan** (always on in an opted-in repo): `deny-private-project-refs.sh` blocks commits and GitHub writes containing tracker tokens or [structural shapes](docs/private-project-redaction.md#the-five-structural-detectors).
+1. **Tracker-ID and structural scan** (always on in an opted-in repo): `deny-private-project-refs.sh` blocks some `git` and `gh` commands containing tracker tokens or [structural shapes](docs/private-project-redaction.md#the-five-structural-detectors). Among others, it [never scans](docs/private-project-redaction.md#opting-in-another-repository) `gh pr comment`.
 2. **Blocklist** (opt-in): names listed in `<config-dir>/private-projects.md` are blocked too. `install-dev.sh` requires the file.
-3. **Reviewer discipline**: structural fingerprints and facts from private work, per [`CLAUDE.md`](./CLAUDE.md).
+3. **Reviewer discipline**: covers what the hook cannot catch, such as structural fingerprints and facts from private work, per [`CLAUDE.md`](./CLAUDE.md).
 
 Repos [opt in](docs/private-project-redaction.md#opting-in-another-repository) with `.claude/private-projects-optin`. See [`docs/private-project-redaction.md`](docs/private-project-redaction.md).
 
@@ -447,13 +456,13 @@ Repos [opt in](docs/private-project-redaction.md#opting-in-another-repository) w
 [Auto mode](https://code.claude.com/docs/en/permission-modes) replaces permission prompts with a classifier. This repo adds:
 
 - **`claude-auto`**: starts a session in auto mode, using `ANTHROPIC_MODEL` or `sonnet` when you pass no `--model`, because auto mode cannot use `opusplan`.
-- **Hard `permissions.deny` rules** for `sudo`, secret-file reads and some tools, in every permission mode. `autoMode.allow` cannot override them.
+- **Hard `permissions.deny` rules** for `sudo`, some secret-file reads and some tools, in every permission mode. `autoMode.allow` cannot override them.
 
 See [`docs/auto-mode.md`](docs/auto-mode.md).
 
 ### Output preferences
 
-Create `<config-dir>/output-preferences.md` for personal tone and style; it is never committed here. `claude/.claude/CLAUDE.md` loads it in the main session and forks. Its "Prose and Output Format" section already covers general prose rules everywhere, so don't repeat them. Keep the file under 50 lines.
+Create `<config-dir>/output-preferences.md` for personal tone and style; it is never committed here. `claude/.claude/CLAUDE.md` loads it in the main session and forks. Don't repeat general prose rules in your file, because `claude/.claude/CLAUDE.md`'s "Prose and Output Format" section already covers them everywhere. Keep the file under 50 lines.
 
 **Template:**
 
@@ -470,7 +479,7 @@ Put personal permission overrides in a repo's untracked `.claude/settings.local.
 
 ### Artifact and Workflow disabled by default
 
-These two tools have large schemas, so `settings.json` disables them ([measurement](docs/design-decisions.md)). `claude-workflow` or `claude-artifact` enables one for a session. To change the default for a repo, set `disableWorkflows` or `disableArtifact` to `false` in its `.claude/settings.json` or `settings.local.json`.
+These two tools have large schemas, so `settings.json` disables them ([measurement](docs/design-decisions/artifact-workflow-disabled-by-default.md)). `claude-workflow` or `claude-artifact` enables one for a session. To change the default for a repo, set `disableWorkflows` or `disableArtifact` to `false` in its `.claude/settings.json` or `settings.local.json`.
 
 ## Context management
 
@@ -478,10 +487,10 @@ Claude Code compacts history as the context window fills. This config helps work
 
 ### How it works
 
-- **Gate state:** `session-marker-dashboard.sh` restores active review markers on start, `/clear`, compaction and resume.
+- **Gate state:** `session-marker-dashboard.sh` reports active review markers to the agent on start, `/clear`, compaction and resume.
 - **Handoff:** `/handoff` writes a resume file under `<config-dir>/handoffs/`. Load it with `resume-context [--cwd <worktree>] <file>` in a new session, or `/resume-context` in place ([which applies](docs/skills.md)).
-- **After compaction:** hooks restate the [authorization boundary](docs/hooks.md) (opt out with `authorization_boundary_restore`) and re-inject loaded skills, the plan file and recent prompts.
-- **Summary steering:** `steer-compaction-summary.sh` asks the summary to end with a `Continuity` section. It is advisory; [limits and rollback](docs/hooks.md).
+- **After compaction:** hooks restate the [authorization boundary](docs/hooks.md) and re-inject the loaded skills' `SKILL.md` paths, the plan file's path and recent prompts.
+- **Summary steering:** `steer-compaction-summary.sh` asks the summary to end with a `Continuity` section. Its next-step heading tells the agent it may take a reversible step without asking. No hook enforces that limit or the restated boundary ([limits and rollback](docs/hooks.md)).
 
 ### When to use which
 
@@ -489,8 +498,8 @@ Claude Code compacts history as the context window fills. This config helps work
 |---|---|
 | Unrelated new task | `/clear` |
 | Resuming later | `/handoff` |
-| Same task, same session | `/compact` if [these criteria](docs/handoff-nudge.md) hold, else `/handoff` |
-| Auto-compact fires | Nothing; the hooks above handle it |
+| Same task, same session | `/compact` if [these criteria](docs/handoff-nudge.md) hold, else `/handoff` into a fresh session |
+| Auto-compact fires | Check that answers you gave earlier survived; hooks restore [only part](docs/hooks.md) |
 
 ### Threshold reference
 
@@ -511,7 +520,7 @@ scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  #
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # shell
 ```
 
-The `.venv` lives in the main checkout; `scripts/venv-run.sh` finds it from any worktree. To enable Python diagnostics, `./install-dev.sh` offers the `pyright-lsp` plugin ([why](docs/design-decisions/pyright-lsp-installed-per-contributor.md)). It needs `pyright-langserver` on the PATH that launches Claude Code, outside `.venv`:
+The `.venv` lives in the main checkout; `scripts/venv-run.sh` finds it from any worktree. To enable Python diagnostics, `./install-dev.sh` offers the `pyright-lsp` plugin ([why](docs/design-decisions/pyright-lsp-installed-per-contributor.md)). A local-scope install from the main checkout also applies in its worktrees. It needs `pyright-langserver` on the PATH that launches Claude Code, outside `.venv`:
 
 - Prefer `pipx install pyright`. Otherwise `python3 -m pip install --user pyright`, on an interpreter that is not externally managed.
 - Avoid `npm install -g pyright` where the npm prefix is root-owned.
