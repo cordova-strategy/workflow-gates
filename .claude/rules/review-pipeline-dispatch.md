@@ -30,9 +30,7 @@ agent, or plugin files:
   `.claude-plugin/plugin.json`) → `plugin-semver` is also required and
   **hook-enforced** (`require-plugin-version-bump.sh` blocks `git commit`
   unless the plugin's `version` was strictly raised since the branch's
-  merge-base with the default branch) — but this hook only activates once
-  `plugin-semver` itself is installed/updated to a version carrying it, not
-  on a bare `git pull`.
+  merge-base with the default branch).
 - **`claude/.claude/hooks/config-keys.psv`** → `claude-hook-review` is
   invoked by the dispatcher but **not hook-enforced**. Enforcement is
   narrower than the whole file: it covers only the rows, and within them only
