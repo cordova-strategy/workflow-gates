@@ -141,7 +141,10 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SKILLS_TESTS}/test_review_orchestrator_and_review_pr.py",
         f"{_SKILLS_TESTS}/test_skills.py",
     ),
-    "claude/.claude/hooks/evaluate-code-writer-self-review.py": (f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",),
+    "claude/.claude/hooks/evaluate-code-writer-self-review.py": (
+        f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",
+        f"{_HOOKS_TESTS}/test_shell_syntax_tree_contract.py",
+    ),
     "claude/.claude/hooks/parse-manifest-dependencies.py": (f"{_HOOKS_TESTS}/test_ask_new_dependency_disclosure.py",),
     # _lib.sh's _lib_shell_parse runs it as a subprocess no import shows.
     # Editing it selects no test of _lib.sh, so its _lib.sh-level, hook and gate consumers are listed here.
@@ -154,6 +157,8 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_hook_alignment.py",
         f"{_HOOKS_TESTS}/test_lib_command_words.py",
         f"{_HOOKS_TESTS}/test_lib_shfmt_dependency_cause.py",
+        f"{_HOOKS_TESTS}/test_require_worktree_for_git_writes.py",
+        f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",
         f"{_HOOKS_TESTS}/test_shell_syntax_tree_*.py",
         *_CURSOR_SHFMT_CHECK_TESTS,
     ),

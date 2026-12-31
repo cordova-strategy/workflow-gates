@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import namedtuple
@@ -52,7 +53,13 @@ LEDGER_CONTENT_REQUEST = "<each applied angle, its finding and what you fixed, o
 # code-writer's dedicated editing tools; pinned to its frontmatter by test_send_back_skipped_self_review.py.
 EDIT_TOOLS = ("Edit", "Write")
 
-PARSE_GIT_COMMAND_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parse-git-command.py")
+SHELL_SYNTAX_TREE_PATH = os.path.join(os.path.dirname(os.path.realpath(__file__)), "shell-syntax-tree.py")
+
+GitRecordsResult = namedtuple("GitRecordsResult", "records unparsed")
+UnparsedReread = namedtuple("UnparsedReread", "outcome reason")
+REREAD_WITHHELD = "withheld"
+REREAD_CREDITED = "credited"
+DiffReread = namedtuple("DiffReread", "found unparsed")
 
 ToolCall = namedtuple("ToolCall", "name tool_input outcome")
 OUTCOME_SUCCESS = "success"
@@ -394,34 +401,73 @@ def make_repository_root_finder():
     return find
 
 
+def _unparsed_result(outcome, reason):
+    return GitRecordsResult([], UnparsedReread(outcome, reason))
+
+
 def load_git_record_builder():
-    spec = importlib.util.spec_from_file_location("parse_git_command", PARSE_GIT_COMMAND_PATH)
+    spec = importlib.util.spec_from_file_location("shell_syntax_tree", SHELL_SYNTAX_TREE_PATH)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load the git command parser at {PARSE_GIT_COMMAND_PATH}")
+        raise ImportError(f"cannot load the shell syntax tree module at {SHELL_SYNTAX_TREE_PATH}")
     try:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.build_records, module.FIELD_SEP
+        shfmt_argv, max_command_bytes = module.SHFMT_ARGV, module.MAX_COMMAND_BYTES
+        project_tree, tree_not_recognized = module.project_tree, module.TreeNotRecognized
+        field_separator = module.FIELD_SEP
     except Exception as error:
-        raise ImportError(f"cannot load the git command parser at {PARSE_GIT_COMMAND_PATH}") from error
+        raise ImportError(f"cannot load the shell syntax tree module at {SHELL_SYNTAX_TREE_PATH}") from error
+
+    def build_records(command):
+        # A command lacking either word is not worth a spawn, so a `git diff` split inside a word earns no credit.
+        if "git" not in command or "diff" not in command:
+            return GitRecordsResult([], None)
+        try:
+            encoded_command = command.encode("utf-8")
+            if len(encoded_command) > max_command_bytes:
+                return _unparsed_result(REREAD_CREDITED, "oversize")
+            # shfmt reads a carriage return as a blank and bash does not.
+            if "\r" in command:
+                return _unparsed_result(REREAD_WITHHELD, "carriage-return")
+            try:
+                completed = subprocess.run(
+                    shfmt_argv, input=encoded_command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+                )
+            except FileNotFoundError:
+                return _unparsed_result(REREAD_CREDITED, "shfmt-missing")
+            except OSError:
+                return _unparsed_result(REREAD_CREDITED, "shfmt-start-failed")
+            # shfmt exits 1 on a syntax error, which the writer can fix.
+            if completed.returncode == 1:
+                return _unparsed_result(REREAD_WITHHELD, "shfmt-exit-1")
+            if completed.returncode != 0:
+                return _unparsed_result(REREAD_CREDITED, f"shfmt-exit-{completed.returncode}")
+            try:
+                output = project_tree(json.loads(completed.stdout.decode("utf-8")), "git-records")
+            except tree_not_recognized:
+                return _unparsed_result(REREAD_CREDITED, "tree-unrecognized")
+            # Not splitlines(), which also splits on characters a record field can hold.
+            records = [line for line in output.split("\n") if line]
+            # A SENTINEL replaces every record, so a `git diff` in the same command cannot be seen.
+            if any(record.split(field_separator)[0] == "SENTINEL" for record in records):
+                return _unparsed_result(REREAD_WITHHELD, "sentinel")
+            return GitRecordsResult(records, None)
+        # An exception here must degrade the re-read rule alone, not the whole evaluation.
+        except Exception:
+            return _unparsed_result(REREAD_CREDITED, "parse-fault")
+
+    return build_records, field_separator
 
 
 def runs_git_diff(command, build_records, field_separator):
-    """The shared parser splits segments on shell operators but not on newlines,
-    so backslash-newline continuations are joined and each remaining line is
-    parsed on its own.
-    """
+    """The command reaches the closure unnormalized, because the carriage-return test and shfmt must read the text bash runs."""
     if not isinstance(command, str):
-        return False
-    joined_continuations = command.replace("\\\r\n", " ").replace("\\\n", " ")
-    for command_line in joined_continuations.split("\n"):
-        if not command_line.strip():
-            continue
-        for record in build_records(command_line):
-            fields = record.split(field_separator)
-            if len(fields) > 1 and fields[0] == "GIT" and fields[1] == "diff":
-                return True
-    return False
+        return DiffReread(False, None)
+    result = build_records(command)
+    if result.unparsed is not None and result.unparsed.outcome == REREAD_CREDITED:
+        return DiffReread(True, result.unparsed)
+    found = any(record.split(field_separator)[:2] == ["GIT", "diff"] for record in result.records)
+    return DiffReread(found, result.unparsed)
 
 
 # --------------------------------------------------------------------------
@@ -430,17 +476,17 @@ def runs_git_diff(command, build_records, field_separator):
 
 Assessment = namedtuple(
     "Assessment",
-    "items failed calls edits changed dropped reads ledger_lines unrecognized ledger_names",
+    "items failed calls edits changed dropped reads ledger_lines unrecognized ledger_names unparsed_rereads",
 )
 
 
 def _is_diff_reread(call, changed_paths, resolve, build_records, field_separator):
     if call.name == "Read":
         file_path = _call_path(call)
-        return bool(file_path) and resolve(file_path) in changed_paths
+        return DiffReread(bool(file_path) and resolve(file_path) in changed_paths, None)
     if call.name == "Bash":
         return runs_git_diff(call.tool_input.get("command"), build_records, field_separator)
-    return False
+    return DiffReread(False, None)
 
 
 def assess(calls, report, build_records, field_separator):
@@ -526,6 +572,7 @@ def assess(calls, report, build_records, field_separator):
     if r2_failed and not items:
         items.append(MissingItem(KIND_ANY_REVIEWER, None, True, True, ["your edits changed files"]))
 
+    unparsed_rereads = []
     if changed_paths:
         last_edit_index = max(
             index for index, _edit in edit_calls if resolved_by_index[index] in changed_paths
@@ -535,7 +582,10 @@ def assess(calls, report, build_records, field_separator):
             call = calls[index]
             if call.outcome != OUTCOME_SUCCESS:
                 continue
-            if _is_diff_reread(call, changed_paths, resolve, build_records, field_separator):
+            reread = _is_diff_reread(call, changed_paths, resolve, build_records, field_separator)
+            if reread.unparsed is not None:
+                unparsed_rereads.append(reread.unparsed)
+            if reread.found:
                 reread_found = True
                 break
         if not reread_found:
@@ -553,6 +603,7 @@ def assess(calls, report, build_records, field_separator):
         ledger_lines=ledger.line_count,
         unrecognized=ledger.unrecognized_count,
         ledger_names=ledger.names,
+        unparsed_rereads=unparsed_rereads,
     )
 
 
@@ -773,6 +824,8 @@ def run(payload, agent_id, marker_dir, log_path, stdout):
     report = _read_report(payload, event)
     build_records, field_separator = load_git_record_builder()
     assessment = assess(calls, report, build_records, field_separator)
+    for unparsed in assessment.unparsed_rereads:
+        record(f"reread-{unparsed.outcome}-unparsed={unparsed.reason}")
     had_marker = marker_present(marker_dir, agent_id)
 
     if not assessment.items:

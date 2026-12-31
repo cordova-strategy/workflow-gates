@@ -641,9 +641,10 @@ A Bash hook dispatched without an `if`-condition that forks `sed`/`tr`/`awk` on 
 The redaction gates parse a command with shfmt and deny it when the parse fails, and the deny names the cause.
 They parse a `git commit` in a work tree, a `git rebase`, `merge`, `cherry-pick` or `revert` with `--continue`, and `gh pr create` and `gh pr edit`, in every repository.
 In a repository with `.claude/private-projects-optin` at its toplevel, which claude-config commits, they also parse `gh issue create`, `comment` and `edit`, and a mutating `gh api` call.
+Where worktree enforcement is on, the worktree gate also parses commands holding `git`, reads included, unless its fast path allows them.
 
 - Run `shfmt --version` in a separate terminal, from the shell that launches Claude Code and in the session's working directory. If it does not print the version `README.md` § "Requirements" names, install that one by a route there, re-run `./install.sh` and restart Claude Code. Under Cursor, quit Cursor, re-run the adapter's `install` with the same `--config-dir` and relaunch Cursor, as `docs/cursor-adapter.md` § "Commands" describes. Under Cursor, run the adapter's `check` even when the terminal prints that version, and remove any shfmt of another version it names, because the hooks find it first.
-- Replace another version even when nothing denies, because under it the gates can miss a file a command passes by a flag.
+- Replace another version even when nothing denies, because under it the gates can miss a file a command passes by a flag, or a git write.
 - If only one command denies, rewrite it or move its content to a file. Causes in the command include:
   - a carriage return, such as a CRLF line ending;
   - more than 65,536 bytes of command text, or a very long `&&` chain;
@@ -652,6 +653,7 @@ In a repository with `.claude/private-projects-optin` at its toplevel, which cla
   - an extglob pattern holding `$(`, a backtick, `<(` or `>(`, and any `!(` pattern (write a negated subshell as `! ( cmd )`).
 - If every gated command still denies, restart Claude Code from that shell (under Cursor, re-run the adapter's `install` as the first step describes), then check that `python3` and `awk` run, that `timeout -k` works (see above) and that `./install.sh` has linked `shell-syntax-tree.py`.
 - A denied command, a `--continue` included, can be run from a terminal outside Claude Code.
+- In a repository with no `.claude/worktree-required`, the engineer can create `.claude/worktree-optout` to lift the worktree gate's machine-level enforcement.
 
 Active-bypass markers from sessions that crash before cleanup evict themselves automatically: the hooks check `kill -0` against the stored PID and evict dead entries on the next gate hit. They also evict a marker whose mtime has aged more than 60 minutes past its last gating call even when the PID is still alive, bounding the case of a skill that halts between its activate and deactivate steps without the session process itself dying. This cutoff matches `session-marker-dashboard.sh`'s own staleness threshold (`age_min -ge 60`), so the dashboard's "stale" label and the gate's own eviction agree on the same marker. A capped-out read (the `cat`/`find` calls behind this check exceeding `_lib_capped`'s 5-second timeout, e.g. a stalled NFS mount) is treated the same way: the liveness check returns false and the gate attempts the same eviction as for a dead PID or an aged-out mtime. A skill that aborts before its own deactivate step leaves its marker armed until eviction, and `~/.claude/scripts/marker.sh deactivate <skill>` ends it. For ready-for-review the 60-minute idle bound does not hold, because `marker.sh resume ready-for-review` re-activates a halted run's marker. `require-ready-for-review.sh`'s Known gaps state when.
 

@@ -344,7 +344,7 @@ Worktrees isolate sessions only if each session gets its own, so both hooks also
 
 The hooks never take over or clear the lock Claude Code writes on an `isolation: worktree` subagent's worktree. When the hooks deny a write there because of that lock, they tell the agent to ask the engineer, whether the lock's holder is live or has exited. A write into a worktree whose lock the hooks cannot read is also denied. The engineer clears either lock with `git worktree unlock <path>` once no agent is still working in that worktree.
 
-A git write redirected by a shape the git hook does not read, such as `pushd`, `--git-dir`, a `GIT_DIR=` prefix or a `cd` after `then` or `do`, is judged in the wrong directory, so from a linked worktree it can reach the main working tree or another session's worktree without a deny. The git hook judges nothing when the session's working directory is not in a working tree where enforcement is on. Each hook's header lists its other known gaps under Known gaps, including git writes the git hook never judges.
+A git write redirected by a shape the git hook does not read, such as `--git-dir` or a `GIT_DIR=` prefix, is judged in the wrong directory, so from a linked worktree it can reach the main working tree or another session's worktree without a deny. The git hook judges nothing when the session's working directory is not in a working tree where enforcement is on. Each hook's header lists its other known gaps under Known gaps, including git writes the git hook never judges.
 
 #### Requiring enforcement for every contributor
 

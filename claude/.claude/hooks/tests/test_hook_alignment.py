@@ -2983,9 +2983,6 @@ _SECOND_DIRNAME_SITE_HOOKS: dict[str, list[str]] = {
     "nudge-handoff-near-context-cap.sh": [
         '\' _ "$(dirname "$0")/_lib.sh" "$CONFIG_DIR" "$SESSION_ID" 2>/dev/null)',
     ],
-    "require-worktree-for-git-writes.sh": [
-        'PARSER="$(dirname "$0")/parse-git-command.py"',
-    ],
     "ask-new-dependency-disclosure.sh": [
         'HELPER_SCRIPT="$(dirname "$0")/parse-manifest-dependencies.py"',
     ],
@@ -3002,7 +2999,7 @@ _SECOND_DIRNAME_SITE_HOOKS: dict[str, list[str]] = {
 def test_second_dirname_site_not_swept(hook_name: str) -> None:
     """The sweep to ${0%/*} touches only the $0-relative _lib.sh source line.
 
-    These four hooks carry one or more second, unrelated `dirname "$0"` uses
+    These three hooks carry one or more second, unrelated `dirname "$0"` uses
     (locating a sibling script or resolving git state, not _lib.sh) that
     must survive unchanged.
     """

@@ -189,7 +189,7 @@ if (( shfmt_version_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_
     printf '%s\n' \
       "[install] notice: \`shfmt --version\` printed no version this check can read, so it cannot confirm the shfmt $_SHFMT_REQUIRED_VERSION this repo requires." \
       "shfmt resolved on PATH: $shfmt_resolved_path" \
-      "The hooks deny \`git commit\` and the gated \`gh\` commands on $shfmt_deny_causes. On another version they can also miss a file a command passes by a flag." \
+      "The hooks that parse a command deny it on $shfmt_deny_causes. On another version they can also miss a file a command passes by a flag, or a git write." \
       "Run \`shfmt --version\` yourself. If it errors or shows a version other than $_SHFMT_REQUIRED_VERSION, install shfmt $_SHFMT_REQUIRED_VERSION by one of these routes, then re-run ./install.sh. Otherwise restart Claude Code so its hooks resolve the same shfmt." \
       "${shfmt_install_routes[@]}"
   } >&2
@@ -198,9 +198,9 @@ elif (( shfmt_version_status != 0 )); then
     if (( shfmt_version_status == 1 )); then
       printf '%s\n' "\`shfmt --version\` reported shfmt $shfmt_found_version, which is not the shfmt $_SHFMT_REQUIRED_VERSION this repo requires."
     elif (( shfmt_cannot_run == 1 )); then
-      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the \`git commit\` and gated \`gh\` commands they judge."
+      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     else
-      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the \`git commit\` and gated \`gh\` commands they judge."
+      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     fi
     printf 'shfmt resolved on PATH: %s\n' "${shfmt_resolved_path:-none found}"
     printf '%s\n' \

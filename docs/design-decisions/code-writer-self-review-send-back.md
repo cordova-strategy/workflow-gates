@@ -112,6 +112,8 @@ This section is the single home for the log vocabulary. The hook appends to `<co
 | `allowed-invalid-agent-id` | `agent_id` is empty or holds a character outside letters, digits, `_` and `-`. | Yes | Report a payload-shape change. |
 | `allowed-evaluator-exit=N` | The evaluator ended with status N, and anything it printed was discarded. | Yes | Read N as below. |
 | `allowed-evaluator-error=<class>` | The evaluator raised an exception of that class and exited 1. | Yes | Find where the evaluator raises that class. |
+| `reread-withheld-unparsed=<reason>` | A command that may be a `git diff` re-read was not read, so it earned no R5 credit. `<reason>` is `carriage-return`, `shfmt-exit-1` or `sentinel`. | No: withholding credit is the safe direction. | None. The writer drops the carriage return, or writes the command as valid bash. For `sentinel`, the writer runs `git diff` in its own Bash call. |
+| `reread-credited-unparsed=<reason>` | R5 counted a command as a re-read without reading it. `<reason>` is `oversize`, `shfmt-missing`, `shfmt-start-failed`, `shfmt-exit-N`, `tree-unrecognized` or `parse-fault`. | Yes: the re-read is not verified. | `oversize`: none. Any other reason: see `docs/hooks.md` § "Gate deadlock recovery". |
 
 `allowed-unparsed-transcript` is logged when any of these holds:
 
@@ -123,6 +125,7 @@ These notes apply to the log as a whole.
 
 - The log gets one line per `code-writer` hook invocation that reaches a verdict, except an evaluator error, which logs the pair below. A normal auto-mode run logs `clean` from the PreToolUse arm, then `not-owned` from the SubagentStop arm.
 - An evaluator error logs `allowed-evaluator-error=<class>` from the evaluator, then `allowed-evaluator-exit=1` from the hook script.
+- A `reread-…-unparsed` line is extra: it comes before the same run's verdict line, one line per unread command that the re-read check reached, with every count field `-`.
 - `allowed-evaluator-exit=1` with no preceding `allowed-evaluator-error=` line means the evaluator failed before its handler ran. The hook discards the evaluator's stderr, so run the evaluator by hand to see the error.
 - `allowed-evaluator-exit=2` means the evaluator file is missing or unlinked. A real-directory hooks layout needs `./install.sh`.
 - `allowed-evaluator-exit=127` means `python3` is not on the harness PATH.
