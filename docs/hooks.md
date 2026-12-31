@@ -40,7 +40,7 @@ A `CLAUDE.md` or SKILL.md that applies this rule points here rather than restati
 - `require-ready-for-review.sh` checks a review marker, never content, and allows the pushes its own header lists.
 - A git-native pre-commit or pre-receive hook would inspect content. This repo does not ship one (see `docs/security-hardening.md`).
 
-A regression is never waived. Once the human accepts a regression that needs a shape a cooperative agent would never emit, on a gate whose tier line omits `untrusted-input`, its PR-body row is its only record, and after the merge the gap is a waived one. A waived finding needs no record in a gate header, tracking issue or doc. No review asks for one or blocks on its absence.
+A waived finding needs no record in a gate header, tracking issue or doc. No review asks for one or blocks on its absence. A regression is never waived. Once the human accepts a regression that needs a shape a cooperative agent would never emit, on a gate whose tier line omits `untrusted-input`, its PR-body row is its only record, and after the merge the gap is a waived one.
 
 `irreversible` is a term of art scoped to this table, distinct from `CLAUDE.md`'s global confirm-before-destructive-action rule: it governs which findings a review may relax on false-positive-cost grounds, not which actions this session pauses to confirm. It covers the dispatching session's own uncommitted tree, not only another session's.
 
