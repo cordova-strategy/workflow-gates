@@ -219,7 +219,7 @@ flowchart LR
 | `deny-no-op-dispatch.sh` | Agent spawns with a short no-work prompt | State real work |
 | `require-ready-for-review.sh` | `git push`, `gh pr ready`, `gh pr create` | `/ready-for-review` since the last commit |
 | `deny-default-branch-push.sh` | Pushes to protected branches. Best effort, so also [protect them server-side](docs/security-hardening.md) | Push a feature branch |
-| `require-respond-pr.sh` | PR and issue comment reads and posts | `/respond-pr` |
+| `require-respond-pr.sh` | Most PR and issue comment reads and posts | `/respond-pr` |
 | `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing, pushing or opening a PR ([shipping](#autonomous-shipping)) | — |
 | `send-back-skipped-self-review.sh` | Sends `code-writer` back once if self-review evidence is missing | — |
 | `capture-session-id.sh` | Records the session ID for marker names | Informational |
@@ -310,7 +310,7 @@ Both hooks also lock a linked worktree to the first session that writes into it.
 
 Once no agent is working there, you, not the agent, clear either with `git worktree unlock <path>`.
 
-Limits: a git write redirected in a way the hook does not read (such as `--git-dir` or `GIT_DIR=`) is judged in the wrong directory, so it can reach the main tree or another session's worktree. The git hook judges nothing when the session's directory is not in an enforced working tree. Each hook's header lists other known gaps.
+Limits: a git write redirected in a way the hook does not read (such as `--git-dir` or `GIT_DIR=`) is judged in the wrong directory, so it can reach the main tree or another session's worktree. The git hook judges nothing when the session's directory is not in an enforced working tree. Each hook's header lists other known gaps, including git writes the git hook never judges.
 
 #### Requiring enforcement for every contributor
 
@@ -377,7 +377,7 @@ You, not the agent, run this. A repo needs it when:
 
 You, not the agent, move any uncommitted or unpushed main-tree work. A worktree that `worktree-ensure.sh` makes starts from the fetched default branch without it.
 
-To turn enforcement off in every repo, set `worktree_required` to `false`:
+To turn enforcement off in every repo without a `.claude/worktree-required`, set `worktree_required` to `false`:
 
 ```bash
 ~/.claude/scripts/config-set.sh worktree_required false
@@ -436,7 +436,7 @@ Opt in to log which commands still prompt for approval in `auto` mode (local, on
 
 ### Error-mode analysis nudge
 
-Off by default. After repeated denials, test failures or corrections, it suggests `/error-mode-analysis` ([details](docs/error-mode-nudge.md)). `./install.sh` also offers it.
+Off by default. After repeated denials, test failures or corrections, it can suggest `/error-mode-analysis` ([details](docs/error-mode-nudge.md)). `./install.sh` also offers it.
 
 ```bash
 ~/.claude/scripts/config-set.sh error_mode_nudge true

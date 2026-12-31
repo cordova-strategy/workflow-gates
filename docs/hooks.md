@@ -579,7 +579,7 @@ Scripts such as `marker.sh clear-stale` also run `python3`. The floor applies to
 
 ## Running without `timeout`
 
-- With neither `timeout` nor `gtimeout` on the PATH Claude Code starts with, the capped hook calls run uncapped. A hung shfmt or python3 then stalls each command a hook parses until the harness's hook timeout, 600 seconds by default.
+- With neither `timeout` nor `gtimeout` on the PATH Claude Code starts with, the capped hook calls run uncapped. A hung shfmt or python3 then stalls each command a hook parses until the harness's hook timeout, 600 seconds by default (source in § "Gate deadlock recovery").
 - `check-hook-dependencies.sh` names the missing cap tool at session start only when its own python3 and shfmt calls return.
 - Three callers refuse or skip instead of running uncapped: `branch-divergence-status.sh` exits 1, `check-branch-divergence.sh` skips its fetch, and `reconcile-project-plugins.sh` logs `preflight_failed missing_timeout_and_gtimeout` to its audit log and skips reconciliation.
 
