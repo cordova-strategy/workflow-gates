@@ -287,11 +287,21 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# The files record-cost-ledgers.py's tests copy, and the files that register the pr-cost flags it passes.
+_RECORD_COST_LEDGERS_DEPENDENCIES = (
+    "claude/.claude/hooks/config-keys.psv",
+    "claude/.claude/scripts/_config.py",
+    "claude/.claude/scripts/_config_dir.py",
+    "claude/.claude/scripts/transcript_analysis/pr_cost.py",
+    "claude/.claude/scripts/transcript_analysis/scope.py",
+)
+
 # Tests added to what a matching file's name or override selects.
 # test_hook_alignment.py holds each hook gate's bad-input, missing-_lib.sh and missing-jq cases.
 ADDED_TESTS: dict[str, tuple[str, ...]] = {
     "claude/.claude/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
     "plugins/*/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
+    **dict.fromkeys(_RECORD_COST_LEDGERS_DEPENDENCIES, (f"{_SCRIPTS_TESTS}/test_record_cost_ledgers.py",)),
 }
 
 
