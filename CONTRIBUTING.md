@@ -1,10 +1,10 @@
 # Contributing to claude-config
 
-`claude-config` is a public repo. Every commit, skill body, commit message, and PR description ships to anyone with the URL. The contribution workflow is enforced by hooks — steps cannot be skipped.
+`claude-config` is a public repo. Every commit, skill body, commit message, and PR description ships to anyone with the URL. Hooks enforce parts of the contribution workflow.
 
 ## Contribution workflow
 
-The skills form a sequential pipeline enforced by hooks — steps cannot be skipped. See the [workflow diagram in the README](./README.md#workflow) for the full pipeline and which hook gates each transition.
+The skills form a sequential pipeline, and hooks gate several of the transitions between them. See the [workflow diagram in the README](./README.md#workflow) for the full pipeline and which hook gates each transition.
 
 ## Worktrees
 
@@ -66,12 +66,12 @@ For the local dev loop, `select-tests.py` runs the tests picked from your change
 scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 ```
 
-- It prints as `left to CI` each changed path whose tests it did not all run.
+- It prints as `left to CI` each changed path for which it selects no test, or leaves out a selected one.
 - Name other test files as arguments to run them too.
 - It runs `timing` tests in a second, serial pass. Pass `-n 0` for a single pass, which `--lf` needs for an exact rerun.
 - A two-pass run skips tests marked `saturates_cpu`. Pass `-n 0 -m saturates_cpu` to run them.
 
-This is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on every PR and main push, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
+`select-tests.py` is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on every PR and main push, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
 
 Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of each `select-tests.py` invocation to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern.
 

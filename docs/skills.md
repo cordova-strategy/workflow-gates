@@ -227,7 +227,7 @@ Three more plugins also live in `plugins/` but are not part of this repo's own a
 
 Plugins that ship hooks need the bash and Claude Code versions in `README.md` § "Requirements".
 
-**Plugin dependency:** `skill-management`'s structural validator imports `pyyaml`. On first session in a consumer repo, the plugin's `SessionStart` hook provisions a persistent venv at `${CLAUDE_PLUGIN_DATA}/venv` and installs `pyyaml` into it; the commit-time hook prefers that venv's `python` and falls back to system `python3`. `./install.sh` does not install anything into the host Python.
+**Plugin dependency:** `skill-management`'s structural validator imports `pyyaml`. On first session in a consumer repo, the plugin's `SessionStart` hook provisions a persistent venv at `${CLAUDE_PLUGIN_DATA}/venv` and installs `pyyaml` into it. `./install.sh` does not install anything into the host Python.
 
 Each plugin is installed per-project via `claude plugin install`. For this to work, the claude-config marketplace must be registered on the machine:
 
