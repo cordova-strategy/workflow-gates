@@ -28,10 +28,12 @@ from helpers import (
     REPO_ROOT,
     bash_input,
     ci_step_with_name,
+    ci_tests_workflow,
     completed_process_output,
     init_git_repo_with_commit,
     install_shell_exec_guard,
     run_hook_reason,
+    setup_python_steps,
 )
 
 
@@ -60,6 +62,12 @@ def _readme_block(name: str) -> list[str]:
 
 def test_the_readme_package_block_extracts() -> None:
     assert any(line.startswith("sudo apt install ") for line in _readme_block("ubuntu-packages"))
+
+
+def test_the_script_installs_the_python_minor_the_suite_runs_on() -> None:
+    pins = {step["with"]["python-version"] for _, step in setup_python_steps(ci_tests_workflow())}
+
+    assert pins == {_lib_value("CI_PYTHON_VERSION")}
 
 
 def test_the_readme_quickstart_clones_the_url_the_script_redirects_to_the_bundle() -> None:
@@ -197,7 +205,7 @@ docker run --detach --init --name fresh-install \\
   --volume "$RUNNER_TEMP/repo.bundle:/ci/repo.bundle:ro" \\
   --volume "$GITHUB_WORKSPACE/scripts:/ci/scripts:ro" \\
   --volume "$GITHUB_WORKSPACE/README.md:/ci/README.md:ro" \\
-  ubuntu:26.04 sleep infinity
+  ubuntu:24.04 sleep infinity
 """
 
 _PERMISSIONS_VIOLATION = "top-level permissions are not exactly contents: read"

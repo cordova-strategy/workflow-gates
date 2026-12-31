@@ -1,4 +1,4 @@
-# Installs claude-config in a new Ubuntu 26.04 WSL2 distro on a Windows runner by running README.md's install blocks, then checks the result.
+# Installs claude-config in a new Ubuntu 24.04 WSL2 distro on a Windows runner by running README.md's install blocks, then checks the result.
 # It is not a required check.
 
 name: WSL install
@@ -47,27 +47,27 @@ jobs:
           git bundle create repo.bundle HEAD ci-fresh-install
 
       - name: Create the distro
-        run: wsl --install -d Ubuntu-26.04 --no-launch
+        run: wsl --install -d Ubuntu-24.04 --no-launch
 
       # A step makes one wsl call, on its last line. pwsh, the default shell here, takes a step's exit code from its last native command.
       - name: Find the checkout inside the distro
         run: |
-          "WSL_CHECKOUT=$(wsl -d Ubuntu-26.04 --user root --exec wslpath -a $env:GITHUB_WORKSPACE)" >> $env:GITHUB_ENV
+          "WSL_CHECKOUT=$(wsl -d Ubuntu-24.04 --user root --exec wslpath -a $env:GITHUB_WORKSPACE)" >> $env:GITHUB_ENV
 
       - name: Create the install user
         run: |
-          wsl -d Ubuntu-26.04 --user root --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" create-user "$env:WSL_CHECKOUT/repo.bundle"
+          wsl -d Ubuntu-24.04 --user root --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" create-user "$env:WSL_CHECKOUT/repo.bundle"
 
       # The restart makes the distro start as the user create-user named in /etc/wsl.conf.
       - name: Restart the distro
-        run: wsl --terminate Ubuntu-26.04
+        run: wsl --terminate Ubuntu-24.04
 
       - name: Check that the distro runs under WSL2
-        run: wsl -d Ubuntu-26.04 --exec grep WSL2 /proc/sys/kernel/osrelease
+        run: wsl -d Ubuntu-24.04 --exec grep WSL2 /proc/sys/kernel/osrelease
 
       # The extra directory is on a Windows drive, so the gate check repeats on a repository there.
       - name: Install and check
         run: |
           New-Item -ItemType Directory -Force C:\ci-gate | Out-Null
           $testedSha = git rev-parse HEAD
-          wsl -d Ubuntu-26.04 --cd '~' --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" run $testedSha $env:CLAUDE_VERSION /mnt/c/ci-gate
+          wsl -d Ubuntu-24.04 --cd '~' --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" run $testedSha $env:CLAUDE_VERSION /mnt/c/ci-gate

@@ -1,4 +1,4 @@
-# Installs claude-config in a new ubuntu:26.04 container by running README.md's install blocks, then checks the result.
+# Installs claude-config in a new ubuntu:24.04 container by running README.md's install blocks, then checks the result.
 # It is not a required check.
 # The weekly run installs the latest Claude Code, so a release that breaks the install shows without a change here.
 # This workflow configures no alert of its own, for a red run or for a week with no run.
@@ -75,7 +75,7 @@ jobs:
             --volume "$RUNNER_TEMP/repo.bundle:/ci/repo.bundle:ro" \
             --volume "$GITHUB_WORKSPACE/scripts:/ci/scripts:ro" \
             --volume "$GITHUB_WORKSPACE/README.md:/ci/README.md:ro" \
-            ubuntu:26.04 sleep infinity
+            ubuntu:24.04 sleep infinity
 
       - name: Create the install user
         run: docker exec fresh-install bash /ci/scripts/ci-fresh-install.sh create-user /ci/repo.bundle

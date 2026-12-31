@@ -112,7 +112,7 @@ jobs:
         if: steps.detect.outputs.changed == 'true'
         with:
           # This pin sets the Python minor.
-          # install-dev.sh, test_ci_python_matches_dev_interpreter.py and test_python_floor.py read it.
+          # install-dev.sh and tests under claude/.claude/ read it.
           # test_python_floor.py fails when _config.sh's floor, README.md's floor or ruff's target-version differs from it.
           python-version: '3.14'
 

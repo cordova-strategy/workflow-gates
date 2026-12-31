@@ -94,6 +94,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_shfmt_version.py",
     ),
     ".github/workflows/tests.yml": (
+        _CI_FRESH_INSTALL_TEST,
         f"{_CLAUDE_TESTS}/test_ci_path_filter.py",
         f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
         f"{_CLAUDE_TESTS}/test_ci_workflow_gates.py",

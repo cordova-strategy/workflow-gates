@@ -85,7 +85,7 @@ The README below is organized by feature surface (hooks, skills, plugins, script
 
 ## Quickstart
 
-Meet the [Requirements](#requirements) first, including the **macOS** or **Ubuntu 26.04** steps there.
+Meet the [Requirements](#requirements) first, including the **macOS** or **Ubuntu 24.04** steps there.
 
 <!-- ci-fresh-install: quickstart — start -->
 ```bash
@@ -115,15 +115,15 @@ If you installed the Cursor adapter, run `python3 ~/.claude/scripts/cursor-adapt
 - **Shell:** bash 5.2 or newer, first on the PATH Claude Code starts with. Every hook, script, and `install.sh` uses `#!/usr/bin/env bash`. On macOS, `/bin/bash` is 3.2, so run `brew install bash` and put Homebrew's bin directory before `/bin` on PATH. Elsewhere, install bash 5.2 or newer by any means that puts it first on PATH: a distro package, Homebrew on Linux, or a source build. Below the floor, `install.sh` exits naming the bash it found, and every gate denies with "could not source _lib.sh"; `docs/hooks.md` § "Bash version" describes the rest. CI's `tests` check runs bash 5.2, and the daily macOS workflow runs Homebrew's current bash.
 - **Tools:** `stow`, `git`, `gh`, `jq`, `sha256sum`, `python3`, the `claude` CLI, and `timeout` or `gtimeout`, which the **`timeout` version** bullet below constrains. `install.sh` verifies they exist and exits early if any are missing.
 - **`git` version:** git 2.43 or newer, first on the PATH Claude Code starts with. 2.43 is the git Ubuntu 24.04 ships, and the floor follows that release, not the oldest git the code runs on. Debian 12 (git 2.39.5) and Ubuntu 22.04 (git 2.34.1) ship an older git; `brew install git` (Homebrew on macOS or Linux) or any other package that puts git 2.43 or newer first on PATH meets the floor. `install.sh` exits before changing anything when `git --version` reports a lower version or none it can read. Nothing checks the version at runtime, so a `git pull` does not re-check it; re-run `./install.sh` from the shell that launches Claude Code to check.
-- **`jq` version:** `review-pr-checkout.sh`'s stacked-base audit needs a `jq` whose `jq -R -s` keeps NUL bytes in raw input. That behavior was verified on jq 1.8.2 only. A `jq` that truncates raw input at NUL makes every stacked PR with a non-empty delta exit 2 there.
-- **`gh` version:** use GitHub's own `gh` package or another current build. The `gh` 2.46.0 in Ubuntu 26.04's archive is too old. `ci-watch.sh` needs `gh pr checks --json`, which 2.50.0 added.
+- **`jq` version:** `review-pr-checkout.sh`'s stacked-base audit needs a `jq` whose `jq -R -s` keeps NUL bytes in raw input. That behavior was verified on jq 1.7 and 1.8.2 only. A `jq` that truncates raw input at NUL makes every stacked PR with a non-empty delta exit 2 there.
+- **`gh` version:** use GitHub's own `gh` package or another current build. The `gh` 2.45.0 in Ubuntu 24.04's archive is too old. `ci-watch.sh` needs `gh pr checks --json`, which 2.50.0 added.
 - **`timeout` version:** `timeout` (or `gtimeout`) must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer; other implementations are unverified), because a `timeout` that rejects `-k` makes every gate hook deny its tool calls, as `docs/hooks.md` § "Gate deadlock recovery" describes.
   - The Cursor adapter is stricter and needs GNU coreutils' `timeout` or `gtimeout`; `docs/cursor-adapter.md` § "Prerequisites" gives the reason.
   - With neither tool on the PATH Claude Code starts with, the capped hook calls run uncapped: `_lib_capped_for`, the plugin `_lib_jq` copies, and `check-hook-dependencies.sh`'s own python3 and shfmt calls. A hung shfmt or python3 then stalls each command a hook parses until the harness's hook timeout, 600 seconds by default. A hung tool in `check-hook-dependencies.sh` stalls session start until the harness cancels the hook, which prints nothing.
   - `_lib_capped_for` prints a note to stderr when it runs uncapped, which many hook callers discard, and the plugin `_lib_jq` copies print none. `check-hook-dependencies.sh` names the missing cap tool at session start only when its own python3 and shfmt calls return.
   - `install.sh` checks the PATH of the shell that runs it and exits before changing anything when neither binary is on it, while hooks resolve the binary on the PATH Claude Code starts with. A `git pull` does not re-run that check, so re-run `./install.sh` from the shell that launches Claude Code to check.
   - Three callers refuse or skip instead of running uncapped: `branch-divergence-status.sh` exits 1, `check-branch-divergence.sh` skips its fetch, and `reconcile-project-plugins.sh` logs `preflight_failed missing_timeout_and_gtimeout` to its audit log and skips reconciliation.
-- **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with. Install it from a distro package that meets the floor, through Homebrew, or through pyenv with `pyenv install` and then `pyenv global`. The floor is the one minor CI tests, the `python-version` pin in `.github/workflows/tests.yml`. `install.sh` exits before changing anything when `python3` reports a lower version or none it can read. At session start and resume, `check-hook-dependencies.sh` warns when the hooks' `python3` is missing, reports no version, does not answer within 2 seconds, or is below the floor. The same hook checks shfmt, as the `shfmt` bullet below says. It cannot stop the session.
+- **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with. The floor is the one minor CI tests, the `python-version` pin in `.github/workflows/tests.yml`. `install.sh` exits before changing anything when `python3` reports a lower version or none it can read. At session start and resume, `check-hook-dependencies.sh` warns when the hooks' `python3` is missing, reports no version, does not answer within 2 seconds, or is below the floor. The same hook checks shfmt, as the `shfmt` bullet below says. It cannot stop the session.
   - A version-manager shim resolves `python3` per directory, and a project's own `.python-version` overrides `pyenv global` there, so claude-config's hooks are expected to run under the `python3` that project's pin resolves to. That expectation is unverified.
   - `install.sh` checks only the directory it runs in, so for a project pinned below the floor, raise or remove that project's pin.
   - `docs/hooks.md` § "Python version" covers headless runs, per-project version pins and the rest.
@@ -139,7 +139,7 @@ If you installed the Cursor adapter, run `python3 ~/.claude/scripts/cursor-adapt
 
 **macOS:** `bash` 5.2 or newer and `sha256sum` come from Homebrew. `sha256sum` ships in GNU `coreutils`. Install with `brew install bash coreutils`, put Homebrew's bin directory before `/bin` on PATH (`export PATH="$(brew --prefix)/bin:$PATH"`), then add the gnubin directory to PATH so the unprefixed `sha256sum` resolves: `export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`.
 
-**Ubuntu 26.04, including on WSL2:** on Windows, create the distro first with `wsl --install -d Ubuntu-26.04`. Install the tools:
+**Ubuntu 24.04, including on WSL2:** on Windows, create the distro first with `wsl --install -d Ubuntu-24.04`. Install the tools:
 
 <!-- ci-fresh-install: ubuntu-packages — start -->
 ```bash
@@ -150,7 +150,7 @@ sudo curl -fsSL -o /etc/apt/keyrings/githubcli-archive-keyring.gpg https://cli.g
 sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
 sudo apt update
-sudo apt install -y stow git gh jq python3
+sudo apt install -y stow git gh jq
 ```
 <!-- ci-fresh-install: ubuntu-packages — end -->
 
@@ -158,6 +158,7 @@ If a line in that block fails, fix it and run the block again, because the last 
 
 Then, before the [Quickstart](#quickstart) commands:
 
+- Put a `python3` that meets the **Python** requirement above first on PATH. Ubuntu 24.04's own `python3` is older.
 - [Install Claude Code](https://code.claude.com/docs/en/setup) and confirm that `claude --version` prints a version and, on WSL2, that `command -v claude` prints a path outside `/mnt/`, where a Windows install would be. If a check fails, sign out and in again.
 - On WSL2, run the Quickstart inside the distro and clone into its own filesystem, not under `/mnt/c`.
 - If `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.claude/statusline-command.sh` or `~/.claude/skills` already exists as a real file or directory, move it aside, because the install stops on it. Nothing in what you move applies afterwards, permission denies and hooks included. After the install, `settings.json` and `CLAUDE.md` link to tracked files in the clone, so keep personal values out of them. [Machine-specific overrides](#machine-specific-overrides) covers per-repository permission rules and environment variables.
@@ -626,9 +627,9 @@ CI runs the same pin set on every PR and main push via `.github/workflows/tests.
 
 A separate workflow, `.github/workflows/macos-gate-tests.yml`, runs both passes over the hook, `lovable-cloud` plugin and Cursor adapter tests on macOS, daily against `main`. It does not gate pull requests.
 
-`.github/workflows/fresh-install.yml` runs the Ubuntu package block and the Quickstart block in a new `ubuntu:26.04` container, then runs `./install.sh` again and checks what was installed. It runs the code-review gate's hook script directly, so it does not cover Claude Code's own hook dispatch. It runs on a pull request that changes a file its `paths` filter lists, weekly against the latest Claude Code, and by hand, where the `latest_claude` input picks the latest Claude Code instead of the pinned one. It is not a required check.
+`.github/workflows/fresh-install.yml` runs the Ubuntu package block and the Quickstart block in a new `ubuntu:24.04` container, then runs `./install.sh` again and checks what was installed. Before the Quickstart block, the job's script installs Python with `uv`. The workflow runs the code-review gate's hook script directly, so it does not cover Claude Code's own hook dispatch. It runs on a pull request that changes a file its `paths` filter lists, weekly against the latest Claude Code, and by hand, where the `latest_claude` input picks the latest Claude Code instead of the pinned one. It is not a required check.
 
-`.github/workflows/wsl-install.yml` runs the same install and checks in a new Ubuntu 26.04 WSL2 distro on a Windows runner, and repeats the gate check on a repository under `/mnt/c`. It runs on a pull request that changes the workflow, `scripts/ci-fresh-install.sh` or `scripts/_ci-fresh-install-lib.sh`, and by hand. It is not a required check.
+`.github/workflows/wsl-install.yml` runs the same install and checks in a new Ubuntu 24.04 WSL2 distro on a Windows runner, and repeats the gate check on a repository under `/mnt/c`. It runs on a pull request that changes the workflow, `scripts/ci-fresh-install.sh` or `scripts/_ci-fresh-install-lib.sh`, and by hand. It is not a required check.
 
 For the local dev loop, `select-tests.py` runs only part of the suite and leaves the rest to CI. It computes the changed-file set as the merge-base diff against `origin/main` unioned with your dirty working tree:
 

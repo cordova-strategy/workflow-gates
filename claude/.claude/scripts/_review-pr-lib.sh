@@ -383,7 +383,7 @@ review_pr_authorship() {
 # Reads NUL-terminated names on stdin and prints them as one compact JSON array, in order.
 # Empty stdin prints [].
 # Returns 1 when jq fails or the input does not end in NUL, so an unterminated final name is never dropped.
-# Relies on a `jq -R -s` that keeps NUL bytes (README.md's `jq` version bullet names the verified version); a jq that truncates at NUL leaves the final name unterminated, so this returns 1.
+# Relies on a `jq -R -s` that keeps NUL bytes (README.md's `jq` version bullet lists the verified versions); a jq that truncates at NUL leaves the final name unterminated, so this returns 1.
 review_pr_nul_names_to_json() {
   _lib_jq -R -s -c 'split("\u0000") | if length == 0 or .[-1] == "" then .[:-1] else error("unterminated final name") end' 2>/dev/null || return 1
 }
