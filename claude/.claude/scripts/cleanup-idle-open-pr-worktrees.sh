@@ -222,7 +222,7 @@ fi
 # The python source below is a double-quoted shell string, so the shell
 # expands it before python ever sees it: no backticks, no dollar signs, and
 # no unescaped double quotes may appear in it, comments included.
-if ! PR_LINES=$(printf '%s' "$PR_JSON" | python3 -c "
+if ! PR_LINES=$(printf '%s' "$PR_JSON" | python3 -I -c "
 import json, sys
 
 try:
