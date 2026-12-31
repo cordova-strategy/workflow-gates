@@ -577,6 +577,12 @@ The project-plugin reconciler's lock probe also runs `python3`, and `docs/hooks.
 
 Scripts such as `marker.sh clear-stale` also run `python3`. The floor applies to those scripts, and this section does not list their below-floor behavior.
 
+## Running without `timeout`
+
+- With neither tool on the PATH Claude Code starts with, the capped hook calls run uncapped: `_lib_capped_for`, the plugin `_lib_jq` copies, and `check-hook-dependencies.sh`'s own python3 and shfmt calls. A hung shfmt or python3 then stalls each command a hook parses until the harness's hook timeout, 600 seconds by default. A hung tool in `check-hook-dependencies.sh` stalls session start until the harness cancels the hook, which prints nothing.
+- `_lib_capped_for` prints a note to stderr when it runs uncapped, which many hook callers discard, and the plugin `_lib_jq` copies print none. `check-hook-dependencies.sh` names the missing cap tool at session start only when its own python3 and shfmt calls return.
+- Three callers refuse or skip instead of running uncapped: `branch-divergence-status.sh` exits 1, `check-branch-divergence.sh` skips its fetch, and `reconcile-project-plugins.sh` logs `preflight_failed missing_timeout_and_gtimeout` to its audit log and skips reconciliation.
+
 ## Gate deadlock recovery
 
 With `jq` unavailable (missing from `PATH`, failing, or hung past its 5s timeout backstop), every gate hook hard-blocks by design rather than silently allowing. In an interactive session, the recovery route is for the user to install or repair `jq` in a separate terminal, which runs outside the tool-call path these hooks gate. A `PATH` change made there reaches the harness only after the restart described below. A headless or non-interactive run has no such terminal, so `jq` must already be installed in the execution environment beforehand.
