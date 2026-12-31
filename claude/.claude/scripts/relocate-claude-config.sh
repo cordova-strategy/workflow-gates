@@ -537,7 +537,7 @@ build_claude_stow_ignores() {
     for known_name in "${STOW_IGNORED_NAMES[@]}"; do
       [ "$known_name" = "$name" ] && continue 2
     done
-    if ! escaped_name=$(python3 -c 'import re, sys
+    if ! escaped_name=$(python3 -I -c 'import re, sys
 print(re.escape(sys.argv[1]))' "$name" 2>/dev/null); then
       err "warning: could not regex-escape an untracked claude/.claude/ entry's name for a stow --ignore, so stow may link it or refuse"
       continue

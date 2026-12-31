@@ -48,7 +48,7 @@
 #      ask; a symlinked manifest is never reported as over the cap, so it
 #      is skipped. Independent of step 6/7: the size check needs no python3.
 #   6. interpreter sanity probe: python3 absent from PATH, or present but
-#      `python3 -c ''` exits nonzero (the Xcode Command Line Tools shim,
+#      `python3 -I -c ''` exits nonzero (the Xcode Command Line Tools shim,
 #      which sits on PATH but fails until CLT is installed) -> silent
 #      allow. Both mean "the tool to evaluate is unavailable", not "the
 #      content is unevaluable" -- kept distinct from step 5/7's degraded
@@ -179,7 +179,7 @@ fi
 
 # --- Step 6: interpreter sanity probe -----------------------------------
 command -v python3 >/dev/null 2>&1 || exit 0
-_lib_capped python3 -c '' >/dev/null 2>&1 || exit 0
+_lib_capped python3 -I -c '' >/dev/null 2>&1 || exit 0
 
 # --- Step 7: spawn the helper --------------------------------------------
 HELPER_SCRIPT="$(dirname "$0")/parse-manifest-dependencies.py"
@@ -188,7 +188,7 @@ HELPER_SCRIPT="$(dirname "$0")/parse-manifest-dependencies.py"
 HELPER_OUT=$(mktemp "${TMPDIR:-/tmp}/manifest-deps.XXXXXX") || _emit_degraded_ask "$FILE_PATH"
 trap 'rm -f "$HELPER_OUT"' EXIT
 
-printf '%s' "$INPUT" | _lib_capped python3 "$HELPER_SCRIPT" >"$HELPER_OUT" 2>/dev/null
+printf '%s' "$INPUT" | _lib_capped python3 -I "$HELPER_SCRIPT" >"$HELPER_OUT" 2>/dev/null
 HELPER_EXIT=$?
 
 if [ "$HELPER_EXIT" -ne 0 ] || [ ! -s "$HELPER_OUT" ]; then

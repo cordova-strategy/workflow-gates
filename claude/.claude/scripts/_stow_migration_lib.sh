@@ -201,7 +201,7 @@ stow_migration_is_complete() {
 # walker, since BSD readlink (macOS) has no -f flag; python3 is already a
 # required install.sh dependency.
 _stow_migration_lib_realpath() {
-  python3 -c 'import os, sys
+  python3 -I -c 'import os, sys
 print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null
 }
 
@@ -212,7 +212,7 @@ print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null
 # escape by hand (this file's own first attempt escaped only literal dots)
 # and python3 is already a required install.sh dependency.
 _stow_migration_lib_regex_escape() {
-  python3 -c 'import re, sys
+  python3 -I -c 'import re, sys
 print(re.escape(sys.argv[1]))' "$1" 2>/dev/null
 }
 

@@ -9,11 +9,14 @@ degrade gracefully — single one-line warning, exit 0, no banner leakage.
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR, link_bash_into
+from shadow_module import plant_shadow_module
 
 _PLUGINS_DIR = HOOKS_DIR.parent.parent.parent / "plugins"
 PROVISION_SCRIPT = (
@@ -39,7 +42,7 @@ def _bash_only_dir(plugin_data: Path) -> Path:
     return bash_only
 
 
-def _run(plugin_data: Path, plugin_root: Path, extra_path: Path | None = None):
+def _run(plugin_data: Path, plugin_root: Path, extra_path: Path | None = None, cwd: Path | None = None):
     if extra_path is not None:
         link_bash_into(extra_path)
     env = {
@@ -53,6 +56,7 @@ def _run(plugin_data: Path, plugin_root: Path, extra_path: Path | None = None):
     return subprocess.run(
         [str(PROVISION_SCRIPT)],
         env=env,
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
@@ -285,6 +289,25 @@ class TestCacheHit:
             "fall-through should have reached the graceful failure message; "
             f"got stderr: {result.stderr!r}"
         )
+
+    def test_yaml_module_in_the_session_directory_is_not_imported(self, tmp_path, plugin_dirs):
+        root, data = plugin_dirs
+        (data / "requirements.txt").write_text((root / "requirements.txt").read_text())
+        # The test interpreter has pyyaml.
+        _stub_venv_python(data, f'exec {shlex.quote(sys.executable)} "$@"\n')
+        session_directory = tmp_path / "session"
+        session_directory.mkdir()
+        import_record = plant_shadow_module(session_directory, "yaml")
+
+        bin_dir = tmp_path / "bin"
+        _write_stub_python(bin_dir, 'echo "SHOULD NOT BE CALLED" >&2\nexit 99\n')
+
+        result = _run(data, root, extra_path=bin_dir, cwd=session_directory)
+
+        assert not import_record.exists()
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""
+        assert (data / "requirements.txt").is_file()
 
 
 class TestHooksJsonInvokesScript:

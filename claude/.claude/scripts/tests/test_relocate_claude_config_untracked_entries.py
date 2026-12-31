@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 import pytest
+from shadow_module import plant_shadow_module
 
 from ._relocate_helpers import (
     _CLAUDE_PACKAGE,
@@ -117,3 +118,20 @@ def test_failed_unstow_stops_before_the_move(tmp_path: Path) -> None:
     assert "unstowing" in result.stdout
     assert "moving" not in result.stdout
     assert old_repo.is_dir() and not new_repo.exists()
+
+
+def test_re_module_in_the_callers_directory_is_not_imported(tmp_path: Path) -> None:
+    home, old_repo = _checkout_with_untracked_entries(tmp_path)
+    bin_dir, _, _ = _claude_shim(tmp_path)
+    new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, "primary")
+    caller_directory = tmp_path / "caller"
+    caller_directory.mkdir()
+    import_record = plant_shadow_module(caller_directory, "re")
+
+    result = _run_script(*args, home=home, bin_dir=bin_dir, cwd=caller_directory)
+
+    assert not import_record.exists()
+    assert result.returncode == 0, result.stderr
+    assert _skip_notice_lines(result.stdout) == sorted(
+        _SKIP_NOTICE.format(path=new_repo.resolve() / _CLAUDE_PACKAGE / name) for name in ("a.b", "plans", "projects")
+    )
