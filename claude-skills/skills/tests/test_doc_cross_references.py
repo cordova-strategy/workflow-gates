@@ -184,7 +184,6 @@ def test_unguarded_pointers_resolve_to_real_headings(
     )
 
 
-# Tier-disposition clauses that keep the review layers fail-closed.
 # The `hooks-doc-regression-rule` entry pins the regression-judging block in its single home.
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
 # The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
@@ -192,7 +191,7 @@ def test_unguarded_pointers_resolve_to_real_headings(
 # The layer entries pin the per-vector-gap versus genuinely-lax question.
 # The layer entries pin that a regression stays blocking at every tier.
 # The layer entries pin that a finding the tier section does not explicitly waive or route stays under the base rules.
-# A tripwire for a wording trim that silently drops one of them.
+# A tripwire for a wording trim that silently drops a pinned clause.
 _TIER_DISPOSITION_SECTIONS = [
     pytest.param(
         ".claude/skills/code-review-claude-config/SKILL.md",
@@ -307,7 +306,7 @@ def test_gate_tier_disposition_sections_keep_invariant_clauses(
     missing_phrases = [phrase for phrase in required_phrases if phrase not in section_text]
     assert not missing_phrases, (
         f"{section_file_path}'s {section_heading!r} section no longer carries "
-        f"{missing_phrases}; each keeps the tier-disposition rule fail-closed. "
+        f"{missing_phrases}. "
         "Restore the clause, or update this pin and say why in the commit message."
     )
 
