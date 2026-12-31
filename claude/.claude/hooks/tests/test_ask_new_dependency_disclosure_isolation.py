@@ -1,4 +1,3 @@
-"""ask-new-dependency-disclosure.sh does not import a module from the directory the hook runs in."""
 from __future__ import annotations
 
 from pathlib import Path

@@ -293,7 +293,7 @@ class TestCacheHit:
     def test_yaml_module_in_the_session_directory_is_not_imported(self, tmp_path, plugin_dirs):
         root, data = plugin_dirs
         (data / "requirements.txt").write_text((root / "requirements.txt").read_text())
-        # Runs the test interpreter, which has pyyaml, as the provisioned venv's python.
+        # The test interpreter has pyyaml.
         _stub_venv_python(data, f'exec {shlex.quote(sys.executable)} "$@"\n')
         session_directory = tmp_path / "session"
         session_directory.mkdir()

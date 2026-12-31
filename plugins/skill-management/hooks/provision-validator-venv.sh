@@ -27,7 +27,7 @@ set -u
 # symmetric with the probe in the provisioning path below, so drift is caught
 # on both sides of the cache decision. On probe failure we fall through to
 # the reprovisioning path, whose existing cleanup removes the broken venv.
-# The probe's `cd` keeps the session directory off the import path.
+# The probe uses `cd`, not `-I`, so it sees the same PYTHONPATH as pip while the session directory stays off the import path.
 if diff -q "${CLAUDE_PLUGIN_ROOT}/requirements.txt" "${CLAUDE_PLUGIN_DATA}/requirements.txt" >/dev/null 2>&1 \
    && [ -x "${CLAUDE_PLUGIN_DATA}/venv/bin/python" ] \
    && (cd "${CLAUDE_PLUGIN_DATA}" && venv/bin/python -c 'import yaml') >/dev/null 2>&1; then
