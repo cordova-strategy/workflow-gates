@@ -64,7 +64,7 @@ A CLAUDE.md instruction says "run code-review before committing"; the model can 
 
 Transferable ideas, if that is what you came for:
 
-- [Content-addressed review markers](docs/design-decisions/content-addressed-review-markers.md): a marker hashes exactly what was reviewed, so any change invalidates it.
+- [Content-addressed review markers](docs/design-decisions/content-addressed-review-markers.md): a marker records a hash of what was reviewed, and re-staging a change invalidates a commit review.
 - [Continuity across compaction and sessions](#context-management): hooks report gate state after compaction, and handoff files are consumed when read.
 - [Project-layer skills](docs/design-decisions/project-layer-composition.md): a consuming repo extends a base skill without forking it.
 - [Round-capped review loops](docs/design-decisions/round-cap-consult-rearm.md): a review that is not converging must consult an architect.
@@ -109,7 +109,7 @@ If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapte
 - **`git` version:** git 2.43 or newer, first on the PATH Claude Code starts with. Debian 12 and Ubuntu 22.04 ship older ones. Only `install.sh` checks this, so re-run it from the shell that launches Claude Code to check.
 - **`jq` version:** `review-pr-checkout.sh` needs a `jq` whose `jq -R -s` keeps NUL bytes (verified on 1.7 and 1.8.2 only). Otherwise the script exits 2 on every stacked PR with a non-empty delta.
 - **`gh` version:** use GitHub's own `gh` package or another current build, 2.50.0 or newer. Ubuntu 24.04's archive has 2.45.0, which is too old.
-- **`timeout` version:** must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer), or every gate hook denies. The Cursor adapter [needs GNU coreutils](docs/cursor-adapter.md). `install.sh` checks only that `timeout` or `gtimeout` is on its own shell's PATH. With neither `timeout` nor `gtimeout` on Claude Code's PATH, [some hooks run uncapped or skip work](docs/hooks.md#running-without-timeout).
+- **`timeout` version:** must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer; other implementations are unverified), or every gate hook denies. The Cursor adapter [needs GNU coreutils](docs/cursor-adapter.md). `install.sh` checks only that `timeout` or `gtimeout` is on its own shell's PATH. With neither `timeout` nor `gtimeout` on Claude Code's PATH, [some hooks run uncapped or skip work](docs/hooks.md#running-without-timeout).
 - **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with. `install.sh` exits if it is older; session start only warns. A project's `.python-version` pin can put an older one in front of the hooks, and `install.sh` checks only the directory it runs in (see `docs/hooks.md` § "Python version").
 - **`shfmt` version:** shfmt 3.14.0 exactly, first on the PATH Claude Code starts with. Hooks that parse a command deny it without a working shfmt, so install it before pulling. On Linux amd64 and arm64, `install.sh` installs a checksum-verified binary to `~/.local/bin/shfmt` when yours is missing or a different version, replacing any file there. On other platforms it exits instead. See `docs/hooks.md` § "Gate deadlock recovery". To install it yourself:
   - **Release binary:** download the v3.14.0 asset for your platform, check it with `sha256sum --check` against the digest from `gh release verify v3.14.0 -R mvdan/sh` (needs a logged-in `gh` with that command), name it `shfmt`, and make it executable.
@@ -150,7 +150,7 @@ Then, before the [Quickstart](#quickstart) commands:
 
 **Existing users:** re-run `./install.sh` once to apply owner-only permissions to `~/.claude` and `~/.claude.json`, which `git pull` does not do.
 
-Before pulling a change that raises a version floor, changes a required version or adds a required tool, install it from a terminal, restart running Claude Code sessions, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull. If gates deny afterward, see `docs/hooks.md` § "Gate deadlock recovery".
+Before pulling a change that raises a version floor, changes a required version or adds a required tool, update or install that tool from a terminal, restart running Claude Code sessions, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull. If gates deny afterward, see `docs/hooks.md` § "Gate deadlock recovery".
 
 ## What this installs
 
@@ -204,7 +204,7 @@ flowchart LR
 | `require-skill-part-read.sh` | Closing a review while `code-review` has part files | Reading each named part |
 | `require-skill-review.sh` | `git commit` of skill changes | Validation and `/skill-review` |
 | `require-plugin-version-bump.sh` | `git commit` under a [plugin](#plugins-marketplace) with no version bump on the branch | Bump `version` |
-| `deny-private-project-refs.sh` | Some `git` and `gh` commands naming private projects or tracker IDs, in opted-in repos | Remove the text |
+| `deny-private-project-refs.sh` | Some `git` and `gh` commands containing tracker IDs or blocklisted names, in opted-in repos | Remove the text |
 | `deny-pii-in-commits.sh` | Commits containing credential-shaped values, or PII/PHI (opt-in) | Remove the content |
 | `deny-data-file-reads.sh` | `Read` of data files (opt-in) | No clear |
 | `deny-credential-bash-reads.sh` | `Bash` referencing credential paths | No clear |
@@ -220,8 +220,8 @@ flowchart LR
 | `require-ready-for-review.sh` | `git push`, `gh pr ready`, `gh pr create` | `/ready-for-review` since the last commit |
 | `deny-default-branch-push.sh` | Pushes to protected branches. Best effort, so also [protect them server-side](docs/security-hardening.md) | Push a feature branch |
 | `require-respond-pr.sh` | PR and issue comment reads and posts | `/respond-pr` |
-| `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing ([shipping](#autonomous-shipping)) | — |
-| `send-back-skipped-self-review.sh` | Sends `code-writer` back once if it skipped self-review | — |
+| `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing, pushing or opening a PR ([shipping](#autonomous-shipping)) | — |
+| `send-back-skipped-self-review.sh` | Sends `code-writer` back once if self-review evidence is missing | — |
 | `capture-session-id.sh` | Records the session ID for marker names | Informational |
 | `nudge-handoff-near-context-cap.sh` | Reminds you near the [context cap](docs/handoff-nudge.md) | — |
 | `nudge-error-mode-analysis.sh` | Suggests [`/error-mode-analysis`](docs/error-mode-nudge.md) (opt-in) | Advisory |
@@ -375,7 +375,7 @@ You, not the agent, run this. A repo needs it when:
 - A git write targets another repository, or a non-repository, via a literal `cd` or `-C`. Add the opt-out to the working tree the session runs in. A linked worktree needs its own.
 - The build or tests need git-ignored files. A new worktree holds only tracked files.
 
-A new worktree starts from the fetched default branch, so move any uncommitted or unpushed main-tree work yourself.
+You, not the agent, move any uncommitted or unpushed main-tree work. A worktree that `worktree-ensure.sh` makes starts from the fetched default branch without it.
 
 To turn enforcement off in every repo, set `worktree_required` to `false`:
 
@@ -444,7 +444,7 @@ Off by default. After repeated denials, test failures or corrections, it suggest
 
 ### Cost ledger recording
 
-Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO week's cost to a local ledger that outlives transcript cleanup, covering every project and declared account (`--this-repo` narrows the projects). A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
+Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO week's cost to a local ledger that outlives transcript cleanup. Each row covers every project and every declared account. `--this-repo` narrows the projects. A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
 
 ```bash
 ~/.claude/scripts/config-set.sh cost_ledger_recording true
@@ -455,7 +455,7 @@ Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO w
 Three tiers help keep private names out of this public repo. They catch honest mistakes and are [not a confidentiality control](SECURITY.md):
 
 1. **Tracker-ID and structural scan** (always on in an opted-in repo): `deny-private-project-refs.sh` blocks some `git` and `gh` commands containing tracker tokens or [structural shapes](docs/private-project-redaction.md#the-five-structural-detectors). Among others, it [never scans](docs/private-project-redaction.md#opting-in-another-repository) `gh pr comment`.
-2. **Blocklist** (opt-in): names listed in `<config-dir>/private-projects.md` are blocked too. `install-dev.sh` requires the file.
+2. **Blocklist** (opt-in): names listed in `<config-dir>/private-projects.md` are blocked too, matched as whole words regardless of case. `install-dev.sh` requires the file.
 3. **Reviewer discipline**: covers what the hook cannot catch, such as structural fingerprints and facts from private work, per [`CLAUDE.md`](./CLAUDE.md).
 
 Repos [opt in](docs/private-project-redaction.md#opting-in-another-repository) with `.claude/private-projects-optin`. See [`docs/private-project-redaction.md`](docs/private-project-redaction.md).
@@ -529,7 +529,7 @@ scripts/venv-run.sh ruff check claude/.claude/ claude-skills/ plugins/ evals/  #
 scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          # shell
 ```
 
-The `.venv` lives in the main checkout; `scripts/venv-run.sh` finds it from any worktree. To enable Python diagnostics, `./install-dev.sh` offers the `pyright-lsp` plugin ([why](docs/design-decisions/pyright-lsp-installed-per-contributor.md)). A local-scope install from the main checkout also applies in its worktrees. It needs `pyright-langserver` on the PATH that launches Claude Code, outside `.venv`:
+The `.venv` lives in the main checkout; `scripts/venv-run.sh` finds it from any worktree. To enable Python diagnostics, `./install-dev.sh` offers the `pyright-lsp` plugin ([why](docs/design-decisions/pyright-lsp-installed-per-contributor.md)). A local-scope install from the main checkout also applies in linked worktrees under `.claude/worktrees/`. The plugin needs `pyright-langserver` on the PATH that launches Claude Code, outside `.venv`:
 
 - Prefer `pipx install pyright`. Otherwise `python3 -m pip install --user pyright`, on an interpreter that is not externally managed.
 - Avoid `npm install -g pyright` where the npm prefix is root-owned.

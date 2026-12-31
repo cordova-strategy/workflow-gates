@@ -149,7 +149,7 @@ limit_for() {
 # - stowed skills: claude-skills/skills/
 # - project-scoped plugins: plugins/*/skills/
 # - repo-root plugin layouts: skills/*/SKILL.md (marketplace declares "source": "./")
-# - project-layer skills: `.claude/skills/**/SKILL.md`, README.md's
+# - project-layer skills: `.claude/skills/**/SKILL.md`, docs/skills.md's
 #   documented `<parent>-<project>` composition pattern — live for every
 #   stow consumer that adopts it, not a claude-config-internal no-op.
 #   Anchored at line start so it cannot also match claude/.claude/skills/

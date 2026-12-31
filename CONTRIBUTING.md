@@ -1,6 +1,6 @@
 # Contributing to claude-config
 
-`claude-config` is a public repo. Every commit, skill body, commit message, and PR description ships to anyone with the URL. Hooks enforce parts of the contribution workflow.
+`claude-config` is a public repo. Every commit, skill body, commit message, and PR description ships to anyone with the URL.
 
 ## Contribution workflow
 
@@ -56,7 +56,7 @@ CI and contributors use the `requirements-dev.txt` pins. `.github/workflows/test
 
 The macOS workflow, `.github/workflows/macos-gate-tests.yml`, does not gate pull requests.
 
-`.github/workflows/fresh-install.yml` runs the Ubuntu package block and the Quickstart block in a new `ubuntu:24.04` container, then runs `./install.sh` again and checks what was installed. The workflow runs the code-review gate's hook script directly, so it does not cover Claude Code's own hook dispatch. It is not a required check.
+`.github/workflows/fresh-install.yml` runs the Ubuntu package block and the Quickstart block of `README.md` in a new `ubuntu:24.04` container, then runs `./install.sh` again and checks what was installed. The workflow runs the code-review gate's hook script directly, so it does not cover Claude Code's own hook dispatch. It is not a required check.
 
 `.github/workflows/wsl-install.yml` runs the same install and checks in a new Ubuntu 24.04 WSL2 distro on a Windows runner, and repeats the gate check on a repository under `/mnt/c`. It is not a required check.
 
