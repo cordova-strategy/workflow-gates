@@ -57,6 +57,8 @@ claude plugin marketplace update <marketplace> && claude plugin update <name>@<m
   `--scope <scope>` to `claude plugin update`.
 - When none applies, run
   `claude plugin install <name>@<marketplace> --scope project` instead.
+- When every scope that applies has `readFromFolder`, run `git pull` in the
+  marketplace folder instead.
 
 An open session then runs `/reload-plugins`, or Claude Code restarts.
 
