@@ -188,7 +188,6 @@ def test_unguarded_pointers_resolve_to_real_headings(
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
 # The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
 # The code-review-layer phrases for the DEFER ban, the ask and the Known-gaps recording pin the ask-and-record path.
-# The layer entries pin the per-vector-gap versus genuinely-lax question.
 # The layer entries pin that a regression stays blocking at every tier.
 # The layer entries pin that a finding the tier section does not explicitly waive or route stays under the base rules.
 # A tripwire for a wording trim that silently drops a pinned clause.
