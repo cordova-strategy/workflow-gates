@@ -46,7 +46,7 @@ def _record(directory: str, git_common_dir: str, runs_dir: Path, environment: di
         "pr-cost", "--record", "--all-accounts", "--this-repo",
     ]
     # mkstemp creates a file that only its owner can read, under a name no other run holds.
-    descriptor, _path = tempfile.mkstemp(
+    descriptor, run_path = tempfile.mkstemp(
         prefix=f"{repository_key}-{started_at:%Y%m%dT%H%M%SZ}-", suffix=".log", dir=runs_dir
     )
     with open(descriptor, "w", encoding="utf-8") as run_file:
@@ -65,6 +65,8 @@ def _record(directory: str, git_common_dir: str, runs_dir: Path, environment: di
         last_line = {"ended_at": datetime.now(UTC).isoformat(), "exit_code": exit_code}
         # The leading newline ends a line that pr-cost left unfinished.
         run_file.write("\n" + json.dumps(last_line) + "\n")
+    if exit_code != 0:
+        print(f"record-cost-ledgers: pr-cost exited {exit_code}, output in {run_path}", file=sys.stderr)
     return exit_code
 
 

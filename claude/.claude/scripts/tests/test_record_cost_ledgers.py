@@ -1,7 +1,6 @@
 """Tests for record-cost-ledgers.py.
 
-Each test runs a copy of the script beside copies of its config modules, with a stub in place of transcript-analysis.py.
-The copied tree has no transcript_analysis package, so a script that imports the package fails.
+Each test's copied tree has no transcript_analysis package, so a script that imports the package fails.
 """
 from __future__ import annotations
 
@@ -19,8 +18,8 @@ from config_rows import append_config_rows
 from helpers import HOOKS_DIR, SCRIPTS_DIR, init_git_repo_with_commit
 from transcript_analysis import cli
 
-from ._pr_cost_helpers import _opt_in_pr_cost
-from .conftest import _clean_env, _git, _init_repo
+from ._pr_cost_helpers import _opt_in_pr_cost, _revoke_pr_cost_opt_in
+from .conftest import _INHERITED_GIT_VARIABLES, _clean_env, _git, _init_repo
 
 # Writes to both streams without flushing, so their order survives only in an unbuffered process.
 _STUB_TRANSCRIPT_ANALYSIS = """\
@@ -28,8 +27,11 @@ import json
 import os
 import sys
 
+with open(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "ledger-runs", ".gitignore")) as ignore_file:
+    ignore_rule = ignore_file.read()
 with open(os.environ["STUB_CALLS"], "a") as calls:
     call = {"argv": sys.argv[1:], "cwd": os.getcwd(), "env": sorted(os.environ), "stdin": sys.stdin.read()}
+    call["ignore_rule"] = ignore_rule
     calls.write(json.dumps(call) + "\\n")
 sys.stdout.write("out one\\n")
 sys.stderr.write("warning two\\n")
@@ -109,7 +111,7 @@ class TestOptIn:
         _opt_in_pr_cost(other_config_dir)
         roots_file = tmp_path / "transcript-config-dirs"
         roots_file.write_text(f"{other_config_dir}\n")
-        append_config_rows(script.config_dir, "pr_cost_recording = false\n")
+        _revoke_pr_cost_opt_in(script.config_dir)
 
         result = script.run(repo, TRANSCRIPT_CONFIG_DIRS_FILE=str(roots_file))
 
@@ -160,14 +162,10 @@ class TestRun:
         _init_repo(other_repo)
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
-        git_variables = {
-            "GIT_DIR": str(other_repo / ".git"),
-            "GIT_WORK_TREE": str(other_repo),
-            "GIT_COMMON_DIR": str(other_repo / ".git"),
-            "GIT_INDEX_FILE": str(other_repo / ".git" / "index"),
-        }
+        git_variables = dict.fromkeys(_INHERITED_GIT_VARIABLES, str(other_repo / ".git"))
+        ledger_path = str(tmp_path / "ledger.tsv")
 
-        result = script.run(repo, cwd=elsewhere, **git_variables)
+        result = script.run(repo, cwd=elsewhere, PR_COST_LEDGER_PATH=ledger_path, **git_variables)
 
         assert result.returncode == 0, result.stderr
         (run_file,) = script.run_files()
@@ -186,6 +184,8 @@ class TestRun:
         assert call["cwd"] == str(repo)
         assert call["stdin"] == ""
         assert not set(git_variables) & set(call["env"])
+        assert "PR_COST_LEDGER_PATH" in call["env"]
+        assert call["ignore_rule"] == "*\n"
         assert first_line["command"][-len(call["argv"]):] == call["argv"]
         args = cli.build_parser().parse_args(call["argv"])
         assert (args.subcommand, args.record, args.all_accounts, args.this_repo) == ("pr-cost", True, True, True)
@@ -204,6 +204,7 @@ class TestRun:
 
         assert result.returncode == 1, result.stderr
         (run_file,) = script.run_files()
+        assert str(run_file) in result.stderr
         lines = run_file.read_text().splitlines()
         assert json.loads(lines[0])["directory"] == str(repo)
         assert lines[1:-1] == ["out one", "warning two", "unfinished three"]

@@ -39,16 +39,15 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
     - `0`: `pr-cost` exited 0, or the session account's `pr_cost_recording` is off, in which case nothing starts and nothing is written.
     - `1`: anything else that goes wrong, including an opt-in that cannot be used, whether or not the key reads as off.
     - `2`: a wrong argument.
-  - **Run files:** each run writes a new file in `<config-dir>/ledger-runs/`. An opt-in or git failure, or a run directory that cannot be created, goes to stderr and leaves none.
+  - **Run files:** each run writes a new file in `<config-dir>/ledger-runs/`. A failure before the file is created goes to stderr and leaves none.
     - The name starts with a key for the repository, which all its worktrees share, then the UTC start time.
-    - The first line is JSON with the directory, the common git directory, the command and the start time. The output follows.
-    - The last line is JSON with the end time and `pr-cost`'s exit code, negative when a signal ended it.
-    - A file with no last line is from a run that is still going, was stopped, or failed before it could write that line. With no `pr-cost --record` process running, it is not still going.
+    - The last line is JSON with `pr-cost`'s exit code, negative when a signal ended it.
+    - A file with no last line is from a run that is still going, was stopped, or failed before it could write that line.
     - A run that exits 0 can still print a line to act on.
     - Nothing deletes them. They are readable by their owner only, and git ignores them.
   - **Do not publish one.** It can hold other opted-in accounts' output, and config paths and config lines, those of accounts not opted in included.
-  - **Every run that starts `pr-cost` fails** while `PR_COST_LEDGER_PATH` is set and more than one account resolves. The script passes the variable through, so unset it.
-  - **No hook or other trigger may start it** until an unattended run does both of these. Today the given directory's own git data decides both.
+  - **Unset `PR_COST_LEDGER_PATH` when more than one account resolves.** Every run that starts `pr-cost` fails otherwise.
+  - **No hook or other trigger may start it** until an unattended run does both of these, whatever the given directory's own git data says.
     - It reads only worktrees of that directory's own repository.
     - It sends nothing to an `origin` host that has no stored `gh` sign-in. A token in the environment does not count as one.
 
