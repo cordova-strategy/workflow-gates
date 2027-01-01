@@ -224,6 +224,7 @@ TEST_FILES = (
     "test_transcript_session_scan_ancestor_sessions.py",
     "test_transcript_cost_ancestor_sessions.py",
     "test_transcript_cost_summary_branch_warning.py",
+    "test_record_cost_ledgers.py",
 )
 
 # Every module object carries these regardless of what its own source assigns --
