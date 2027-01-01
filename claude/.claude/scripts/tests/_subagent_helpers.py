@@ -76,10 +76,8 @@ def _cost_counts_args(
     branches: str | None = None,
     this_repo_slugs: list[str] | None = None,
 ) -> object:
-    """this_repo_slugs, when given, pre-seeds args._this_repo_slugs -- the
-    cache _resolve_project_scope reads first (see its own docstring), so a
-    direct cmd_cost_counts() call under --this-repo lists no worktrees and
-    reads no ancestor directory."""
+    """With this_repo_slugs given, a direct cmd_cost_counts() call under --this-repo lists no worktrees and
+    reads no ancestor directory. See _resolve_project_scope's docstring."""
     attrs = {"projects": projects, "this_repo": this_repo, "branches": branches}
     if this_repo_slugs is not None:
         attrs["_this_repo_slugs"] = this_repo_slugs
