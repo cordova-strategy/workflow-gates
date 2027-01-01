@@ -37,11 +37,9 @@ Alternatives set aside:
 - **M1. The conclusion bullet.** It is the first item under "What the sweeps show:", before "What the sweeps found", with a bold label like its siblings.
   - It says:
     - the question: how many fixtures with findings the precision sign-flip rule needs, asked so the engineer can decide how many defects to curate;
-    - the answer: the sweeps give no such number, because no fixture count run, up to 126, reaches a power of 0.8 in any of the three sweeps, the floor-1 control included;
+    - the answer: the sweeps give no such number, because no fixture count run, up to 126, reaches a power of 0.8 in any of the three sweeps;
     - that 0.8 is the power `n_min` is built for, with a pointer to the section "`n_min` and the verdict floor";
-    - that false-adopt rates sit modestly above alpha in most cells of every sweep;
-    - that all of this is at k = 1 under `calibrate`'s invented settings, so it is not a test of `n_min`, although 126 is also `n_min`'s value at K = 10 (row 6);
-    - that how the verdict floor should relate to `n_min` is still the engineer's open decision.
+    - that all of this is at k = 1 under `calibrate`'s invented settings, so it is not a test of `n_min`, although 126 is also `n_min`'s value at K = 10 (row 6).
   - It leaves the rates to the "What the sweeps found" bullet. Every figure it does use already appears in the report.
   - It calls 126 a count of fixtures run, never of fixtures with findings (row 5).
   - It makes none of these claims:
@@ -91,6 +89,7 @@ Alternatives set aside:
     - `delta`: `calibrate.py:280`.
     - `harm`: `calibrate.py:206-212`. The help string's "shifts every acted fixture alike" leaves out the per-fixture noise added there, so M2 names it.
     - `flips` and `sign_flip_path`: `calibrate.py:85-87` and `:430-436`, and `sign_flip_p_value` in `analysis.py`.
+15. The conclusion bullet drops the false-adopt sentence, the verdict-floor sentence and the words ", the floor-1 control included". [engineer-verified: "Cut all three"] anchors: root
 
 ## Critical files
 
