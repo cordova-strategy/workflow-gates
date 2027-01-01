@@ -118,7 +118,7 @@ _append_log() {
   { printf '%s\n' "${1//[[:cntrl:]]/?}" >> "$LOG_FILE"; } 2>/dev/null || true
 }
 
-# Append a start or end record. bash formats the time, because a run's PATH may hold no `date`.
+# bash formats the time, because a run's PATH may hold no `date`.
 _log_run_record() {
   local timestamp
   printf -v timestamp '%(%Y-%m-%dT%H:%M:%S%z)T' -1
@@ -940,7 +940,8 @@ _repair_linked_worktrees() (
     if ! $is_named; then
       printf -v notice '[relocate-claude-config] git worktree repair also reaches %q, which this checkout records, and may write its .git file to name this checkout. If it belonged to another checkout, link it back with: git -C <other checkout> worktree repair %q. If it held no .git, git creates one making it a worktree of this checkout.' "$record_path" "$record_path"
       printf '%s\n' "$notice"
-      # Logged, unlike other progress lines: a finished run's start tail covers it, and no later check finds what it reports.
+      # A finished run's start tail covers it on screen, so it is logged, unlike other progress lines.
+      # No later check finds what it reports.
       _append_log "$notice"
     fi
   done
@@ -1073,9 +1074,8 @@ _path_is_present() {
   [ -e "$1" ] || [ -L "$1" ]
 }
 
-# Print the state word for a run that exits with status $1.
 _run_end_state() {
-  # A signal can reach the EXIT trap with status 0, so status 0 alone does not show the run finished.
+  # On macOS, bash 5.3.20 ran the EXIT trap with status 0 for an untrapped USR1, so status 0 alone does not show the run finished.
   if $CLOSING_TEXT_PRINTED && [ "$1" -eq 0 ]; then
     echo "done"
   elif ! $FIRST_CHANGE_STARTED; then
@@ -1101,7 +1101,6 @@ _describe_presence() {
   fi
 }
 
-# Print, on stderr, where a run that ended in state $1 left the checkout and what to do next.
 # docs/repo-relocation.md reads words such as `unstowing` and `mv failed` in a run's output as the
 # sign of a step, so no message here may use them.
 _print_next_step() {
@@ -1144,7 +1143,6 @@ _print_next_step() {
   } >&2
 }
 
-# `main`'s EXIT trap. $1 is the run's exit status, which it exits with.
 _report_run_end() {
   local status="$1" state
   set +e

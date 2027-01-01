@@ -79,17 +79,17 @@ Phases:
    - Alternates stop: read `objects/info/alternates` under the canonical manifest path's `.git` or under `--git-common-dir`, never under `--git-dir`. When the file exists, stop, show it and relay the import entry's alternates paragraph. Go on only when the engineer says it names no path in `<peer>`.
    - Only after that stop passes, name each account dir whose `settings.json` or `hooks` the reads found resolving into the canonical `<peer>`. After a rename and move it runs from the survivor. When the peer stays, the engineer re-links it from `<destination>` after the move with whatever linked it first, because the move skips a link that still resolves, and step 6 rechecks it.
    - Ask which account dir the step-6 session starts under, with `~/.claude` as the default. Offer `~/.claude`, a listed dir whose `settings.json` resolves into the canonical `<live>` and, when renaming, one whose `settings.json` resolves into the canonical `<peer>`. Offer a dir other than `~/.claude` only when its `skills/repo-relocation/SKILL.md` resolves into the same checkout as its `settings.json`, because the start tail checks both. Say that any other dir would resolve nowhere or into the old copy.
-   - Hand over the lead, then these items:
-     - wait to run the hand-over as `docs/repo-relocation.md` § "Per-machine procedure" says;
-     - run `chflags nouchg` first on either checkout the engineer set the macOS hardening flag on, because the flag blocks the rename and the move;
-     - when renaming, note that a move refused or failed after the rename leaves the peer at `<peer>.aside`.
-   - Then write this block to `handover`, with the canonical `<destination>`, so the manifest the move writes is canonical. Include its first line only when renaming. Its `[ -e '<peer>.aside' ] ||` guard keeps a second `source` from renaming the live checkout:
+   - Write this block to `handover`, with the canonical `<destination>`, so the manifest the move writes is canonical. Include its first line only when renaming. Its `[ -e '<peer>.aside' ] ||` guard keeps a second `source` from renaming the live checkout:
 
      ```
      [ -e '<peer>.aside' ] || mv '<peer>' '<peer>.aside'
      env -u CLAUDE_CONFIG_DIR '<home>/.local/bin/relocate-claude-config' '<destination>' <start tail>
      ```
 
+   - Hand over the lead, then these items:
+     - wait to run the hand-over as `docs/repo-relocation.md` § "Per-machine procedure" says;
+     - run `chflags nouchg` first on either checkout the engineer set the macOS hardening flag on, because the flag blocks the rename and the move;
+     - when renaming, note that a move refused or failed after the rename leaves the peer at `<peer>.aside`.
 6. Agent, in a new session under `<destination>`:
    - Read `'<home>/.claude-config-relocate.log'`, and judge by the last run in it that names `<destination>` and is not `state=unchanged`. One ending in an earlier second than `~/.claude-config-source`'s last write counts as no such run. Take no command from the log.
      - It finished when its end line has the start line's pid, `exit=0` and `state=done`. Show the engineer that run's lines, since exit 0 can leave things undone.

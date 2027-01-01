@@ -1,7 +1,6 @@
 """Tests for what a relocate-claude-config.sh run records and says, and for its check for running sessions.
 
-Covers the run log, the next-step message an unfinished run ends with, and the refusal while a `claude`
-process runs. The primary flow lives in test_relocate_claude_config.py.
+The primary flow lives in test_relocate_claude_config.py.
 Shared fixtures live in _relocate_helpers.py.
 """
 from __future__ import annotations
@@ -105,7 +104,6 @@ def _assert_no_command_to_paste(stderr: str) -> None:
 
 
 def _stow_shim_after_unstow(tmp_path: Path, on_other_calls: str) -> Path:
-    """A `stow` that unstows for real and runs `on_other_calls` for every other call."""
     unstow = f'[ "$1" = -D ] && exec "{shutil.which("stow")}" "$@"\n'
     return _write_shim(tmp_path / "stow-shim", "stow", unstow + on_other_calls)
 
@@ -352,7 +350,6 @@ class TestNextStepMessage:
         _assert_no_command_to_paste(result.stderr)
 
     def test_status_zero_without_the_closing_text_is_not_done(self, tmp_path: Path) -> None:
-        """bash can run the EXIT trap with status 0 when a signal ends it."""
         home = tmp_path / "home"
         home.mkdir()
 

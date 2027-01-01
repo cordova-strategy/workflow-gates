@@ -13,7 +13,7 @@ Moving or renaming this checkout (`mv ~/current-location/claude-config ~/somewhe
    The primary form unstows the current checkout, moves it, and re-stows at the new location. It refuses to run while a `claude` process of yours is running, since every hook under `~/.claude/hooks/` is briefly absent between the unstow and re-stow steps, and a concurrent session's tool call in that window gets a hard deny. `--repair` is for when the checkout was already moved outside any Claude Code session (a manual `mv`, a Finder drag, a sync-tool restore, or a crash mid-relocation). It quarantines every dangling symlink directly under `~/.claude` or `~/.local/bin`, plus a dangling tree-folded `~/.claude`. It never deletes a file or directory. Names that start with a dot are skipped. It then re-stows at the location you give it. Both modes canonicalize the destination and refuse one outside `$HOME` unless you pass `--allow-outside-home`.
 
    - Run `./install.sh` after pulling and before relocating, because the installed copy is the one that runs.
-   - That refusal matches only a process named `claude`, and no flag skips it. When `pgrep` is missing or fails, the run warns and goes on. `--repair` is not checked, because it removes only links that already dangle.
+   - The running-`claude` refusal matches only a process named `claude`, and no flag skips it. When `pgrep` is missing or fails, the run warns and goes on. `--repair` is not checked, because it removes only links that already dangle.
 
 ## Per-machine procedure
 
@@ -48,8 +48,12 @@ These rules govern every relocate command, whether `/repo-relocation` hands it o
   - This step runs after the relocation's own steps. Interrupting a run that blocks on a listed dir, such as one on an unreachable mount, leaves those steps done. An error printed earlier for a package that failed is not repeated in a closing line.
   - The run prints `checking line <N> of ~/.claude/transcript-config-dirs` before it first probes a listed dir, and `walking the dir on line <N> …` before it walks one. The last such line an interrupted run printed names the line to take out of the list or make reachable.
   - If Ctrl-C does not stop a run blocked on a listed dir, take the pid from the run log's last start line and run `ps -o pid,tty,lstart -p <pid>`. Run `kill -9 <pid>` only when the terminal and start time shown are this run's, because a run that could not write the log leaves an older run's start line last. If the run survives that, make the listed dir reachable, because `kill -9` may not end a process in uninterruptible wait.
-  - After an interrupted run, follow its next-step message. A killed run prints none. If it had printed `re-stowing at` or `stowing at`, or only `<new-path>` exists, run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the first run passed it. When that succeeds it prints `Done.` and the manual steps. For any other killed run, if both paths exist, first compare them with `diff -rq` and move the incomplete one aside. If only the old path exists, run the same command again.
-    - An interrupted run prints no closing text: no `Done.` line, reminders or manual steps. One stopped by Ctrl-C or `TERM` still prints the next-step message.
+  - After an interrupted run, follow its next-step message.
+    - A killed run prints none:
+      - If the killed run had printed `re-stowing at` or `stowing at`, or only `<new-path>` exists, run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the first run passed it. When that succeeds it prints `Done.` and the manual steps.
+      - If the killed run had printed neither line and both paths exist, first compare them with `diff -rq` and move the incomplete one aside. Then follow whichever of the other two cases now applies.
+      - If only the old path exists, run the same command again.
+    - An interrupted run prints no closing text: no `Done.` line, reminders or manual steps.
     - After an interrupted primary-form run, reopen open shells and Claude Code sessions, because a `--repair` retry does not print the primary form's reminder that they still hold the old path.
   - An interrupted run can leave a `.<name>.relocate-claude-config.<pid>` link beside the link it was replacing. It is safe to delete. It can also leave an empty file in `~/.claude-config-relocate-backup`, which is safe to delete too.
   - `--repair <new-path>` re-points every listed account's matching links into `<new-path>`, so that destination is trusted for every listed account, not only `~/.claude`.
@@ -114,7 +118,7 @@ Each run appends to `~/.claude-config-relocate.log`. A usage error and `-h` writ
   - `unclear`: the unstow had started, and both paths exist or neither does.
 - Between those two lines are the run's error and warning lines, and its notice that `git worktree repair` also reaches a directory the run did not pass to it.
 - The log leaves out the other progress lines, the output of Stow, git and `claude`, the closing and next-step text, and the `--repair` and `ps` commands the run prints.
-- A run that cannot write the log, such as when the path is a symlink or not a regular file, prints no warning. A start line with no end line therefore means the run is still going, was killed, or could not write the log.
+- A run that cannot write the log prints no warning. A start line with no end line therefore means the run is still going, was killed, or could not write the log.
 
 ## Importing a peer clone's worktrees
 

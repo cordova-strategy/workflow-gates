@@ -253,7 +253,6 @@ def _script_env(home: Path, *path_dirs: Path) -> dict[str, str]:
 
 
 def _write_shim(shim_dir: Path, name: str, body: str) -> Path:
-    """Write `body` as the executable sh script `name` in `shim_dir`, and return the dir."""
     shim_dir.mkdir(exist_ok=True)
     write_prewarmed_stub(shim_dir / name, f"#!/bin/sh\n{body}")
     return shim_dir
@@ -272,8 +271,7 @@ def _script_run_env(
     base_path: str | None = None,
 ) -> dict[str, str]:
     """The environment for a run of the whole script. PATH holds, in order, a `pgrep` stub running
-    `pgrep_body` (none when it is None), `leading_path_dirs`, `bin_dir`, then `base_path` or the real PATH.
-    The stub sits beside `home`, outside it."""
+    `pgrep_body` (none when it is None), `leading_path_dirs`, `bin_dir`, then `base_path` or the real PATH."""
     path_dirs = [*leading_path_dirs, *([bin_dir] if bin_dir is not None else [])]
     if pgrep_body is not None:
         path_dirs.insert(0, _write_shim(home.parent / "pgrep-stub", "pgrep", pgrep_body))
@@ -378,7 +376,6 @@ def _plant_installed_copy(home: Path, source: Path = _SCRIPT) -> None:
 
 
 def _repair_command_prefix(home: Path) -> list[str]:
-    """The words a printed --repair command starts with."""
     return ["env", "-u", "CLAUDE_CONFIG_DIR", str(_installed_copy_path(home)), "--repair"]
 
 
@@ -413,7 +410,7 @@ _MANIFEST_NAME = ".claude-config-source"
 
 
 def _log_lines(home: Path) -> list[str]:
-    """The run log's records. Split on the newline only, so a control character inside one stays visible."""
+    """Split on the newline only, so a control character inside a record stays visible."""
     return (home / _LOG_NAME).read_text().split("\n")[:-1]
 
 
