@@ -12,6 +12,13 @@ A false-adopt cell is a simulated campaign where the new arm is truly 5 points w
 
 What the sweeps show:
 
+- **The question and the answer.**
+  - The question was how many fixtures with findings the precision sign-flip rule needs. It was asked so the engineer can decide how many defects to curate.
+  - The sweeps give no such number. No fixture count run, up to 126, reaches a power of 0.8 in any of the three sweeps, the floor-1 control included.
+  - 0.8 is the power `n_min` is built for (see "`n_min` and the verdict floor").
+  - False-adopt rates sit modestly above alpha in most cells of every sweep.
+  - All of this is at k = 1 under `calibrate`'s invented settings. So it is not a test of `n_min`, although 126 is also `n_min`'s value at K = 10.
+  - How the verdict floor should relate to `n_min` is still the engineer's open decision.
 - **What the sweeps found.** This is what this run shows, and nothing here describes a real campaign.
   - No count run reaches a power of 0.8 in any sweep. Finding volume moves power more than the floor does. At 126 fixtures and alpha 0.025, power is 0.396 at floor 0, 0.453 at floor 1 and 0.113 at floor 0 with a volume scale of 0.25.
   - False-adopt rates sit modestly above alpha in most cells of all three sweeps, the floor-1 control included: 13 of (a)'s 16 false-adopt cells, 12 of (b)'s and 10 of (c)'s. The highest are 0.03875 at alpha 0.025 and 0.02075 at 0.0125.
@@ -229,3 +236,18 @@ Six files under `evidence/`, each the `--out` file of one invocation in "What ra
 - `floor0-scale0.25-r4000.json` and `floor0-scale0.25-r1000.json`: sweep (c), the fifth and sixth.
 
 Each `-r4000` file holds 12 rows and each `-r1000` file 4, one per fixture count and true difference.
+
+What the fields in a row mean (`summarize_cell`, `evals/review_bench/calibrate.py:540-583`):
+
+- `k`: how many times each arm runs on each defect. In `calibrate`'s precision draws, it scales how many findings a fixture is expected to get. See "What k = 1 stands for" under "How to read the tables".
+- `replicates`: how many simulated campaigns the row's rates are taken over.
+- `true_difference` and `delta`: `true_difference` is the new arm's true precision minus the baseline's. A row at -0.05 is a false-adopt cell, and a row at 0.0 is a power cell. `delta` is the margin, so a false-adopt row sits at minus `delta`.
+- `acted_fixtures` and `over_cap_share`: how many fixtures, and what share of them, can have a new-arm rate that differs from the baseline's. The share is 1.0 in every row, so `acted_fixtures` equals `fixtures`.
+- `harm`: how the true difference is spread over the fixtures `acted_fixtures` counts. `normal`, the only value run, gives each of them the same shift, plus noise of its own.
+- `flips` and `sign_flip_path`: an `exact` replicate works out its p-value from every sign pattern of its kept fixtures and does not use `flips`. A `monte-carlo` replicate keeps too many fixtures for that, so it draws `flips` random sign patterns instead. A `mixed` row holds replicates of both kinds.
+- `alphas`: one entry per one-sided alpha. `sign_flip_adopt_rate` is the rate the report's tables give. `t_interval_adopt_rate` is the same kind of rate for the fixture t-interval, which this report does not discuss.
+- `finding_floor` and `finding_volume_scale`: the floor and volume scale that set the sweeps apart in "In plain terms". A row omits each one at its default, 1 and 1.0. So sweep (b)'s rows carry neither, and sweep (a)'s carry only the floor.
+- `undefined_replicates`: how many replicates could not compute the statistic (`precision_fixture_terms` in `evals/review_bench/analysis.py`). This happens when fewer than two fixtures carry a finding, or when one arm carries none at all. These replicates adopt nothing.
+- `replicates_by_kept_fixtures`: each key is a kept-fixture count, and each value is how many defined replicates kept that many. Only floor-0 rows carry it. Its values plus `undefined_replicates` add up to `replicates`.
+- `cells_planned`: how many cells the row's invocation planned. It equals the row count of the row's file.
+- The other fields are covered elsewhere: `metric` in "In plain terms", `seed` in "What ran", `fixtures` in "How to read the tables" and `python_version` in "Header lines".
