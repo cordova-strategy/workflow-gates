@@ -40,8 +40,7 @@
 #     undecidable at this level. A command name quoted directly in $COMMAND
 #     (`'mv' src dst`) IS caught — $COMMAND is quote-stripped before
 #     splitting into fragments.
-#   - `mv -t DIR <source>` and `mv --target-directory=DIR <source>` (GNU mv)
-#     are allowed, because the hook treats the last word as the destination.
+#   - `mv -t DIR` and `mv --target-directory=DIR` (GNU mv) are not recognized.
 #   - COMMAND_UNQUOTED's sed/tr strip failure fails closed: its exit status
 #     is checked and denies with an explicit message rather than falling
 #     through to this hook's normal "no relocation matched" allow path.
@@ -207,7 +206,7 @@ while IFS= read -r fragment; do
     [ -z "$resolved" ] && continue
 
     if [ "$resolved" = "$REPO_ROOT" ] || [ "${REPO_ROOT#"$resolved"/}" != "$REPO_ROOT" ]; then
-      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. The user, not the agent, runs 'env -u CLAUDE_CONFIG_DIR ~/.local/bin/relocate-claude-config <new-path>' instead, from a plain terminal with every agent session quit. It unstows, moves, and re-stows this checkout safely, and with '--repair <new-path>' it also repairs an already-broken ~/.claude. For a walk-through, the user starts /repo-relocation."
+      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. To move only the checkout, the user, not the agent, runs 'env -u CLAUDE_CONFIG_DIR ~/.local/bin/relocate-claude-config <new-path>' from a plain terminal with every agent session quit. It unstows, moves, and re-stows this checkout safely, and with '--repair <new-path>' it also repairs an already-broken ~/.claude. For a walk-through, the user starts /repo-relocation."
       exit 0
     fi
   done <<< "$(_relocation_positional_sources "$fragment")"

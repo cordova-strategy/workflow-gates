@@ -39,10 +39,11 @@
 #
 # Exit codes:
 #   0  success
-#   1  a precondition failed (bad current-repo state, failed validation,
-#      claude-config not found, an unusable backup dir, or, in the primary form,
-#      a running claude process), or --repair could not move a dangling link
-#      into the backup dir (`could not move ... into ...`).
+#   1  a precondition failed: bad current-repo state, failed validation,
+#      claude-config not found, or an unusable backup dir.
+#      The primary form also exits 1 when a claude process is running.
+#      --repair also exits 1 when it could not move a dangling link into the
+#      backup dir (`could not move ... into ...`).
 #      That move fails mid-run, so entries moved before it stay in the backup
 #      dir and the output names each. Before the move, Stow 2.3.1 (Ubuntu 24.04)
 #      aborts the unstow on a real file where the package has an entry, where
@@ -108,8 +109,7 @@ err() {
   _append_log "$line"
 }
 
-# Append $1 to the run log as one line.
-# It prints nothing and always succeeds, so a failed write cannot change the run.
+# A failed write cannot change the run.
 _append_log() {
   $RUN_IS_LOGGED || return 0
   if [ -L "$LOG_FILE" ] || { [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; }; then
@@ -293,7 +293,7 @@ validate_destination_common() {
   local parent parent_real
   parent="$(dirname -- "$new_path")"
   parent_real=$(_readlink_f "$parent") || parent_real=""
-  # GNU `readlink -f` also succeeds when the last component is missing, unlike macOS's.
+  # GNU `readlink -f` also succeeds when the last component is missing (readlink(1)).
   if [ ! -d "$parent_real" ]; then
     err "destination's parent directory '$parent' does not exist or is unreachable — create it first"
     return 1
