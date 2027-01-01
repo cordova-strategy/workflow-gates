@@ -116,7 +116,7 @@ If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapte
   - **Go:** `go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.0`, never `@latest`.
 
   Put its directory first on the PATH Claude Code starts with. Everything in that directory then shadows the hooks' own tools, so prefer a directory that holds only shfmt and that only you can write to. `go install`'s shared directory cannot meet that.
-- **zsh:** Hooks parse every command as bash, so zsh-only syntax is denied, and some zsh behavior is [judged wrongly](docs/design-decisions/tokenizing-gates-parse-with-shfmt.md).
+- **zsh:** Hooks that parse a command read it as bash, so they can deny zsh-only syntax, and some zsh behavior is [judged wrongly](docs/design-decisions/tokenizing-gates-parse-with-shfmt.md).
 - **Optional:** `pytest`, to run the [tests](#tests).
 - **Claude Code CLI:** 2.1.295 or newer, because every gate sets `onFailure: "block"`, which older versions may ignore or reject (unverified). Update Claude Code before pulling; `install.sh` only warns. If you pulled first, update, restart, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules.
 
@@ -170,15 +170,15 @@ Hooks gate several of the transitions between skills.
 ```mermaid
 flowchart LR
     A[/plan-it/] --> B[/plan-review/]
-    B -->|"require-plan-review.sh\ngates ExitPlanMode + Write/Edit while plan exists\n(exempt: writes to the plan file itself)"| EPM([ExitPlanMode / present to user])
+    B -->|"require-plan-review.sh"| EPM([ExitPlanMode / present to user])
     EPM --> C([Write code])
     C --> D[/code-review/]
-    D -->|"require-code-review.sh\ngates git commit"| E([git commit])
+    D -->|"require-code-review.sh"| E([git commit])
     E --> F[/ready-for-review/]
-    F -->|"require-ready-for-review.sh\ngates git push"| G([git push / PR open])
+    F -->|"require-ready-for-review.sh"| G([git push / PR open])
     G --> H([Review comments arrive])
     H --> I[/respond-pr/]
-    I -->|"require-respond-pr.sh\ngates comment reads/posts"| J([PR replies posted])
+    I -->|"require-respond-pr.sh"| J([PR replies posted])
 
     K([Session start]) -->|"capture-session-id.sh\nwrites session-id for marker lookup"| D
     K --> F
@@ -195,42 +195,7 @@ flowchart LR
 - **`/pr-description`**: write or verify a PR body.
 - **`/respond-pr`**: answer PR comments with `[Claude Code]` attribution.
 
-**Hook transitions** (exact triggers and limits are in [`docs/hooks.md`](docs/hooks.md)):
-
-| Hook | Gates or does | Cleared by |
-|---|---|---|
-| `require-plan-review.sh` | `Write`, `Edit`, `MultiEdit` and `ExitPlanMode` while an uncommitted or modified plan in `.claude/plans/` is unreviewed (the plan itself is writable) | `/plan-review` |
-| `require-code-review.sh` | `git commit` | `/code-review` on the staged state |
-| `require-skill-part-read.sh` | Closing a review while `code-review` has part files | Reading each named part |
-| `require-skill-review.sh` | `git commit` of skill changes | Validation and `/skill-review` |
-| `require-plugin-version-bump.sh` | `git commit` under a [plugin](#plugins-marketplace) with no version bump on the branch | Bump `version` |
-| `deny-private-project-refs.sh` | Some `git` and `gh` commands containing tracker IDs or blocklisted names, in opted-in repos | Remove the text |
-| `deny-pii-in-commits.sh` | Commits containing credential-shaped values, or PII/PHI (opt-in) | Remove the content |
-| `deny-data-file-reads.sh` | `Read` of data files (opt-in) | No clear |
-| `deny-credential-bash-reads.sh` | `Bash` referencing credential paths | No clear |
-| `deny-credential-file-reads.sh` | `Read` of credential paths, symlinks included | No clear |
-| `deny-network-installs.sh` | Some `Bash` commands that install or run a named npm or Python package, or pipe a download to a shell. Bare `npx` and `uvx` pass. | Run it yourself in a terminal |
-| `ask-new-dependency-disclosure.sh` | Asks when an edit adds a `package.json` dependency | Your answer |
-| `redact-credential-values.sh` | Redacts a few fixed credential shapes (GitHub tokens, AWS access key IDs, PEM private keys) in some tool results | Informational |
-| `deny-reviewer-tree-mutation.sh` | Review-only and plan-writer agents changing the tree under review | No clear |
-| `deny-plan-writer-off-plan-writes.sh` | Every `Write`/`MultiEdit` by plan-writer agents, and their `Edit` outside an existing plan file | No clear |
-| `require-architect-consult.sh` | Reviewer spawns on a third reviewed state, then every third | `plan-architect MODE=consult`, or `round_consult_gate = false` |
-| `require-diff-size-prompt.sh` | `git commit` that brings the branch's diff to 400 or more changed lines outside plans | Your `Proceed anyway`, once per branch |
-| `deny-no-op-dispatch.sh` | Agent spawns with a short no-work prompt | State real work |
-| `require-ready-for-review.sh` | `git push`, `gh pr ready`, `gh pr create` | `/ready-for-review` since the last commit |
-| `deny-default-branch-push.sh` | Pushes to protected branches. Best effort, so also [protect them server-side](docs/security-hardening.md) | Push a feature branch |
-| `require-respond-pr.sh` | Most PR and issue comment reads and posts | `/respond-pr` |
-| `advance-past-commit-stall.sh` | Continues a turn that stops to ask about committing, pushing or opening a PR ([shipping](#autonomous-shipping)) | — |
-| `send-back-skipped-self-review.sh` | Sends `code-writer` back once if self-review evidence is missing | — |
-| `capture-session-id.sh` | Records the session ID for marker names | Informational |
-| `nudge-handoff-near-context-cap.sh` | Reminds you near the [context cap](docs/handoff-nudge.md) | — |
-| `nudge-error-mode-analysis.sh` | Suggests [`/error-mode-analysis`](docs/error-mode-nudge.md) (opt-in) | Advisory |
-| `nudge-memory-store-audit.sh` | Suggests [auditing large memory stores](docs/memory-audit-nudge.md) | Advisory |
-| `nudge-worktree-anchor.sh` | In an enforced repo, warns when working from the main tree while a non-review worktree exists | Advisory |
-| `check-branch-divergence.sh` | Reports divergence from the default branch | Advisory |
-| `set-session-title-from-branch.sh` | Titles the terminal `<repo>/<branch>` on feature branches | Advisory |
-| `bootstrap-project-plugins.sh` | Installs a trusted repo's enabled plugins (`plugin_bootstrap = false` disables) | Informational |
-| `track-permission-prompts.sh` | Logs [permission prompts](#permission-prompt-tracking) (opt-in) | Informational |
+[`docs/hooks.md`](docs/hooks.md) describes the hooks, with their triggers and limits.
 
 ### Statusline
 
@@ -242,7 +207,7 @@ Opus 4.7 [###-------] 32% • 5h:7% • 7d:24% • $1.24 • ~/MyCode/proj • (
 
 ### Plugins (marketplace)
 
-Skills that apply to only a few projects are plugins under `plugins/<name>/`, listed in `.claude-plugin/marketplace.json`. `./install.sh` registers the `claude-config` marketplace and, from this checkout, installs the plugins `.claude/settings.json` enables. To register without it, run `claude plugin marketplace add <path-to-claude-config>`. After an install, `CLAUDE_CONFIG_DIR=<profile-dir> register-marketplace` registers another profile and installs its enabled plugins.
+Skills that apply to only a few projects are plugins under `plugins/<name>/`, listed in `.claude-plugin/marketplace.json`. `./install.sh` registers the `claude-config` marketplace and, from this checkout, installs the plugins `.claude/settings.json` enables. To register without it, run `claude plugin marketplace add <path-to-claude-config>`. After an install, `CLAUDE_CONFIG_DIR=<profile-dir> register-marketplace` registers another profile and installs its enabled plugins. At session start, plugins that a trusted repo's `.claude/settings.json` enables can install without a prompt; `plugin_bootstrap = false` [turns that off](docs/hooks.md#utility-hooks).
 
 Install one in a consumer repo with `claude plugin install <name>@claude-config --scope project`:
 
@@ -404,6 +369,8 @@ Asked to do work, the agent commits, pushes the feature branch and opens the PR 
 - No setting turns off the Shipping rule in `claude/.claude/CLAUDE.md`. It tells the agent that a hold you state in-session wins, but nothing enforces that.
 - Open sessions need a restart after a pull to see an updated Shipping rule.
 
+Set up [server-side branch protection](docs/security-hardening.md#required-server-side-branch-protection) first, because `deny-default-branch-push.sh` misses some pushes.
+
 See [`docs/commit-stall-block.md`](docs/commit-stall-block.md) and [what remains unchecked](docs/security-hardening.md).
 
 ### PR cost disclosure
@@ -428,7 +395,7 @@ See [`docs/config-file.md`](docs/config-file.md) for how the key resolves.
 
 ### Permission-prompt tracking
 
-Opt in to log which commands still prompt for approval in `auto` mode (local, only partly redacted; [details](docs/permission-prompt-tracking.md)):
+Opt in to log which commands prompt for approval (local, only partly redacted; [details](docs/permission-prompt-tracking.md)):
 
 ```bash
 ~/.claude/scripts/config-set.sh permission_prompt_tracking true
@@ -444,7 +411,7 @@ Off by default. After repeated denials, test failures or corrections, it can sug
 
 ### Cost ledger recording
 
-Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO week's cost to a local ledger that outlives transcript cleanup. Each row covers every project and every declared account. `--this-repo` narrows the projects. A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
+Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO week's cost to a local ledger that outlives transcript cleanup. By default each row covers every project and every declared account. `--this-repo` narrows the projects. A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
 
 ```bash
 ~/.claude/scripts/config-set.sh cost_ledger_recording true
@@ -454,7 +421,7 @@ Off by default. `transcript-analysis.py cost-ledger --record` appends this ISO w
 
 Three tiers help keep private names out of this public repo. They catch honest mistakes and are [not a confidentiality control](SECURITY.md):
 
-1. **Tracker-ID and structural scan** (always on in an opted-in repo): `deny-private-project-refs.sh` blocks some `git` and `gh` commands containing tracker tokens or [structural shapes](docs/private-project-redaction.md#the-five-structural-detectors). Among others, it [never scans](docs/private-project-redaction.md#opting-in-another-repository) `gh pr comment`.
+1. **Tracker-ID and structural scan** (always on in an opted-in repo): `deny-private-project-refs.sh` blocks some `git` and `gh` commands containing tracker tokens outside an OSS-prefix allowlist, or [structural shapes](docs/private-project-redaction.md#the-five-structural-detectors). Among others, it [never scans](docs/private-project-redaction.md#opting-in-another-repository) `gh pr comment`.
 2. **Blocklist** (opt-in): names listed in `<config-dir>/private-projects.md` are blocked too, matched as whole words regardless of case. `install-dev.sh` requires the file.
 3. **Reviewer discipline**: covers what the hook cannot catch, such as structural fingerprints and facts from private work, per [`CLAUDE.md`](./CLAUDE.md).
 

@@ -48,7 +48,7 @@ The `.venv` lives only in the main checkout's root, and linked worktrees never i
 
 The suite runs under `pytest-xdist` (`-n auto`) by default; pass `-n0` to run serially for `-s` / `--pdb` / `-x` debugging.
 
-Test trees under `claude/.claude/` that carry their own `conftest.py` are Python packages, so each tree's conftest resolves to a distinct module name. [`.claude/rules/test-tree-packaging.md`](./.claude/rules/test-tree-packaging.md) states what a new tree must add; [`claude/.claude/tests/test_pytest_collection_config.py`](./claude/.claude/tests/test_pytest_collection_config.py) enforces it.
+[`.claude/rules/test-tree-packaging.md`](./.claude/rules/test-tree-packaging.md) states what a new `conftest.py` test tree under `claude/.claude/` must add; [`claude/.claude/tests/test_pytest_collection_config.py`](./claude/.claude/tests/test_pytest_collection_config.py) enforces it.
 
 Cap a direct `scripts/venv-run.sh pytest <file>` run at 2 workers. Pass `-n 2` after the path, or export `PYTEST_XDIST_AUTO_NUM_WORKERS=2` before starting the agent session, because a running session does not see a later export.
 
@@ -73,7 +73,7 @@ scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 
 `select-tests.py` is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on every PR and main push, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
 
-Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of each `select-tests.py` invocation to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern.
+Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of `select-tests.py` runs to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern.
 
 ## Skill evals
 

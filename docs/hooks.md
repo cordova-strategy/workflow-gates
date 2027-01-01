@@ -1,6 +1,6 @@
 # Hook reference
 
-Full descriptions for every hook in `claude/.claude/hooks/`. For the gate summary (which hook blocks which command), see the Hook → Gates → Cleared-by table in the [README](../README.md#workflow). The "Threat-model tiers" table below is the one exception to that main-dir scope: it also covers the 4 plugin gates under `plugins/*/hooks/`.
+Full descriptions for every hook in `claude/.claude/hooks/`. The "Threat-model tiers" table below is the one exception to that main-dir scope: it also covers the 4 plugin gates under `plugins/*/hooks/`.
 
 ## Threat-model tiers
 
