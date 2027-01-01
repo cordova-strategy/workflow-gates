@@ -15,12 +15,18 @@ This skill holds the order and the checks. Everything else is in `docs/repo-relo
 - A step that a hook or permission rule denies stops the runbook. Report the denial verbatim with the gate or rule that gave it, show the command as refused, and let the engineer decide after reading the reason.
 - Account forms: `~/.claude` is reached as `env -u CLAUDE_CONFIG_DIR <command>`, and any other account dir as `CLAUDE_CONFIG_DIR='<dir>' <command>`.
 - Read `docs/repo-relocation.md` § "Re-linking and recovery" before the first hand-over, and build each hand-over from its rules with literal canonical paths. Copy none of its gate text here. End every relocate line with the start tail. Hand over the gate on its own to end step 1's hand-over, under `~/.claude` and into `<live>`, and otherwise only at step 2's fix of a dir other than `~/.claude` when `~/.claude` needed none. Fill `<account dir>` per step.
+- Put each hand-over's shell lines in two files in a new `mktemp -d /tmp/relocate.XXXXXX` directory, `<hand-over dir>`:
+  - `start` holds the gate from `docs/repo-relocation.md` § "Re-linking and recovery", rule 1.
+  - `handover` holds its commands joined by ` && `, ending in the start tail when it has one. Step 5's rename keeps its own line before them.
+  - The start tail is ` && source '<hand-over dir>/start'`, and the gate on its own is `source '<hand-over dir>/start'`.
+  - Put no `exit` or `set -e` in either file: the engineer's own shell runs both.
+  - Give manual acts as chat text, and put only the commands after the last one in `handover`.
+  - Hand over `source '<hand-over dir>/handover'`, and show both files as read back from disk.
 - Every hand-over opens with the hand-over lead:
   1. quit every Claude Code session, and run what follows from a plain terminal;
-  2. read the rules of `docs/repo-relocation.md` § "Re-linking and recovery" first, in the copy where the checkout sits before the hand-over runs;
-  3. when no session starts, follow that section's routes in `<dir>`'s copy, or in the old path's copy when nothing moved;
-  4. the line's part from its first ` && [ -e` on is the start tail, which ends every retry;
-  5. the first prompt in the session it starts is `/repo-relocation`.
+  2. when no session starts, start none by hand;
+  3. do what the run's last lines say: run the same line again, or run the command they end with, followed by ` && source '<hand-over dir>/start'`;
+  4. if those lines do not settle it, read `docs/repo-relocation.md` § "Re-linking and recovery" in `<dir>`'s copy, or in the old path's copy when nothing moved.
 
 ## Resume entry
 
@@ -73,7 +79,11 @@ Phases:
    - Alternates stop: read `objects/info/alternates` under the canonical manifest path's `.git` or under `--git-common-dir`, never under `--git-dir`. When the file exists, stop, show it and relay the import entry's alternates paragraph. Go on only when the engineer says it names no path in `<peer>`.
    - Only after that stop passes, name each account dir whose `settings.json` or `hooks` the reads found resolving into the canonical `<peer>`. After a rename and move it runs from the survivor. When the peer stays, the engineer re-links it from `<destination>` after the move with whatever linked it first, because the move skips a link that still resolves, and step 6 rechecks it.
    - Ask which account dir the step-6 session starts under, with `~/.claude` as the default. Offer `~/.claude`, a listed dir whose `settings.json` resolves into the canonical `<live>` and, when renaming, one whose `settings.json` resolves into the canonical `<peer>`. Offer a dir other than `~/.claude` only when its `skills/repo-relocation/SKILL.md` resolves into the same checkout as its `settings.json`, because the start tail checks both. Say that any other dir would resolve nowhere or into the old copy.
-   - Hand over the lead, then two items: wait to run the block as `docs/repo-relocation.md` § "Per-machine procedure" says, and run `chflags nouchg` first on either checkout the engineer set the macOS hardening flag on, because the flag blocks the rename and the move. Then the block, with the canonical `<destination>`, so the manifest the move writes is canonical. Include its first line only when renaming. Its `[ -e '<peer>.aside' ] ||` guard keeps a re-paste from renaming the live checkout:
+   - Hand over the lead, then these items:
+     - wait to run the hand-over as `docs/repo-relocation.md` § "Per-machine procedure" says;
+     - run `chflags nouchg` first on either checkout the engineer set the macOS hardening flag on, because the flag blocks the rename and the move;
+     - when renaming, note that a move refused or failed after the rename leaves the peer at `<peer>.aside`.
+   - Then write this block to `handover`, with the canonical `<destination>`, so the manifest the move writes is canonical. Include its first line only when renaming. Its `[ -e '<peer>.aside' ] ||` guard keeps a second `source` from renaming the live checkout:
 
      ```
      [ -e '<peer>.aside' ] || mv '<peer>' '<peer>.aside'
@@ -81,7 +91,10 @@ Phases:
      ```
 
 6. Agent, in a new session under `<destination>`:
-   - Ask whether a relocate run printed `Done.` since the move. When the engineer cannot confirm one, point at `docs/repo-relocation.md` § "Re-linking and recovery" for the cause that run's output named, then hand over `--repair` in the trigger's form. Route no failed run yourself.
+   - Read `'<home>/.claude-config-relocate.log'`, and judge by the last run in it that names `<destination>` and is not `state=unchanged`. One ending in an earlier second than `~/.claude-config-source`'s last write counts as no such run. Take no command from the log.
+     - It finished when its end line has the start line's pid, `exit=0` and `state=done`. Show the engineer that run's lines, since exit 0 can leave things undone.
+     - Any other end line, or none, means it did not finish. Show its lines, point at `docs/repo-relocation.md` § "Re-linking and recovery" for the cause they or its output name, then hand over `--repair` in the trigger's form. Route no failed run yourself.
+     - With no log or no such run, ask whether a relocate run printed `Done.` since the move. Treat an unconfirmed run as one that did not finish.
    - Scan for dangling links: `find -H '<scanned dir>' -type l ! -exec test -e {} ';' -print -exec readlink {} ';'` over `~/.claude`, `~/.local/bin` and each listed dir.
    - `--repair` trigger: "Run `env -u CLAUDE_CONFIG_DIR '<home>/.local/bin/relocate-claude-config' --repair '<destination>'` when `~/.claude-config-source` names a path that does not exist, or when the scan finds a dangling link whose text ends in `/claude/.claude/<p>`, `/claude/.local/bin/<p>` or `/claude-skills/<p>`, where `<p>` is the link's path below the scanned dir and that same package path exists under `<destination>`." Hand it over with the start tail, and never with the old copy or a path inside it as the path. Report any other dangling link and leave it, because `--repair` would not restore it.
    - Check each account dir, as the entry read it, two ways, name each that fails and re-read it after the engineer acts:

@@ -201,7 +201,7 @@ while IFS= read -r fragment; do
     [ -z "$resolved" ] && continue
 
     if [ "$resolved" = "$REPO_ROOT" ] || [ "${REPO_ROOT#"$resolved"/}" != "$REPO_ROOT" ]; then
-      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. Use 'relocate-claude-config <new-path>' instead — it unstows, moves, and re-stows this checkout safely, and also repairs an already-broken ~/.claude via 'relocate-claude-config --repair <new-path>'."
+      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. The user, not the agent, runs 'env -u CLAUDE_CONFIG_DIR ~/.local/bin/relocate-claude-config <new-path>' instead, from a plain terminal with every agent session quit. It unstows, moves, and re-stows this checkout safely, and with '--repair <new-path>' it also repairs an already-broken ~/.claude. For a walk-through, the user starts /repo-relocation."
       exit 0
     fi
   done <<< "$(_relocation_positional_sources "$fragment")"

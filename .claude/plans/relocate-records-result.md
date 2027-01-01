@@ -156,6 +156,7 @@ After a refused or failed move the peer stays at `<peer>.aside`, and step 5 tell
 39. With sessions open, every process the query matched had a terminal, so no background `claude` process was found. If one ever blocks a move, the refusal's `ps` line shows its command. `[verified: run on Darwin this session]` anchors: row22 — superseded by row40: that the `ps` line shows the command
 40. **The refusal's `ps` line leaves out the command.** `args` prints the command of every pid listed, and that can hold another session's prompt. An agent that ran the line would take those prompts into its own transcript. The pid and start time still identify a process with no terminal, a case row 39 did not find. anchors: row22, row39
 41. **One progress line is logged: the notice that `git worktree repair` may write in a directory the script did not pass to it.** The start tail covers that line after a finished run, and step 6 has no check that would find it. The notice that Stow ignores an untracked entry stays out, because the entry's content stays in the checkout and `install.sh` ignores the same entries. `[verified: by reading relocate-claude-config.sh:522-562, 914-916; install.sh:478-491; repo-relocation/SKILL.md step 6]` anchors: row1, row6
+42. `claude/.claude/scripts/tests/test_relocate_claude_config_repair.py`, `claude/.claude/scripts/tests/test_relocate_claude_config_untracked_entries.py` and `claude/.claude/scripts/tests/test_relocate_claude_config_declared_dirs_integration.py` join this plan's Critical files. `[engineer-verified: "Keep all three (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -175,6 +176,9 @@ Two dispatches to `code-writer`, in this order, because the second describes wha
 - `claude/.claude/scripts/tests/test_relocate_claude_config_run_record.py` (new): the log, the handler and the session check.
 - `claude/.claude/scripts/tests/test_relocate_claude_config.py` and `claude/.claude/scripts/tests/test_relocate_claude_config_worktrees.py`: the three assertions on the first words of the exit 3 retry line take the form the docs require, and the assertion on the removed reminder goes. One existing worktree case for the `git worktree repair` notice also asserts that the log holds it.
 - `claude/.claude/scripts/tests/test_relocate_claude_config_marketplace.py`: use the shared PATH setup.
+- `claude/.claude/scripts/tests/test_relocate_claude_config_repair.py`
+- `claude/.claude/scripts/tests/test_relocate_claude_config_untracked_entries.py`
+- `claude/.claude/scripts/tests/test_relocate_claude_config_declared_dirs_integration.py`
 
 **Second: the skill, the docs and one hook message** (Verification steps 1, 2, 5, 6 and 7)
 
