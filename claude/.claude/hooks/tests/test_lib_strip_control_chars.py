@@ -5,7 +5,7 @@ import os
 import shlex
 
 import pytest
-from helpers import path_with_failing_tool_shim
+from helpers import real_binary_shim_env
 
 from ._lib_sh_helpers import (
     _run_lib_call,
@@ -31,7 +31,7 @@ class TestLibStripControlChars:
         assert result.stdout == expected
 
     def test_failing_jq_returns_non_zero_and_prints_nothing(self, tmp_path) -> None:
-        env = {**os.environ, "PATH": path_with_failing_tool_shim(tmp_path / "failing-jq", "jq")}
+        env = {**os.environ, **real_binary_shim_env(tmp_path / "failing-jq", {"jq": "echo 'jq: error' >&2\nexit 1"})}
 
         result = _run_lib_call("_lib_strip_control_chars value", env=env)
 
