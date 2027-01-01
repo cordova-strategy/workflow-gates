@@ -342,7 +342,7 @@ git grep --untracked -niE -e '[0-9] ?(s|ms|min|mins|minutes?|h|hrs?|hours?|sec|s
 
    - The hook is a backstop to these scans, not a substitute (rows 12 and 31).
    - By hand, over the report, the README row, this plan, the commit message, the PR body and every PR reply: no hash past the 12-character prefix, no absolute path, no private-project name, no email address, no internal tool name and no URL to a private resource (rows 11 and 13).
-   - By hand: every figure is synthetic or a count of this repository's committed files (row 13).
+   - By hand, over the report, its evidence and the README row: every figure is synthetic or a count of this repository's committed files (row 13).
    - If a hook denies a scan's command, stop and report the denial rather than reshape the pattern.
 6. `scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py` passes. For this diff it selects the hooks and skills tests (row 12).
 7. `git status --porcelain --untracked-files=all` lists only Critical files' paths. No `.tmp-` file from an interrupted write remains in `evidence/` (`evals/review_bench/defects.py:226`).

@@ -61,16 +61,20 @@ The table below gives each rate's standard error, sqrt(p(1 - p)/n), at the rates
 
 - A rate counts adopting replicates over all of its row's replicates, undefined ones included (`evals/review_bench/calibrate.py:543`).
 - A row's fixture count is the cell's, not its kept count. A floor-0 fixture with no finding in either arm is dropped before the test, so the test keeps fewer fixtures than the cell holds. The mean kept count and the below-20 column give the kept side.
-- Each share column's label states its numerator and denominator in words. The counting rule is the one `.claude/plans/sparse-findings-sweep.md` states in its row 25.
+- Each share column's label states its numerator and denominator in words.
 - Below 6 kept fixtures no replicate can adopt at 0.025, and below 7 none can at 0.0125. A 6-fixture cell is therefore a structural zero at 0.0125.
 - `sign_flip_path` reads `exact`, `monte-carlo` or `mixed` (`evals/review_bench/calibrate.py:545-546`).
-- The regime each floor-0 sweep reaches follows from the one-arm-only shares in `.claude/plans/sparse-findings-sweep.md` rows 9 and 24. At the default volume, about 14% of fixtures carry findings in only one arm and about 4% in neither, which puts about 15% of the kept fixtures at one-arm-only. At a quarter of the volume, about 39% carry findings in only one arm and about 25% in neither, which puts about 52% of the kept fixtures at one-arm-only.
+- The regime each floor-0 sweep reaches is set by the generator's one-arm-only and neither shares.
+  - At the default volume, about 14% of fixtures carry findings in only one arm and about 4% in neither, which puts about 15% of the kept fixtures at one-arm-only.
+  - At a quarter of the volume, about 39% carry findings in only one arm and about 25% in neither, which puts about 52% of the kept fixtures at one-arm-only.
+
+  The shares are worked out in rows 9 and 24 of `.claude/plans/sparse-findings-sweep.md`.
 - Floor 1 adds one finding per arm per fixture (`evals/review_bench/calibrate.py:379-380`), so the control is not a pure control for sparsity. It differs from (a) in finding volume as well as in kept fixtures.
 - **What k = 1 stands for.** A row shows the rule at its fixture count in this sparse regime. A 126-fixture row matches `n_min`'s value at K = 10. It does not model a K = 10 campaign. The model gives such a campaign about 40 findings per arm per fixture, against about 4 at k = 1.
 - **How rows in different sweeps relate:**
   - Rows at a shared fixture count draw the same fixture latents, rates and shift.
-  - In each replicate, (a) and (b) also share each fixture's draws until the first binomial draw that consumes a different number of random values. That shared run is typically the first fixture or so. (c) shares almost none of those draws.
-  - So a difference between (a) and (b) is likely less noisy than sqrt(2) times one row's standard error, by an amount not measured. The reduction is largest at small fixture counts and small near 126. A difference between (c) and either is near sqrt(2) times one row's at similar rates.
+  - In each replicate, (a) and (b) also share each fixture's draws until the first binomial draw that consumes a different number of random values. (c) shares almost none of those draws.
+  - So a difference between (a) and (b) may be less noisy than sqrt(2) times one row's standard error. A difference between (c) and either may be near sqrt(2) times one row's at similar rates. No run checked either claim.
   - (a) and (b) share all eight counts. (c) shares 6, 9, 12, 20, 30, 60 and 126 with each of them. Only (a) and (b) ran 24, and only (c) ran 40.
 - For a floor-0 row with sign-flip rate r and below-20 share s < 1, the rate among its replicates that keep at least 20 fixtures lies in [max(0, r - s)/(1 - s), min(r, 1 - s)/(1 - s)].
   - Here s is the below-20 column, which counts undefined replicates.
@@ -176,7 +180,7 @@ The read-off lines, one per sweep and alpha for each kind of cell. A power line 
 
 `calibrate`'s generator draws its rates and volumes from its own invented settings, not from the planning variance. So no row estimates power at `n_min`. A row that reaches 0.8 below 974 or 126 does not show that `n_min` is conservative.
 
-The verdict floor is the 20 fixtures with findings the engineer chose. No code reads it yet. It counts only the fixtures the sign-flip test keeps, the ones with a finding in at least one compared arm.
+The verdict floor is a bar of 20 kept fixtures with findings, recorded in row 13 of `.claude/plans/sparse-findings-sweep.md`. No code reads it yet. It counts only the fixtures the sign-flip test keeps, the ones with a finding in at least one compared arm.
 
 The two bars count different things, so neither implies the other. The 20- and 126-fixture rows and the below-20 column are the sweep figures that bear on them.
 
@@ -202,7 +206,7 @@ markdown: 5 defects on 2 fixtures
 both gates: 44 defects on 10 fixtures
 ```
 
-Its gate mapping mirrors `GATING_RULE` (`evals/review_bench/analysis.py:222-229`) but counts an unknown source as code where `gate_of` refuses it.
+Its gate mapping mirrors `GATING_RULE` (`evals/review_bench/analysis.py:226-233`) but counts an unknown source as code where `gate_of` refuses it.
 
 Two `jq` recipes, each of which runs on any evidence file. The first prints each row's sign-flip rates:
 
