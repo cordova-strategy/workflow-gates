@@ -16,7 +16,7 @@ What the sweeps show:
   - The question was how many fixtures with findings the precision sign-flip rule needs. It was asked so the engineer can decide how many defects to curate.
   - The sweeps give no such number. No fixture count run, up to 126, reaches a power of 0.8 in any of the three sweeps.
   - 0.8 is the power `n_min` is built for (see "`n_min` and the verdict floor").
-  - All of this is at k = 1 under `calibrate`'s invented settings. So it is not a test of `n_min`, although 126 is also `n_min`'s value at K = 10.
+  - The sweeps ran at k = 1 under `calibrate`'s invented settings. So they are not a test of `n_min`, although 126 is also `n_min`'s value at K = 10.
 - **What the sweeps found.** This is what this run shows, and nothing here describes a real campaign.
   - No count run reaches a power of 0.8 in any sweep. Finding volume moves power more than the floor does. At 126 fixtures and alpha 0.025, power is 0.396 at floor 0, 0.453 at floor 1 and 0.113 at floor 0 with a volume scale of 0.25.
   - False-adopt rates sit modestly above alpha in most cells of all three sweeps, the floor-1 control included: 13 of (a)'s 16 false-adopt cells, 12 of (b)'s and 10 of (c)'s. The highest are 0.03875 at alpha 0.025 and 0.02075 at 0.0125.
