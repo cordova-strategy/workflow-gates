@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from helpers import HOOKS_DIR, REPO_ROOT, SCRIPTS_DIR, write_prewarmed_stub
 
+from ._install_sh_blocks import _extract_marked_block
 from .test_bash_floor import README_REQUIREMENTS, _run_in_bash, readme_requirements_bullet
 from .test_git_floor import (
     _BASH_RUN_TIMEOUT_SECONDS,
@@ -22,7 +23,6 @@ from .test_git_floor import (
     python_floor_fields,
     run_install_sh_in_tmp_repo,
 )
-from .test_install_sh_claude_code_version_check import _extract_marked_block, _extract_presence_check_block
 
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
 _CI_PYTHON_PIN_LIB = SCRIPTS_DIR / "_ci-python-pin-lib.sh"
@@ -487,22 +487,6 @@ class TestPythonFloorCheckPrecedesEveryMutation:
         assert left_in_home == [], (
             f"install.sh changed HOME before the Python floor check ended it: {left_in_home!r} {_output_of(result)}"
         )
-
-
-class TestPresenceCheckReportsAnAbsentPython3:
-    def test_python3_absent_from_path_is_reported_by_the_presence_check_and_exits_1(self, tmp_path: Path) -> None:
-        """An absent python3 is reported by name by the presence check, which runs before the floor block."""
-        bin_dir = tmp_path / "bin-no-python3"
-        bin_dir.mkdir()
-        for tool in ("stow", "git", "gh", "jq", "sha256sum", "claude"):
-            _write_executable(bin_dir / tool, "#!/bin/sh\nexit 0\n")
-
-        result = _run_in_bash(
-            "set -e\n" + _extract_presence_check_block(), env={"PATH": str(bin_dir)}, timeout=_BASH_RUN_TIMEOUT_SECONDS
-        )
-
-        assert result.returncode == 1, _output_of(result)
-        assert "Missing dependencies: python3" in result.stdout, _output_of(result)
 
 
 class TestFloorMatchesTheStatementsTiedToIt:

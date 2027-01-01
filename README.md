@@ -119,7 +119,7 @@ If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapte
   Put its directory first on the PATH Claude Code starts with. Everything in that directory then shadows the hooks' own tools, so prefer a directory that holds only shfmt and that only you can write to. `go install`'s shared directory cannot meet that.
 - **zsh:** Hooks that parse a command read it as bash, so they can deny zsh-only syntax, and some zsh behavior is [judged wrongly](docs/design-decisions/tokenizing-gates-parse-with-shfmt.md).
 - **Optional:** `pytest`, to run the [tests](#tests).
-- **Claude Code CLI:** 2.1.295 or newer, because every gate sets `onFailure: "block"`, which older versions may ignore or reject (unverified). Update Claude Code before pulling; `install.sh` only warns. If you pulled first, update, restart, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules.
+- **Claude Code CLI:** only the latest release is supported. Update Claude Code before installing or pulling. On an older release Claude Code may ignore or reject the `onFailure` field the gates use, so the gates, the permission deny and ask rules and credential redaction may not take effect (unverified). If you pulled first, update Claude Code, restart it, and confirm `/hooks` lists the gates and `/permissions` shows the deny rules.
 
 **macOS:** `bash` 5.2 or newer and `sha256sum` come from Homebrew. `sha256sum` ships in GNU `coreutils`. Install with `brew install bash coreutils`, put Homebrew's bin directory before `/bin` on PATH (`export PATH="$(brew --prefix)/bin:$PATH"`), then add the gnubin directory to PATH so the unprefixed `sha256sum` resolves: `export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"`.
 
@@ -230,7 +230,7 @@ Install one in a consumer repo with `claude plugin install <name>@claude-config 
   - only prompt rules stop writes or targeting another repo;
   - artifacts are kept unredacted.
 
-Upgrade bash and Claude Code to the versions in [Requirements](#requirements) before installing or updating `skill-management`, `plugin-semver`, `npm-semver` or `lovable-cloud`, which ship gates. Upgrade before pulling too, because a plugin loaded from this checkout updates on pull. Below the bash floor a gate denies every call it is registered for: all `Bash` (`skill-management`), all `Write` (`lovable-cloud`), or `git commit` (the two semver plugins). Below the Claude Code minimum, a crashed or timed-out gate may not block.
+Upgrade bash and Claude Code to the versions in [Requirements](#requirements) before installing or updating `skill-management`, `plugin-semver`, `npm-semver` or `lovable-cloud`, which ship gates. Upgrade before pulling too, because a plugin loaded from this checkout updates on pull. Below the bash floor a gate denies every call it is registered for: all `Bash` (`skill-management`), all `Write` (`lovable-cloud`), or `git commit` (the two semver plugins).
 
 ### Agents
 

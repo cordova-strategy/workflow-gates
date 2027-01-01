@@ -16,7 +16,7 @@ A record or line the script cannot interpret costs that record, not the block.
 
 The record shapes this script reads were verified on the Claude Code build that the survival findings
 section of docs/precompact-hook-behavior.md names. That section holds the re-verify-by date.
-Builds from the README's floor up to that build are unverified. The script targets Python 3.14.
+The script targets Python 3.14.
 """
 import argparse
 import json
