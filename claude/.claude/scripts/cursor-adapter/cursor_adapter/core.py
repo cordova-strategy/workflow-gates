@@ -375,7 +375,7 @@ def checkout_claude_directory():
 
 
 def settings_base_json_path():
-    """`settings.json` is rendered from this file and gitignored."""
+    """`<config-dir>/settings.json` is rendered from this file."""
     return os.path.join(checkout_claude_directory(), "settings.base.json")
 
 

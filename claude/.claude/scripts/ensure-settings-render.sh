@@ -2,9 +2,11 @@
 set -uo pipefail
 
 # Repairs the settings.json of the profile this shell resolves
-# ($CLAUDE_CONFIG_DIR, else $HOME/.claude) by running render-settings.sh on
-# every new shell. render-settings.sh skips the write when the render changes
-# nothing, so an up-to-date profile costs one render pass and no file rewrite.
+# ($CLAUDE_CONFIG_DIR, else $HOME/.claude) by running render-settings.sh.
+# Its callers are the shell rc block, on every new shell, and
+# render-settings-at-session-start.sh. render-settings.sh skips the write when
+# the render changes nothing, so an up-to-date profile costs one render pass and
+# no file rewrite.
 # Deliberately no -e: a failing render is handled inline, as a warning and exit
 # 0, rather than aborting the script.
 # Exit 0 is not guaranteed: an unset HOME aborts under -u, and a closed stderr

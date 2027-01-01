@@ -7,8 +7,7 @@ to a tmp repo's install.sh, so the block's repo-relative `_config.sh` path lands
 on a stub or a copy there. The harness adds no `set -e` and ends the script with a
 sentinel line, so only the block's own `|| exit 1` can keep the sentinel from
 printing. `HOME` is an empty tmp directory in every case, to prove the block
-touches nothing under it. The separate Claude Code version-check block, which runs
-under `set -e`, is tested in `test_install_sh_claude_code_version_check.py`.
+touches nothing under it.
 """
 from __future__ import annotations
 

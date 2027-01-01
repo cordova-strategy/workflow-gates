@@ -35,6 +35,7 @@ REPO_ROOT = CLAUDE_DIR.parent.parent
 
 HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
+PLUGINS_DIR = REPO_ROOT / "plugins"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
 # The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
@@ -242,6 +243,18 @@ def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
             break
         rows.append(line)
     return rows
+
+
+def skill_file(skill_name: str, skills_dir: Path, plugins_dir: Path) -> Path:
+    candidate = skills_dir / skill_name / "SKILL.md"
+    if candidate.exists():
+        return candidate
+    if plugins_dir.exists():
+        for plugin_dir in sorted(plugins_dir.iterdir()):
+            plugin_candidate = plugin_dir / "skills" / skill_name / "SKILL.md"
+            if plugin_candidate.exists():
+                return plugin_candidate
+    return candidate  # let read_text() surface the FileNotFoundError
 
 
 def skill_runtime_paths(skill_md_path: Path) -> list[Path]:
@@ -530,6 +543,15 @@ def dangling_settings_symlink_warning(settings_json: Path) -> str:
         f"render-settings.sh: warning: {settings_json} was a symlink to a missing file,"
         " so this render had no earlier setting to carry forward (such as enabledPlugins)\n"
     )
+
+
+def session_start_render_hooks() -> dict:
+    """A `hooks` value that registers the session-start render.
+
+    render-settings.sh seeds the overlay only when base registers it and the prior settings.json does not.
+    """
+    command = {"type": "command", "command": "~/.claude/hooks/render-settings-at-session-start.sh"}
+    return {"SessionStart": [{"matcher": "startup|resume", "hooks": [command]}]}
 
 
 def _shell_exec_argv_strings(argv) -> list[str]:
@@ -1762,6 +1784,11 @@ def _run_git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=repo, capture_output=True, text=True, check=True
     ).stdout
+
+
+def commit_all(repo: Path, message: str = "change") -> None:
+    _run_git(repo, "add", "-A")
+    _run_git(repo, "commit", "-q", "-m", message)
 
 
 def init_git_repo(path: Path, *, branch: str | None = None, env: dict | None = None) -> Path:

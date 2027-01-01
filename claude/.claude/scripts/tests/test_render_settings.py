@@ -29,6 +29,7 @@ from helpers import (
     path_with_failing_tool_shim,
     print_mode_json,
     run_with_open_stdin,
+    session_start_render_hooks,
     write_prelude_then_exec_real_shim,
 )
 
@@ -2292,14 +2293,13 @@ class TestBaseOwnedKeysBinding:
 
 
 class TestGeneratedFilesAreGitignored:
-    """The rendered settings.json and the overlay (which can hold env values)
-    can sit inside the stow package directory, so neither may be stageable
-    from there."""
+    """The render's settings.json.* temp file and the overlay (which can hold env
+    values) can sit inside the stow package directory, so neither may be
+    stageable from there."""
 
     @pytest.mark.parametrize(
         "ignored_path",
         [
-            "claude/.claude/settings.json",
             "claude/.claude/settings.json.AbC123",
             "claude/.claude/settings.overlay.json",
         ],
@@ -3356,3 +3356,211 @@ class TestDisclosureNamesNonDefaultProfile:
 
         assert result.returncode == 0, result.stderr
         assert f"this render changed settings.json in {config_dir} -- " in result.stderr
+
+
+class TestOverlaySeedFromPrior:
+    """The first render over a user's own settings.json moves the values the overlay accepts into a new overlay."""
+
+    @staticmethod
+    def _profile(tmp_path: Path, prior: dict, *, base: dict | None = None) -> Path:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", base or {"hooks": session_start_render_hooks()})
+        _write_json(config_dir / "settings.json", prior)
+        return config_dir
+
+    @staticmethod
+    def _seed_lines(stderr: str) -> list[str]:
+        return [line for line in stderr.splitlines() if line.startswith("render-settings.sh: seeded ")]
+
+    def test_seeds_only_accepted_values_over_a_link_and_names_no_value(self, tmp_path: Path) -> None:
+        prior = {
+            "autoMode": {"environment": ["$defaults", "automode-sentinel"]},
+            "skillListingBudgetFraction": 0.0375,
+            "env": {"DISABLE_TELEMETRY": "telemetry-sentinel", "HAND_SET_NAME": "hand-set-sentinel"},
+            "permissions": {"defaultMode": "auto"},
+        }
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        _write_json(config_dir / "settings.base.json", {"hooks": session_start_render_hooks()})
+        linked_file = tmp_path / "package-settings.json"
+        _write_json(linked_file, prior)
+        linked_bytes = linked_file.read_bytes()
+        target = config_dir / "settings.json"
+        target.symlink_to(linked_file)
+        overlay = config_dir / "settings.overlay.json"
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(overlay.read_text()) == {
+            "autoMode": {"environment": ["$defaults", "automode-sentinel"]},
+            "skillListingBudgetFraction": 0.0375,
+            "env": {"DISABLE_TELEMETRY": "telemetry-sentinel"},
+        }
+        assert stat.S_IMODE(overlay.stat().st_mode) == 0o600
+        assert self._seed_lines(result.stderr) == [
+            f"render-settings.sh: seeded {overlay} from {target} with: "
+            "autoMode, skillListingBudgetFraction, env.DISABLE_TELEMETRY"
+        ]
+        for value in ("automode-sentinel", "0.0375", "telemetry-sentinel", "hand-set-sentinel"):
+            assert value not in result.stderr
+        assert "defaultMode" not in json.loads(target.read_text()).get("permissions", {})
+        assert linked_file.read_bytes() == linked_bytes
+
+        second = _run_script(config_dir=config_dir)
+
+        assert second.returncode == 0, second.stderr
+        assert second.stderr == ""
+
+    def test_seeds_an_accepted_default_mode_which_survives_the_render(self, tmp_path: Path) -> None:
+        config_dir = self._profile(tmp_path, {"permissions": {"defaultMode": "plan"}})
+        overlay = config_dir / "settings.overlay.json"
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads(overlay.read_text()) == {"permissions": {"defaultMode": "plan"}}
+        assert self._seed_lines(result.stderr) == [
+            f"render-settings.sh: seeded {overlay} from {config_dir / 'settings.json'} with: permissions.defaultMode"
+        ]
+        assert json.loads((config_dir / "settings.json").read_text())["permissions"]["defaultMode"] == "plan"
+
+    @pytest.mark.parametrize(
+        "prior",
+        [
+            pytest.param({"autoMode": {"environment": ["$defaults"]}}, id="autoMode"),
+            pytest.param({"skillListingBudgetFraction": 0.5}, id="skillListingBudgetFraction"),
+            pytest.param({"env": {"DISABLE_TELEMETRY": "1"}}, id="env"),
+            pytest.param({"permissions": {"defaultMode": "default"}}, id="defaultMode"),
+        ],
+    )
+    def test_one_overlay_owned_value_seeds_exactly_that_key(self, tmp_path: Path, prior: dict) -> None:
+        config_dir = self._profile(tmp_path, prior)
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((config_dir / "settings.overlay.json").read_text()) == prior
+
+    @pytest.mark.parametrize(
+        "wrong_typed",
+        [
+            pytest.param({"autoMode": "on"}, id="non-object-autoMode"),
+            pytest.param({"skillListingBudgetFraction": "0.5"}, id="non-numeric-fraction"),
+            pytest.param({"env": {"DISABLE_TELEMETRY": 1}}, id="non-string-env-value"),
+            pytest.param({"permissions": {"defaultMode": ["plan"]}}, id="array-defaultMode"),
+        ],
+    )
+    def test_a_wrong_typed_value_is_left_out_and_later_renders_still_run(
+        self, tmp_path: Path, wrong_typed: dict
+    ) -> None:
+        """A seeded value the overlay check refuses would stop every later render."""
+        valid = {"env": {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}}
+        prior = {**wrong_typed, **valid}
+        if "env" in wrong_typed:
+            prior["env"] = {**wrong_typed["env"], **valid["env"]}
+        config_dir = self._profile(tmp_path, prior)
+
+        first = _run_script(config_dir=config_dir)
+        second = _run_script(config_dir=config_dir)
+
+        assert first.returncode == 0, first.stderr
+        assert second.returncode == 0, second.stderr
+        assert json.loads((config_dir / "settings.overlay.json").read_text()) == valid
+
+    @pytest.mark.parametrize("not_an_object", ["a-string", ["a-list"]], ids=["string", "list"])
+    @pytest.mark.parametrize("key", ["permissions", "env"])
+    def test_a_non_object_permissions_or_env_does_not_stop_the_other_values(
+        self, tmp_path: Path, key: str, not_an_object: object
+    ) -> None:
+        config_dir = self._profile(tmp_path, {key: not_an_object, "skillListingBudgetFraction": 0.5})
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((config_dir / "settings.overlay.json").read_text()) == {"skillListingBudgetFraction": 0.5}
+
+    def test_failed_overlay_write_refuses_and_leaves_settings_json_as_it_was(self, tmp_path: Path) -> None:
+        config_dir = self._profile(tmp_path, {"env": {"DISABLE_TELEMETRY": "1"}})
+        target = config_dir / "settings.json"
+        prior_bytes = target.read_bytes()
+        fake_bin = tmp_path / "fake-bin"
+        write_prelude_then_exec_real_shim(
+            fake_bin,
+            "mv",
+            'for last_argument; do :; done\n'
+            'case "$last_argument" in */settings.overlay.json) echo "mv: injected failure" >&2; exit 1 ;; esac\n',
+        )
+
+        result = _run_script(config_dir=config_dir, extra_env={"PATH": _path_with_shim_first(fake_bin)})
+
+        assert result.returncode != 0
+        assert f"could not write {config_dir / 'settings.overlay.json'}" in result.stderr
+        assert target.read_bytes() == prior_bytes
+        assert sorted(path.name for path in config_dir.iterdir()) == ["settings.base.json", "settings.json"]
+
+    def test_an_existing_empty_overlay_is_left_as_it_is(self, tmp_path: Path) -> None:
+        config_dir = self._profile(tmp_path, {"env": {"DISABLE_TELEMETRY": "1"}})
+        overlay = config_dir / "settings.overlay.json"
+        overlay.write_text("{}")
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert overlay.read_text() == "{}"
+        assert self._seed_lines(result.stderr) == []
+
+    def test_a_dangling_overlay_link_is_left_as_it_is(self, tmp_path: Path) -> None:
+        config_dir = self._profile(tmp_path, {"env": {"DISABLE_TELEMETRY": "1"}})
+        overlay = config_dir / "settings.overlay.json"
+        missing_file = tmp_path / "missing-overlay.json"
+        overlay.symlink_to(missing_file)
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 1, result.stderr
+        assert overlay.is_symlink()
+        assert not missing_file.exists()
+
+    @pytest.mark.parametrize(
+        ("base_hooks", "prior_hooks"),
+        [
+            pytest.param({}, {}, id="base-does-not-register-the-hook"),
+            pytest.param(
+                session_start_render_hooks(), session_start_render_hooks(), id="prior-already-registers-the-hook"
+            ),
+        ],
+    )
+    def test_no_overlay_is_seeded(self, tmp_path: Path, base_hooks: dict, prior_hooks: dict) -> None:
+        config_dir = self._profile(
+            tmp_path,
+            {"hooks": prior_hooks, "env": {"DISABLE_TELEMETRY": "1"}},
+            base={"hooks": base_hooks},
+        )
+
+        result = _run_script(config_dir=config_dir)
+
+        assert result.returncode == 0, result.stderr
+        assert not (config_dir / "settings.overlay.json").exists()
+
+    def test_real_base_seeds_once_and_a_deleted_overlay_stays_deleted(self, tmp_path: Path) -> None:
+        config_dir = tmp_path / "cfg"
+        config_dir.mkdir()
+        shutil.copy(SETTINGS_BASE_JSON, config_dir / "settings.base.json")
+        target = config_dir / "settings.json"
+        _write_json(target, {"env": {"DISABLE_TELEMETRY": "1"}})
+        overlay = config_dir / "settings.overlay.json"
+
+        first = _run_script(config_dir=config_dir)
+
+        assert first.returncode == 0, first.stderr
+        assert json.loads(overlay.read_text()) == {"env": {"DISABLE_TELEMETRY": "1"}}
+        assert json.loads(target.read_text())["env"] == {"DISABLE_TELEMETRY": "1"}
+
+        overlay.unlink()
+        second = _run_script(config_dir=config_dir)
+
+        assert second.returncode == 0, second.stderr
+        assert not overlay.exists()
+        assert "env" not in json.loads(target.read_text())

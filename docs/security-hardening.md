@@ -695,6 +695,13 @@ overlay accepts already have a private, non-fork home in
 [`docs/auto-mode.md`](auto-mode.md#what-to-put-in-settingsoverlayjson)). Pull
 upstream changes into the fork on the adopter's own cadence.
 
+A fork that pins entries in the tracked `settings.json` moves its
+`permissions` and `hooks` entries to `settings.base.json`. A merge from
+upstream does not carry them there, and git reports no conflict. Its `env`
+pins do not move, because the render refuses when base sets `env` and the
+overlay does not. Each machine sets them in its overlay or shell profile, or
+managed settings carry them for everyone.
+
 ## Enterprise rollout: managed settings
 
 For a multi-developer rollout, the per-machine env vars and permission rules
@@ -735,20 +742,22 @@ to hold PII/PHI or live credentials:
   `permissions.deny`/hook enforcement and no diagnostic.
   Whatever stows claude-config into a profile places its
   `settings.base.json` there.
-  `install.sh` renders `~/.claude` only. A new shell renders only the profile
-  it resolves; `docs/scripts.md`'s `ensure-settings-render.sh` entry states
-  which.
-  Any other profile is rendered only by a command run for it, either by
-  whatever stows it or by hand; `docs/scripts.md`'s `render-settings.sh`
-  entry covers when to run it.
+  `install.sh` renders `~/.claude` only. A new shell or a session start renders
+  only the profile it resolves; `docs/scripts.md`'s
+  `ensure-settings-render.sh` entry states which.
+  Any other profile gets its first render only from a command run for it,
+  either by whatever stows it or by hand; `docs/scripts.md`'s
+  `render-settings.sh` entry covers when to run it. A profile that has
+  rendered once also renders at each Claude Code session start.
   `install.sh` warns when its own `CLAUDE_CONFIG_DIR` names another profile
   that holds a `settings.base.json`, and `ensure-settings-render.sh` prints a
   hint when that profile's render fails.
-  - Before its first render, a profile whose `settings.json` is a regular
-    file copied from the old tracked `settings.json` keeps that file's
+  - Before its first render, a profile whose `settings.json` is a link to, or a
+    copy of, the tracked `claude/.claude/settings.json` keeps that file's
     `permissions.deny` and hooks. A regular file with other content keeps
     whatever `permissions.deny` and hooks it carries, possibly none. A profile
-    with no `settings.json` has no deny rules or hooks active. Claude Code's
+    with no `settings.json`, such as one newly stowed by a tool that ignores
+    that file, has no deny rules or hooks active. Claude Code's
     silence for a dangling `settings.json` is confirmed only for
     `claude doctor` and `claude auto-mode reset`. Interactive startup is
     untested.
@@ -787,8 +796,10 @@ to hold PII/PHI or live credentials:
   so a `BASH_ENV` file that exits 0 would end each bash hook, gates included,
   before it checks anything. A render names
   such a key or `env` name only when it changes the file for another reason, so
-  no render announces it when it is added. `git status` does not show it,
-  because `settings.json` is gitignored.
+  no render announces it when it is added. Git does not see a rendered
+  `settings.json` outside the checkout. Where `~/.claude` links into the
+  checkout, git tracks the file, and `git status` lists it as modified after
+  any render, with or without such a key.
 - An Edit, Write or MultiEdit of `settings.json` in a profile directory whose
   path has no `.claude/` segment gets an ask from `ask-review-permissions.sh`,
   in a session of any profile, when that profile holds a

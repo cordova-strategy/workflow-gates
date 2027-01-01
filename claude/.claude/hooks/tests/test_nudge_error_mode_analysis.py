@@ -169,18 +169,13 @@ class TestNudgeErrorModeAnalysis:
         assert not _marker_path(tmp_path).exists()
         assert not _log_path(tmp_path).exists()
 
-    @pytest.mark.parametrize(
-        "enable_nudge",
-        [_enable_nudge, lambda home: (home / ".claude" / ".error-mode-nudge-enabled").touch()],
-        ids=["config_row", "legacy_file"],
-    )
-    def test_at_threshold_fires_nudge(self, tmp_path, enable_nudge):
+    def test_at_threshold_fires_nudge(self, tmp_path):
         """Composite exactly at FRICTION_THRESHOLD fires: JSON emitted, marker
         created, log has 'nudged'."""
         transcript = tmp_path / "t.jsonl"
         _write_denial_transcript(transcript, FRICTION_THRESHOLD)
         _prepare_home(tmp_path)
-        enable_nudge(tmp_path)
+        _enable_nudge(tmp_path)
         result = _run_hook(_base_payload(transcript), tmp_path, enabled=False)
         assert result.returncode == 0
         assert result.stdout.strip() != ""

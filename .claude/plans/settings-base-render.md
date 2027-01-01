@@ -122,7 +122,7 @@ Line cites in rows 9, 10, 12, 13, 15, 16, 24, 25 and in M1, M2, M8, and the Phas
    - The user's own permission rules and hook edits in user settings are still dropped.
    - Extra accounts still need rendering.
 54. `anchors: root` — Updating takes no hand migration steps, so `CHANGELOG.md`'s **Migration:** and **Rolling back the split** bullets go. `[engineer-verified: "Hmm I thought I said there should be no manual steps, and I see in the first paragraph that there is a section to follow in changelog manually"]`, the engineer's own message about this PR. Which bullets go is plan-architect's reading of it. — superseded by row71: that it covers a private fork's own pinned `permissions` and hook entries.
-55. `anchors: root` — A session-start hook re-renders the current account's settings. `[engineer-verified: "Add the hook (Recommended)"]`, answering whether this PR should add one. The question, in the session's wording, said that a change might apply one session late, and that the hook helps only an account that already has the new settings. Whether a `settings.json` rewritten during session start applies to that session is `[unverified]`.
+55. `anchors: root` — A session-start hook re-renders the current account's settings. `[engineer-verified: "Add the hook (Recommended)"]`, answering whether this PR should add one. The question, in the session's wording, said that a change might apply one session late, and that the hook helps only an account that already has the new settings. Whether a `settings.json` rewritten during session start applies to that session is `[unverified]`. — superseded by row75: that the hook re-renders under Cursor too.
 56. `anchors: row53` — Stow refuses to place a tracked `settings.json` over an account's regular file, so a stow into an account that has rendered must ignore that path. `install.sh` and `relocate-claude-config.sh` already do. `[verified: M2's "Copy before a first install" evidence for the refusal; install.sh:527; relocate-claude-config.sh:527]` Anything else that stows this package into another profile needs the same ignore.
 57. `anchors: row55` — Every command hook in `settings.base.json` must resolve to a script in `claude/.claude/hooks/`. `[verified: test_hook_alignment.py:3728 and :3972-3980, which fail on any other path; _cursor_gate_matrix_helpers.py:63, which reads each registered script from that directory]`
 58. `anchors: row53` — A dirty tracked file blocks a pull only when the pulled commits change that file. `[verified: git-merge(1) § "PRE-MERGE CHECKS": "git pull and git merge will stop without doing anything when local uncommitted changes overlap with files that git pull/git merge may need to update."; not run in a scratch clone]` Nothing changes the kept file after this PR (M12), so the block can happen once, as row 53's question said. — superseded by row68: that it holds for every pull; it holds for a pull that merges or fast-forwards.
@@ -142,6 +142,10 @@ Line cites in rows 9, 10, 12, 13, 15, 16, 24, 25 and in M1, M2, M8, and the Phas
 72. `anchors: root` — A user's own user-scope permission rules stop applying at the first render. `[engineer-verified: "Accept the loss (Recommended)"]`, answering whether to accept that. The option's description, that the upgrade note says where to put those rules instead, was the session's wording.
 73. `anchors: row53, row56` — Dropped form of M12 (`/code-review` round 169): `relocate-claude-config.sh`'s primary form refused to run while `~/.claude/settings.json` was a link to the checkout's kept file. When `~/.claude` is itself a link into the checkout, the `settings.json` under it is not a link, so the run went ahead. Its unstow removed the `~/.claude` link and its re-stow ignored `settings.json` (row 56), which left `~/.claude` with no deny rules or hooks, the state the refusal was there to prevent. `[verified: relocate-claude-config.sh:176-184, :527, :569-579 and :1074-1088; traced, not run]`
 74. `anchors: root` — Instead of refusing, `relocate-claude-config` copies the checkout's kept `claude/.claude/settings.json` to `~/.claude/settings.json` when its stow leaves nothing there. `[engineer-verified: "Copy it back (Recommended)"]`, answering what a relocation that can leave `~/.claude` with no settings file should do instead. The option's description, one copy for both layouts with no step for the user, was the session's wording.
+75. `anchors: root` — M13's session-start render does not run under Cursor, and `claude/.claude/scripts/cursor-adapter/parity-exceptions.json` joins this plan's Critical files. `[engineer-verified: "Off under Cursor (Recommended)"]`, answering whether it should run there. The question, in the session's wording, said that:
+   - Cursor hides the render's notice, so the render would remove a deny rule the user had added to `~/.claude/settings.json` and nothing would say so.
+   - Turning it off edits `parity-exceptions.json`, which the plan did not list yet.
+76. `anchors: root` — `claude/.claude/scripts/tests/_relocate_helpers.py` and `claude/.claude/scripts/tests/test_relocate_claude_config.py` stay in this plan's scope. `[engineer-verified: "Add both (Recommended)"]`
 
 ### Mechanisms
 
@@ -316,12 +320,13 @@ This does not reopen `permissions` generally — every other nested `permissions
   - A profile that still holds the old file, as a link or a copy, and that nothing has rendered keeps the old settings and gets no later change, and nothing says so. No planned follow-up covers this case.
   - When the checkout was moved by hand before the first render, the link already dangles, so `~/.claude` has no deny rules or hooks until `relocate-claude-config --repair` puts the file back or `./install.sh` runs.
 
-**M13 — Render at session start.** `anchors: row55, row57` — A new informational hook runs `ensure-settings-render.sh`, which already resolves the account from `CLAUDE_CONFIG_DIR`, caps the render, and stays silent for a profile with no `settings.base.json`. This is the only trigger that reaches an account a tool such as direnv selects after the shell's rc file has run.
+**M13 — Render at session start.** `anchors: row55, row57, row75` — A new informational hook runs `ensure-settings-render.sh`, which already resolves the account from `CLAUDE_CONFIG_DIR`, caps the render, and stays silent for a profile with no `settings.base.json`. This is the only trigger that reaches an account a tool such as direnv selects after the shell's rc file has run.
 
 - It is registered in `settings.base.json` for `startup|resume` with a 10-second timeout, like `check-hook-dependencies.sh`. That covers the script's 5-second cap plus its 2-second kill grace. It checks `.source` itself, as `.claude/rules/hook-conventions.md` requires.
 - It is a thin file in `claude/.claude/hooks/`, because registering the script directly fails row 57's tests.
 - It always exits 0. Whatever the script prints on stderr, a failed render included, becomes the hook's `systemMessage`, so a refused overlay is visible in an account that no shell renders. The script's own exit status stays 0, so its rc-block behavior and tests do not change.
-- The Cursor adapter carries the registration like the other informational session-start hooks, so no parity exception is added.
+- It does not run under Cursor (row 75). The adapter's `parity-exceptions.json` lists the registration as `declined`, because Cursor shows no `systemMessage`. A base change then reaches `settings.json` at the next new shell or `./install.sh`. `[verified: field-table.json's dropped_output_fields; docs/scripts.md's cursor-adapter entry, which says that systemMessage text is dropped on every event]`
+  - Cursor's own Claude Code import runs a copy of each registered hook, whatever the adapter declines. This hook's event and source filter stops that copy, because Cursor's session-start payload names `sessionStart` and carries no `source`. A later Cursor build that sends Claude Code's payload shape would run the copy, with its notice hidden. `[verified: docs/cursor-adapter.md § "What changes in Cursor"; render-settings-at-session-start.sh's filter; _cursor_payloads.py's session_start pair; traced, not run]`
 - Claude Code also stores a session-start hook's output in the session transcript, so the text of a dropped `permissions` rule lands there too. That is accepted: the transcript sits in the same config directory as the `settings.json` that held the rule, and the text is the only way to recover it. `[verified: SessionStart records in this repository's own session transcripts hold the hook's stdout]`
 
 **M14 — Seed the overlay from a user's earlier settings file.** `anchors: row52, row54, row59, row67` — `render-settings.sh` first writes an overlay from the prior `settings.json` when all of these hold: base registers M13's hook, the prior file is a readable settings object that does not, and nothing sits at `settings.overlay.json`, not even a dangling link. It takes only what the overlay check accepts: an object `autoMode`, a numeric `skillListingBudgetFraction`, string values of the allowlisted `env` names, and a `defaultMode` in `ACCEPTED_DEFAULT_MODES_JSON`. Everything else follows M3 as before, so `auto` is still dropped and named.
@@ -510,6 +515,7 @@ One `code-writer` dispatch for code and tests:
 
 - `claude/.claude/scripts/render-settings.sh`: M14.
 - `claude/.claude/hooks/render-settings-at-session-start.sh` (new) and its registration in `claude/.claude/settings.base.json`: M13.
+- `claude/.claude/scripts/cursor-adapter/parity-exceptions.json`: the `declined` entry for M13's registration, with the reason M13 gives (row 75).
 - `claude/.claude/scripts/ensure-settings-render.sh`: correct the header comment that gives a new shell as its only caller. No behavior change.
 - `claude/.claude/hooks/guard-settings-session-keys.sh`: comment only. The known-gap comment says `.gitignore` protects `settings.json` from staging. Correct it: the old tracked path has no such protection, this gate does not read it, and the content-hash test is the only check on it (row 65).
 - `install.sh`:
@@ -533,9 +539,10 @@ One `code-writer` dispatch for code and tests:
   - `claude/.claude/hooks/tests/test_render_settings_at_session_start.py` (new): M13's cases.
   - `claude/.claude/hooks/tests/test_install_sh_settings_render.py`: `TestStraySettingsJsonIsLeftInPlace` becomes the upgrade tests Verification names. The assertion on the failed-render message drops the legacy config migration.
   - `claude/.claude/hooks/tests/test_install_sh_continuity_hardening.py`: the linked-`~/.claude` warning cases.
-  - `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`: add the new registration to `DELIVERED_INFORMATIONAL_ARMS` and `NO_WRITE_TRIGGER_YET`.
+  - `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`: add the new hook to the pinned set of declined registrations, and rename that test, whose name says the set adds only the floor check.
   - `claude/.claude/hooks/tests/test_hook_alignment.py`: M12's kept-file test, which goes here because this file holds the resolver from a hook command to its script (`_hook_command_script_name`). Correct the comment on `_GENERATED_SETTINGS_NAMES` that says a generated file never sits in a CI checkout.
   - `claude/.claude/scripts/tests/test_relocate_claude_config_untracked_entries.py`: the cases for M12's copy.
+  - `claude/.claude/scripts/tests/_relocate_helpers.py` and `test_relocate_claude_config.py`: the shared checkout setup, and the case that fails if M12's copy moves above the stow.
   - `code-file-size-exceptions.toml`: recount the ceilings these edits move.
 
 Then one `code-writer` dispatch for docs:
@@ -549,7 +556,7 @@ Then one `code-writer` dispatch for docs:
   - When git refuses the pull over local changes and `claude/.claude/settings.json` is modified: stash that one file, pull, restore the whole stashed version with `git restore --source`, then run `./install.sh`. It restores rather than pops, because a conflict marker in the file the live link points at would leave Claude Code unreadable settings. The condition does not depend on git naming the file, because a rebase pull names none (row 68). The steps end by discarding the edit with `git restore` once every account that linked to the file has rendered, because a rebase pull is otherwise refused every time. A user whose `~/.claude` links into the checkout skips that last step, because there the file is the live settings.
   - Another profile that still holds the old `settings.json`, as a link or a copy, keeps those settings until whatever stows claude-config into it has stowed and rendered it once. That tool must skip `settings.json` when it stows (row 56), and render a profile before its first launch. From then on, each session start renders it.
   - A private fork's own `permissions` and hook entries in the old file no longer apply, and its `env` pins there no longer reach a new machine, with a pointer to `docs/security-hardening.md` § "Private-fork guidance" (row 69).
-  - Cursor users run the adapter's `check` after `./install.sh` and follow its fix, because the new hook changes the registrations. Other entries for new registrations say the same.
+  - The Cursor adapter does not run the session-start render, so under Cursor a base change reaches `settings.json` at the next new shell or `./install.sh` (M13). The entry asks for no adapter step for the new hook, because a declined registration adds nothing to Cursor's `hooks.json`.
   - The facts the entry already states about what each kind of key does, the rc block, and the new ask prompts. Its sentences on when a later base change reaches `settings.json` add session start, and drop the advice to open a new shell first. They say that the change may first apply in the session after the one whose start renders it, unless the two-account check by hand shows that it applies at once (row 55).
 - `README.md`:
   - § "Updating after git pull": the same one-line update, with a pointer to the CHANGELOG entry. Remove the dangling-link window text. The sentence that says a restart of `claude` does not apply a base change names session start instead, with the same caveat.
@@ -557,7 +564,7 @@ Then one `code-writer` dispatch for docs:
   - § "Machine-specific overrides": correct the clause that says no single file covers every repo on the machine at once. Managed settings do, and the CHANGELOG entry sends a `deny` rule that must apply in every project there. Name them, with a pointer to `docs/security-hardening.md` § "Enterprise rollout: managed settings".
 - `docs/scripts.md`:
   - The `render-settings.sh` entry: M14's seeding. Its first-render paragraph on a dangling link states the reader action itself, with no CHANGELOG pointer. Delete the gitignored-stray paragraph.
-  - The `ensure-settings-render.sh` entry: session start is a second caller. The case of a profile selected after the rc file ran, by direnv for example, stays in the list, limited to a profile that has not rendered yet.
+  - The `ensure-settings-render.sh` entry: session start is a second caller, except under Cursor (M13). The case of a profile selected after the rc file ran, by direnv for example, stays in the list, limited to a profile that has not rendered yet.
   - The `stow-packages.sh` entry: a tool that stows this package into another profile must ignore `settings.json` (row 56) and render the profile before its first launch. For the second requirement, point at the `render-settings.sh` entry, which already states it.
 - `docs/hooks.md`:
   - An entry for the new hook.
@@ -569,7 +576,7 @@ Then one `code-writer` dispatch for docs:
 - `docs/security-hardening.md`:
   - § "Limitations":
     - A profile that still holds the old `settings.json`, as a link or a copy, keeps that file's deny rules and hooks until its first render, and a rendered one renders again at session start. A profile with no `settings.json`, such as one newly stowed with the ignore (row 56), still has no deny rules or hooks active.
-    - Correct the sentence at `:741-743`, which says any other profile is rendered only by a command run for it. A profile that has rendered once also renders at each session start (M13).
+    - Correct the sentence at `:741-743`, which says any other profile is rendered only by a command run for it. A profile that has rendered once also renders at each Claude Code session start (M13).
     - Correct the sentence at `:790-791`, which says `git status` does not show a carried key because `settings.json` is gitignored. This phase drops that ignore rule. Git does not see a rendered `settings.json` outside the checkout. Where `~/.claude` links into the checkout, git tracks the file (M12), and `git status` lists it as modified after any render, with or without such a key.
   - § "Private-fork guidance": a fork that already pinned entries in `settings.json` moves its `permissions` and `hooks` entries to `settings.base.json`, because a merge from upstream does not carry them there and git reports no conflict (rows 69 and 71). Its `env` pins do not move, because the render refuses a base `env` the overlay does not set. Each machine sets them in its overlay or shell profile, or managed settings carry them for everyone.
 - `docs/design-decisions/settings-base-ships-no-session-ui-keys.md`: the cost paragraph applies to a profile with no prior `settings.json`, not to an upgrade. Remove its pointers to CHANGELOG's steps.
@@ -679,6 +686,8 @@ The files:
 - `claude/.claude/scripts/tests/test_cursor_adapter_gates_twin_runs.py`
 - `claude/.claude/scripts/tests/test_named_tests.py`
 - `claude/.claude/scripts/tests/test_relocate_claude_config_untracked_entries.py`
+- `claude/.claude/scripts/tests/_relocate_helpers.py`
+- `claude/.claude/scripts/tests/test_relocate_claude_config.py`
 - `docs/cost-levers-considered.md`
 
 **Added after approval** (rows 39 and 40). The early copy makes one existing claim in each file false, that `install.sh` stops before it changes anything, and only that claim changes:
@@ -754,16 +763,22 @@ The fixture base registers M13's hook, because M14 seeds only then. Two more cas
 - An existing overlay, including an empty object and a dangling link, is left as it is.
 - Over the repository's own base, a regular-file `settings.json` that no render wrote is seeded too. After the overlay is deleted, the next render recreates none and drops the value.
 
-**Kept file (M12).** In `test_hook_alignment.py`, one test checks the kept file's content hash, and that each hook script it registers exists. A `hooks` command that resolves to no script name fails it, and so does finding no command at all. It also fails when `settings.base.json` lacks a `permissions` entry the kept file holds, or a hook it registers, matched by event, matcher and command, unless the test names that entry as a deliberate removal. The failure message says to edit `settings.base.json` instead, and what to do after a merge of main.
+**Kept file (M12).** In `test_hook_alignment.py`:
+- One test reads the kept file from the git index, because a render writes over the working-tree file where `~/.claude` links into the checkout. It checks the file's content hash, and that each hook script it registers exists. A `hooks` command that resolves to no script name fails it, and so does finding no command at all.
+- The same test fails when `settings.base.json` lacks a `permissions` entry the kept file holds, or a hook it registers, matched by event, matcher, command and `if`, unless the test names that entry as a deliberate removal. Its failure message says to edit `settings.base.json` instead, and what to do after a merge of main.
+- A control test gives that comparison a base that lacks a `permissions` entry, a registration, or one `if` variant of a registration, and expects each to be reported.
+- Another test fails when a tracked Python file builds a path to the kept file, because the shipped settings are in `settings.base.json`.
 
 **Relocation puts the kept file back (M12).** In `test_relocate_claude_config_untracked_entries.py`:
 - One parametrized test uses a checkout whose package holds a `settings.json`. Its cases are the primary form with `~/.claude` linked entry by entry, the primary form with `~/.claude` itself linked into the checkout, and `--repair` after a hand move. Each run exits 0. `~/.claude` is then a real directory, and its `settings.json` is a regular file with the same bytes as the moved checkout's.
 - A primary run over a checkout without that file exits 0, prints the warning and leaves no `settings.json`.
+- A primary run over a dangling link at that path exits 0, prints the warning, and creates nothing at the link's target. It uses a stand-in `cp` that writes through such a link.
 
 **Session-start render (M13).** In `test_render_settings_at_session_start.py`, each case that expects output parses stdout as JSON:
 - On `startup` and on `resume`, a stale `settings.json` in the account `CLAUDE_CONFIG_DIR` names is rendered, and the `systemMessage` carries the render's disclosure line. Any other source changes nothing.
 - An overlay refused for an unknown key yields a `systemMessage` that carries the render's error, and exit 0. That error holds double quotes and is followed by a second line, which a hook that pastes stderr into JSON would break on.
 - An up-to-date account prints nothing.
+- Under Cursor (row 75), `test_cursor_adapter_gate_matrix_arms.py` pins the hook among the registrations the adapter declines.
 
 **Two checks by hand, run once by the parent session.** The PR body records both results.
 - In a scratch clone with a local edit to the old file, the CHANGELOG's commands for a refused pull work as written, carry the edit's settings through the render, and leave the checkout clean.
@@ -924,7 +939,7 @@ This entry's residual risk, stated rather than dropped: on a machine running sev
 
 1. A profile whose `settings.json` still links to, or is a copy of, the old tracked file keeps that file's deny rules and hooks (M12). It gets no later settings change, and nothing says so.
 2. A profile that holds a `settings.base.json` is rendered by any new shell that inherits its `CLAUDE_CONFIG_DIR`. A failed render prints a hint that names the profile and the re-render command, and `install.sh` warns when its own `CLAUDE_CONFIG_DIR` names it.
-3. A profile that has rendered once renders again at each session start (M13), whether or not a shell inherits it. Its first render still needs state 2 or a hand run.
+3. A profile that has rendered once renders again at each Claude Code session start (M13), whether or not a shell inherits it. Its first render still needs state 2 or a hand run.
 4. A profile with no `settings.json`, such as one newly stowed by a tool that skips the file (row 56), has no deny rules or hooks, M13's included, until its first render.
 
 Closing the rest is `settings-render-all-profiles.md`'s scope, and that plan's merge guard governs when #744 may merge. `CHANGELOG.md`'s upgrade note says in one line that another profile that still holds the old file keeps its old settings until it is stowed and rendered once (Phase 4) (round-2 finding, `staff-platform-engineer` follow-up pass, finding 7; `staff-product-engineer`, finding 4).

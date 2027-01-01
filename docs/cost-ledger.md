@@ -14,8 +14,7 @@ denominator) were left out.
 
 `--record` requires the `cost_ledger_recording` config key to resolve true
 (prompted by `install.sh`, alongside `pr_cost_recording`; see
-[`docs/config-file.md`](config-file.md) for the file and legacy-fallback
-mechanics).
+[`docs/config-file.md`](config-file.md)).
 
 The projects `--record` reads follow `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`".
 

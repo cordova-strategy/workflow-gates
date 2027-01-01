@@ -64,7 +64,7 @@ for cmd in stow git gh jq sha256sum claude python3; do
 done
 if [ ${#missing[@]} -gt 0 ]; then
   echo "Missing dependencies: ${missing[*]}"
-  echo "Install them via your system package manager, then re-run."
+  echo "Install them via your system package manager (\`claude\` instead from https://code.claude.com/docs/en/setup, \`gh\` and \`python3\` as README.md § Requirements says), then re-run."
   exit 1
 fi
 # INSTALL_TEST_FIXTURE: presence-check — end
@@ -87,39 +87,9 @@ fi
 # INSTALL_TEST_FIXTURE: timeout-binary-check — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
-# markers below and runs them with a stubbed `claude` on PATH. Keep both
-# markers on their own line, wrapping the whole block.
-# INSTALL_TEST_FIXTURE: claude-code-version-check — start
-# Claude Code 2.1.295 is the first version that honors `"onFailure": "block"` on gate registrations.
-# Non-fatal: this script does not run on `git pull`, so it cannot guard the pull itself.
-# Compared field by field, because a lexical comparison ranks 2.1.1000 below 2.1.295.
-CLAUDE_CODE_MINIMUM_VERSION="2.1.295"
-claude_code_version_warning=""
-claude_version_output=$(claude --version 2>/dev/null) || claude_version_output=""
-if [[ "$claude_version_output" =~ ([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9}) ]]; then
-  claude_version_fields=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}")
-  IFS=. read -r -a claude_minimum_fields <<< "$CLAUDE_CODE_MINIMUM_VERSION"
-  for field_index in 0 1 2; do
-    if (( 10#${claude_version_fields[field_index]} > 10#${claude_minimum_fields[field_index]} )); then
-      break
-    fi
-    if (( 10#${claude_version_fields[field_index]} < 10#${claude_minimum_fields[field_index]} )); then
-      claude_code_version_warning="[install] warning: claude ${claude_version_fields[0]}.${claude_version_fields[1]}.${claude_version_fields[2]} is older than $CLAUDE_CODE_MINIMUM_VERSION, which gate registrations need for \"onFailure\": \"block\". Update Claude Code, restart it, and confirm /hooks lists the gates and /permissions shows the deny rules."
-      printf '%s\n' "$claude_code_version_warning" >&2
-      break
-    fi
-  done
-else
-  claude_code_version_warning="[install] warning: could not read a version from \`claude --version\`; confirm it is $CLAUDE_CODE_MINIMUM_VERSION or newer."
-  printf '%s\n' "$claude_code_version_warning" >&2
-fi
-# INSTALL_TEST_FIXTURE: claude-code-version-check — end
-
-# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
 # markers below and runs them under a stubbed `python3` on PATH. Keep both
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: python-floor-check — start
-# README.md § "Requirements" gives the reason for this floor.
 python3_floor="$_PYTHON_FLOOR_MAJOR.$_PYTHON_FLOOR_MINOR"
 python3_floor_status=0
 # shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
@@ -146,8 +116,8 @@ fi
 # markers below and runs them under a stubbed `git` on PATH. Keep both
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: git-floor-check — start
-# README.md § "Requirements" gives the reason for this floor.
 # Compared field by field, because a lexical comparison ranks 2.100 below 2.43.
+# The floor is the git Ubuntu 24.04 ships, not the oldest git the code runs on.
 GIT_MINIMUM_VERSION="2.43"
 git_version_pattern='^git version ([0-9]{1,9})\.([0-9]{1,9})'
 git_version_status=0
@@ -179,12 +149,15 @@ fi
 # INSTALL_TEST_FIXTURE: git-floor-check — end
 
 # The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
-# markers below, sources a `_config.sh` ahead of them, and runs them under a
-# stubbed `shfmt` on PATH. Keep both markers on their own line, wrapping the
-# whole block.
+# markers below, sources a `_config.sh` and sets REPO_DIR ahead of them, and runs
+# them under stubbed `shfmt`, `uname` and `curl` on PATH. Keep both markers on
+# their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: shfmt-version-check — start
 # docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Why a parser, and why shfmt" gives the reason for one exact version.
 # Not in the presence check above, whose "system package manager" advice would install whatever version that manager holds.
+# shellcheck source=claude/.claude/scripts/_shfmt-install-lib.sh
+. "$REPO_DIR/claude/.claude/scripts/_shfmt-install-lib.sh"
+install_shfmt_release_if_needed "$_SHFMT_REQUIRED_VERSION"
 shfmt_version_status=0
 # shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
 shfmt_found_version=$(_shfmt_version_status) || shfmt_version_status=$?
@@ -212,7 +185,7 @@ if (( shfmt_version_status == 2 )) && [ -n "$shfmt_resolved_path" ] && (( shfmt_
     printf '%s\n' \
       "[install] notice: \`shfmt --version\` printed no version this check can read, so it cannot confirm the shfmt $_SHFMT_REQUIRED_VERSION this repo requires." \
       "shfmt resolved on PATH: $shfmt_resolved_path" \
-      "The hooks deny \`git commit\` and the gated \`gh\` commands on $shfmt_deny_causes. On another version they can also miss a file a command passes by a flag." \
+      "The hooks that parse a command deny it on $shfmt_deny_causes. On another version they can also miss a file a command passes by a flag, or a git write." \
       "Run \`shfmt --version\` yourself. If it errors or shows a version other than $_SHFMT_REQUIRED_VERSION, install shfmt $_SHFMT_REQUIRED_VERSION by one of these routes, then re-run ./install.sh. Otherwise restart Claude Code so its hooks resolve the same shfmt." \
       "${shfmt_install_routes[@]}"
   } >&2
@@ -221,9 +194,9 @@ elif (( shfmt_version_status != 0 )); then
     if (( shfmt_version_status == 1 )); then
       printf '%s\n' "\`shfmt --version\` reported shfmt $shfmt_found_version, which is not the shfmt $_SHFMT_REQUIRED_VERSION this repo requires."
     elif (( shfmt_cannot_run == 1 )); then
-      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the \`git commit\` and gated \`gh\` commands they judge."
+      printf '%s\n' "\`shfmt --version\` exited with an error, so the shfmt on PATH cannot run, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     else
-      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the \`git commit\` and gated \`gh\` commands they judge."
+      printf '%s\n' "shfmt is not on PATH, and the hooks need shfmt $_SHFMT_REQUIRED_VERSION to parse the commands they judge."
     fi
     printf 'shfmt resolved on PATH: %s\n' "${shfmt_resolved_path:-none found}"
     printf '%s\n' \
@@ -619,7 +592,11 @@ fi
 # their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: continuity-hardening — start
 if [ -L "$HOME/.claude" ]; then
-  echo "[install] warning: ~/.claude is a symlink to $(readlink "$HOME/.claude") — skipping chmod 700 so the link target is not narrowed. Claude Code is storing its state inside that path; replace the symlink with a real directory to get owner-only permissions." >&2
+  tracked_settings_sentence=""
+  if [ "$HOME/.claude" -ef "$REPO_DIR/claude/.claude" ]; then
+    tracked_settings_sentence=" Git tracks the settings.json in that directory, and the file holds your own settings, so do not commit it."
+  fi
+  echo "[install] warning: ~/.claude is a symlink to $(readlink "$HOME/.claude") — skipping chmod 700 so the link target is not narrowed. Claude Code is storing its state inside that path; replace the symlink with a real directory to get owner-only permissions.$tracked_settings_sentence" >&2
 elif [ -d "$HOME/.claude" ]; then
   chmod 700 "$HOME/.claude" || echo "[install] warning: could not chmod 700 ~/.claude" >&2
 fi
@@ -834,7 +811,7 @@ if [ "$render_status" -ne 0 ]; then
   if [ ! -f "$HOME/.claude/settings.json" ]; then
     echo "[install] no deny rules or hooks are active until the render succeeds, so do not start a Claude Code session first" >&2
   fi
-  echo "[install] stopped before the legacy config migration, machine-level opt-ins, marketplace and project-plugin registration, and ~/.local/bin PATH wiring. $retry_advice" >&2
+  echo "[install] stopped before machine-level opt-ins, marketplace and project-plugin registration, and ~/.local/bin PATH wiring. $retry_advice" >&2
   exit "$render_status"
 fi
 echo "[install] rendered $HOME/.claude/settings.json"
@@ -848,7 +825,7 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ ! "$CLAUDE_CONFIG_DIR" -ef "$HOME/.claud
   else
     profile_rules_gap="no permissions.deny or hooks at all"
   fi
-  printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets %s until a new shell that inherits it renders it (ensure-settings-render.sh) or you run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$profile_rules_gap" "$CLAUDE_CONFIG_DIR" >&2
+  printf '[install] warning: CLAUDE_CONFIG_DIR=%s holds a settings.base.json, but install.sh rendered only %s/.claude -- that profile gets %s until it renders. To render it now, run: CLAUDE_CONFIG_DIR=%q ~/.claude/scripts/render-settings.sh\n' "$CLAUDE_CONFIG_DIR" "$HOME" "$profile_rules_gap" "$CLAUDE_CONFIG_DIR" >&2
 fi
 # INSTALL_TEST_FIXTURE: render-settings-invoke — end
 
@@ -888,31 +865,7 @@ _prompt_sentinel_opt_in() {
     case "$answer" in
       [Nn]*)
         if _config_set "$key" false; then
-          # config-dir-or-home resolution can still resolve ENABLED via
-          # $HOME/.claude's own legacy file even after this write sets an
-          # explicit false row at the resolved config dir -- report the
-          # actual resolved state.
-          # Checks the legacy file directly with `[ -f ]` rather than calling
-          # `_config_key_source`, which lives in a different
-          # `INSTALL_TEST_FIXTURE` span than this function's own and would be
-          # unresolved when that span is extracted alone.
-          local resolved
-          resolved=$(_config_value "$key") || resolved="false"
-          if [ "$resolved" = "false" ]; then
-            echo "  → disabled"
-          else
-            local home_dir legacy_filename legacy_path
-            home_dir="${HOME%/}/.claude"
-            legacy_filename=$(_config_schema_field "$key" legacy-filename)
-            legacy_path="$home_dir/$legacy_filename"
-            if [ -f "$legacy_path" ]; then
-              printf '  ! wrote %s = false, but %s still resolves ENABLED (%s) -- %s still exists and forces it on via the config-dir-or-home union; remove that file to actually disable %s.\n' \
-                "$key" "$human_name" "$resolved" "$legacy_path" "$human_name"
-            else
-              printf '  ! wrote %s = false, but %s still resolves ENABLED (%s) -- check %s/claude-config.toml for a disagreeing row.\n' \
-                "$key" "$human_name" "$resolved" "$home_dir"
-            fi
-          fi
+          echo "  → disabled"
         else
           echo "  ! could not write $key -- see claude-config.toml" >&2
         fi
@@ -958,14 +911,12 @@ configure_machine_level_opt_ins() {
   while IFS= read -r line; do
     schema_lines+=("$line")
   done < "$_CONFIG_SCHEMA_FILE"
-  local key type default resolution legacy_probe legacy_import legacy_filename \
-    legacy_polarity human_name docs_anchor prompt_description
+  local key type default human_name docs_anchor prompt_description
   for line in "${schema_lines[@]}"; do
     case "$line" in
       ''|'#'*) continue ;;
     esac
-    IFS='|' read -r key type default resolution legacy_probe legacy_import legacy_filename \
-      legacy_polarity human_name docs_anchor prompt_description <<< "$line"
+    IFS='|' read -r key type default human_name docs_anchor prompt_description <<< "$line"
     [ -n "$prompt_description" ] || continue
     _prompt_sentinel_opt_in "$key" "$human_name" "$prompt_description"
   done
@@ -983,8 +934,7 @@ configure_machine_level_opt_ins() {
 # rows. Schema (no
 # surrounding whitespace around any `|` -- IFS='|' read -r would otherwise
 # bake leading/trailing spaces into every field): path-template|human-name|
-# docs-anchor. Every row defaults to `disabled` (presence-enables); no
-# opt-out-polarity row exists in this array.
+# docs-anchor.
 REPO_MARKER_INVENTORY=(
   ".claude/worktree-required|Worktree enforcement (committed, this repo)|README.md § Worktree enforcement"
   ".claude/worktree-optout|Worktree enforcement opt-out (this repo)|README.md § Worktree enforcement"
@@ -1013,12 +963,6 @@ _report_repo_sentinel() {
   fi
 }
 
-# KEY's source this run: "config file" when claude-config.toml itself
-# carries a conforming row, else "legacy file" when its legacy sentinel is
-# present, else "default" -- install.sh's own report-only mirror of
-# _config_location_value's precedence (state-file row authoritative;
-# legacy file consulted only when the key is entirely absent from the
-# state file), not a second implementation of that precedence.
 _config_key_source() {
   local key="$1" dir="$2"
   local state_file="$dir/$_CONFIG_STATE_FILENAME"
@@ -1026,31 +970,19 @@ _config_key_source() {
     printf 'config file'
     return 0
   fi
-  local legacy_filename
-  legacy_filename=$(_config_schema_field "$key" legacy-filename)
-  if [ -f "$dir/$legacy_filename" ]; then
-    printf 'legacy file'
-    return 0
-  fi
   printf 'default'
 }
 
-# Schema-driven, replacing the old scope=machine-promptable/machine/account
-# reporters: every key's effective value now resolves through
-# _config_value, so one function reports all 20. For a
-# config-dir-or-home key (worktree_required), also
-# prints $HOME/.claude's own value/source alongside the resolved config
-# dir's when the two differ -- the union means either can be the reason a
-# key reads as enabled, and the old reporter's "DIVERGED" display existed
-# for exactly this diagnosability.
+# Schema-driven: every key's effective value resolves through _config_value,
+# so one function reports all 20.
 _report_config_key() {
-  local key="$1" human_name="$2" docs_anchor="$3" resolution="$4"
+  local key="$1" human_name="$2" docs_anchor="$3"
   local value status
   value=$(_config_value "$key") && status=0 || status=$?
-  if [ "$status" -eq 3 ]; then
+  if [ "$status" -eq 3 ] || [ "$status" -eq 4 ]; then
     # shellcheck disable=SC2016 # single-quoted deliberately — $HOME must stay
     # unexpanded here, naming the literal env var in the diagnostic message.
-    printf '  %s: could not resolve (config-keys.psv is missing or unreadable — a partial stow-relink or interrupted git pull, not a CLAUDE_CONFIG_DIR/$HOME problem)\n' "$human_name"
+    printf '  %s: could not resolve (config-keys.psv is missing or unreadable, or its row for this key is truncated — a partial stow-relink or interrupted git pull, not a CLAUDE_CONFIG_DIR/$HOME problem)\n' "$human_name"
     printf '    docs: %s\n' "$docs_anchor"
     return 0
   fi
@@ -1062,25 +994,9 @@ _report_config_key() {
     return 0
   fi
   local source
-  if [ -n "$_REPORT_CONFIG_DIR" ]; then
-    source=$(_config_key_source "$key" "$_REPORT_CONFIG_DIR")
-  else
-    # Only reachable for worktree_required, the sole key whose schema row
-    # carries legacy-probe-on-resolution-failure: true -- _config_value
-    # still resolved via a raw $HOME/.claude probe even though the config
-    # dir itself could not be resolved at all, so there is no config-dir-side
-    # state/legacy file to check here.
-    source="legacy file"
-  fi
+  source=$(_config_key_source "$key" "$_REPORT_CONFIG_DIR")
   printf '  %s: %s (source: %s)\n' "$human_name" "$value" "$source"
   printf '    docs: %s\n' "$docs_anchor"
-  if [ "$resolution" = "config-dir-or-home" ] && [ -n "$_REPORT_CONFIG_DIR" ] \
-     && [ -n "$_REPORT_HOME_DIR" ] && [ "$_REPORT_HOME_DIR" != "${_REPORT_CONFIG_DIR%/}" ]; then
-    local home_value home_source
-    home_value=$(_config_location_value "$key" "$_REPORT_HOME_DIR")
-    home_source=$(_config_key_source "$key" "$_REPORT_HOME_DIR")
-    printf '    %s: %s (source: %s)\n' "$_REPORT_HOME_DIR" "$home_value" "$home_source"
-  fi
 }
 
 # Read-only: creates and removes nothing. Reports every config-keys.psv key
@@ -1091,23 +1007,22 @@ report_sentinel_inventory() {
   echo ""
   echo "=== Opt-in sentinel inventory ==="
   _REPORT_CONFIG_DIR=$(_lib_config_dir) || _REPORT_CONFIG_DIR=""
-  _REPORT_HOME_DIR=""
-  [ -n "${HOME:-}" ] && _REPORT_HOME_DIR="${HOME%/}/.claude"
+  if [ -n "$_REPORT_CONFIG_DIR" ] && _config_state_file_unreadable "$_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME"; then
+    echo "[install] warning: $_REPORT_CONFIG_DIR/$_CONFIG_STATE_FILENAME exists but cannot be read, so every config key below shows its default" >&2
+  fi
 
   local -a schema_lines=()
   local line
   while IFS= read -r line; do
     schema_lines+=("$line")
   done < "$_CONFIG_SCHEMA_FILE"
-  local key type default resolution legacy_probe legacy_import legacy_filename \
-    legacy_polarity human_name docs_anchor prompt_description
+  local key type default human_name docs_anchor prompt_description
   for line in "${schema_lines[@]}"; do
     case "$line" in
       ''|'#'*) continue ;;
     esac
-    IFS='|' read -r key type default resolution legacy_probe legacy_import legacy_filename \
-      legacy_polarity human_name docs_anchor prompt_description <<< "$line"
-    _report_config_key "$key" "$human_name" "$docs_anchor" "$resolution"
+    IFS='|' read -r key type default human_name docs_anchor prompt_description <<< "$line"
+    _report_config_key "$key" "$human_name" "$docs_anchor"
   done
 
   local entry path_template human_name_repo docs_anchor_repo
@@ -1117,23 +1032,6 @@ report_sentinel_inventory() {
   done
 }
 # INSTALL_TEST_FIXTURE: sentinel-inventory — end
-
-# INSTALL_TEST_FIXTURE: legacy-config-migration — start
-# Executed, not sourced: sourcing would turn on set -u/pipefail for the
-# rest of this script (the same reason given above for not sourcing
-# _stow_migration_lib.sh).
-# Runs before the interactive opt-in prompts below so a freshly-imported
-# legacy value is what those prompts (and the reporter) see. A failed
-# migration does not abort the rest of install.sh -- matching the shape at
-# this file's project-scope-plugin-install step below.
-# No CLAUDE_SESSION_MAY_BE_ACTIVE gate, unlike the stow-adoption-migration
-# and un-adopt-loop blocks above. _config_set's same-directory mktemp+mv
-# means a concurrent hook read never sees a torn claude-config.toml. A
-# legacy file is only deleted after its value is already durable in the
-# state file, so a hook reading mid-deletion still resolves correctly.
-"$REPO_DIR/claude/.claude/scripts/migrate-legacy-config.sh" \
-  || echo "[install] warning: legacy config migration failed, run claude/.claude/scripts/migrate-legacy-config.sh directly to retry" >&2
-# INSTALL_TEST_FIXTURE: legacy-config-migration — end
 
 configure_machine_level_opt_ins
 report_sentinel_inventory
@@ -1150,7 +1048,7 @@ if [ -f "$SETTINGS_FILE" ]; then
     . "$REPO_DIR/claude/.claude/scripts/_plugin-install-lib.sh"
 
     # INSTALL_TEST_FIXTURE: project-scope-plugin-install — start
-    if ! existing_project_plugins="$(claude plugin list --json 2>/dev/null | jq -r '.[] | select(.scope == "project") | "\(.id)\t\(.projectPath)"')"; then
+    if ! existing_project_plugins="$(set -o pipefail; claude plugin list --json 2>/dev/null | jq -r '.[] | select(.scope == "project") | "\(.id)\t\(.projectPath)"')"; then
       echo "[install] warning: could not read installed project-scope plugins via 'claude plugin list --json' — proceeding as if none are installed" >&2
       existing_project_plugins=""
     fi
@@ -1319,15 +1217,5 @@ if ! python3 -c "import ensurepip" >/dev/null 2>&1; then
   echo "NOTE: this python3 lacks ensurepip, so 'python3 -m venv' produces a venv with no pip."
   echo "      On Debian/Ubuntu, install it first: sudo apt install python${python3_found_version}-venv"
 fi
-
-# The hook test suite extracts the lines between the two INSTALL_TEST_FIXTURE
-# markers below and runs them with the warning variable set or unset. Keep both
-# markers on their own line, wrapping the whole block.
-# INSTALL_TEST_FIXTURE: claude-code-version-reprint — start
-# Repeats the Claude Code version warning, which the output above has scrolled away.
-if [[ -n "${claude_code_version_warning:-}" ]]; then
-  printf '%s\n' "$claude_code_version_warning" >&2
-fi
-# INSTALL_TEST_FIXTURE: claude-code-version-reprint — end
 
 prompt_contributor_intent

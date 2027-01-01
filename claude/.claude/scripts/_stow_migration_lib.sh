@@ -201,7 +201,7 @@ stow_migration_is_complete() {
 # walker, since BSD readlink (macOS) has no -f flag; python3 is already a
 # required install.sh dependency.
 _stow_migration_lib_realpath() {
-  python3 -c 'import os, sys
+  python3 -I -c 'import os, sys
 print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null
 }
 
@@ -212,7 +212,7 @@ print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null
 # escape by hand (this file's own first attempt escaped only literal dots)
 # and python3 is already a required install.sh dependency.
 _stow_migration_lib_regex_escape() {
-  python3 -c 'import re, sys
+  python3 -I -c 'import re, sys
 print(re.escape(sys.argv[1]))' "$1" 2>/dev/null
 }
 
@@ -484,8 +484,9 @@ stow_untracked_package_entries() {
     # separately in install.sh) -- excluded here so a failure in that path
     # before it unlinks the symlink can't fall through to this function's
     # callers, which un-adopt via a bare `mv` with no such backup.
-    # settings.json and settings.json.* (render-settings.sh's mktemp leftover)
-    # are render output. settings.overlay.json is a gitignored, hand-written
+    # settings.json is the tracked file install.sh's stow ignores.
+    # settings.json.* (render-settings.sh's mktemp leftover) is render output.
+    # settings.overlay.json is a gitignored
     # per-machine input to the render and must stay in the checkout.
     # Un-adopting a stray package-side copy would move it out of the checkout,
     # where install.sh leaves it in place. install.sh seeds their --ignore

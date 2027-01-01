@@ -709,7 +709,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
         sys.exit(2)
     if all_accounts and len(roots) > 1 and pr_cost_ledger.pr_cost_ledger_path_overridden():
         # A single forced path would commingle every account's rows into one
-        # file, defeating the per-account separation the sentinel gate below
+        # file, defeating the per-account separation the opt-in gate below
         # depends on.
         print(
             "pr-cost: PR_COST_LEDGER_PATH is refused with --all-accounts across more than one"
@@ -873,12 +873,7 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
             if all_accounts:
                 # account-N, not the resolved config dir, to avoid a
                 # resolved home-rooted path in output -- same discipline as
-                # the single-account refusal message below. Worded
-                # generically ("not opted in"), not as a missing-sentinel-
-                # file claim. Same rationale as pr-cost-export's identical
-                # message: an explicit pr_cost_recording = false in
-                # claude-config.toml reaches this branch with no sentinel
-                # file involved at all.
+                # the single-account refusal message below.
                 print(
                     f"pr-cost: account-{ordinal} is not opted in (pr_cost_recording) --"
                     " skipped, see docs/pr-cost.md",
@@ -886,8 +881,6 @@ def _pr_cost_report(args: argparse.Namespace, now: datetime, roots: Sequence[Pat
                 )
                 skipped_no_sentinel += 1
                 continue
-            # Worded generically for the same reason as the all_accounts
-            # branch above.
             print(
                 "pr-cost: --record is not opted in (pr_cost_recording) --"
                 " see docs/pr-cost.md",
@@ -1277,7 +1270,7 @@ def _add_pr_cost_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--record", action="store_true",
         help=(
             "Capture ledger rows for eligible merged PRs. Requires the pr_cost_recording config key"
-            " to resolve true (set via ./install.sh or claude-config.toml; legacy-file fallback: docs/config-file.md)."
+            " to resolve true (set via ./install.sh or claude-config.toml)."
         ),
     )
     p_pr_cost.add_argument(

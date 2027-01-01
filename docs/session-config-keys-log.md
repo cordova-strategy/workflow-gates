@@ -25,7 +25,7 @@ A value is the key's resolved value at that event. A key nobody set shows its sc
 - Any other value means on, an enum literal such as `dollars` included.
 - A key absent from a row has no state in that row.
 
-A state file the account cannot read counts as absent, so its keys show their legacy-file or schema-default value. A value can also be the fail-safe value `_config.sh` substitutes when a re-read of the schema fails partway through resolving a key whose default was already read. A gate in that state gets the same value, and the row does not mark it as substituted.
+A state file the account cannot read counts as absent, so its keys show their schema-default value.
 
 ## Joining a row to its transcript
 
@@ -110,7 +110,7 @@ To find the cause, the engineer runs these checks in the shell that launches Cla
 
 If every check holds, the engineer files an issue on the claude-config repository with the notice text and the Claude Code version, and with no session id, path or key value.
 
-The notice prints at every event until its cause is fixed. Until then, the engineer can quiet it only by removing the hook's entry from `claude/.claude/settings.base.json` in the claude-config checkout, the tracked file `<config-dir>/settings.json` is rendered from. The removal reaches `<config-dir>/settings.json` at the next render of that profile, which a new shell that reads an rc file with the render block installed, or a `render-settings.sh` run, performs. The `ensure-settings-render.sh` entry in [`docs/scripts.md`](scripts.md) lists the shells that never render. Removing the entry only from `<config-dir>/settings.json` does not last, because `settings.base.json` owns `hooks` and the next render reverts the edit. Removing the entry changes a tracked file, so a later pull that touches the file can conflict with it. Removal stops every later row for each account that renders from that checkout.
+The notice prints at every event until its cause is fixed. Until then, the engineer can quiet it only by removing the hook's entry from `claude/.claude/settings.base.json` in the claude-config checkout, the tracked file `<config-dir>/settings.json` is rendered from. The removal reaches `<config-dir>/settings.json` at the next render of that profile, which a Claude Code session start or resume, a new shell that reads an rc file with the render block installed, or a `render-settings.sh` run, performs. A removal that a session start renders may first apply in the session after that one. The `ensure-settings-render.sh` entry in [`docs/scripts.md`](scripts.md) lists the shells that do not render. Removing the entry only from `<config-dir>/settings.json` does not last, because `settings.base.json` owns `hooks` and the next render reverts the edit. Removing the entry changes a tracked file, so a later pull that touches the file can conflict with it. Removal stops every later row for each account that renders from that checkout.
 
 To record the session that showed the notice, the engineer gives it a new event after the fix, because the hook writes a row for the session only at its next event:
 

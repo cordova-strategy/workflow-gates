@@ -9,7 +9,6 @@ from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, session_scan
 
 from ._pr_cost_helpers import (
-    _LEGACY_PR_COST_OPT_IN_FILENAME,
     _MAIN_SLUG,
     _REMOVED_SLUG,
     _all_accounts_summary_line,
@@ -59,13 +58,13 @@ def _seed_ledger(config_dir) -> bytes:
     return ledger_path.read_bytes()
 
 
-def _make_opt_in_unusable(config_dir, *, beside_legacy_file: bool) -> None:
-    """The reader rejects a quoted boolean, so the key falls back to the legacy file.
-    It reads on beside that file and off without it.
+def _make_opt_in_unusable(config_dir, *, beside_true_row: bool) -> None:
+    """The reader rejects a quoted boolean and skips the line.
+    The key then reads on from a `true` row above it, and off without one.
     """
+    if beside_true_row:
+        _opt_in_pr_cost(config_dir)
     append_config_rows(config_dir, 'pr_cost_recording = "false"\n')
-    if beside_legacy_file:
-        (config_dir / _LEGACY_PR_COST_OPT_IN_FILENAME).touch()
 
 
 def _paths_under(paths, directory: Path) -> list[object]:
@@ -120,7 +119,10 @@ class TestPrCostArchive:
         recorded = 2 - len(refusals)
         assert _all_accounts_summary_line(recorded, 2, 0, len(refusals)) in captured.out
 
-    @pytest.mark.parametrize("skip_reason", ["not-opted-in", "ledger-inside-a-git-working-tree"])
+    @pytest.mark.parametrize(
+        "skip_reason",
+        ["not-opted-in", "not-opted-in-with-a-ledger-inside-a-git-working-tree", "ledger-inside-a-git-working-tree"],
+    )
     def test_an_account_another_check_skips_never_reaches_the_archive_skip_and_only_the_git_tree_skip_exits_one(
         self, tmp_path, monkeypatch, capsys, skip_reason,
     ):
@@ -131,8 +133,10 @@ class TestPrCostArchive:
         _link_archive_account_directory(home, skipped_config_dir, tmp_path)
         _live_session(roots[0])
         _enable_pr_cost(recording_config_dir)
-        if skip_reason == "ledger-inside-a-git-working-tree":
+        skipped_for_git_tree = skip_reason == "ledger-inside-a-git-working-tree"
+        if skipped_for_git_tree:
             _opt_in_pr_cost(skipped_config_dir)
+        if skip_reason != "not-opted-in":
             skipped_ledger_path = skipped_config_dir / "pr-cost-ledger.tsv"
             monkeypatch.setattr(
                 ledger_common, "_ledger_path_is_git_tracked", lambda ledger_path, command: ledger_path == skipped_ledger_path,
@@ -142,12 +146,12 @@ class TestPrCostArchive:
         )
         args = _pr_cost_args(record=True, all_accounts=True)
 
-        if skip_reason == "not-opted-in":
-            pr_cost._pr_cost_report(args, _NOW, roots)
-        else:
+        if skipped_for_git_tree:
             with pytest.raises(SystemExit) as exit_info:
                 pr_cost._pr_cost_report(args, _NOW, roots)
             assert exit_info.value.code == 1
+        else:
+            pr_cost._pr_cost_report(args, _NOW, roots)
 
         captured = capsys.readouterr()
         assert UNREADABLE_CAUSE not in captured.err
@@ -155,12 +159,12 @@ class TestPrCostArchive:
             (recording_config_dir / "pr-cost-ledger.tsv").read_text(),
         )
         assert len(recorded_rows) == 1
-        if skip_reason == "not-opted-in":
-            assert _not_opted_in_skip_line(2) in captured.err
-            assert _all_accounts_summary_line(1, 2, 1, 0) in captured.out
-        else:
+        if skipped_for_git_tree:
             assert "ledger path is inside a git working tree" in captured.err
             assert _all_accounts_summary_line(1, 2, 0, 1) in captured.out
+        else:
+            assert _not_opted_in_skip_line(2) in captured.err
+            assert _all_accounts_summary_line(1, 2, 1, 0) in captured.out
 
     def test_all_accounts_record_lists_and_parses_nothing_of_an_account_that_is_not_opted_in(
         self, tmp_path, monkeypatch, capsys,
@@ -195,7 +199,7 @@ class TestPrCostArchive:
 
     @pytest.mark.parametrize(
         "skip_reason",
-        ["ledger-inside-a-git-working-tree", "unusable-beside-the-legacy-file", "unusable-without-the-legacy-file"],
+        ["ledger-inside-a-git-working-tree", "unusable-beside-a-true-row", "unusable-alone"],
     )
     def test_all_accounts_record_reads_nothing_of_an_account_it_skips_with_exit_one(
         self, tmp_path, monkeypatch, capsys, skip_reason,
@@ -216,7 +220,7 @@ class TestPrCostArchive:
             )
             expected_line = "pr-cost: account-1's ledger path is inside a git working tree -- skipped"
         else:
-            _make_opt_in_unusable(skipped_config_dir, beside_legacy_file=skip_reason == "unusable-beside-the-legacy-file")
+            _make_opt_in_unusable(skipped_config_dir, beside_true_row=skip_reason == "unusable-beside-a-true-row")
             expected_line = "pr-cost: account-1's opt-in (pr_cost_recording) cannot be used -- skipped"
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
         listed = _install_path_spies(monkeypatch).listed
@@ -237,7 +241,7 @@ class TestPrCostArchive:
         assert not (skipped_config_dir / "pr-cost-ledger.tsv").exists()
 
     @pytest.mark.parametrize(
-        "opt_in_state", ["not-opted-in", "unusable-beside-the-legacy-file", "unusable-without-the-legacy-file"],
+        "opt_in_state", ["not-opted-in", "unusable-beside-a-true-row", "unusable-alone"],
     )
     def test_single_account_record_parses_no_transcript_and_exits_one_without_a_usable_opt_in(
         self, tmp_path, monkeypatch, capsys, opt_in_state,
@@ -249,7 +253,7 @@ class TestPrCostArchive:
         if opt_in_state == "not-opted-in":
             expected_line = "pr-cost: --record is not opted in (pr_cost_recording) -- see docs/pr-cost.md"
         else:
-            _make_opt_in_unusable(config_dir, beside_legacy_file=opt_in_state == "unusable-beside-the-legacy-file")
+            _make_opt_in_unusable(config_dir, beside_true_row=opt_in_state == "unusable-beside-a-true-row")
             expected_line = "pr-cost: --record cannot use the opt-in (pr_cost_recording) -- see docs/pr-cost.md"
         monkeypatch.setattr(subprocess, "run", _fake_pr_cost_subprocess_run(merged_prs=[_merged_pr(1, "feature-a")]))
         parsed_reads = spy_on_parsed_reads(monkeypatch)

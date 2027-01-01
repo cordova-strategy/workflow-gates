@@ -630,7 +630,7 @@ caffeinate -i scripts/venv-run.sh python3 evals/measure_main_session_rule_adhere
   ambient config checkout is one of the arms' shared inputs, and its commit is
   read at every stage boundary.
 - Run the harness on Claude Code 2.1.295 or newer. Each sample's deny hook is registered with `onFailure: "block"`,
-  which older versions may not honor, as for every gate registration in the repository `README.md`.
+  which older versions may not honor.
 - A CLI self-update halts the run when the next stage boundary or sample sees
   the new version. `--resume` then refuses, so the remaining samples need a
   fresh run. The harness launches the `claude` binary's real path, resolved

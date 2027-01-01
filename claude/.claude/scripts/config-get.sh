@@ -9,9 +9,9 @@ set -uo pipefail
 # Exit 2 = unknown key, including a reserved/disallowed subcommand (see below).
 # Exit 3 = environment failure: _config.sh fails to source (including its
 # bash floor check), config dir unresolvable, config-keys.psv
-# itself missing/unreadable, or KEY's own row present but truncated after
-# an earlier column (a partial stow-relink or interrupted `git pull`, in
-# every case).
+# itself missing/unreadable, or KEY's own row present but with an empty or
+# illegal `default` (either schema failure means a partial stow-relink or
+# interrupted `git pull`).
 #
 # Prints the effective value on stdout for a human — the exit code is the
 # sole authority; never trust stdout alone. The
@@ -82,7 +82,7 @@ if [ "$STATUS" -eq 3 ]; then
 fi
 if [ "$STATUS" -eq 4 ]; then
   # _config_value's own row-truncated shape (KEY's row present but a
-  # resolution-critical column empty) -- must not fall through to printing
+  # resolution-critical column empty or illegal) -- must not fall through to printing
   # an empty VALUE, which "$VALUE" != "false" below would then read as
   # enabled. Treated identically to exit 3 per _config.sh's own header
   # directive that every caller must fold 3 and 4 the same way.

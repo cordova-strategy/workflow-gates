@@ -1,4 +1,4 @@
-"""install.sh fixture markers, the extractor, and the stow-fixture helpers the install.sh tests in this directory share."""
+"""install.sh fixture markers, the extractors, the tools its presence check requires, and the stow-fixture helpers."""
 from __future__ import annotations
 
 import os
@@ -25,17 +25,31 @@ REPO_RELOCATION_MANIFEST_END = "# INSTALL_TEST_FIXTURE: repo-relocation-manifest
 SKILLS_PACKAGE_MIGRATION_START = "# INSTALL_TEST_FIXTURE: skills-package-migration — start\n"
 SKILLS_PACKAGE_MIGRATION_END = "# INSTALL_TEST_FIXTURE: skills-package-migration — end"
 
+_PRESENCE_FIXTURE_START = "# INSTALL_TEST_FIXTURE: presence-check — start\n"
+_PRESENCE_FIXTURE_END = "# INSTALL_TEST_FIXTURE: presence-check — end"
+
+# Every tool in install.sh's presence-check loop.
+PRESENCE_CHECK_TOOLS = ("stow", "git", "gh", "jq", "sha256sum", "claude", "python3")
+
+
+def _extract_marked_block(fixture_start: str, fixture_end: str) -> str:
+    install_text = INSTALL_SH.read_text()
+    start = install_text.find(fixture_start)
+    assert start != -1, f"{fixture_start!r} not found in {INSTALL_SH}"
+    end = install_text.find(fixture_end, start)
+    assert end != -1, f"{fixture_end!r} not found after start marker in {INSTALL_SH}"
+    return install_text[start + len(fixture_start) : end]
+
+
+def _extract_presence_check_block() -> str:
+    return _extract_marked_block(_PRESENCE_FIXTURE_START, _PRESENCE_FIXTURE_END)
+
 
 def extract_install_sh_block(start_marker: str, end_marker: str, required_substring: str) -> str:
     """The text of install.sh between a start and end INSTALL_TEST_FIXTURE marker, exclusive of both.
     Markers rather than syntax matching, so a reordered or edited invocation cannot be silently picked up or missed.
     Fails when a marker is absent or the block lacks `required_substring`, which means the markers are misplaced."""
-    install_text = INSTALL_SH.read_text()
-    start = install_text.find(start_marker)
-    assert start != -1, f"{start_marker!r} not found in {INSTALL_SH}"
-    end = install_text.find(end_marker, start)
-    assert end != -1, f"{end_marker!r} not found after start marker in {INSTALL_SH}"
-    block = install_text[start + len(start_marker) : end]
+    block = _extract_marked_block(start_marker, end_marker)
     assert required_substring in block, (
         f"extracted block is missing {required_substring!r}; markers in "
         f"{INSTALL_SH} are probably misplaced. Got: {block!r}"

@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -79,11 +80,6 @@ SCHEMA_COLUMNS = (
     "key",
     "type",
     "default",
-    "resolution",
-    "legacy_probe",
-    "import_locations",
-    "legacy_filename",
-    "legacy_polarity",
     "human_name",
     "docs_anchor",
     "prompt_description",
@@ -110,21 +106,10 @@ def schema_rows(schema_text: str) -> list[dict[str, str]]:
     return rows
 
 
-def assert_polarity_agrees_with_default(rows: list[dict[str, str]]) -> None:
-    """A schema change that breaks the polarity/default agreement must fail here, not skew the oracle."""
-    for row in rows:
-        if row["legacy_polarity"] in ("presence-enables", "content-matches"):
-            assert row["default"] == "false", row["key"]
-        elif row["legacy_polarity"] == "presence-disables":
-            assert row["default"] == "true", row["key"]
-
-
 def no_state_values(schema_text: str) -> dict[str, str]:
-    """Each key's value with no state file and no legacy file: the default column, first row per key."""
-    rows = schema_rows(schema_text)
-    assert_polarity_agrees_with_default(rows)
+    """Each key's value with no state file: the default column, first row per key."""
     values: dict[str, str] = {}
-    for row in rows:
+    for row in schema_rows(schema_text):
         values.setdefault(row["key"], row["default"])
     return values
 
@@ -163,8 +148,7 @@ def one_row_expected_keys() -> dict[str, str]:
 
 
 def synthetic_bool_row(key: str, default: str) -> str:
-    """A `config-dir` row with an empty legacy polarity, so the key resolves to its raw `default`."""
-    columns = [key, "bool", default, "config-dir", "false", "config-dir", "", "", "Synthetic key", "docs/hooks.md", ""]
+    columns = [key, "bool", default, "Synthetic key", "docs/hooks.md", ""]
     return "|".join(columns)
 
 
@@ -224,7 +208,7 @@ def isolated_hook(tmp_path: Path, schema_text: str | None, *, name: str = "hook-
 
 
 def one_row_hook(tmp_path: Path) -> Path:
-    """For cases whose subject is not a schema row: the key loop runs once, and no other row's polarity can fail them."""
+    """For cases whose subject is not a schema row: the key loop runs once, and no other row can fail them."""
     return isolated_hook(tmp_path, ONE_ROW_SCHEMA_TEXT)
 
 
@@ -602,9 +586,20 @@ class TestHookWrittenStateStaysOutOfGit:
     @pytest.mark.parametrize(
         "legacy_filename",
         [
-            pytest.param(row["legacy_filename"], id=row["key"])
-            for row in schema_rows(SHIPPED_SCHEMA_TEXT)
-            if row["legacy_filename"]
+            "track-permission-prompts",
+            ".error-mode-nudge-enabled",
+            ".cost-ledger-enabled",
+            ".pr-cost-enabled",
+            "pr-cost-disclosure",
+            "pr-description-tighten-prose-optout",
+            ".handoff-nudge-disabled",
+            ".memory-audit-nudge-disabled",
+            ".consume-durable-continuity-disabled",
+            ".commit-stall-block-disabled",
+            ".session-title-disabled",
+            ".round-consult-gate-disabled",
+            ".round-consult-round2-pilot",
+            ".authorization-boundary-disabled",
         ],
     )
     def test_a_legacy_sentinel_file_written_into_the_checkout_is_gitignored(self, git_work_tree_env, legacy_filename):
@@ -620,7 +615,6 @@ class TestHookWrittenStateStaysOutOfGit:
 
 NON_ASCII_VALUE = "café"
 SYNTHETIC_KEY = "synthetic_added_key"
-# Every member must be legal inside a pipe-delimited schema default column, so no `|` and no newline.
 # The newline cases live in the `source` parametrization's embedded-newline case and in the embedded-newline value test.
 NON_TOKEN_STRINGS_BY_ID = {
     "path": "/tmp/x",
@@ -666,7 +660,7 @@ class TestRowContent:
 
     def test_a_flipped_bool_key_and_an_enabled_enum_key_change_and_the_rest_keep_their_values(self, tmp_path):
         sandbox = make_sandbox(tmp_path)
-        bool_row = first_row(SHIPPED_SCHEMA_TEXT, type="bool", resolution="config-dir")
+        bool_row = first_row(SHIPPED_SCHEMA_TEXT, type="bool")
         enum_row = next((row for row in schema_rows(SHIPPED_SCHEMA_TEXT) if row["type"].startswith("enum:")), None)
         assert enum_row is not None, "schema has no enum: key"
         flipped_bool = "false" if bool_row["default"] == "true" else "true"
@@ -686,29 +680,11 @@ class TestRowContent:
             sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
         )
 
-    def test_legacy_sentinels_resolve_by_the_polarity_column(self, tmp_path):
-        sandbox = make_sandbox(tmp_path)
-        enables_row = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir", legacy_polarity="presence-enables")
-        disables_row = first_row(SHIPPED_SCHEMA_TEXT, legacy_polarity="presence-disables")
-        (sandbox.config_dir / enables_row["legacy_filename"]).write_text("")
-        (sandbox.config_dir / disables_row["legacy_filename"]).write_text("")
-        expected_keys = {
-            **no_state_values(SHIPPED_SCHEMA_TEXT),
-            enables_row["key"]: "true",
-            disables_row["key"]: "false",
-        }
-
-        run = run_hook(sandbox)
-
-        assert_row_appended(
-            sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
-        )
-
     def test_warning_state_leaves_every_key_at_its_no_state_value_and_no_path_in_the_row(self, tmp_path):
         sandbox = make_sandbox(tmp_path)
         state_file = sandbox.config_dir / "claude-config.toml"
         state_file.write_text("this line has no equals sign\nnot_a_schema_key = true\n")
-        control_key = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir")["key"]
+        control_key = first_row(SHIPPED_SCHEMA_TEXT, type="bool")["key"]
 
         control = run_bare(sandbox, HOOKS_DIR, f"_config_value {control_key}")
         run = run_hook(sandbox)
@@ -747,14 +723,16 @@ class TestRowContent:
         """The reader doc says a state file the account cannot read counts as absent."""
         sandbox = make_sandbox(tmp_path)
         (sandbox.config_dir / "claude-config.toml").mkdir()
-        sentinel_row = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir", legacy_polarity="presence-enables")
-        (sandbox.config_dir / sentinel_row["legacy_filename"]).write_text("")
-        expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), sentinel_row["key"]: "true"}
 
         run = run_hook(sandbox)
 
         assert_row_appended(
-            sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
+            sandbox,
+            run,
+            b"",
+            expected_source="startup",
+            expected_keys=no_state_values(SHIPPED_SCHEMA_TEXT),
+            expected_non_blank_lines=1,
         )
 
     @pytest.mark.skipif(
@@ -766,11 +744,9 @@ class TestRowContent:
         """The reader doc says a state file the account cannot read counts as absent."""
         sandbox = make_sandbox(tmp_path)
         state_file = sandbox.config_dir / "claude-config.toml"
-        sentinel_row = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir", legacy_polarity="presence-enables")
-        state_file.write_text(f"{sentinel_row['key']} = false\n")
+        off_by_default_row = first_row(SHIPPED_SCHEMA_TEXT, type="bool", default="false")
+        state_file.write_text(f"{off_by_default_row['key']} = true\n")
         state_file.chmod(0o000)
-        (sandbox.config_dir / sentinel_row["legacy_filename"]).write_text("")
-        expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), sentinel_row["key"]: "true"}
 
         try:
             run = run_hook(sandbox)
@@ -778,7 +754,12 @@ class TestRowContent:
             state_file.chmod(0o600)
 
         assert_row_appended(
-            sandbox, run, b"", expected_source="startup", expected_keys=expected_keys, expected_non_blank_lines=1
+            sandbox,
+            run,
+            b"",
+            expected_source="startup",
+            expected_keys=no_state_values(SHIPPED_SCHEMA_TEXT),
+            expected_non_blank_lines=1,
         )
 
     def test_a_value_printed_before_the_library_reports_failure_records_unreadable(self, tmp_path):
@@ -850,24 +831,26 @@ class TestRowContent:
         )
 
     @pytest.mark.parametrize(
-        ("default_value", "expected_value"),
+        ("library_value", "expected_value"),
         [
             *(pytest.param(value, UNREADABLE, id=case_id) for case_id, value in NON_TOKEN_STRINGS_BY_ID.items()),
             pytest.param("a-b_9", "a-b_9", id="positive-control-token"),
         ],
     )
-    def test_token_check_keeps_paths_and_free_text_out_of_a_raw_schema_default(
-        self, tmp_path, default_value, expected_value
+    def test_token_check_keeps_paths_and_free_text_out_of_a_library_value(
+        self, tmp_path, library_value, expected_value
     ):
-        """An empty-polarity key with no state returns its raw schema default, so the token check is the only guard."""
+        """The shipped library returns only schema-legal values, so a stub stands in for one that does not."""
         sandbox = make_sandbox(tmp_path)
-        hook = isolated_hook(tmp_path, synthetic_one_row_schema_text(SYNTHETIC_KEY, default_value))
+        hook = isolated_hook(tmp_path, synthetic_one_row_schema_text(SYNTHETIC_KEY, "true"))
+        printing_the_value = f"\n_config_value() {{ printf '%s' {shlex.quote(library_value)}; return 0; }}\n"
+        append_stub_to_isolated_library(hook.parent, printing_the_value)
         control = run_bare(sandbox, hook.parent, f"_config_value {SYNTHETIC_KEY}")
 
         run = run_hook(sandbox, hook=hook)
 
         assert control.returncode == 0
-        assert control.stdout == default_value
+        assert control.stdout == library_value
         assert_row_appended(
             sandbox,
             run,
@@ -886,7 +869,9 @@ class TestRowContent:
             absent_on_macos=True,
         )
         sandbox = make_sandbox(tmp_path)
-        hook = isolated_hook(tmp_path, synthetic_one_row_schema_text(SYNTHETIC_KEY, NON_ASCII_VALUE))
+        hook = isolated_hook(tmp_path, synthetic_one_row_schema_text(SYNTHETIC_KEY, "true"))
+        printing_the_value = f"\n_config_value() {{ printf '%s' {shlex.quote(NON_ASCII_VALUE)}; return 0; }}\n"
+        append_stub_to_isolated_library(hook.parent, printing_the_value)
 
         run = run_hook(sandbox, payload_json(source=NON_ASCII_VALUE), hook=hook, extra_env={"LC_ALL": widening_locale})
 
@@ -914,7 +899,7 @@ class TestRowContent:
     def test_a_duplicated_schema_row_yields_one_pair_holding_the_first_rows_value(self, tmp_path):
         """Pins the library's first-row resolution and the encode's object shape. The hook has no dedup code."""
         sandbox = make_sandbox(tmp_path)
-        duplicated = first_row(SHIPPED_SCHEMA_TEXT, legacy_polarity="")
+        duplicated = first_row(SHIPPED_SCHEMA_TEXT, type="bool")
         flipped_default = "true" if duplicated["default"] == "false" else "false"
         duplicate_row = "|".join({**duplicated, "default": flipped_default}.values())
         hook = isolated_hook(tmp_path, SHIPPED_SCHEMA_TEXT + duplicate_row + "\n")
@@ -1075,7 +1060,7 @@ class TestLogFile:
     def test_an_unset_home_with_an_absolute_config_dir_still_writes_the_row(self, tmp_path):
         """The hook runs under `set -u`, so an unset HOME must not abort the library's reads."""
         sandbox = make_sandbox(tmp_path)
-        enabled_row = first_row(SHIPPED_SCHEMA_TEXT, resolution="config-dir", legacy_polarity="presence-enables")
+        enabled_row = first_row(SHIPPED_SCHEMA_TEXT, type="bool", default="false")
         append_config_rows(sandbox.config_dir, f'{enabled_row["key"]} = true\n')
         expected_keys = {**no_state_values(SHIPPED_SCHEMA_TEXT), enabled_row["key"]: "true"}
 

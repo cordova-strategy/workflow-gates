@@ -15,6 +15,7 @@ from helpers import (
     bash_input,
     edit_input,
     link_bash_into,
+    require_shfmt,
     run_hook,
     run_hook_context,
     run_hook_payload,
@@ -22,6 +23,38 @@ from helpers import (
     which_tool,
 )
 
+from ._shell_parse_expectations import (
+    FILE_WORKAROUND,
+    INVALID_BASH_CLAUSE,
+    MAX_PARSE_BYTES,
+    MODULE_OR_AWK_FAULT_CLAUSE,
+    NO_SHFMT_CLAUSE,
+    NO_SUBCOMMAND,
+    NOT_LINKED_CLAUSE,
+    OVERSIZE_CLAUSE,
+    TOOL_FAULT_SENTENCE,
+    TREE_WITH_AN_UNKNOWN_TYPE,
+    TREE_WITHOUT_A_COMMAND,
+    UNRECOGNIZED_TREE_CLAUSE,
+    VALID_BASH_SENTENCE,
+    copy_hook_beside_lib,
+    path_with_stub_shfmt,
+    path_without_python3_and_shfmt,
+    path_without_shfmt,
+    tree_real_shfmt_prints_for,
+    unlisted_status_clause,
+)
+from ._shell_syntax_tree_runners import (
+    FLAG_AND_PATH,
+    RENAMED_FLAG,
+    UNGUARDED_DIVERGENCE_MEMBERS,
+    call_expr,
+    file_tree,
+    printed_record,
+    shell_syntax_tree,
+    stmt,
+    tree_json,
+)
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
     _DIFFERENT_WORKTREE_HINT_TEXT,
@@ -30,7 +63,6 @@ from .conftest import (
     _NO_SESSION_IDENTITY_TEXT,
     _OPTED_IN_WORKTREE_SESSION_ID,
     _OPTOUT_DEFER_TO_ENGINEER_TEXT,
-    _SENTINEL_UNPARSEABLE_SHAPES_TEXT,
     _STRAY_MARKER_ENGINEER_DECISION_TEXT,
     _STRAY_MARKER_UNTRACKED_TEXT,
     _WORKTREE_CREATE_CALL_TEXT,
@@ -53,32 +85,41 @@ from .conftest import (
 
 WORKTREE_HOOK = HOOKS_DIR / "require-worktree-for-git-writes.sh"
 
+# The text that names which rule denied, so a deny from a failed parse cannot pass a test of another rule.
+MAIN_TREE_WRITE = "this write targets the MAIN working tree"
+UNCERTAIN_CWD_WRITE = "is a write whose effective working directory cannot be safely determined"
+
+
+def assert_denies(command, cwd, reason_fragment, **hook_options):
+    reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=cwd, **hook_options)
+    assert reason is not None and reason_fragment in reason, reason
+
 
 class TestRequireWorktreeForGitWrites:
     def test_no_sentinel_denies_push_by_default(self, non_opted_repo, isolated_home):
-        assert run_hook(WORKTREE_HOOK, bash_input("git push origin main"), cwd=non_opted_repo) == "deny"
+        assert_denies("git push origin main", non_opted_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_main_tree_denies_commit(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
+        assert_denies("git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_main_tree_denies_push(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("git push origin main"), cwd=opted_in_repo) == "deny"
+        assert_denies("git push origin main", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_main_tree_denies_rebase(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("git rebase origin/main"), cwd=opted_in_repo) == "deny"
+        assert_denies("git rebase origin/main", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_main_tree_denies_reset(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("git reset --hard HEAD~1"), cwd=opted_in_repo) == "deny"
+        assert_denies("git reset --hard HEAD~1", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_main_tree_denies_checkout(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("git checkout main"), cwd=opted_in_repo) == "deny"
+        assert_denies("git checkout main", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_stray_untracked_marker_still_denies(self, stray_marker_repo, machine_optout_home):
         """GH-427: an untracked .claude/worktree-required still activates
         enforcement — this test locks that existence-based behavior in place;
         the fix for GH-427 is a deny-message hint, not a logic change.
         The `false` row turns the key off, so the marker alone must produce the deny."""
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=stray_marker_repo) == "deny"
+        assert_denies("git commit -m foo", stray_marker_repo, MAIN_TREE_WRITE)
 
     def test_stray_untracked_marker_deny_includes_hint(self, stray_marker_repo):
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=stray_marker_repo)
@@ -136,7 +177,7 @@ class TestRequireWorktreeForGitWrites:
         subcommand) must not pull the hint into that message too."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git -C /tmp"), cwd=stray_marker_repo)
         assert reason is not None
-        assert "could not determine the git subcommand" in reason
+        assert NO_SUBCOMMAND in reason
         assert _STRAY_MARKER_UNTRACKED_TEXT not in reason
         assert "spawn an agent" not in reason
         assert "isolation" not in reason
@@ -161,14 +202,7 @@ class TestRequireWorktreeForGitWrites:
     def test_opted_in_chained_write_denies(self, opted_in_repo):
         """A read-only fragment followed by a write still denies — the
         write fragment alone is enough."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git status && git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git status && git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_opted_in_chained_readonly_allows(self, isolated_home, opted_in_repo):
         assert (
@@ -199,14 +233,7 @@ class TestRequireWorktreeForGitWrites:
 
     def test_git_dash_C_flag_stripped(self, opted_in_repo):
         """`git -C /tmp commit` should parse as `commit` — flag and path stripped."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git -C /tmp commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git -C /tmp commit -m foo", opted_in_repo, "targets a working directory outside this repository")
 
     def test_git_no_pager_log_allowed(self, isolated_home, opted_in_repo):
         """`git --no-pager log` parses as `log` — flag stripped."""
@@ -233,7 +260,7 @@ class TestRequireWorktreeForGitWrites:
         assert result.stdout.strip(), "expected a deny verdict"
         payload = json.loads(result.stdout)
         assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
-        assert "could not determine the git subcommand" in payload["hookSpecificOutput"]["permissionDecisionReason"]
+        assert NO_SUBCOMMAND in payload["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_worktree_add_allowed_on_main_tree(self, opted_in_repo):
         """`git worktree add` is the bootstrap for this whole mechanism.
@@ -252,36 +279,15 @@ class TestRequireWorktreeForGitWrites:
         """`git config` can install malicious aliases, pagers, credential
         helpers that execute arbitrary code on next git invocation. Not
         safe as 'read-only' even though it doesn't touch the working tree."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git config --get user.email"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git config --get user.email", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_env_prefix_command_denied(self, opted_in_repo):
         """`env FOO=1 git commit` — after-git strip still yields `commit`."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("env FOO=1 git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("env FOO=1 git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_sudo_prefix_command_denied(self, opted_in_repo):
         """Sudo prefix doesn't change subcommand extraction."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("sudo git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("sudo git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_pipe_readonly_allowed(self, isolated_home, opted_in_repo):
         """Pipe-chained read-only commands pass; each fragment parsed separately."""
@@ -296,25 +302,10 @@ class TestRequireWorktreeForGitWrites:
 
     def test_pipe_then_write_denied(self, opted_in_repo):
         """A write after a pipe+&& is still caught — pipe and && both split."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git status | head && git commit -m x"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git status | head && git commit -m x", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_background_write_denied(self, opted_in_repo):
-        """`git push &` — the & isn't split but `push` is still extracted."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git push &"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git push &", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_empty_command_allowed(self, isolated_home, opted_in_repo):
         assert run_hook(WORKTREE_HOOK, bash_input(""), cwd=opted_in_repo) == "allow"
@@ -376,6 +367,7 @@ class TestRequireWorktreeForGitWrites:
         assert result.stdout.strip(), "expected a deny verdict on malformed JSON"
         payload = json.loads(result.stdout)
         assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert "could not parse tool-input JSON" in payload["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_git_dir_env_var_does_not_bypass(self, opted_in_repo):
         """GIT_DIR=/anything/worktrees/x must NOT make the main tree look
@@ -393,6 +385,7 @@ class TestRequireWorktreeForGitWrites:
         assert result.stdout.strip(), "expected deny despite GIT_DIR spoof"
         payload = json.loads(result.stdout)
         assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert MAIN_TREE_WRITE in payload["hookSpecificOutput"]["permissionDecisionReason"]
 
     def test_non_bash_tool_allowed(self, opted_in_repo):
         """Edit tool inputs have no .tool_input.command — hook no-ops."""
@@ -447,14 +440,7 @@ class TestRequireWorktreeForGitWrites:
     def test_chained_dotgitignore_read_and_git_commit_denied(self, opted_in_repo):
         """Fragment mentioning `.gitignore` must not mask a real `git
         commit` in a later fragment."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("cat .gitignore && git commit -m x"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("cat .gitignore && git commit -m x", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_git_log_with_dotgithub_path_arg_allowed(self, isolated_home, opted_in_repo):
         """Real read-only git command whose arguments reference a `.github`
@@ -501,14 +487,7 @@ class TestRequireWorktreeForGitWrites:
         """`git commit -C HEAD` uses -C as commit's reuse-message flag, not
         the global working-dir flag — the parser must not treat it as a
         cwd-relocating -C, so this denies as a plain main-tree write."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -C HEAD"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git commit -C HEAD", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_cd_worktree_amp_git_commit_allowed_from_main_tree(self, isolated_home, opted_in_repo, tmp_path):
         """`cd <worktree> && git commit` from a MAIN-tree session — the
@@ -533,55 +512,27 @@ class TestRequireWorktreeForGitWrites:
         )
 
     def test_cd_expansion_target_denies_write(self, opted_in_repo):
-        """`cd "$REPO" && git commit` — shlex never expands $VAR, so the cd
-        target is literal text, not a real path. The write must deny
-        rather than silently keep judging at the stale session cwd."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input('cd "$REPO" && git commit -m foo'),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        """`cd "$REPO" && git commit` — the parse never expands $VAR, so the cd
+        target is unknown. The write must deny rather than silently keep
+        judging at the stale session cwd."""
+        assert_denies('cd "$REPO" && git commit -m foo', opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_cd_tilde_target_denies_write(self, opted_in_repo):
         """`cd ~/repo && git commit` — tilde is never expanded by the
-        parser either; same unresolved-target deny as $VAR."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("cd ~/repo && git commit"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        parse either; same unresolved-target deny as $VAR."""
+        assert_denies("cd ~/repo && git commit", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_dash_C_var_target_denies_write(self, opted_in_repo):
         """`git -C "$VAR" reset` — an unresolved global -C value must deny
         the write outright, not fall back to the session cwd (falling back
         would silently ignore a flag that genuinely retargets git)."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input('git -C "$VAR" reset --hard'),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies('git -C "$VAR" reset --hard', opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_multiple_dash_C_flags_deny_write(self, opted_in_repo):
         """`git -C /a -C /b commit` — more than one global -C is ambiguous
         about which path git actually resolves against; deny rather than
         pick one."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git -C /a -C /b commit"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("git -C /a -C /b commit", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_subshell_cd_does_not_relocate_write(self, opted_in_repo, tmp_path):
         """`(cd <worktree>) && git commit` from a main-tree session — the
@@ -594,42 +545,21 @@ class TestRequireWorktreeForGitWrites:
             check=True,
             capture_output=True,
         )
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"(cd {worktree}) && git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies(f"(cd {worktree}) && git commit -m foo", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_command_substitution_write_denied_on_main_tree(self, opted_in_repo):
         """`$(git reset --hard)` on the main tree — a write reached only
         through command substitution is denied outright, regardless of
         session cwd, since nothing inside the group can be trusted to have
         relocated it."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("$(git reset --hard)"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("$(git reset --hard)", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_or_chain_write_denied(self, opted_in_repo):
         """`cd /bad || git commit` — a write reached via `||` is denied
         regardless of whether the preceding cd would have succeeded or
         failed in a real shell; the parser cannot evaluate that condition,
         so it refuses to guess rather than allow."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("cd /bad || git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies("cd /bad || git commit -m foo", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_backgrounded_cd_write_denied(self, opted_in_repo, tmp_path):
         """`cd <worktree> & git push` — the cd is backgrounded (forks a
@@ -644,14 +574,7 @@ class TestRequireWorktreeForGitWrites:
             check=True,
             capture_output=True,
         )
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {worktree} & git push"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies(f"cd {worktree} & git push", opted_in_repo, UNCERTAIN_CWD_WRITE)
 
     def test_delimiter_injection_in_subcommand_denied(self, opted_in_repo):
         """A quoted git subcommand token containing an embedded tab/newline
@@ -659,33 +582,17 @@ class TestRequireWorktreeForGitWrites:
         must not spoof `running_cwd` for a later real write in the same
         command — a confirmed live bypass before the parser guarded the
         subcommand field the same way it already guarded cd-target/-C."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input('git "status\nCD\t/some/real/worktree\t;\t0"\n; git reset --hard'),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        assert_denies('git "status\nCD\t/some/real/worktree\t;\t0"\ngit reset --hard', opted_in_repo, NO_SUBCOMMAND)
 
     def test_time_wrapper_write_still_caught(self, opted_in_repo):
-        """`time git commit` — no wrapper allowlist is needed: the parser
-        finds `git` as a token wherever it appears in the segment, so a
-        wrapper command in front of it doesn't hide the write."""
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("time git commit -m foo"),
-                cwd=opted_in_repo,
-            )
-            == "deny"
-        )
+        """`time git commit` — the parse reads the command inside the `time`
+        clause, so the keyword in front of it doesn't hide the write."""
+        assert_denies("time git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_heredoc_prose_mentioning_git_allowed(self, isolated_home, opted_in_repo):
         """A heredoc body that merely mentions `git commit` in prose is not
-        a real invocation — the heredoc-aware parser strips the body
-        before tokenizing, so this allows instead of denying on a phantom
-        match."""
+        a real invocation — the syntax tree holds the body as heredoc text,
+        so this allows instead of denying on a phantom match."""
         assert (
             run_hook(
                 WORKTREE_HOOK,
@@ -697,7 +604,7 @@ class TestRequireWorktreeForGitWrites:
 
     def test_quoted_prose_mentioning_git_allowed(self, isolated_home, opted_in_repo):
         """`echo "git subcommands are neat"` — the quoted argument
-        tokenizes as one word, which can never equal the bare token `git`,
+        is one word, which can never equal the bare word `git`,
         so this is not treated as a git invocation."""
         assert (
             run_hook(
@@ -725,16 +632,15 @@ class TestRequireWorktreeForGitWrites:
         analysis.sh's fail-open python3 handling. PATH is replaced entirely
         with a stub directory containing only symlinks to the other tools
         this hook's code path actually invokes before ever reaching the
-        python3 check (`cat` via _lib_parse_tool_input_or_deny, `dirname`
-        to locate the git-command parser script, `git`, `jq`, `timeout`) — not
-        sha256sum/awk, which only _marker_lib_repo_hash uses and this hook
-        never calls — so python3 is genuinely absent regardless of where
-        the real binary lives on this machine. Mirrors test_lib.py's
-        pytest.skip precedent: skip (don't silently under-symlink) when a
-        required tool isn't found on the test machine."""
+        python3 check (`cat` via _lib_parse_tool_input_or_deny, `dirname`,
+        `git`, `jq`, `timeout`), plus `shfmt` so python3 is
+        the only parse tool missing. Mirrors
+        test_lib.py's pytest.skip precedent: skip (don't silently
+        under-symlink) when a required tool isn't found on the test machine."""
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("cat", "dirname", "git", "jq", "timeout"):
+        for tool in ("cat", "dirname", "git", "jq", "shfmt", "timeout"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -752,15 +658,47 @@ class TestRequireWorktreeForGitWrites:
         assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
         assert not _names_optout_outside_the_deferral(reason, tmp_path)
 
+    def test_shfmt_absent_denies_a_git_command_and_allows_another(self, opted_in_repo, isolated_home, tmp_path):
+        path = path_without_shfmt(tmp_path / "_farm")
+
+        reason = run_hook_reason(
+            WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo, extra_env={"PATH": path}
+        )
+
+        assert reason is not None
+        assert f"{NO_SHFMT_CLAUSE}. {TOOL_FAULT_SENTENCE}" in reason
+        assert run_hook(WORKTREE_HOOK, bash_input("ls -la"), cwd=opted_in_repo, extra_env={"PATH": path}) == "allow"
+
+    def test_shfmt_absent_allows_under_the_repo_optout(self, repo_with_optout, isolated_home, tmp_path):
+        path = path_without_shfmt(tmp_path / "_farm")
+
+        outcome = run_hook(
+            WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=repo_with_optout, extra_env={"PATH": path}
+        )
+
+        assert outcome == "allow"
+
+    def test_python3_and_shfmt_both_absent_denies_naming_python3(self, opted_in_repo, tmp_path):
+        path = path_without_python3_and_shfmt(tmp_path / "_farm")
+
+        reason = run_hook_reason(
+            WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo, extra_env={"PATH": path}
+        )
+
+        assert reason is not None
+        assert "python3 is required" in reason
+        assert NO_SHFMT_CLAUSE not in reason
+
     def _stub_bin_with_python3_parser_exit(self, tmp_path, parser_exit_code, parser_records=None):
         """Stub PATH whose `python3` exits `parser_exit_code` when asked to run
-        the git-command parser (or runs the real interpreter when the code is
+        the projection module (or runs the real interpreter when the code is
         None), with the other tools this hook's main-tree path invokes
         symlinked in like test_python3_absent_denies, except the capping binary is optional.
-        A `parser_records` text is printed to stdout before the exit, as the parser's records."""
+        A `parser_records` text is printed to stdout before the exit, as the module's records."""
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("cat", "dirname", "git", "jq"):
+        for tool in ("cat", "dirname", "git", "jq", "shfmt"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -784,17 +722,28 @@ class TestRequireWorktreeForGitWrites:
                 print_records = f'cat >/dev/null; cat "{records_file}"; '
             python3_stub = stub_bin / "python3"
             python3_stub.write_text(
-                f'#!/bin/sh\ncase "$1" in *parse-git-command.py) {print_records}exit {parser_exit_code} ;; esac\n'
+                f'#!/bin/sh\ncase "$*" in *shell-syntax-tree.py*) {print_records}exit {parser_exit_code} ;; esac\n'
                 f'exec "{real_python3}" "$@"\n'
             )
             python3_stub.chmod(0o755)
         return stub_bin
 
-    def test_python3_present_but_parser_exits_abnormally_denies_a_read(self, opted_in_repo, tmp_path):
-        """A python3 that is present but whose parser exits nonzero (a below-floor
+    @pytest.mark.parametrize(
+        ("parser_exit_code", "clause"),
+        [
+            (1, unlisted_status_clause(1)),
+            (2, MODULE_OR_AWK_FAULT_CLAUSE),
+            (5, UNRECOGNIZED_TREE_CLAUSE),
+        ],
+        ids=["exit-1", "exit-2", "exit-5"],
+    )
+    def test_python3_present_but_parser_exits_abnormally_denies_a_read(
+        self, opted_in_repo, tmp_path, parser_exit_code, clause
+    ):
+        """A python3 that is present but whose module exits nonzero (a below-floor
         interpreter, for one) must fail closed, even for a read command that
-        the parser would have allowed."""
-        stub_bin = self._stub_bin_with_python3_parser_exit(tmp_path, parser_exit_code=1)
+        the gate would have allowed."""
+        stub_bin = self._stub_bin_with_python3_parser_exit(tmp_path, parser_exit_code=parser_exit_code)
         reason = run_hook_reason(
             WORKTREE_HOOK,
             bash_input("git status"),
@@ -802,7 +751,7 @@ class TestRequireWorktreeForGitWrites:
             extra_env={"PATH": str(stub_bin)},
         )
         assert reason is not None
-        assert "the command parser exited abnormally (exit 1)" in reason
+        assert f"{clause}. {TOOL_FAULT_SENTENCE}" in reason
         assert _ENFORCEMENT_EXPLANATION_TEXT in reason
         assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
         assert not _names_optout_outside_the_deferral(reason, tmp_path)
@@ -821,7 +770,7 @@ class TestRequireWorktreeForGitWrites:
         """A parser that exits 0 but prints a record this hook does not know how to judge must fail closed.
         The record is `\\x1f`-separated, as the parser emits it."""
         stub_bin = self._stub_bin_with_python3_parser_exit(
-            tmp_path, parser_exit_code=0, parser_records="\x1f".join(parser_record_fields) + "\n"
+            tmp_path, parser_exit_code=0, parser_records=printed_record(*parser_record_fields) + "\n"
         )
         reason = run_hook_reason(
             WORKTREE_HOOK,
@@ -860,17 +809,18 @@ class TestRequireWorktreeForGitWrites:
 
     def _stub_bin_without_timeout(self, tmp_path):
         """Stub PATH with only the binaries this hook's code path invokes
-        (`cat`/`jq` via _lib.sh's JSON parsing, `dirname` to locate the
-        git-command parser script, `git`, `python3` for the command parser,
+        (`cat`/`jq` via _lib.sh's JSON parsing, `dirname` to locate
+        the projection module, `git`, `shfmt` and `python3` for the parse,
         `ps` and `tr` for _lib_worktree_collision_guard's session-identity
         ancestor walk on the worktree-allow path, `bash` for the guard's own
         noclobber lock-acquisition write), omitting both timeout(1) and
         gtimeout(1). Mirrors test_python3_absent_denies's shape; skips (does
         not silently under-symlink) when a needed real binary is itself
         absent."""
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("bash", "cat", "dirname", "git", "jq", "ps", "python3", "tr"):
+        for tool in ("bash", "cat", "dirname", "git", "jq", "ps", "python3", "shfmt", "tr"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -881,18 +831,10 @@ class TestRequireWorktreeForGitWrites:
         self, opted_in_repo, tmp_path
     ):
         """Fail-open regression: with neither binary present, _lib_capped
-        runs the git/python3 calls uncapped (see _lib.sh) rather than
+        runs the git/shfmt/python3 calls uncapped (see _lib.sh) rather than
         silently skipping — the gate must still catch a main-tree write."""
         stub_bin = self._stub_bin_without_timeout(tmp_path)
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input("git commit -m foo"),
-                cwd=opted_in_repo,
-                extra_env={"PATH": str(stub_bin)},
-            )
-            == "deny"
-        )
+        assert_denies("git commit -m foo", opted_in_repo, MAIN_TREE_WRITE, extra_env={"PATH": str(stub_bin)})
 
     def test_worktree_write_allowed_when_neither_timeout_nor_gtimeout_present(
         self, opted_in_repo, tmp_path, isolated_home
@@ -900,9 +842,8 @@ class TestRequireWorktreeForGitWrites:
         """Companion allow case for the deny above: under the same PATH, a
         write that legitimately resolves to a linked worktree must still
         pass — without this, a fallback branch that always returns nonzero
-        would masquerade as a working gate. Exercises the full parser path
-        (cd resolution, python3 parse, effective-cwd rev-parse), unlike the
-        deny case above which returns before the parser ever runs.
+        would masquerade as a working gate. Exercises the full parse path
+        (shfmt and python3 parse, cd resolution, effective-cwd rev-parse).
 
         Seeds an explicit session because this path also runs
         _lib_worktree_collision_guard, whose _lib_resolve_claude_pid needs
@@ -941,50 +882,22 @@ class TestRequireWorktreeForGitWrites:
         """Bug regression: persisted cwd = worktree, `cd /main && git merge`
         must be denied — the hook cannot tell the git op runs on the main tree."""
         opted_in_repo, worktree = opted_in_with_worktree
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {str(opted_in_repo)} && git merge feature"),
-                cwd=worktree,
-            )
-            == "deny"
-        )
+        assert_denies(f"cd {str(opted_in_repo)} && git merge feature", worktree, MAIN_TREE_WRITE)
 
     def test_worktree_cwd_chained_cd_to_main_push_denied(self, opted_in_with_worktree):
         """Persisted cwd = worktree, `cd /main && git push` → denied."""
         opted_in_repo, worktree = opted_in_with_worktree
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {str(opted_in_repo)} && git push origin main"),
-                cwd=worktree,
-            )
-            == "deny"
-        )
+        assert_denies(f"cd {str(opted_in_repo)} && git push origin main", worktree, MAIN_TREE_WRITE)
 
     def test_worktree_cwd_chained_cd_semicolon_denied(self, opted_in_with_worktree):
         """`;` chain operator — same bypass shape, same denial."""
         opted_in_repo, worktree = opted_in_with_worktree
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {str(opted_in_repo)}; git merge feature"),
-                cwd=worktree,
-            )
-            == "deny"
-        )
+        assert_denies(f"cd {str(opted_in_repo)}; git merge feature", worktree, MAIN_TREE_WRITE)
 
     def test_worktree_cwd_chained_cd_or_denied(self, opted_in_with_worktree):
         """`||` chain operator — same bypass shape, same denial."""
         opted_in_repo, worktree = opted_in_with_worktree
-        assert (
-            run_hook(
-                WORKTREE_HOOK,
-                bash_input(f"cd {str(opted_in_repo)} || git merge feature"),
-                cwd=worktree,
-            )
-            == "deny"
-        )
+        assert_denies(f"cd {str(opted_in_repo)} || git merge feature", worktree, UNCERTAIN_CWD_WRITE)
 
     def test_worktree_cwd_chained_cd_readonly_allowed(self, isolated_home, opted_in_with_worktree):
         """Intentional flip from the old blanket cd-chain deny: a READ is
@@ -1094,7 +1007,7 @@ class TestRequireWorktreeForGitWrites:
     def test_main_tree_deny_script_call_with_branch_named_git_is_denied_as_sentinel(
         self, isolated_home, opted_in_repo, branch
     ):
-        """Known limitation: the parser reads a token that is `git` or ends in `/git` as a git command,
+        """Known limitation: the gate reads a word that is `git` or ends in `/git` as a git command,
         so such a branch name gets the SENTINEL deny, whose remedy is to rewrite the command, wherever
         the session runs. SKILL.md tells the agent to rename such a branch."""
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo)
@@ -1105,7 +1018,7 @@ class TestRequireWorktreeForGitWrites:
 
         assert sentinel_reason is not None
         assert "rewrite the command more simply" in sentinel_reason
-        assert _SENTINEL_UNPARSEABLE_SHAPES_TEXT in sentinel_reason
+        assert NO_SUBCOMMAND in sentinel_reason
         assert "worktree-ensure.sh" not in sentinel_reason
         assert "EnterWorktree" not in sentinel_reason
 
@@ -1114,35 +1027,27 @@ class TestRequireWorktreeForGitWrites:
         [
             ("diff <(git show HEAD:README.md) README.md", "main-tree"),
             ("git diff | tee >(wc -l)", "main-tree"),
-            ("case x in a) git commit -m y ;; esac", "main-tree"),
             ('f=$(git ls-files); echo "$f"', "main-tree"),
             ("diff <(git show HEAD:README.md) README.md", "linked-worktree"),
         ],
         ids=[
             "input-substitution",
             "output-substitution",
-            "case-pattern",
             "closer-fused-with-a-semicolon",
             "linked-worktree-session",
         ],
     )
-    def test_sentinel_deny_names_the_shapes_the_parser_cannot_judge(self, isolated_home, request, command, session):
-        """The parser reads each shape as an unbalanced group, so the SENTINEL deny names the shapes and
-        tells the agent to rewrite the command. A linked-worktree session reaches the parser through the
-        command's `(`, whatever the lock, and is not sent to a worktree either."""
+    def test_git_read_inside_a_substitution_is_allowed(self, isolated_home, request, command, session):
+        """A linked-worktree session reaches the parse through the command's `(`, whatever the lock."""
         if session == "main-tree":
             session_cwd = request.getfixturevalue("opted_in_repo")
         else:
             _main_root, session_cwd = request.getfixturevalue("opted_in_with_worktree")
 
-        reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=session_cwd)
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=session_cwd) == "allow"
 
-        assert reason is not None
-        assert "unbalanced group in command" in reason
-        assert _SENTINEL_UNPARSEABLE_SHAPES_TEXT in reason
-        assert "rewrite the command more simply" in reason
-        assert "worktree-ensure.sh" not in reason
-        assert "EnterWorktree" not in reason
+    def test_write_in_a_case_item_denied_on_main_tree(self, opted_in_repo):
+        assert_denies("case x in a) git commit -m y ;; esac", opted_in_repo, MAIN_TREE_WRITE)
 
 
 class TestGitVersionLiteral:
@@ -1150,7 +1055,7 @@ class TestGitVersionLiteral:
 
     The `session_cwd` allow rows and the `git -v` control run in the main tree, an
     unlocked linked worktree and a linked worktree locked by a live foreign session,
-    because the latter two reach the parser only after the fast path declines.
+    because the latter two reach the parse only after the fast path declines.
     The stays-unlocked row runs in the unlocked worktree only. The substitution
     row and the other deny rows run in the main tree only.
     """
@@ -1182,11 +1087,11 @@ class TestGitVersionLiteral:
         assert run_hook(WORKTREE_HOOK, bash_input("git --version"), cwd=worktree) == "allow"
         assert _worktree_lock_reason(worktree) is None
 
-    # Control: `git -v` reaches the parser in each context and denies, so the allow rows above are not a fast-path pass.
+    # Control: `git -v` reaches the parse in each context and denies, so the allow rows above are not a fast-path pass.
     def test_git_short_version_flag_denied_in_every_context(self, session_cwd):
         reason = run_hook_reason(WORKTREE_HOOK, bash_input("git -v"), cwd=session_cwd)
         assert reason is not None
-        assert "could not determine the git subcommand" in reason
+        assert NO_SUBCOMMAND in reason
 
     # An id ending in `accepted-over-deny` marks a shape that writes nothing if
     # run: the gate denies it because the segment is not exactly `git --version`.
@@ -1212,7 +1117,7 @@ class TestGitVersionLiteral:
     def test_git_flags_only_shape_other_than_the_literal_denied(self, opted_in_repo, command):
         reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=opted_in_repo)
         assert reason is not None
-        assert "could not determine the git subcommand" in reason
+        assert NO_SUBCOMMAND in reason
 
     # These parse to a non-allowlisted subcommand, and only the main-tree outcome is pinned.
     @pytest.mark.parametrize(
@@ -1227,12 +1132,12 @@ class TestGitVersionLiteral:
     def test_shape_other_than_the_exact_pair_denied_on_main_tree(self, opted_in_repo, command):
         reason = run_hook_reason(WORKTREE_HOOK, bash_input(command), cwd=opted_in_repo)
         assert reason is not None
-        assert "could not determine the git subcommand" not in reason
+        assert NO_SUBCOMMAND not in reason
         assert "is not on the read-only allowlist" in reason
 
-    # A substitution-supplied command word before the literal does not stop the literal being allowed in the main tree.
-    def test_substitution_supplied_command_word_before_the_literal_allowed_on_main_tree(self, opted_in_repo):
-        assert run_hook(WORKTREE_HOOK, bash_input("$(echo rm) git --version"), cwd=opted_in_repo) == "allow"
+    # A substitution-supplied command word before the literal leaves a command that is not the literal, so it denies.
+    def test_substitution_supplied_command_word_before_the_literal_denied_on_main_tree(self, opted_in_repo):
+        assert_denies("$(echo rm) git --version", opted_in_repo, NO_SUBCOMMAND)
 
     # A write chained after the literal is judged on its own record. Only the main-tree outcome is pinned.
     def test_write_chained_after_git_version_denied_on_main_tree(self, opted_in_repo):
@@ -1253,15 +1158,15 @@ class TestMachineLevelMarker:
     def test_repo_marker_plus_optout_still_enforces(self, opted_in_repo, isolated_home):
         """Committed repo marker + opt-out → still deny (opt-out can't defeat committed marker)."""
         _write_repo_optout(opted_in_repo)
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
+        assert_denies("git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_committed_sentinel_enforces_over_a_machine_level_false_row(self, opted_in_repo, machine_optout_home):
         """The committed .claude/worktree-required wins over an explicit `worktree_required = false` row."""
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=opted_in_repo) == "deny"
+        assert_denies("git commit -m foo", opted_in_repo, MAIN_TREE_WRITE)
 
     def test_neither_marker_denies_by_default(self, non_opted_repo, isolated_home):
         """No repo marker and no worktree_required row → the key's default `true` denies."""
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "deny"
+        assert_denies("git commit -m foo", non_opted_repo, MAIN_TREE_WRITE)
 
     def test_machine_level_false_row_allows(self, non_opted_repo, machine_optout_home):
         """An explicit `worktree_required = false` row, no repo marker → allow."""
@@ -1447,7 +1352,7 @@ class TestOptoutLookupRoot:
         outcome = run_hook(WORKTREE_HOOK, bash_input(f"git -C {worktree} commit -m foo"), cwd=main_tree)
 
         assert outcome == "allow"
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "deny"
+        assert_denies("git commit -m foo", worktree, _NO_SESSION_IDENTITY_TEXT)
 
     def test_optout_main_tree_session_leaves_a_git_c_write_into_an_enforced_repository_unjudged(
         self, isolated_home, repo_with_optout, non_opted_repo
@@ -1457,7 +1362,7 @@ class TestOptoutLookupRoot:
         outcome = run_hook(WORKTREE_HOOK, bash_input(f"git -C {non_opted_repo} commit -m foo"), cwd=repo_with_optout)
 
         assert outcome == "allow"
-        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=non_opted_repo) == "deny"
+        assert_denies("git commit -m foo", non_opted_repo, MAIN_TREE_WRITE)
 
 
 class TestMachineMarkerUnderConfigDir:
@@ -1735,9 +1640,10 @@ exec "{real_git}" "$@"
 """)
         wrapper.chmod(0o755)
 
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("cat", "dirname", "jq", "timeout"):
+        for tool in ("cat", "dirname", "jq", "shfmt", "timeout"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -1768,16 +1674,17 @@ exec "{real_git}" "$@"
         plain (non-chained) git write allows through the fast path with no
         python3 on PATH. The guard's self-lock read needs `ps`/`tr` for
         session-identity resolution and `git` for a porcelain read/confirm.
-        It does not need the parser fallthrough."""
+        It does not need the parse fallthrough."""
         _, worktree = opted_in_with_worktree
         assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
         assert _worktree_lock_reason(worktree) is not None, (
             "fixture's first write must self-lock the worktree"
         )
 
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("cat", "dirname", "git", "jq", "ps", "timeout", "tr"):
+        for tool in ("cat", "dirname", "git", "jq", "ps", "shfmt", "timeout", "tr"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -1809,9 +1716,10 @@ exec "{real_git}" "$@"
         foreign_pid = live_pid
         _lock_worktree(worktree, f"claude-code pid {foreign_pid}")
 
+        require_shfmt()
         stub_bin = tmp_path / "_stub_bin"
         stub_bin.mkdir()
-        for tool in ("cat", "dirname", "git", "jq", "ps", "timeout", "tr"):
+        for tool in ("cat", "dirname", "git", "jq", "ps", "shfmt", "timeout", "tr"):
             real_path = which_tool(tool)
             if not real_path:
                 pytest.skip(f"{tool} not found in PATH")
@@ -1828,6 +1736,45 @@ exec "{real_git}" "$@"
         assert reason is not None
         assert "python3" in reason
         assert str(foreign_pid) not in reason
+
+    def test_shfmt_absent_allows_write_when_lock_already_self_held(
+        self, isolated_home, opted_in_with_worktree, tmp_path
+    ):
+        _, worktree = opted_in_with_worktree
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
+        assert _worktree_lock_reason(worktree) is not None, "fixture's first write must self-lock the worktree"
+        path = path_without_shfmt(tmp_path / "_farm")
+
+        outcome = run_hook(
+            WORKTREE_HOOK,
+            bash_input("git commit -m bar"),
+            cwd=worktree,
+            home=isolated_home,
+            extra_env={"PATH": path},
+        )
+
+        assert outcome == "allow"
+
+    def test_shfmt_absent_against_foreign_lock_gives_misleading_reason(
+        self, isolated_home, opted_in_with_worktree, live_pid, tmp_path
+    ):
+        """Pins this hook's header "Known gaps" entry on a write against an already foreign-locked worktree where
+        the parse cannot run: the deny cites the parse failure, not the lock holder."""
+        _, worktree = opted_in_with_worktree
+        _lock_worktree(worktree, f"claude-code pid {live_pid}")
+        path = path_without_shfmt(tmp_path / "_farm")
+
+        reason = run_hook_reason(
+            WORKTREE_HOOK,
+            bash_input("git commit -m foo"),
+            cwd=worktree,
+            home=isolated_home,
+            extra_env={"PATH": path},
+        )
+
+        assert reason is not None
+        assert NO_SHFMT_CLAUSE in reason
+        assert str(live_pid) not in reason
 
     def test_self_lock_reentry_allows_silently_with_no_context(self, isolated_home, opted_in_with_worktree):
         """A second write in the same session recognizes its own
@@ -2154,3 +2101,357 @@ exec "{real_git}" "$@"
         assert run_hook_context(WORKTREE_HOOK, chained_command, cwd=worktree) is None, (
             "self-lock reentry via the fast path must allow silently, with no additionalContext"
         )
+
+
+def _with_paths(command: str, main_tree, worktree) -> str:
+    """`str.format` would read a shell `{ }`."""
+    return command.replace("<main>", str(main_tree)).replace("<wt>", str(worktree))
+
+
+class TestCwdAcrossCompoundCommands:
+    """A write is judged at the directory a `cd` moved to only where bash is sure to have run that `cd`."""
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "{ cd <wt>; } & echo x; git push",
+            "{ cd <wt>; } | cat; git push",
+            "time cd <wt> | cat; git push",
+            "{ cd <wt> && git push; }",
+            "time cd <wt> && git push",
+            "[ -d <wt> ] && cd <wt>; git push",
+            "npm test && cd <wt> && npm run build || { echo x; git commit -m x; }",
+            "cd <wt> && for i in 1 2; do git commit -qm x; cd ..; done",
+            "cd <wt>/absent || { echo x; git commit -m x; }",
+            "if cd <wt>; then true; fi; git push",
+            "if true; then cd <wt>; fi; git push",
+            "while cd <wt>; do break; done; git push",
+            "for i in 1; do cd <wt>; done; git push",
+            "case x in x) cd <wt> ;; esac; git push",
+            "f() { cd <wt>; }; git push",
+            "cd <wt> | cat; git push",
+            "cd <wt> | cat; git reset --hard",
+            "cd <wt> || for c in git push; do :; done",
+        ],
+        ids=[
+            "backgrounded-group",
+            "piped-group",
+            "timed-cd-piped",
+            "cd-and-write-inside-braces",
+            "timed-cd-then-write",
+            "conditional-and-list",
+            "or-block-after-a-later-operand",
+            "loop-that-leaves-its-directory",
+            "or-block-after-a-failing-cd",
+            "conditional-condition",
+            "conditional-body",
+            "loop-condition",
+            "loop-body",
+            "case-item",
+            "function-body",
+            "pipe-side",
+            "pipe-side-before-reset",
+            "for-list-after-or",
+        ],
+    )
+    def test_write_after_a_cd_that_may_not_have_run_denied(self, opted_in_with_worktree, command):
+        main_tree, worktree = opted_in_with_worktree
+
+        assert_denies(_with_paths(command, main_tree, worktree), main_tree, UNCERTAIN_CWD_WRITE)
+
+    COMPOUND_WRITES = [
+        "for i in 1; do git commit -qm x; done",
+        "if true; then git commit -qm x; fi",
+        "{ git commit -qm x; }",
+        "time git commit -qm x",
+    ]
+    COMPOUND_WRITE_IDS = ["for", "if", "braces", "time"]
+
+    @pytest.mark.parametrize("write", COMPOUND_WRITES, ids=COMPOUND_WRITE_IDS)
+    def test_write_inside_a_compound_command_allowed_after_a_cd(self, opted_in_with_worktree, write):
+        main_tree, worktree = opted_in_with_worktree
+
+        command = f"cd {worktree} && {write}"
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=main_tree) == "allow"
+
+    @pytest.mark.parametrize("write", COMPOUND_WRITES, ids=COMPOUND_WRITE_IDS)
+    def test_write_inside_a_compound_command_denied_on_main_tree(self, opted_in_repo, write):
+        assert_denies(write, opted_in_repo, MAIN_TREE_WRITE)
+
+    @pytest.mark.parametrize(
+        "command",
+        ["cd <wt> && git push", "cd <wt> && \\\ngit push"],
+        ids=["one-line", "continued-line"],
+    )
+    def test_cd_then_write_allowed_from_main_tree(self, opted_in_with_worktree, command):
+        main_tree, worktree = opted_in_with_worktree
+        command = _with_paths(command, main_tree, worktree)
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=main_tree) == "allow"
+
+    def test_write_split_by_a_continuation_denied_on_main_tree(self, opted_in_repo):
+        assert_denies("git commit \\\n-m x", opted_in_repo, MAIN_TREE_WRITE)
+
+
+class TestGitWordSpellingsAndWrappers:
+    @pytest.mark.parametrize(
+        ("command", "reason_fragment"),
+        [
+            ("$HOME/bin/git push", MAIN_TREE_WRITE),
+            ("\\git push", MAIN_TREE_WRITE),
+            ('"git" push', MAIN_TREE_WRITE),
+            ("'git' push", MAIN_TREE_WRITE),
+            ('"$HOME"/bin/git push', MAIN_TREE_WRITE),
+            ("$(brew --prefix)/bin/git push", MAIN_TREE_WRITE),
+            ("command git push", MAIN_TREE_WRITE),
+            ("env X=1 git push", MAIN_TREE_WRITE),
+            ("xargs git push", MAIN_TREE_WRITE),
+            ('git -C "$X" push', UNCERTAIN_CWD_WRITE),
+            ('git -C /a"$X" push', UNCERTAIN_CWD_WRITE),
+            ('cd /a"$X" && git push', UNCERTAIN_CWD_WRITE),
+            ('git "$X" push', MAIN_TREE_WRITE),
+            ("git $X", MAIN_TREE_WRITE),
+            ('c=(git push)\n"${c[@]}"', UNCERTAIN_CWD_WRITE),
+            ('c=(git -C <main> push)\n"${c[@]}"', UNCERTAIN_CWD_WRITE),
+            ('for c in git; do "$c" push; done', NO_SUBCOMMAND),
+        ],
+        ids=[
+            "home-qualified",
+            "backslash",
+            "double-quoted",
+            "single-quoted",
+            "quoted-home-qualified",
+            "substitution-qualified",
+            "command",
+            "env",
+            "xargs",
+            "expanded-c-path",
+            "partly-expanded-c-path",
+            "partly-expanded-cd-target",
+            "expanded-subcommand",
+            "bare-expanded-subcommand",
+            "array",
+            "array-with-c-flag",
+            "for-list",
+        ],
+    )
+    def test_git_write_reached_through_the_spelling_denied_on_main_tree(
+        self, opted_in_repo, command, reason_fragment
+    ):
+        assert_denies(command.replace("<main>", str(opted_in_repo)), opted_in_repo, reason_fragment)
+
+    def test_array_of_a_read_allowed(self, isolated_home, opted_in_repo):
+        assert run_hook(WORKTREE_HOOK, bash_input('c=(git status)\n"${c[@]}"'), cwd=opted_in_repo) == "allow"
+
+    @pytest.mark.parametrize(
+        "command",
+        ["g\\it push", 'gi""t push', "gi\\\nt push"],
+        ids=["backslash", "empty-quotes", "continuation"],
+    )
+    def test_split_git_word_allowed_as_a_known_gap(self, isolated_home, opted_in_repo, command):
+        """The gate's `git` prefilter reads the raw text, so it exits before any parse."""
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=opted_in_repo) == "allow"
+
+
+class TestRelocationFromALockedWorktree:
+    """The session runs in a linked worktree whose lock it already holds, so only the fast path can skip the parse."""
+
+    @pytest.fixture
+    def locked_trees(self, opted_in_with_worktree):
+        main_tree, worktree = opted_in_with_worktree
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
+        assert _worktree_lock_reason(worktree) is not None
+        return main_tree, worktree
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "if [ -d x ]; then cd x; fi; git commit -m y",
+            "pushd <main> && git push",
+            "popd && git push",
+            "builtin cd <main> && git push",
+        ],
+        ids=["conditional-cd", "pushd", "popd", "builtin-cd"],
+    )
+    def test_write_after_a_relocation_denied(self, locked_trees, command):
+        main_tree, worktree = locked_trees
+
+        assert_denies(_with_paths(command, main_tree, worktree), worktree, UNCERTAIN_CWD_WRITE)
+
+    def test_write_after_an_uncertain_cd_names_a_separate_bash_call(self, locked_trees):
+        _, worktree = locked_trees
+
+        assert_denies(
+            f"[ -d x ] && cd x; cd {worktree} && git add -A", worktree, "Run this in its own Bash call"
+        )
+
+    @pytest.mark.parametrize(
+        "command",
+        ["c\\d <main> && git push", "c\\\nd <main> && git push", "git -\\\nC <main> push"],
+        ids=["backslash-in-cd", "continuation-in-cd", "continuation-in-c-flag"],
+    )
+    def test_split_relocation_word_allowed_as_a_known_gap(self, locked_trees, command):
+        """The fast path reads the raw text, so it allows the write without a parse."""
+        main_tree, worktree = locked_trees
+        command = _with_paths(command, main_tree, worktree)
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=worktree) == "allow"
+
+    def test_heredoc_commit_message_allowed(self, locked_trees):
+        _, worktree = locked_trees
+        command = "git commit -m \"$(cat <<'EOF'\nfirst line\n\nsecond line\nEOF\n)\""
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=worktree) == "allow"
+
+
+# The two members that deny: shfmt's tree still shows a git write beside the text it reads differently from bash.
+_CUT_RESIDUAL_MEMBERS_THAT_DENY = frozenset(
+    {
+        "delimiter-mismatch-delimiter-quoted-in-a-non-last-part",
+        "backslash-newline-single-quoted-words-split-inside-backticks",
+    }
+)
+# A renamed-flag member hides no line, and a flush-comment member hides only the rest of one.
+_CUT_RESIDUAL_MEMBERS_HIDING_A_LINE = [
+    member
+    for member in UNGUARDED_DIVERGENCE_MEMBERS
+    if member.outcome != RENAMED_FLAG and not member.id.startswith("flush-comment")
+]
+_CUT_RESIDUAL_MEMBERS_DENIED = [
+    member for member in _CUT_RESIDUAL_MEMBERS_HIDING_A_LINE if member.id in _CUT_RESIDUAL_MEMBERS_THAT_DENY
+]
+_CUT_RESIDUAL_MEMBERS_ALLOWED = [
+    member for member in _CUT_RESIDUAL_MEMBERS_HIDING_A_LINE if member.id not in _CUT_RESIDUAL_MEMBERS_THAT_DENY
+]
+
+
+class TestCutResidual:
+    """Pins the header's Known gaps line on text shfmt reads differently from bash.
+
+    docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual" records why the gates accept it.
+    """
+
+    @pytest.mark.parametrize(
+        "member", _CUT_RESIDUAL_MEMBERS_DENIED, ids=[member.id for member in _CUT_RESIDUAL_MEMBERS_DENIED]
+    )
+    def test_git_write_still_in_the_tree_denied_on_main_tree(self, opted_in_repo, member):
+        assert_denies(member.command, opted_in_repo, UNCERTAIN_CWD_WRITE)
+
+    @pytest.mark.parametrize(
+        "member", _CUT_RESIDUAL_MEMBERS_ALLOWED, ids=[member.id for member in _CUT_RESIDUAL_MEMBERS_ALLOWED]
+    )
+    def test_git_push_in_a_hidden_line_allowed_on_main_tree(self, isolated_home, opted_in_repo, member):
+        assert FLAG_AND_PATH in member.command
+        command = member.command.replace(FLAG_AND_PATH, "git push")
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=opted_in_repo) == "allow"
+
+    @pytest.mark.parametrize(
+        "command",
+        ['( echo "x"#; git push\n)\n', 'cd <wt> && case x in x) echo "a"#; cd <main>\n;; esac; git push'],
+        ids=["subshell", "hidden-cd-in-a-case-arm"],
+    )
+    def test_flush_comment_hiding_the_rest_of_a_line_allowed(self, opted_in_with_worktree, command):
+        main_tree, worktree = opted_in_with_worktree
+        command = _with_paths(command, main_tree, worktree)
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=main_tree) == "allow"
+
+
+class TestParseFailureDenies:
+    @pytest.mark.parametrize(
+        "command",
+        ['git commit -m "unbalanced', "git status <<EOF\nno terminator"],
+        ids=["unbalanced-quote", "unterminated-heredoc"],
+    )
+    def test_command_shfmt_rejects_denies(self, opted_in_repo, command):
+        require_shfmt()
+
+        assert_denies(command, opted_in_repo, f"{INVALID_BASH_CLAUSE}. {VALID_BASH_SENTENCE}")
+
+    def test_carriage_return_denies_with_the_valid_bash_sentence(self, opted_in_repo):
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git status\r"), cwd=opted_in_repo)
+
+        assert reason is not None
+        assert f"{INVALID_BASH_CLAUSE}. {VALID_BASH_SENTENCE}" in reason
+        assert FILE_WORKAROUND not in reason
+        assert TOOL_FAULT_SENTENCE not in reason
+
+    def test_over_cap_command_denies(self, opted_in_repo):
+        assert_denies("git status " + "#" * MAX_PARSE_BYTES, opted_in_repo, OVERSIZE_CLAUSE)
+
+    def test_unread_parser_records_deny(self, opted_in_repo):
+        """A failed here-string redirect skips the record loop. The exported `read` shim stands in for that failure."""
+        require_shfmt()
+        shim = {"BASH_FUNC_read%%": '() { [[ "${2-}" == rec_type ]] && return 1; builtin read "$@"; }'}
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo, extra_env=shim)
+
+        assert reason is not None and "the parsed records of this command could not be read" in reason, reason
+        assert _OPTOUT_DEFER_TO_ENGINEER_TEXT in reason
+        assert run_hook(WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo) == "allow"
+
+    @pytest.mark.parametrize(
+        "command", ["git status " + "#" * MAX_PARSE_BYTES, "git status\r"], ids=["over-cap", "carriage-return"]
+    )
+    def test_unlinked_module_denies_naming_the_link(self, opted_in_repo, tmp_path, command):
+        hook = copy_hook_beside_lib(tmp_path / "hooks", WORKTREE_HOOK, module_source=None)
+
+        reason = run_hook_reason(hook, bash_input(command), cwd=opted_in_repo)
+
+        assert reason is not None
+        assert f"{NOT_LINKED_CLAUSE}. {TOOL_FAULT_SENTENCE}" in reason
+
+    def test_shfmt_receives_the_module_argv(self, opted_in_repo, tmp_path):
+        path, stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=TREE_WITHOUT_A_COMMAND)
+
+        run_hook(WORKTREE_HOOK, bash_input("git status"), cwd=opted_in_repo, extra_env={"PATH": path})
+
+        assert [call.argv for call in stub.calls()] == [list(shell_syntax_tree.SHFMT_ARGV[1:])]
+
+    def test_tree_with_an_unknown_node_type_denies(self, opted_in_repo, tmp_path):
+        path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=TREE_WITH_AN_UNKNOWN_TYPE)
+
+        assert_denies("git status", opted_in_repo, UNRECOGNIZED_TREE_CLAUSE, extra_env={"PATH": path})
+
+    @pytest.mark.parametrize("session", ["main-tree", "unlocked-worktree"])
+    def test_tree_of_no_input_denies_a_write(self, opted_in_with_worktree, tmp_path, session):
+        """A shfmt wrapper that reads none of the command prints a tree with no root `Pos`."""
+        main_tree, worktree = opted_in_with_worktree
+        path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=TREE_WITHOUT_A_COMMAND)
+
+        assert_denies(
+            "git push",
+            main_tree if session == "main-tree" else worktree,
+            f"{UNRECOGNIZED_TREE_CLAUSE}. {TOOL_FAULT_SENTENCE}",
+            extra_env={"PATH": path},
+        )
+
+    def test_statement_without_its_command_key_allows_the_write_as_a_known_gap(self, opted_in_repo, tmp_path):
+        """Pins the header's dropped-key line: a key shfmt stops writing takes the write with it.
+
+        docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key" records the limit.
+        """
+        statement = stmt(call_expr("git", "push"))
+        tree = file_tree(statement)
+        path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=tree_json(tree).decode())
+        assert_denies("git push", opted_in_repo, MAIN_TREE_WRITE, extra_env={"PATH": path})
+
+        del statement["Cmd"]
+        path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt_dropped", tree=tree_json(tree).decode())
+
+        assert run_hook(WORKTREE_HOOK, bash_input("git push"), cwd=opted_in_repo, extra_env={"PATH": path}) == "allow"
+
+    def test_tree_without_the_background_key_allows_the_write_as_a_known_gap(
+        self, opted_in_with_worktree, tmp_path
+    ):
+        """Pins the header's dropped-key line: without `Background`, the `cd` reads as one that moved the shell."""
+        main_tree, worktree = opted_in_with_worktree
+        command = f"cd {worktree} & git push"
+        tree = json.loads(tree_real_shfmt_prints_for(command))
+        assert_denies(command, main_tree, UNCERTAIN_CWD_WRITE)
+        del tree["Stmts"][0]["Background"]
+        path, _stub = path_with_stub_shfmt(tmp_path / "_stub_shfmt", tree=json.dumps(tree))
+
+        assert run_hook(WORKTREE_HOOK, bash_input(command), cwd=main_tree, extra_env={"PATH": path}) == "allow"

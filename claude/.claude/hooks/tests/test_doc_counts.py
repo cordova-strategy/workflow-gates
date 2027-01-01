@@ -29,7 +29,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -37,17 +36,10 @@ from typing import NamedTuple
 
 import pytest
 import yaml
-from helpers import CLAUDE_DIR, SCRIPTS_DIR, SETTINGS_BASE_JSON
+from _config import schema
+from helpers import PLUGINS_DIR, REPO_ROOT, SETTINGS_BASE_JSON, SKILLS_DIR, skill_file
 
 from .test_agent_roster import REVIEWER_AGENTS
-
-sys.path.insert(0, str(SCRIPTS_DIR))
-from _config import schema  # noqa: E402
-
-# CLAUDE_DIR is defined in helpers.py as Path(__file__).resolve().parent.parent,
-# anchored to the stow-source path, not the symlink target (~/.claude/).
-# Chain: CLAUDE_DIR (claude/.claude/) → .parent (claude/) → .parent (repo root).
-REPO_ROOT = CLAUDE_DIR.parent.parent
 
 # English number words keyed lowercase, one through twenty.
 _ENGLISH_NUMBERS: dict[str, int] = {
@@ -133,38 +125,24 @@ def _count_skill_overrides_off() -> int:
     )
 
 
-# Builtin Claude Code skills carried in skillOverrides: name-only despite having
-# no repo SKILL.md. Mirrors BUILTIN_NAME_ONLY_SKILLS in
-# claude-skills/skills/tests/test_skills.py — duplicated locally rather than
-# imported across test directories, since pytest only adds a collected file's
-# own directory to sys.path.
-_BUILTIN_NAME_ONLY_SKILLS = {"loop", "simplify"}
+def _repo_name_only_skills() -> list[str]:
+    """Keeps plugin skills, which skillOverrides cannot affect, so that reading one as a stowed skill raises."""
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
+    return [
+        name
+        for name, value in settings.get("skillOverrides", {}).items()
+        if value == "name-only" and skill_file(name, SKILLS_DIR, PLUGINS_DIR).is_file()
+    ]
 
 
 def _count_name_only_skills() -> int:
-    """Return the count of skillOverrides entries set to "name-only" in
-    settings.base.json, excluding builtin skills with no repo SKILL.md."""
-    settings = json.loads(SETTINGS_BASE_JSON.read_text())
-    return sum(
-        1
-        for name, value in settings.get("skillOverrides", {}).items()
-        if value == "name-only" and name not in _BUILTIN_NAME_ONLY_SKILLS
-    )
+    return len(_repo_name_only_skills())
 
 
 def _name_only_skills_carrying_trigger_blocks() -> list[bool]:
-    """Per name-only repo skill (builtins excluded), whether its SKILL.md
-    description carries a TRIGGER block. A skill listed in skillOverrides without
-    a repo SKILL.md raises, so the roster cannot drift silently."""
-    settings = json.loads(SETTINGS_BASE_JSON.read_text())
-    names = [
-        name
-        for name, value in settings.get("skillOverrides", {}).items()
-        if value == "name-only" and name not in _BUILTIN_NAME_ONLY_SKILLS
-    ]
     flags = []
-    for name in names:
-        skill_md = REPO_ROOT / "claude-skills" / "skills" / name / "SKILL.md"
+    for name in _repo_name_only_skills():
+        skill_md = SKILLS_DIR / name / "SKILL.md"
         flags.append(_description_carries_trigger_block(skill_md))
     return flags
 
@@ -557,7 +535,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_name_only_skills,
-        label='count of skillOverrides == "name-only" in settings.base.json (excluding builtin loop/simplify)',
+        label='count of repo skills set to "name-only" in settings.base.json',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",
@@ -638,11 +616,6 @@ _REGISTERED_FACTS: list[DocCountFact] = [
                 description="docs/hooks.md: require-diff-size-prompt.sh trigger at N or more changed lines",
             ),
             Occurrence(
-                rel_path="README.md",
-                pattern=r"brings the branch's diff to (\d+) or more changed lines",
-                description="README.md: require-diff-size-prompt.sh trigger at N or more changed lines",
-            ),
-            Occurrence(
                 rel_path=_DIFF_SIZE_PROMPT_HOOK_REL_PATH,
                 pattern=r"origin/<base> to (\d+) or more changed lines",
                 description="require-diff-size-prompt.sh header: trigger at N or more changed lines",
@@ -715,21 +688,6 @@ _REGISTERED_FACTS: list[DocCountFact] = [
                 rel_path="install.sh",
                 pattern=r"so one function reports all (\w+)\.",
                 description="install.sh: _report_config_key reports all N keys",
-            ),
-            Occurrence(
-                rel_path="claude/.claude/scripts/migrate-legacy-config.sh",
-                pattern=r"non-interactive import for all\W+(\w+)\W+keys, then schema-default scaffold",
-                description="migrate-legacy-config.sh: non-interactive import for all N keys",
-            ),
-            Occurrence(
-                rel_path="docs/config-file.md",
-                pattern=r"For each of\s+the (\d+) keys",
-                description="docs/config-file.md: For each of the N keys",
-            ),
-            Occurrence(
-                rel_path="docs/config-file.md",
-                pattern=r"[Nn]one exist among today's (\d+) keys",
-                description="docs/config-file.md: none exist among today's N keys",
             ),
             Occurrence(
                 rel_path="docs/config-file.md",
@@ -829,7 +787,7 @@ class TestConfigKeyDocumentationCoverage:
         )
 
     @pytest.mark.parametrize("key", list(schema()))
-    def test_config_file_doc_table_row_matches_schema_type_default_and_resolution(
+    def test_config_file_doc_table_row_matches_schema_type_and_default(
         self, key: str
     ) -> None:
         """The user-facing per-key table must not contradict config-keys.psv.
@@ -844,16 +802,15 @@ class TestConfigKeyDocumentationCoverage:
         assert row_line is not None, (
             f"{_CONFIG_FILE_DOC_REL_PATH}: no table row for schema key {key!r}"
         )
-        # A row is `| key | type | default | resolution | promptable | docs |`; the
-        # leading and trailing pipes yield empty first and last split cells.
-        _, _, type_cell, default_cell, resolution_cell, *_ = (
+        # A row is `| key | type | default | promptable | docs |`; the leading
+        # and trailing pipes yield empty first and last split cells.
+        _, _, type_cell, default_cell, *_ = (
             cell.strip().strip("`") for cell in row_line.split("|")
         )
         schema_row = schema()[key]
-        assert (type_cell, default_cell, resolution_cell) == (
+        assert (type_cell, default_cell) == (
             schema_row.type,
             schema_row.default,
-            schema_row.resolution,
         ), f"{_CONFIG_FILE_DOC_REL_PATH}: row for {key!r} disagrees with config-keys.psv"
 
     @pytest.mark.parametrize("key", list(schema()))

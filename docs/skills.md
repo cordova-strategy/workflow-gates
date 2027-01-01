@@ -1,6 +1,6 @@
 # Skill reference
 
-Full descriptions for skills, slash commands, and project-scoped plugins in this repo. For the pipeline overview and which hook gates each transition, see the [README](../README.md#workflow).
+Full descriptions for skills, slash commands, and project-scoped plugins in this repo. For the pipeline overview, see the [README](../README.md#workflow).
 
 ## Skills (slash commands)
 
@@ -9,7 +9,7 @@ Full descriptions for skills, slash commands, and project-scoped plugins in this
 - **`/code-review`** — principal engineer code review checklist with ripple-effect triage and domain-specific audits (backend, frontend, security, infrastructure, data).
 - **`/ready-for-review`** — pre-handoff gate: verifies tests/lint/typecheck, runs `/code-review` against the cumulative PR-vs-base diff (its base is a stack base the engineer names, else an existing PR's base, else the default branch), and authors or syncs the PR description (via `/pr-description`); required before `git push` on a branch with an open PR.
 - **`/pr-description`** — own a PR body end to end. With no open PR it drafts one to an authoring standard and reports a file path for `/ready-for-review` to create the PR from; with a PR open it verifies the existing body against branch state. Both modes run the same reader-coherence pass, content-claim verification, and coordination-step preservation, and deliver the body as a file rather than a shell argument. Dispatched from `/ready-for-review` step 5 and the `/handoff` pre-write checklist; also runs standalone. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
-- **`/post-merge`** — after a PR merges, report the merge, any work it left out, what the plan or a resumed handoff records as still to merge, the session's follow-ups and one recommendation, reading only. It checks no other PR's status. `merge-watch.sh`'s line for a merged PR sends the session here, and the engineer can also type it. A PR on a host other than `github.com` gets no report. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
+- **`/post-merge`** — after a PR merges, report the merge, any work it left out, what the plan or a resumed handoff records as still to merge, the session's follow-ups and one recommendation, reading only. When the plan has a `Series:` list in the fixed format that names the merged PR's branch, `plan_series.py` looks up on GitHub which PR is next. `merge-watch.sh`'s line for a merged PR sends the session here, and the engineer can also type it. A PR on a host other than `github.com` gets no report. Model-invocable by exact name; description excluded from the listing budget via `skillOverrides: name-only`.
 - **`/review-permissions`** — security audit of `permissions.allow` rules against a structured checklist.
 - **`/respond-pr`** — fetch and address PR review comments, with `[Claude Code]` attribution on all replies.
 - **`/review-pr`** — review a PR, yours or someone else's: passive-execution audit before checkout, `/plan-review` (when a plan is linked) and `/code-review` under a no-fix/no-marker override, and a post only on explicit human approval. The completion-marker post gate is in `docs/hooks.md`'s `require-respond-pr.sh` entry.
@@ -226,6 +226,8 @@ Three more plugins also live in `plugins/` but are not part of this repo's own a
 | `linear-formatting@claude-config` | Issue-ID auto-linking and comment-formatting conventions for tracker writes | Downstream repos whose tracker MCP server is Linear |
 
 Plugins that ship hooks need the bash and Claude Code versions in `README.md` § "Requirements".
+
+**Plugin dependency:** `skill-management`'s structural validator imports `pyyaml`. At session start, when the venv is missing or out of date, the plugin's `SessionStart` hook provisions a persistent venv at `${CLAUDE_PLUGIN_DATA}/venv` and installs `pyyaml` into it. `./install.sh` does not install anything into the host Python.
 
 Each plugin is installed per-project via `claude plugin install`. For this to work, the claude-config marketplace must be registered on the machine:
 

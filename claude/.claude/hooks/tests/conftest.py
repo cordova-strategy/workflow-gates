@@ -307,10 +307,6 @@ _ENFORCEMENT_EXPLANATION_TEXT = (
 _STRAY_MARKER_ENGINEER_DECISION_TEXT = "The engineer should commit it if intentional, or remove it if it was created by accident"
 # The fragment of the stray-marker hint that says the marker is untracked.
 _STRAY_MARKER_UNTRACKED_TEXT = "present but untracked"
-# The shapes the SENTINEL deny names as ones the command parser cannot judge.
-_SENTINEL_UNPARSEABLE_SHAPES_TEXT = (
-    "process substitution (<(...) or >(...)), case patterns, and a ) written directly before an operator such as ; or &&"
-)
 # The sentence that sends a write to a git-ignored or untracked file back to the engineer instead of a worktree copy.
 _LOCAL_ONLY_FILE_TEXT = (
     "A file that exists only in this checkout, because it is git-ignored or untracked, "

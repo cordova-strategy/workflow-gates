@@ -40,9 +40,10 @@ from ._cursor_install_helpers import (
 )
 from ._cursor_shim_helpers import _scratch, _workspace
 
+# claude/.claude/ itself, so `hooks.tests...` below resolves.
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._cursor_identity_fixtures import build_fake_process_tree, install_ps_stub  # noqa: E402
-from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the sys.path entry above)
+from hooks.tests._cursor_identity_fixtures import build_fake_process_tree, install_ps_stub
+from hooks.tests._cursor_payloads import (
     ADAPTER_SOURCE,
     CONVERSATION_ID,
     hook_args,
@@ -52,7 +53,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
     shell_pre_payload,
     write_sh_script,
 )
-from hooks.tests._shell_parse_expectations import (  # noqa: E402 (the import needs the sys.path entry above)
+from hooks.tests._shell_parse_expectations import (
     CAP_KILL_STATUSES,
     PARSE_STEP_FAILED_CLAUSE,
     PROBE_MISMATCH_CLAUSE,
@@ -61,7 +62,7 @@ from hooks.tests._shell_parse_expectations import (  # noqa: E402 (the import ne
     cap_kill_clause,
     wrong_shfmt_version_clause,
 )
-from hooks.tests.test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY  # noqa: E402
+from hooks.tests.test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 world = install_helpers.world

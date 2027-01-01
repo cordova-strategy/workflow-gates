@@ -975,11 +975,11 @@ class TestStowUntrackedPackageEntries:
     def test_render_output_names_are_never_reported_even_when_untracked(
         self, tmp_path: Path
     ) -> None:
-        """settings.json and its mktemp leftover settings.json.* are render
-        output, and settings.overlay.json is a gitignored hand-written
-        per-machine input that must stay in the checkout. None are stow
-        --adopt leftovers -- reporting them would make install.sh's un-adopt
-        loop `mv` them out of the checkout."""
+        """settings.json is the tracked file the stow ignores, settings.json.*
+        is the render's mktemp leftover, and settings.overlay.json is a
+        gitignored per-machine input that must stay in the
+        checkout. None are stow --adopt leftovers -- reporting them would make
+        install.sh's un-adopt loop `mv` them out of the checkout."""
         home = tmp_path / "home"
         repo = tmp_path / "repo"
         package_dir = repo / "claude" / ".claude"
@@ -990,8 +990,8 @@ class TestStowUntrackedPackageEntries:
         other_untracked = package_dir / "projects"
         other_untracked.mkdir(parents=True)
         subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        # Deliberately nothing `git add`ed -- settings.json and
-        # settings.overlay.json are never tracked (see .gitignore).
+        # Deliberately nothing `git add`ed -- settings.overlay.json is never
+        # tracked (see .gitignore).
 
         result = _run_untracked_entries(repo, home)
 

@@ -144,16 +144,15 @@ class TestWorktreeEnforcementActive:
             repo, {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
 
-    def test_inactive_when_config_dir_row_is_false_despite_home_claude_true_row_and_legacy_file(
+    def test_inactive_when_config_dir_row_is_false_despite_home_claude_true_row(
         self, tmp_path: Path
     ) -> None:
         """No union: a resolved config dir that differs from $HOME/.claude
-        decides alone, so its `false` row is not defeated by a `true` row or
-        the legacy worktree-required file at $HOME/.claude."""
+        decides alone, so its `false` row is not defeated by a `true` row at
+        $HOME/.claude."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         append_config_rows(home / ".claude", "worktree_required = true\n")
-        (home / ".claude" / "worktree-required").touch()
         config_dir = tmp_path / "profile"
         append_config_rows(config_dir, "worktree_required = false\n")
         repo = tmp_path / "repo"
@@ -555,7 +554,7 @@ class TestAutonomousShippingRootForCwd:
 
 
 # _lib_permission_prompt_tracking_active — direct unit coverage. The function is
-# zero-arity by design: a machine-global sentinel has no repo-scoped axis to test.
+# zero-arity by design: a machine-global key has no repo-scoped axis to test.
 
 
 def _permission_prompt_tracking_active(env: dict, lib_sh: Path = _LIB_SH) -> bool:
@@ -569,43 +568,29 @@ def _permission_prompt_tracking_active(env: dict, lib_sh: Path = _LIB_SH) -> boo
     return result.returncode == 0
 
 
-_permission_prompt_tracking_switches = pytest.mark.parametrize(
-    "enable_permission_prompt_tracking",
-    [
-        lambda claude_dir: append_config_rows(claude_dir, "permission_prompt_tracking = true\n"),
-        lambda claude_dir: (claude_dir / "track-permission-prompts").touch(),
-    ],
-    ids=["config_row", "legacy_file"],
-)
-
-
 class TestPermissionPromptTrackingActive:
-    def test_inactive_when_sentinel_absent(self, tmp_path: Path) -> None:
+    def test_inactive_when_row_absent(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         assert not _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
 
-    def test_active_when_sentinel_present(self, tmp_path: Path) -> None:
+    def test_active_when_row_is_true(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
-        (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "track-permission-prompts").touch()
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
 
     def test_uses_config_dir_when_set(self, tmp_path: Path) -> None:
-        """CLAUDE_CONFIG_DIR relocates the sentinel lookup away from
-        $HOME/.claude — the sentinel at the resolved config dir governs,
-        not a hardcoded ~/.claude."""
+        """CLAUDE_CONFIG_DIR relocates the lookup away from $HOME/.claude — the
+        row at the resolved config dir governs, not a hardcoded ~/.claude."""
         home = tmp_path / "home"
         config_dir = tmp_path / "profile"
-        config_dir.mkdir(parents=True)
-        (config_dir / "track-permission-prompts").touch()
+        append_config_rows(config_dir, "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
 
-    @_permission_prompt_tracking_switches
-    def test_sentinel_at_home_claude_ignored_when_config_dir_points_elsewhere(
-        self, tmp_path: Path, enable_permission_prompt_tracking
+    def test_row_at_home_claude_ignored_when_config_dir_points_elsewhere(
+        self, tmp_path: Path
     ) -> None:
         """Inverse of the case above: a switch at $HOME/.claude
         must not activate tracking once CLAUDE_CONFIG_DIR points elsewhere
@@ -613,7 +598,7 @@ class TestPermissionPromptTrackingActive:
         union of both locations."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
         config_dir = tmp_path / "profile"
         config_dir.mkdir(parents=True)
@@ -621,30 +606,24 @@ class TestPermissionPromptTrackingActive:
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(config_dir), "PATH": os.environ["PATH"]}
         )
 
-    @_permission_prompt_tracking_switches
-    def test_home_switch_ignored_when_config_dir_unresolvable(
-        self, tmp_path: Path, enable_permission_prompt_tracking
-    ) -> None:
-        """A relative CLAUDE_CONFIG_DIR resolves no location, so a switch at $HOME/.claude leaves tracking off."""
+    def test_home_row_ignored_when_config_dir_unresolvable(self, tmp_path: Path) -> None:
+        """A relative CLAUDE_CONFIG_DIR resolves no location, so a row at $HOME/.claude leaves tracking off."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         assert _permission_prompt_tracking_active({"HOME": str(home), "PATH": os.environ["PATH"]})
         assert not _permission_prompt_tracking_active(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
 
-    @_permission_prompt_tracking_switches
     @pytest.mark.parametrize(
         "schema_without_key", [None, "permission_prompt_tracking"], ids=["schema-absent", "row-missing"]
     )
-    def test_switch_ignored_when_schema_degraded(
-        self, tmp_path: Path, enable_permission_prompt_tracking, schema_without_key
-    ) -> None:
-        """A missing config-keys.psv, or one without this key's row, leaves tracking off whatever the switch says."""
+    def test_row_ignored_when_schema_degraded(self, tmp_path: Path, schema_without_key) -> None:
+        """A missing config-keys.psv, or one without this key's row, leaves tracking off whatever the row says."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        enable_permission_prompt_tracking(home / ".claude")
+        append_config_rows(home / ".claude", "permission_prompt_tracking = true\n")
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         assert _permission_prompt_tracking_active(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
         degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key=schema_without_key)
@@ -662,8 +641,8 @@ class TestPermissionPromptTrackingActive:
 
 
 # _lib_round_consult_gate_disabled — direct unit coverage. Delegates to
-# _config_enabled's round_consult_gate schema row (presence-disables,
-# default true, i.e. armed) but cannot collapse exit codes 1 (disabled) and
+# _config_enabled's round_consult_gate schema row
+# (default true, i.e. armed) but cannot collapse exit codes 1 (disabled) and
 # 2 (unresolvable config dir) the way a bare `! _config_enabled ...` would:
 # this gate must stay armed (not disabled) on a resolution failure, the
 # opposite verdict a naive negation would produce.
@@ -680,30 +659,23 @@ def _round_consult_gate_disabled(env: dict, lib_sh: Path = _LIB_SH) -> bool:
     return result.returncode == 0
 
 
-_round_consult_gate_switches = pytest.mark.parametrize(
-    "disable_round_consult_gate",
-    [
-        lambda claude_dir: append_config_rows(claude_dir, "round_consult_gate = false\n"),
-        lambda claude_dir: (claude_dir / ".round-consult-gate-disabled").touch(),
-    ],
-    ids=["config_row", "legacy_file"],
-)
+def _disable_round_consult_gate(claude_dir: Path) -> None:
+    append_config_rows(claude_dir, "round_consult_gate = false\n")
 
 
 class TestRoundConsultGateDisabled:
-    def test_not_disabled_when_sentinel_absent(self, tmp_path: Path) -> None:
+    def test_not_disabled_when_row_absent(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         assert not _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
 
-    def test_disabled_when_sentinel_present(self, tmp_path: Path) -> None:
+    def test_leftover_legacy_file_leaves_the_gate_armed(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         (home / ".claude" / ".round-consult-gate-disabled").touch()
-        assert _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
+        assert not _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
 
-    @_round_consult_gate_switches
-    def test_not_disabled_when_config_dir_unresolvable(self, tmp_path: Path, disable_round_consult_gate) -> None:
+    def test_not_disabled_when_config_dir_unresolvable(self, tmp_path: Path) -> None:
         """The critical case this function's own case-statement exists for:
         an unresolvable config dir (relative CLAUDE_CONFIG_DIR) must leave
         the gate armed, even with a disabling switch at
@@ -712,14 +684,13 @@ class TestRoundConsultGateDisabled:
         exit code 1 and wrongly report disabled."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        disable_round_consult_gate(home / ".claude")
+        _disable_round_consult_gate(home / ".claude")
         assert _round_consult_gate_disabled({"HOME": str(home), "PATH": os.environ["PATH"]})
         assert not _round_consult_gate_disabled(
             {"HOME": str(home), "CLAUDE_CONFIG_DIR": "relative/path", "PATH": os.environ["PATH"]}
         )
 
-    @_round_consult_gate_switches
-    def test_not_disabled_when_config_keys_psv_unreadable(self, tmp_path: Path, disable_round_consult_gate) -> None:
+    def test_not_disabled_when_config_keys_psv_unreadable(self, tmp_path: Path) -> None:
         """Cumulative-review finding: an unreadable config-keys.psv must
         leave the gate armed, the same as the accepted exit-2
         (config-dir-unresolvable) tradeoff above -- round_consult_gate's own
@@ -727,7 +698,7 @@ class TestRoundConsultGateDisabled:
         mistaken for) a legitimately disabled gate."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        disable_round_consult_gate(home / ".claude")
+        _disable_round_consult_gate(home / ".claude")
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         assert _round_consult_gate_disabled(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
         degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH)
@@ -735,9 +706,8 @@ class TestRoundConsultGateDisabled:
             "the gate must stay armed (not disabled) when the schema is unreadable"
         )
 
-    @_round_consult_gate_switches
     def test_not_disabled_when_config_keys_psv_readable_but_missing_round_consult_gate_row(
-        self, tmp_path: Path, disable_round_consult_gate
+        self, tmp_path: Path
     ) -> None:
         """A config-keys.psv that is readable and non-empty but missing
         round_consult_gate's own row (the interrupted stow-relink/git-pull
@@ -748,7 +718,7 @@ class TestRoundConsultGateDisabled:
         removed."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        disable_round_consult_gate(home / ".claude")
+        _disable_round_consult_gate(home / ".claude")
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         assert _round_consult_gate_disabled(env, lib_sh=_same_shape_control_lib_sh(tmp_path))
         degraded_lib_sh = hook_beside_degraded_schema(tmp_path, _LIB_SH, schema_without_key="round_consult_gate")
@@ -756,19 +726,18 @@ class TestRoundConsultGateDisabled:
             "the gate must stay armed (not disabled) when its schema row is missing"
         )
 
-    @_round_consult_gate_switches
-    def test_switch_disables_only_from_resolved_config_dir(self, tmp_path: Path, disable_round_consult_gate) -> None:
+    def test_switch_disables_only_from_resolved_config_dir(self, tmp_path: Path) -> None:
         """Config-dir resolution is a swap, not a union, so only the resolved dir's switch disables the gate."""
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
         home_env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         switched_config_dir = tmp_path / "switched-profile"
         switched_config_dir.mkdir()
-        disable_round_consult_gate(switched_config_dir)
+        _disable_round_consult_gate(switched_config_dir)
         assert _round_consult_gate_disabled({**home_env, "CLAUDE_CONFIG_DIR": str(switched_config_dir)}), (
             "a union with $HOME/.claude's default, or a switch nothing reads, would leave the gate armed"
         )
-        disable_round_consult_gate(home / ".claude")
+        _disable_round_consult_gate(home / ".claude")
         assert _round_consult_gate_disabled(home_env)
         empty_config_dir = tmp_path / "empty-profile"
         empty_config_dir.mkdir()

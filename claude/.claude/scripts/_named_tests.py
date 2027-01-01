@@ -57,6 +57,7 @@ _AGENT_NAMES = (
 _AGENT_TESTS = (
     f"{_HOOKS_TESTS}/test_agent_roster.py",
     f"{_SKILLS_TESTS}/test_review_dispatch_contracts.py",
+    f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_agent_tools_table.py",
 )
 
 # The Cursor adapter's JSON tables set how a Cursor tool call reaches the gates and which gaps are excepted.
@@ -76,6 +77,8 @@ _CURSOR_SHFMT_CHECK_TESTS = (
 # Its cases that run each floor-check copy under a bash below the floor skip on the Ubuntu CI job, which has no such bash.
 _BASH_FLOOR_TEST = f"{_HOOKS_TESTS}/test_bash_floor.py"
 
+_CI_FRESH_INSTALL_TEST = f"{_CLAUDE_TESTS}/test_ci_fresh_install.py"
+
 # Files whose name does not lead to all of their tests, or leads to another file's tests, mapped to test-file patterns.
 # An entry replaces the name match. A test that reads the source and is not listed is left to CI.
 # Most tests of the hook registrations in settings.base.json are among those left to CI.
@@ -84,12 +87,14 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ".claude/claude-config-identity": (f"{_HOOKS_TESTS}/test_require_stow_reminder.py",),
     ".claude/private-projects-optin": (f"{_HOOKS_TESTS}/test_deny_private_project_refs.py",),
     ".claude/settings.json": (*_BOTH_SETTINGS_TESTS, f"{_SCRIPTS_TESTS}/test_select_tests_ask_rules.py"),
+    ".github/workflows/fresh-install.yml": (_CI_FRESH_INSTALL_TEST,),
     ".github/workflows/macos-gate-tests.yml": (
         f"{_CLAUDE_TESTS}/test_ci_macos_gate_workflow.py",
         f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
         f"{_HOOKS_TESTS}/test_shfmt_version.py",
     ),
     ".github/workflows/tests.yml": (
+        _CI_FRESH_INSTALL_TEST,
         f"{_CLAUDE_TESTS}/test_ci_path_filter.py",
         f"{_CLAUDE_TESTS}/test_ci_python_matches_dev_interpreter.py",
         f"{_CLAUDE_TESTS}/test_ci_workflow_gates.py",
@@ -99,6 +104,7 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_ci_python_pin_lib.py",
         f"{_SCRIPTS_TESTS}/test_select_tests.py",
     ),
+    ".github/workflows/wsl-install.yml": (_CI_FRESH_INSTALL_TEST,),
     **dict.fromkeys((f"claude/.claude/agents/{name}.md" for name in _AGENT_NAMES), _AGENT_TESTS),
     "claude/.claude/hooks/_config.sh": (
         f"{_CLAUDE_TESTS}/test_config_rows.py",
@@ -135,12 +141,15 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_claude_enable_tool.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
-        f"{_SCRIPTS_TESTS}/test_migrate_legacy_config.py",
         f"{_SCRIPTS_TESTS}/test_render_settings.py",
         f"{_SKILLS_TESTS}/test_review_orchestrator_and_review_pr.py",
         f"{_SKILLS_TESTS}/test_skills.py",
     ),
-    "claude/.claude/hooks/evaluate-code-writer-self-review.py": (f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",),
+    "claude/.claude/settings.json": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
+    "claude/.claude/hooks/evaluate-code-writer-self-review.py": (
+        f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",
+        f"{_HOOKS_TESTS}/test_shell_syntax_tree_contract.py",
+    ),
     "claude/.claude/hooks/parse-manifest-dependencies.py": (f"{_HOOKS_TESTS}/test_ask_new_dependency_disclosure.py",),
     # _lib.sh's _lib_shell_parse runs it as a subprocess no import shows.
     # Editing it selects no test of _lib.sh, so its _lib.sh-level, hook and gate consumers are listed here.
@@ -153,6 +162,8 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_hook_alignment.py",
         f"{_HOOKS_TESTS}/test_lib_command_words.py",
         f"{_HOOKS_TESTS}/test_lib_shfmt_dependency_cause.py",
+        f"{_HOOKS_TESTS}/test_require_worktree_for_git_writes.py",
+        f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",
         f"{_HOOKS_TESTS}/test_shell_syntax_tree_*.py",
         *_CURSOR_SHFMT_CHECK_TESTS,
     ),
@@ -174,11 +185,21 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_install_sh_project_scope_plugins.py",
         f"{_SCRIPTS_TESTS}/test_install_dev.py",
     ),
+    # test_shfmt_version.py ties the library's amd64 digest to the CI pin.
+    "claude/.claude/scripts/_shfmt-install-lib.sh": (
+        f"{_HOOKS_TESTS}/test_shfmt_version.py",
+        f"{_HOOKS_TESTS}/test_shfmt_install_lib.py",
+    ),
     "claude/.claude/scripts/_skill_auxiliary_files.py": (
         f"{_SKILLS_TESTS}/test_skill_citation_grammar.py",
         f"{_SKILLS_TESTS}/test_skill_url_placement.py",
     ),
     "claude/.claude/scripts/ensure-settings-render.sh": (f"{_HOOKS_TESTS}/test_install_sh_ensure_settings_render_rc.py",),
+    # plan-shape.py imports it, and no import is followed from one script to another.
+    "claude/.claude/scripts/plan_series.py": (
+        f"{_SCRIPTS_TESTS}/test_plan_series.py",
+        f"{_SCRIPTS_TESTS}/test_plan_shape.py",
+    ),
     "claude/.claude/scripts/render-settings.sh": (
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_settings_render.py",
         f"{_SCRIPTS_TESTS}/test_render_settings.py",
@@ -241,7 +262,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         _GATES_INVARIANTS_TEST,
     ),
-    f"{_CURSOR_ADAPTER}/hook-shim.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_shim_*.py",),
+    f"{_CURSOR_ADAPTER}/hook-shim.py": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_shim_*.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_attribution_case.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_agent_tools_table.py",
+    ),
     # The test pins that this skill grants no tool.
     "claude-skills/skills/durable-text/SKILL.md": (f"{_SKILLS_TESTS}/test_durable_text_skill.py",),
     "claude-skills/skills/resume-context/SKILL.md": (f"{_SKILLS_TESTS}/test_handoff_and_resume_skills.py",),
@@ -267,6 +292,8 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         "plugins/lovable-cloud/tests/test_new_migration.py",
         "plugins/lovable-cloud/tests/test_validate_migration_filename.py",
     ),
+    "scripts/_ci-fresh-install-lib.sh": (_CI_FRESH_INSTALL_TEST, f"{_CLAUDE_TESTS}/test_ci_fresh_install_lib.py"),
+    "scripts/ci-fresh-install.sh": (_CI_FRESH_INSTALL_TEST,),
     "scripts/ci-install-pinned-shfmt.sh": (f"{_HOOKS_TESTS}/test_shfmt_version.py",),
     "scripts/dev/fork-topology-probe.sh": (),
     # test_shellcheck.py runs this script too. It is left to CI because it lints every shell file.
@@ -276,11 +303,21 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# The files record-cost-ledgers.py's tests copy, and the files that register the pr-cost flags it passes.
+_RECORD_COST_LEDGERS_DEPENDENCIES = (
+    "claude/.claude/hooks/config-keys.psv",
+    "claude/.claude/scripts/_config.py",
+    "claude/.claude/scripts/_config_dir.py",
+    "claude/.claude/scripts/transcript_analysis/pr_cost.py",
+    "claude/.claude/scripts/transcript_analysis/scope.py",
+)
+
 # Tests added to what a matching file's name or override selects.
 # test_hook_alignment.py holds each hook gate's bad-input, missing-_lib.sh and missing-jq cases.
 ADDED_TESTS: dict[str, tuple[str, ...]] = {
     "claude/.claude/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
     "plugins/*/hooks/*.sh": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
+    **dict.fromkeys(_RECORD_COST_LEDGERS_DEPENDENCIES, (f"{_SCRIPTS_TESTS}/test_record_cost_ledgers.py",)),
 }
 
 

@@ -61,8 +61,11 @@
 #   timeout(1) or gtimeout(1) on PATH, or an uncapped sed or tr, can hold a Bash
 #   call up to the harness default.
 #   The deny reason lists every changed env key name with no count or length limit.
-#   The rendered settings.json and settings.overlay.json are protected from
-#   staging only by .gitignore. A forced add stages them with no check here.
+#   settings.overlay.json is protected from staging only by .gitignore. A forced
+#   add stages it with no check here.
+#   claude/.claude/settings.json is tracked, so .gitignore gives it no protection.
+#   This gate does not read it. The content-hash test in test_hook_alignment.py
+#   is the only check on it.
 #   The changed-keys jq call receives each whole file as one argument. A file
 #   reaching Linux's MAX_ARG_STRLEN (128 KiB at a 4 KiB page size, see
 #   render-settings.sh) makes that call fail, and the guard allows with a stderr note.

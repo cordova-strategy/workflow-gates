@@ -23,6 +23,7 @@ from helpers import (
     dangling_settings_symlink_warning,
     require_real_binary,
     scaled_shim_sleep,
+    session_start_render_hooks,
     symlink_hooks_lib_chain,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -43,6 +44,9 @@ from ._install_sh_blocks import (
     write_stow_packages_stub,
 )
 from .conftest import TIMEOUT_SHIM_SLEEP_SECONDS
+
+# The old tracked settings file, kept so a link an earlier install made still resolves.
+KEPT_SETTINGS_JSON = SETTINGS_BASE_JSON.with_name("settings.json")
 
 _RENDER_START = "# INSTALL_TEST_FIXTURE: render-settings-invoke — start\n"
 _RENDER_END = "# INSTALL_TEST_FIXTURE: render-settings-invoke — end"
@@ -464,7 +468,7 @@ class TestRenderInvokeBlockAbortsOnMissingBase:
         assert result.returncode == 1
         assert "[install] error: render-settings.sh failed (exit 1)" in result.stderr
         assert (
-            "stopped before the legacy config migration, machine-level opt-ins, "
+            "stopped before machine-level opt-ins, "
             "marketplace and project-plugin registration, and ~/.local/bin PATH wiring"
         ) in result.stderr
         assert "Fix the error above, then re-run ./install.sh" in result.stderr
@@ -760,33 +764,89 @@ class TestRelocationManifestWriteFailureDoesNotBlockTheRender:
         assert os.access(home / ".local" / "bin" / "relocate-claude-config", os.X_OK)
 
 
-class TestStraySettingsJsonIsLeftInPlace:
-    """A regular claude/.claude/settings.json in the checkout is gitignored
-    and left where it is; install.sh never moves or deletes it."""
+_UPGRADE_BASE = {"otherKey": "base-value", "hooks": session_start_render_hooks()}
+_UPGRADE_PRIOR = {
+    "theme": "dark",
+    "enabledPlugins": {"example-plugin@claude-config": True},
+    "env": {"DISABLE_TELEMETRY": "1", "HAND_SET_NAME": "kept"},
+}
 
-    def test_stray_file_the_dangling_symlink_resolves_to_is_carried_into_the_render_and_left_untouched(
-        self, tmp_path: Path
-    ) -> None:
-        """The symlink at ~/.claude/settings.json resolves to the stray, so the
-        render reads it: its app-written keys carry forward, and the keys the
-        render drops are named. The stray itself keeps its exact bytes."""
-        repo_dir = _make_render_repo(tmp_path / "repo")
-        home = _make_home(tmp_path / "home", {"otherKey": "base-value"})
-        stray = repo_dir / "claude" / ".claude" / "settings.json"
-        stray_text = json.dumps({"theme": "dark", "env": {"KEEP_ME": "1", "DISABLE_TELEMETRY": "1"}})
-        stray.write_text(stray_text)
-        (home / ".claude" / "settings.json").symlink_to(stray)
 
-        result = _run_blocks(_render_block(), home, repo_dir)
+def _make_upgrade_package(pkg_root: Path, base_content: dict, kept_text: str) -> Path:
+    """A checkout that tracks both settings files. Returns its package directory."""
+    pkg_root.mkdir()
+    _make_package(pkg_root, base_content)
+    package_dir = pkg_root / "claude" / ".claude"
+    (package_dir / "settings.json").write_text(kept_text)
+    git_init_and_stage_without_commit(pkg_root, ["claude/.claude/settings.json"])
+    return package_dir
 
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        rendered = home / ".claude" / "settings.json"
-        assert not rendered.is_symlink()
-        assert json.loads(rendered.read_text()) == {"otherKey": "base-value", "theme": "dark", "env": {"KEEP_ME": "1"}}
-        assert "carried forward top-level keys: theme" in result.stderr
-        assert "carried forward env keys: env.KEEP_ME" in result.stderr
-        assert "dropped env keys: env.DISABLE_TELEMETRY" in result.stderr
-        assert stray.read_text() == stray_text
+
+class TestUpgradeOverTheKeptSettingsFile:
+    """The first install after the split, on a machine whose settings.json is the old link."""
+
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
+
+    def test_keeps_the_users_values_and_leaves_the_kept_file_alone(self, tmp_path: Path) -> None:
+        pkg_root = tmp_path / "pkg"
+        kept_text = json.dumps(_UPGRADE_PRIOR)
+        package_dir = _make_upgrade_package(pkg_root, _UPGRADE_BASE, kept_text)
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(package_dir / "settings.json")
+
+        first = _run_stow_and_render(pkg_root, home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert settings_json.is_file() and not settings_json.is_symlink()
+        assert json.loads(settings_json.read_text()) == {**_UPGRADE_BASE, **_UPGRADE_PRIOR}
+        assert "dropped" not in first.stderr
+        overlay = home / ".claude" / "settings.overlay.json"
+        assert json.loads(overlay.read_text()) == {"env": {"DISABLE_TELEMETRY": "1"}}
+        assert (package_dir / "settings.json").read_text() == kept_text
+
+        second = _run_stow_and_render(pkg_root, home)
+
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert settings_json.is_file() and not settings_json.is_symlink()
+        assert (package_dir / "settings.json").read_text() == kept_text
+
+    def test_a_tree_folded_claude_dir_renders_the_package_file_in_place(self, tmp_path: Path) -> None:
+        pkg_root = tmp_path / "pkg"
+        package_dir = _make_upgrade_package(pkg_root, _UPGRADE_BASE, json.dumps(_UPGRADE_PRIOR))
+        home = _make_tree_folded_home(tmp_path / "home", package_dir)
+
+        first = _run_stow_and_render(pkg_root, home)
+        second = _run_stow_and_render(pkg_root, home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert (home / ".claude").is_symlink()
+        assert json.loads((package_dir / "settings.json").read_text()) == {**_UPGRADE_BASE, **_UPGRADE_PRIOR}
+        assert json.loads((package_dir / "settings.overlay.json").read_text()) == {"env": {"DISABLE_TELEMETRY": "1"}}
+
+    def test_the_repositorys_own_kept_file_seeds_no_overlay(self, tmp_path: Path) -> None:
+        pkg_root = tmp_path / "pkg"
+        base = json.loads(SETTINGS_BASE_JSON.read_text())
+        package_dir = _make_upgrade_package(pkg_root, base, KEPT_SETTINGS_JSON.read_text())
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.symlink_to(package_dir / "settings.json")
+
+        first = _run_stow_and_render(pkg_root, home)
+        second = _run_stow_and_render(pkg_root, home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert not (home / ".claude" / "settings.overlay.json").exists()
+        assert settings_json.is_file() and not settings_json.is_symlink()
+        rendered = json.loads(settings_json.read_text())
+        assert rendered["hooks"] == base["hooks"]
+        assert rendered["permissions"]["deny"] == base["permissions"]["deny"]
 
 
 class TestFirstRenderFromADanglingSymlinkedSettingsJson:

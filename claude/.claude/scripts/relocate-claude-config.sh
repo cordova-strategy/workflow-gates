@@ -538,7 +538,7 @@ build_claude_stow_ignores() {
     for known_name in "${STOW_IGNORED_NAMES[@]}"; do
       [ "$known_name" = "$name" ] && continue 2
     done
-    if ! escaped_name=$(python3 -c 'import re, sys
+    if ! escaped_name=$(python3 -I -c 'import re, sys
 print(re.escape(sys.argv[1]))' "$name" 2>/dev/null); then
       err "warning: could not regex-escape an untracked claude/.claude/ entry's name for a stow --ignore, so stow may link it or refuse"
       continue
@@ -560,7 +560,23 @@ stow_claude_package() {
       printf '[relocate-claude-config] the claude stow is told to ignore %q. Its content stays at that path.\n' "$checkout/claude/.claude/$name"
     fi
   done
-  ( cd -- "$checkout" && stow -v "${STOW_IGNORE_ARGS[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
+  ( cd -- "$checkout" && stow -v "${STOW_IGNORE_ARGS[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude ) || return
+  restore_missing_settings_file "$checkout"
+}
+
+# When nothing is at ~/.claude/settings.json, copy the checkout $1's tracked settings.json there, so the account
+# keeps deny rules and hooks until its first render. The stow ignores that path, and the unstow removes its link.
+# Call it after the stow, which refuses a ~/.claude linked elsewhere before anything is written through that link.
+# Always returns 0, so a failed copy never changes the run's exit status.
+restore_missing_settings_file() {
+  local kept_file="$1/claude/.claude/settings.json" settings_file="$HOME/.claude/settings.json"
+  [ -e "$settings_file" ] && return 0
+  # A link is tested here, so cp never writes through a dangling one and creates its target.
+  if [ ! -L "$settings_file" ] && [ -f "$kept_file" ] && cp -- "$kept_file" "$settings_file"; then
+    return 0
+  fi
+  err "warning: ~/.claude has no settings.json, so no deny rules or hooks are active. Run ./install.sh in the checkout to restore them."
+  return 0
 }
 
 # Unstow the `claude` package of the checkout $1. Stow 2.3.1 aborts an unstow that meets a real file where
@@ -710,7 +726,7 @@ _repoint_declared_link() {
 # listed dir ("." is the dir itself). It never lists the account's own tree.
 # Past a root the checkout side is entered only through a real directory.
 # The walk does not consult the stow ignore list, so a dangling legacy `settings.json` link in a listed dir is
-# re-pointed at a gitignored `claude/.claude/settings.json` stray when the checkout holds one.
+# re-pointed at the tracked `claude/.claude/settings.json` when the checkout holds it.
 _walk_declared_position() {
   local position="$1" account_dir="$dir_real"
   if [ "$position" != . ]; then

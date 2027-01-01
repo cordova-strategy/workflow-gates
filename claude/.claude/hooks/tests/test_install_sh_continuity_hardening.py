@@ -42,7 +42,7 @@ def _extract_hardening_block() -> str:
     return block
 
 
-def _run_hardening_block(test_home: Path) -> subprocess.CompletedProcess:
+def _run_hardening_block(test_home: Path, *, repo_dir: Path | None = None) -> subprocess.CompletedProcess:
     """Run the extracted hardening block with $HOME pointed at an isolated dir.
 
     `set -e` is prepended to match install.sh's own line 2, so the block is
@@ -59,6 +59,8 @@ def _run_hardening_block(test_home: Path) -> subprocess.CompletedProcess:
     """
     env = dict(os.environ)
     env["HOME"] = str(test_home)
+    if repo_dir is not None:
+        env["REPO_DIR"] = str(repo_dir)
     return subprocess.run(
         [_BASH, "-c", "set -e\n" + _extract_hardening_block()],
         capture_output=True,
@@ -177,6 +179,30 @@ class TestInstallShContinuityHardening:
         assert "symlink" in result.stderr, (
             f"a skipped chmod must warn the user; stderr={result.stderr!r}"
         )
+
+    @pytest.mark.parametrize(
+        ("link_target", "says_settings_json_is_tracked"),
+        [
+            pytest.param("checkout/claude/.claude", True, id="this-checkouts-package-directory"),
+            pytest.param("elsewhere", False, id="another-directory"),
+        ],
+    )
+    def test_symlinked_claude_dir_warning_says_when_git_tracks_its_settings_json(
+        self, tmp_path: Path, link_target: str, says_settings_json_is_tracked: bool
+    ) -> None:
+        test_home = tmp_path / "home"
+        test_home.mkdir()
+        (tmp_path / "checkout" / "claude" / ".claude").mkdir(parents=True)
+        (tmp_path / "elsewhere").mkdir()
+        (test_home / ".claude").symlink_to(tmp_path / link_target)
+
+        result = _run_hardening_block(test_home, repo_dir=tmp_path / "checkout")
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        tracked_sentence = (
+            "Git tracks the settings.json in that directory, and the file holds your own settings, so do not commit it."
+        )
+        assert (tracked_sentence in result.stderr) is says_settings_json_is_tracked, f"stderr={result.stderr!r}"
 
 
 _MIGRATION_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adoption-migration — start\n"

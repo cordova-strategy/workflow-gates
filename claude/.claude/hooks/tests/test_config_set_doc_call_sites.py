@@ -87,6 +87,7 @@ EXPECTED_SITES: dict[str, tuple[tuple[str, str], ...]] = {
     "README.md": (
         ("worktree_required", "false"),
         ("pr_cost_disclosure", "dollars"),
+        ("pr_cost_disclosure", "false"),
         ("pr_description_tighten_prose", "false"),
         ("permission_prompt_tracking", "true"),
         ("error_mode_nudge", "true"),

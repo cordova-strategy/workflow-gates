@@ -17,7 +17,7 @@
 # Threat framing: this is a best-effort guard against the common
 # literal-path case, not a hard security boundary — closing it fully would
 # require the same cwd-threading machinery require-worktree-for-git-writes.sh
-# needed parse-git-command.py for. The actual security investment against a
+# needed shell-syntax-tree.py for. The actual security investment against a
 # semi-trusted destination argument lives on the destination side, in
 # relocate-claude-config.sh's own validation — see that script's header.
 #

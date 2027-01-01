@@ -233,9 +233,8 @@ class TestStowAdoptIgnorePattern:
     def test_stray_profile_file_is_left_in_place_and_does_not_abort_stow(
         self, tmp_path: Path, stray_name: str
     ) -> None:
-        """A stray real claude/.claude/<stray_name>, such as a settings.json a
-        session recreated through a dangling symlink, is ignored by stow and
-        left in place."""
+        """A stray real claude/.claude/<stray_name> is ignored by stow and left
+        in place."""
         home = tmp_path / "home"
         pkg_root = _make_package(tmp_path)
         stray = pkg_root / "claude" / ".claude" / stray_name

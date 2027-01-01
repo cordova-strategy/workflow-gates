@@ -11,11 +11,10 @@ import dataclasses
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from _config import SchemaRow, schema
 
 from ._config_script_helpers import (
     CONFIG_KEYS_PSV,
@@ -27,19 +26,13 @@ from ._config_script_helpers import (
     run_script,
 )
 
-sys.path.insert(0, str(SCRIPTS_DIR))
-from _config import SchemaRow, schema  # noqa: E402
-
 _CONFIG_SET_SH_NAME = "config-set.sh"
 _WROTE_LINE_PREFIX = "config-set.sh: wrote "
 _FIFO_TIMEOUT_SECONDS = 10
 _AGENT_REPORTS_TO_ENGINEER = "An agent reports this to the engineer and "
 
-# config-keys.psv's column order, as SchemaRow declares it. The coerced bool duplicates the raw
-# legacy-probe column, so only the raw field stands for a column.
-_SCHEMA_COLUMN_FIELDS = [
-    field.name for field in dataclasses.fields(SchemaRow) if field.name != "legacy_probe_on_resolution_failure"
-]
+# config-keys.psv's column order, as SchemaRow declares it.
+_SCHEMA_COLUMN_FIELDS = [field.name for field in dataclasses.fields(SchemaRow)]
 _HUMAN_NAME_COLUMN_INDEX = _SCHEMA_COLUMN_FIELDS.index("human_name")
 _ADJACENT_SCHEMA_KEYS = " ".join(list(schema())[:2])
 
@@ -177,6 +170,18 @@ class TestWritesAndExitsZero:
         assert result.returncode == 0, result.stderr
         assert state_file.read_bytes() == b"handoff_nudge = false\ncommit_stall_block = false\n"
 
+    def test_row_below_a_latin_1_comment_is_rewritten_in_place_under_a_utf8_locale(self, tmp_path: Path) -> None:
+        """0xE9 opens a UTF-8 character that the newline cuts short, so a `read` in the caller's locale
+        could take the newline as part of that character and lose the row below."""
+        state_file = _write_state(tmp_path, "")
+        state_file.write_bytes(b"# caf\xe9\nhandoff_nudge = true\n")
+
+        result = _set(_scripts_dir(tmp_path), tmp_path, "handoff_nudge", "false", extra_env={"LC_ALL": "en_US.UTF-8"})
+
+        assert result.returncode == 0, result.stderr
+        assert state_file.read_bytes() == b"# caf\xe9\nhandoff_nudge = false\n"
+        assert result.stdout == "false\n"
+
     def test_symlinked_state_file_becomes_a_regular_file_and_the_target_is_untouched(self, tmp_path: Path) -> None:
         target = tmp_path / "elsewhere" / "claude-config.toml"
         target.parent.mkdir()
@@ -245,7 +250,7 @@ class TestRejectedArgumentsExitTwo:
         assert not _state_file(tmp_path).exists()
 
     def test_key_whose_schema_type_is_not_writable_names_the_type_and_creates_no_file(self, tmp_path: Path) -> None:
-        unwritable_row = "handoff_nudge|text|true|config-dir|false|config-dir|nudge|presence-disables|Handoff nudge|docs/x.md|d"
+        unwritable_row = "handoff_nudge|text|true|Handoff nudge|docs/x.md|d"
         scripts_dir = _scripts_dir(tmp_path, _schema_lines_with_row_replaced("handoff_nudge", unwritable_row))
 
         result = _set(scripts_dir, tmp_path, "handoff_nudge", "true")
@@ -346,8 +351,7 @@ class TestWriteRefusedExitsOne:
         assert "still resolves to 'true' -- another writer may have replaced the row, so re-run the command to check" in (
             result.stderr
         )
-        assert "$HOME/.claude" not in result.stderr
-        assert "Resolution precedence" in result.stderr
+        assert 'docs/config-file.md § "Concurrency"' in result.stderr
 
 
 class TestEnvironmentFailuresExitThree:
@@ -378,11 +382,11 @@ class TestEnvironmentFailuresExitThree:
         assert "filesystem root" in result.stderr
         assert _WROTE_LINE_PREFIX not in result.stderr
 
-    def test_schema_row_truncated_after_the_resolution_column_is_written_then_fails_the_read_back(
+    def test_schema_row_with_default_cut_mid_word_is_written_then_fails_the_read_back(
         self, tmp_path: Path
     ) -> None:
         scripts_dir = _scripts_dir(
-            tmp_path, _schema_lines_with_row_replaced("worktree_required", "worktree_required|bool|false|config-dir-or-home")
+            tmp_path, _schema_lines_with_row_replaced("worktree_required", "worktree_required|bool|fal")
         )
 
         result = _set(scripts_dir, tmp_path, "worktree_required", "false")
@@ -516,7 +520,7 @@ class TestEnforcementCriticalNotice:
         assert result.stdout == "false\n"
         config_dir = tmp_path / "home" / ".claude"
         assert "notice:" in result.stderr
-        assert f"for every session that uses {config_dir} " in result.stderr
+        assert f"for every session that uses {config_dir}. " in result.stderr
         assert f"false relaxes {_human_name(key)} for every session" in result.stderr
         restore_value = ENFORCEMENT_CRITICAL_SAFE_VALUES[key]
         assert f"To restore it: {scripts_dir / _CONFIG_SET_SH_NAME} {key} {restore_value}" in result.stderr

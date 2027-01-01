@@ -144,7 +144,9 @@ The overlay's top-level keys are a closed set: `autoMode`, `env`,
 `skillListingBudgetFraction`, and a `permissions` object carrying only
 `defaultMode` (see "Activating" above). Any other top-level key, or a
 `permissions` object carrying any other key, is refused outright rather than
-silently dropped. Set a key outside that closed set that `settings.base.json`
+silently dropped. A profile that has no overlay can get one seeded from its
+prior `settings.json`; `docs/scripts.md`'s `render-settings.sh` entry states
+when. Set a key outside that closed set that `settings.base.json`
 does not define, such as `model` or `enabledPlugins`, from inside Claude Code (`model` with
 `/model`) or by editing `<config-dir>/settings.json`, where it carries forward. A key that
 `settings.base.json` defines, such as `hooks`, `statusLine`, or
@@ -226,11 +228,14 @@ What a render does with each key:
   directory is not `~/.claude`.
 - Top-level keys and `env` keys are named by key only, never by value. A
   dropped `permissions` entry prints its rule text, which lets you recover a
-  dropped rule. The scripts in this repo print that text to stderr and never
-  write it to a file, but a caller's own logging may collect it.
-- The render keeps no backup of the prior `settings.json`, so that stderr line
-  is the only record it leaves of a drop. Only the render that makes the change
-  prints it, so the render leaves no record when nobody reads its stderr.
+  dropped rule. The render prints that text to stderr. For a render at session
+  start, `render-settings-at-session-start.sh` shows the line as a system
+  message, and the session transcript keeps it, rule text included. A caller's
+  own logging may collect it too.
+- The render keeps no backup of the prior `settings.json`, so that line is the
+  only record it leaves of a drop. Only the render that makes the change prints
+  it, so a drop by a render outside a session start leaves no record when nobody
+  reads its stderr.
   `README.md` § "Quickstart" states when `./install.sh` saves a copy of
   `~/.claude/settings.json` first. `./install.sh` copies no other profile's
   `settings.json`.

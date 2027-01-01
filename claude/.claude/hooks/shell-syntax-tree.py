@@ -2,9 +2,10 @@
 """Project shfmt's typed-JSON syntax tree of a Bash command into the data the hooks read.
 
 Reads the JSON that `shfmt -ln bash --to-json` prints on stdin. `argv[1]` names the
-projection, which the module writes to stdout. The only projection is `words`. It writes
-word groups in the order the JSON lists their nodes, one word per line, each group followed
-by one blank line. A node of one of three kinds makes a group:
+projection, which the module writes to stdout: `words` or `git-records`.
+
+`words` writes word groups in the order the JSON lists their nodes, one word per line, each
+group followed by one blank line. A node of one of three kinds makes a group:
   - a `CallExpr`: its Args words
   - an array literal (`ArrayExpr`): its elements' values
   - a `for` or `select` word list (`WordIter`): its items
@@ -15,10 +16,52 @@ objects, so their own words make no group.
 Scalar assignment values, redirect words and heredoc bodies contribute no words of their own.
 The blank line keeps a flag that ends one group from taking the next group's first
 word as its value. An empty word is also a blank line, so it reads as a group's end.
+A newline inside a word is written as a space, so no multi-line word can equal a flag word.
+
+`git-records` writes the records require-worktree-for-git-writes.sh reads, one per line, with
+fields separated by the ASCII Unit Separator, written <FS> here:
+
+    CD<FS><target><FS><preceding-op><FS><in-group>
+    GIT<FS><subcmd><FS><c-path><FS><c-status><FS><preceding-op><FS><in-group>
+    SENTINEL<FS><reason>
+
+A tab is not the separator, because bash's `read` collapses consecutive tabs and so
+loses an empty field. The fields:
+  - <subcmd>: `version` for the exact two words `git --version`, otherwise the first word
+    after `git`, or a path ending `/git`, that is neither a flag nor a global flag's value.
+  - <target>: the literal `cd` argument, or "" if it is missing, `-`, needs shell
+    expansion or holds a delimiter byte.
+  - <preceding-op>: START, `;`, `&`, `&&`, `||` or `|`. `|&` reads as `|`.
+    The first statement of a list nested in a construct carries the construct's operator, and
+    a later one the separator before it.
+  - <c-path>: the value of a literal global `-C`, or "".
+  - <c-status>: NONE, LITERAL, or UNRESOLVED for more than one `-C` or one that needs expansion.
+  - <reason>: why the command cannot be read. A SENTINEL is the only record written.
+
+<in-group> has one meaning per record type.
+  - On a GIT record, 1 means the write's cwd cannot be judged. Records get it for a command
+    under a subshell, coprocess, command or process substitution, or function body, and for
+    an array literal's segment.
+  - On a CD record, 1 means "not threaded": the consumer stops resolving the cwd there.
+    A plain `cd`, one with no assignment prefix, gets 0 in these places:
+      - a top-level statement that is neither negated nor backgrounded;
+      - the leftmost operand of such a statement's `&&` or `||` list;
+      - a later `&&` operand of such a list.
+    A plain `cd` anywhere else gets 1. So do `FOO=x cd`, `builtin cd`, `command cd`,
+    `pushd` and `popd` wherever they stand.
+
+Some CD records stand for no command, each with an empty target and in-group 1:
+  - after a later `&&` operand's `cd` got 0, at its top-level list's next `||` or else at the list's end;
+  - before the first record of a loop's condition or body, when either holds any `cd` form.
+
+A command's record follows the records of the commands nested in its words and redirects.
+A `for` or `select` word list, and an array literal, are each read as one segment, so
+a `git` in one still makes a record. Records take a node's children in NODE_FIELDS order,
+whatever order the JSON has. A newline inside a word is kept, so the delimiter check refuses
+the word instead of writing part of it into a record.
 
 Both streams are UTF-8, whatever the locale: stdin is read from `sys.stdin.buffer` and
-the words are written to `sys.stdout.buffer`. A newline inside a word is written as a
-space, so no multi-line word can equal a flag word.
+the output is written to `sys.stdout.buffer`.
 The module never receives a tree built from a non-UTF-8 byte or a carriage return, by one
 upstream guarantee each:
   - shfmt exits 1 on a non-UTF-8 byte.
@@ -47,6 +90,8 @@ as not recognized, and not projected to no words. The tree is recognized only wh
   - Every key in ALWAYS_PRESENT_KEYS for its struct is present.
   - No `ExtGlob` has the operator `!(`, or a pattern that holds `$(`, a backtick, `<(` or `>(`.
   - For each of the three kinds, the number of nodes the projection visited equals a raw count of them.
+`git-records` also refuses a root `File` with no `Pos`, which shfmt writes for input with no
+token and no comment, and so for input that never reached it.
 The sets follow mvdan.cc/sh/v3: `syntax/nodes.go` for the struct fields, `syntax/tokens.go`
 for the operators, and `syntax/typedjson/json.go` for the encoding. The conformance
 corpus in the tests confirms them against the shfmt on PATH.
@@ -97,6 +142,36 @@ EXIT_TREE_NOT_RECOGNIZED = 5
 # Stands in for every part of a word that expands at run time. It begins with `$` so
 # the callers' path reads and the worktree classifier's `_needs_expansion` both see an expansion.
 EXPANSION_PLACEHOLDER = "$(expansion)"
+
+# Second copies of `_LIB_SHFMT_ARGV` and `_LIB_SHELL_PARSE_MAX_BYTES` in _lib.sh, for a Python caller that runs shfmt itself.
+SHFMT_ARGV = ("shfmt", "-ln", "bash", "--to-json")
+MAX_COMMAND_BYTES = 65536
+
+FIELD_SEP = "\x1f"
+
+# Mirrors the value-taking global-flag list `_LIB_GIT_GLOBAL_VALUE_FLAGS` in `_lib.sh`; keep the two in step.
+# Deliberately duplicated, not shared — see require-worktree-for-git-writes.sh's
+# "Scope boundary" header section for the named two-parsers-coexist exception.
+GIT_FLAGS_WITH_ARG = {
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--super-prefix",
+    "--config-env",
+    "--attr-source",
+}
+
+# A git command under one of these runs in a subshell, or whenever its function is called,
+# so the shell's cwd says nothing about where it writes.
+GROUP_NODE_TYPES = frozenset({"Subshell", "CoprocClause", "FuncDecl", "CmdSubst", "ProcSubst"})
+
+# How far a plain `cd` at a place in the tree threads: the rest of the command, up to its `&&` and
+# `||` list's next `||` or end, or not at all.
+_CD_REACHES_COMMAND = "command"
+_CD_REACHES_LIST = "list"
+_CD_REACHES_NOTHING = "nothing"
 
 KNOWN_BINARY_OPERATORS = frozenset({"&&", "||", "|", "|&"})
 
@@ -431,6 +506,10 @@ def _flatten_double_quoted_parts(parts):
 
 
 def flatten_word(word):
+    return _word_text(word).replace("\n", " ")
+
+
+def _word_text(word):
     """The text bash would see for `word`, with each run-time expansion replaced by EXPANSION_PLACEHOLDER.
 
     A backslash-newline that bash removes before it reads an expansion can leave a word here that differs from bash's.
@@ -449,7 +528,7 @@ def flatten_word(word):
             pieces.append(_flatten_double_quoted_parts(part.get("Parts", ())))
         else:
             pieces.append(EXPANSION_PLACEHOLDER)
-    return "".join(pieces).replace("\n", " ")
+    return "".join(pieces)
 
 
 def project_words(tree):
@@ -467,23 +546,316 @@ def project_words(tree):
     return "".join(line + "\n" for line in lines), visited_counts
 
 
-PROJECTIONS = {"words": project_words}
+def _contains_wire_delimiter(value):
+    """Any token interpolated into an emitted record must be checked against this. A literal tab is also
+    rejected as defense in depth — an unusual character for a real path or subcommand token."""
+    return FIELD_SEP in value or "\n" in value or "\t" in value
+
+
+def _needs_expansion(value):
+    if not value or value == "-":
+        return True
+    if any(ch in value for ch in "~$*?"):
+        return True
+    return _contains_wire_delimiter(value)
+
+
+def classify_cd_segment(tokens):
+    if len(tokens) < 2 or _needs_expansion(tokens[1]):
+        return ""
+    return tokens[1]
+
+
+def _is_git_token(token):
+    return token == "git" or token.endswith("/git")
+
+
+def _is_literal_git_version_query(tokens):
+    """Matches words, not command text, so it accepts different spellings than
+    `_lib_fragment_is_git_version_query` in `_lib.sh`, which matches a text regex.
+    TestGitVersionLiteral in tests/test_shell_syntax_tree_git_records.py pins the spellings that match."""
+    return tokens == ["git", "--version"]
+
+
+def classify_git_segment(tokens):
+    """A segment of exactly `git --version` returns the synthesized subcmd `version`, because git runs
+    `--version` as its `version` builtin and the shell consumer's read-only allowlist keys on subcommand names."""
+    if _is_literal_git_version_query(tokens):
+        return {"subcmd": "version", "c_path": "", "c_status": "NONE"}
+    git_idx = None
+    for idx, token in enumerate(tokens):
+        if _is_git_token(token):
+            git_idx = idx
+            break
+    if git_idx is None:
+        return None
+
+    subcmd = None
+    c_path = ""
+    c_status = "NONE"
+    seen_c_count = 0
+    i = git_idx + 1
+    n = len(tokens)
+    while i < n:
+        token = tokens[i]
+        if token in GIT_FLAGS_WITH_ARG:
+            if i + 1 >= n:
+                return "SENTINEL"
+            value = tokens[i + 1]
+            if token == "-C":
+                seen_c_count += 1
+                if seen_c_count > 1 or _needs_expansion(value):
+                    c_status = "UNRESOLVED"
+                    c_path = ""
+                elif c_status != "UNRESOLVED":
+                    c_status = "LITERAL"
+                    c_path = value
+            i += 2
+            continue
+        if token.startswith("-") and token != "-":
+            i += 1
+            continue
+        subcmd = token
+        break
+
+    if subcmd is None or _contains_wire_delimiter(subcmd):
+        # A delimiter byte or newline in the subcommand, reachable through a quoted word, would forge
+        # fields or a whole record for the bash consumer, so deny instead of writing it.
+        return "SENTINEL"
+    return {"subcmd": subcmd, "c_path": c_path, "c_status": c_status}
+
+
+def emit_segment(tokens, preceding_op, in_group_flag, records):
+    if not tokens:
+        return
+    if tokens[0] == "cd":
+        target = classify_cd_segment(tokens)
+        records.append(
+            FIELD_SEP.join(["CD", target, preceding_op, "1" if in_group_flag else "0"])
+        )
+        return
+    result = classify_git_segment(tokens)
+    if result is None:
+        return
+    if result == "SENTINEL":
+        records.append(FIELD_SEP.join(["SENTINEL", "could not determine the git subcommand"]))
+        return
+    records.append(
+        FIELD_SEP.join(
+            [
+                "GIT",
+                result["subcmd"],
+                result["c_path"],
+                result["c_status"],
+                preceding_op,
+                "1" if in_group_flag else "0",
+            ]
+        )
+    )
+
+
+class _Site:
+    __slots__ = ("preceding_op", "in_group", "cd_reach")
+
+    def __init__(self, preceding_op, in_group, cd_reach):
+        self.preceding_op = preceding_op
+        self.in_group = in_group
+        self.cd_reach = cd_reach
+
+    def replacing(self, **changes):
+        return _Site(**{name: changes.get(name, getattr(self, name)) for name in self.__slots__})
+
+
+class _GitRecordsWalk:
+    """Steps still to run sit on a stack, so tree depth cannot reach the recursion limit."""
+
+    def __init__(self):
+        self.records = []
+        self.visited_counts = dict.fromkeys(WORD_GROUPS, 0)
+        self._pending_steps = []
+        self._cd_form_count = 0
+        self._has_threaded_list_cd = False
+
+    def walk(self, tree):
+        top_level = _Site("START", False, _CD_REACHES_COMMAND)
+        self._run_next(*self._statement_steps(tree.get("Stmts", []), top_level, self._walk_top_level_statement))
+        while self._pending_steps:
+            method, *arguments = self._pending_steps.pop()
+            method(*arguments)
+
+    def _run_next(self, *steps):
+        self._pending_steps.extend(reversed(steps))
+
+    def _statement_steps(self, statements, site, walk_statement):
+        steps = []
+        for index, statement in enumerate(statements):
+            statement_site = site
+            if index:
+                statement_site = site.replacing(preceding_op="&" if statements[index - 1].get("Background") else ";")
+            steps.append((walk_statement, statement, statement_site))
+        return steps
+
+    def _child_steps(self, node, struct_name, site):
+        steps = []
+        for field_name, field_kind in NODE_FIELDS[struct_name].items():
+            if field_kind in ("pos", "scalar") or field_name not in node:
+                continue
+            value = node[field_name]
+            if field_kind == "Stmt[]":
+                steps.extend(self._statement_steps(value, site, self._walk_statement))
+                continue
+            for child in value if field_kind.endswith("[]") else [value]:
+                child_struct = child["Type"] if field_kind.startswith("typed") else field_kind.removesuffix("[]")
+                steps.append((self._walk_node, child, child_struct, site))
+        return steps
+
+    def _walk_top_level_statement(self, statement, site):
+        self._run_next((self._walk_statement, statement, site), (self._stop_threading_list_cd, ";"))
+
+    def _stop_threading_list_cd(self, preceding_op):
+        # A later `&&` operand's `cd` may have been skipped, so nothing past this point can trust the cwd.
+        if self._has_threaded_list_cd:
+            self._has_threaded_list_cd = False
+            emit_segment(["cd"], preceding_op, True, self.records)
+
+    def _walk_statement(self, statement, site):
+        if statement.get("Negated") or statement.get("Background"):
+            site = site.replacing(cd_reach=_CD_REACHES_NOTHING)
+        redirect_site = site.replacing(cd_reach=_CD_REACHES_NOTHING)
+        redirect_steps = [
+            (self._walk_node, redirect, "Redirect", redirect_site) for redirect in statement.get("Redirs", ())
+        ]
+        command = statement.get("Cmd")
+        if command is None:
+            self._run_next(*redirect_steps)
+        elif command["Type"] == "CallExpr":
+            self.visited_counts["CallExpr"] += 1
+            word_steps = self._child_steps(command, "CallExpr", redirect_site)
+            self._run_next(*word_steps, *redirect_steps, (self._emit_command, command, site))
+        else:
+            self._run_next((self._walk_node, command, command["Type"], site), *redirect_steps)
+
+    def _walk_node(self, node, struct_name, site):
+        if struct_name == "BinaryCmd":
+            self._walk_binary_cmd(node, site)
+            return
+        site_inside = site.replacing(
+            in_group=site.in_group or struct_name in GROUP_NODE_TYPES, cd_reach=_CD_REACHES_NOTHING
+        )
+        if struct_name == "Stmt":
+            # A `Stmt` held in a single field, such as a `time` clause's, keeps its construct's operator.
+            self._walk_statement(node, site_inside)
+        elif struct_name in ("ForClause", "WhileClause"):
+            self._walk_loop(node, struct_name, site_inside)
+        elif struct_name == "ArrayExpr":
+            self.visited_counts["ArrayExpr"] += 1
+            self._run_next(*self._child_steps(node, struct_name, site_inside), (self._emit_array, node, site))
+        else:
+            self._run_next(*self._child_steps(node, struct_name, site_inside))
+
+    def _walk_binary_cmd(self, binary_cmd, site):
+        operator = "|" if binary_cmd["Op"] == "|&" else binary_cmd["Op"]
+        left_reach = right_reach = site.cd_reach
+        if operator == "|":
+            left_reach = right_reach = _CD_REACHES_NOTHING
+        elif operator == "||":
+            right_reach = _CD_REACHES_NOTHING
+        elif right_reach != _CD_REACHES_NOTHING:
+            right_reach = _CD_REACHES_LIST
+        steps = [(self._walk_statement, binary_cmd["X"], site.replacing(cd_reach=left_reach))]
+        # A `||` inside a group leaves the `cd` threaded, because bash reaches the group only through the list.
+        if operator == "||" and site.cd_reach != _CD_REACHES_NOTHING:
+            steps.append((self._stop_threading_list_cd, operator))
+        steps.append((self._walk_statement, binary_cmd["Y"], site.replacing(preceding_op=operator, cd_reach=right_reach)))
+        self._run_next(*steps)
+
+    def _walk_loop(self, loop_clause, struct_name, site):
+        header_steps = []
+        if struct_name == "WhileClause":
+            repeated_steps = self._child_steps(loop_clause, struct_name, site)
+        else:
+            loop = loop_clause["Loop"]
+            repeated_steps = self._statement_steps(loop_clause["Do"], site, self._walk_statement)
+            if loop["Type"] == "WordIter":
+                # bash expands the word list once, before the first iteration.
+                self.visited_counts["WordIter"] += 1
+                header_steps = [*self._child_steps(loop, "WordIter", site), (self._emit_word_list, loop_clause, site)]
+            else:
+                repeated_steps = [(self._walk_node, loop, loop["Type"], site), *repeated_steps]
+        self._run_next(*header_steps, (self._open_loop, repeated_steps, site.preceding_op))
+
+    def _open_loop(self, repeated_steps, preceding_op):
+        close_step = (self._close_loop, len(self.records), self._cd_form_count, preceding_op)
+        self._run_next(*repeated_steps, close_step)
+
+    def _close_loop(self, first_record_index, cd_form_count_before, preceding_op):
+        # A later iteration starts where an earlier one's `cd` left the shell, so the cwd is unresolved
+        # ahead of every record of the condition and body.
+        if self._cd_form_count > cd_form_count_before:
+            cwd_unresolved = []
+            emit_segment(["cd"], preceding_op, True, cwd_unresolved)
+            self.records[first_record_index:first_record_index] = cwd_unresolved
+
+    def _emit_word_list(self, for_clause, site):
+        word_iter = for_clause["Loop"]
+        keyword = "select" if for_clause.get("Select") else "for"
+        in_keyword = ["in"] if "InPos" in word_iter else []
+        items = [_word_text(item) for item in word_iter.get("Items", ())]
+        segment = [keyword, word_iter["Name"]["Value"], *in_keyword, *items]
+        emit_segment(segment, site.preceding_op, site.in_group, self.records)
+
+    def _emit_array(self, array_expr, site):
+        elements = [_word_text(value) for value in _array_element_values(array_expr)]
+        emit_segment(elements, site.preceding_op, True, self.records)
+
+    def _emit_command(self, call_expr, site):
+        words = [_word_text(argument) for argument in call_expr.get("Args", ())]
+        if not words:
+            return
+        if words[0] == "cd":
+            self._cd_form_count += 1
+            reach = _CD_REACHES_NOTHING if call_expr.get("Assigns") else site.cd_reach
+            if reach == _CD_REACHES_LIST:
+                self._has_threaded_list_cd = True
+            emit_segment(words, site.preceding_op, reach == _CD_REACHES_NOTHING, self.records)
+        elif words[0] in ("pushd", "popd") or words[:2] in (["builtin", "cd"], ["command", "cd"]):
+            self._cd_form_count += 1
+            emit_segment(["cd"], site.preceding_op, True, self.records)
+        else:
+            emit_segment(words, site.preceding_op, site.in_group, self.records)
+
+
+def project_git_records(tree):
+    if "Pos" not in tree:
+        raise TreeNotRecognized("the root File carries no Pos, so shfmt read no token and no comment")
+    records_walk = _GitRecordsWalk()
+    records_walk.walk(tree)
+    # A SENTINEL replaces every record, so the consumer denies before it judges, or takes a lock for, an earlier write.
+    sentinels = [record for record in records_walk.records if record.startswith("SENTINEL")]
+    records = sentinels[:1] or records_walk.records
+    return "".join(record + "\n" for record in records), records_walk.visited_counts
+
+
+PROJECTIONS = {"words": project_words, "git-records": project_git_records}
+
+
+def project_tree(tree, projection_name):
+    """The one home of the check order."""
+    raw_counts = check_tree(tree)
+    output, visited_counts = PROJECTIONS[projection_name](tree)
+    for kind, raw_count in raw_counts.items():
+        if visited_counts[kind] != raw_count:
+            raise TreeNotRecognized(f"the projection visited a different number of {kind} objects than the tree holds")
+    return output
 
 
 def main(argv):
     if len(argv) != 2 or argv[1] not in PROJECTIONS:
-        print("usage: shell-syntax-tree.py words", file=sys.stderr)
+        print("usage: shell-syntax-tree.py words|git-records", file=sys.stderr)
         return EXIT_INTERNAL_ERROR
     try:
         tree = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        raw_counts = check_tree(tree)
-        output, visited_counts = PROJECTIONS[argv[1]](tree)
-        for kind, raw_count in raw_counts.items():
-            if visited_counts[kind] != raw_count:
-                raise TreeNotRecognized(
-                    f"the projection visited a different number of {kind} objects than the tree holds"
-                )
-        encoded_output = output.encode("utf-8")
+        encoded_output = project_tree(tree, argv[1]).encode("utf-8")
     except TreeNotRecognized as error:
         print("shell-syntax-tree.py: tree not recognized: " + str(error), file=sys.stderr)
         return EXIT_TREE_NOT_RECOGNIZED

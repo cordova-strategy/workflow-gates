@@ -1,0 +1,82 @@
+# Installs claude-config in a new ubuntu:24.04 container by running README.md's install blocks, then checks the result.
+# It is not a required check.
+# Every run installs the latest Claude Code, so the weekly run shows a release that breaks the install without a change here.
+# This workflow configures no alert of its own, for a red run or for a week with no run.
+
+name: Fresh install
+
+on:
+  pull_request:
+    # test_ci_fresh_install.py lists files the run reads, and fails when one matches none of these.
+    paths:
+      - README.md
+      - install.sh
+      - .claude-plugin/marketplace.json
+      - .claude/settings.json
+      - claude/.claude/settings.json
+      - claude/.claude/settings.base.json
+      - plugins/*/.claude-plugin/plugin.json
+      - claude/.claude/hooks/_*.sh
+      - claude/.claude/hooks/require-code-review.sh
+      - claude/.claude/hooks/config-keys.psv
+      - claude/.claude/hooks/shell-syntax-tree.py
+      - claude/.claude/scripts/_plugin-install-lib.sh
+      - claude/.claude/scripts/_shfmt-install-lib.sh
+      - claude/.claude/scripts/_stow_migration_lib.sh
+      - claude/.claude/scripts/register-marketplace.sh
+      - claude/.claude/scripts/relocate-claude-config.sh
+      - claude/.claude/scripts/render-settings.sh
+      - claude/.claude/scripts/stow-packages.sh
+      - claude/.local/bin/cleanup-merged-branches
+      - scripts/_ci-fresh-install-lib.sh
+      - scripts/ci-fresh-install.sh
+      - .github/workflows/fresh-install.yml
+  schedule:
+    # Off the hour, for the reason macos-gate-tests.yml gives on its own schedule.
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fresh-install-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The bundle below must carry the history a clone of it needs, which a shallow checkout lacks.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # README.md's clone command is redirected to this bundle, so it gets the tested commit.
+      # The temporary branch makes that clone check out a branch, as a user's does, though this checkout's HEAD may be detached.
+      - name: Bundle the tested commit
+        run: |
+          set -euo pipefail
+          git branch --force ci-fresh-install HEAD
+          git bundle create "$RUNNER_TEMP/repo.bundle" HEAD ci-fresh-install
+
+      # `docker run` with explicit mounts, so the install cannot read the rest of the checkout.
+      - name: Start the container
+        run: |
+          docker run --detach --init --name fresh-install \
+            --volume "$RUNNER_TEMP/repo.bundle:/ci/repo.bundle:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/ci/scripts:ro" \
+            --volume "$GITHUB_WORKSPACE/README.md:/ci/README.md:ro" \
+            ubuntu:24.04 sleep infinity
+
+      - name: Create the install user
+        run: docker exec fresh-install bash /ci/scripts/ci-fresh-install.sh create-user /ci/repo.bundle
+
+      - name: Install and check
+        run: |
+          set -euo pipefail
+          tested_sha="$(git rev-parse HEAD)"
+          docker exec fresh-install runuser --login installer -- /ci/scripts/ci-fresh-install.sh run "$tested_sha" /tmp

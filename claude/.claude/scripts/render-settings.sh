@@ -78,6 +78,9 @@ fi
 # not set. Overlay-allowed keys are overlay-owned, so a base value would reach
 # every account unchanged.
 #
+# When no overlay exists, one may first be seeded from the prior settings.json
+# (see seed_overlay_from_prior).
+#
 # Replaces settings.json via mktemp+mv (never cp/redirect) so a symlinked
 # target is replaced, not written through. Exits without writing when the
 # merged result equals the prior settings.json and that file is a regular,
@@ -138,6 +141,101 @@ refuse_overlay() {
 if ! require_json_object "$base_file"; then
   echo "render-settings.sh: $base_file is not valid JSON or not a JSON object -- refusing to render" >&2
   exit 1
+fi
+
+base_json="$(jq -c '.' -- "$base_file")"
+
+# $target is written by this script, by Claude Code, and by hand. A missing,
+# empty, unparseable, or non-object prior file therefore means nothing to
+# carry forward, not a render failure.
+prev_json='{}'
+prior_is_object=false
+prior_unusable=false
+prior_dangling=false
+# -f is false for a dangling symlink, so -L tells that case from an absent file.
+if [[ -L "$target" && ! -e "$target" ]]; then
+  prior_dangling=true
+elif [[ -f "$target" ]]; then
+  if prior_candidate="$(jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else empty end' -- "$target" 2>/dev/null)" \
+     && [[ -n "$prior_candidate" ]]; then
+    prev_json="$prior_candidate"
+    prior_is_object=true
+  else
+    prior_unusable=true
+  fi
+fi
+
+SESSION_START_RENDER_HOOK_FILE="render-settings-at-session-start.sh"
+
+# Succeeds when the settings object $1 registers that hook and fails when it
+# does not. Exits when jq cannot tell.
+# The object goes to jq on stdin, so no argument-length limit applies.
+registers_session_start_render() {
+  local settings_json="$1"
+  local jq_status=0
+  jq -e --arg suffix "/$SESSION_START_RENDER_HOOK_FILE" \
+    '[.hooks | .. | objects | .command | strings | select(endswith($suffix))] != []' \
+    <<<"$settings_json" >/dev/null 2>&1 || jq_status=$?
+  case "$jq_status" in
+    0) return 0 ;;
+    1) return 1 ;;
+    *)
+      echo "render-settings.sh: could not check whether a settings object registers $SESSION_START_RENDER_HOOK_FILE (jq exit $jq_status) -- refusing to render" >&2
+      exit 1
+      ;;
+  esac
+}
+
+# Writes the prior file's values the overlay check accepts to $overlay_file.
+# A failure exits before the render replaces $target, which keeps those values
+# for the next render to seed.
+seed_overlay_from_prior() {
+  local seed_json seeded_keys tmp_overlay
+  if ! seed_json="$(jq -c \
+      --argjson envAllowed "$OVERLAY_ENV_ALLOWED_NAMES_JSON" \
+      --argjson accepted "$ACCEPTED_DEFAULT_MODES_JSON" \
+      '
+      (if (.env | type) == "object" then .env else {} end
+       | with_entries(select((.value | type) == "string" and (.key as $k | $envAllowed | index($k)) != null))) as $env
+      | (if (.permissions | type) == "object" then .permissions.defaultMode else null end) as $mode
+      | (if (.autoMode | type) == "object" then {autoMode} else {} end)
+        + (if (.skillListingBudgetFraction | type == "number" and ((isnan or isinfinite) | not))
+           then {skillListingBudgetFraction} else {} end)
+        + (if $env != {} then {env: $env} else {} end)
+        + (if ($mode | type) == "string" and ($accepted | index($mode)) != null
+           then {permissions: {defaultMode: $mode}} else {} end)
+      ' <<<"$prev_json" 2>/dev/null)"; then
+    echo "render-settings.sh: could not compute $overlay_file from $target -- refusing to render" >&2
+    exit 1
+  fi
+  if [[ "$seed_json" == "{}" ]]; then
+    return 0
+  fi
+
+  # The temp name matches the ignore rules for $target's own temp file.
+  if ! tmp_overlay="$(mktemp "$target.XXXXXX" 2>&1)"; then
+    echo "render-settings.sh: could not create a temp file next to $target -- $tmp_overlay -- refusing to render" >&2
+    exit 1
+  fi
+  if ! { jq --indent 2 '.' <<<"$seed_json" >"$tmp_overlay" && mv -- "$tmp_overlay" "$overlay_file"; }; then
+    rm -f -- "$tmp_overlay"
+    echo "render-settings.sh: could not write $overlay_file from $target -- refusing to render" >&2
+    exit 1
+  fi
+  seeded_keys="$(jq -r '
+    [(keys_unsorted[] | select(. != "env" and . != "permissions")),
+     (.env // {} | keys[] | "env." + .),
+     (if has("permissions") then "permissions.defaultMode" else empty end)] | join(", ")' <<<"$seed_json")"
+  echo "render-settings.sh: seeded $overlay_file from $target with: $seeded_keys" >&2 || true
+}
+
+# A render of a base that registers the session-start hook carries the
+# registration, so a prior file without it is not that render's unedited output.
+# -L keeps a dangling overlay link from being replaced.
+if [[ "$prior_is_object" == "true" && ! -e "$overlay_file" && ! -L "$overlay_file" ]] \
+   && registers_session_start_render "$base_json" \
+   && ! registers_session_start_render "$prev_json"; then
+  seed_overlay_from_prior
 fi
 
 overlay_json='{}'
@@ -225,8 +323,6 @@ if [[ -e "$overlay_file" || -L "$overlay_file" ]]; then
   overlay_json="$(jq -c '.' -- "$overlay_file")"
 fi
 
-base_json="$(jq -c '.' -- "$base_file")"
-
 # A jq runtime error also lands in this branch, so the guard fails closed.
 # It runs before the skip-identical exit, so a leaking render that equals the
 # prior file is still refused.
@@ -234,26 +330,6 @@ if ! jq -n -e --argjson overlayAllowed "$OVERLAY_ALLOWED_KEYS_JSON" --argjson ov
   bad_keys="$(jq -rn --argjson overlayAllowed "$OVERLAY_ALLOWED_KEYS_JSON" --argjson overlay "$overlay_json" --argjson base "$base_json" '[$base | keys[] | select(. as $k | ($overlayAllowed | index($k) != null) and (($overlay | has($k)) | not))] | join(", ")' 2>/dev/null)" || bad_keys='<unavailable: jq error>'
   echo "render-settings.sh: $base_file sets overlay-owned key(s) not overridden by $overlay_file: $bad_keys -- must be overridden by $overlay_file (or removed from $base_file), otherwise they leak unchanged to every account whose overlay doesn't override them -- refusing to render" >&2
   exit 1
-fi
-
-# $target is written by this script, by Claude Code, and by hand. A missing,
-# empty, unparseable, or non-object prior file therefore means nothing to
-# carry forward, not a render failure.
-prev_json='{}'
-prior_is_object=false
-prior_unusable=false
-prior_dangling=false
-# -f is false for a dangling symlink, so -L tells that case from an absent file.
-if [[ -L "$target" && ! -e "$target" ]]; then
-  prior_dangling=true
-elif [[ -f "$target" ]]; then
-  if prior_candidate="$(jq -c -s 'if length == 1 and (.[0] | type) == "object" then .[0] else empty end' -- "$target" 2>/dev/null)" \
-     && [[ -n "$prior_candidate" ]]; then
-    prev_json="$prior_candidate"
-    prior_is_object=true
-  else
-    prior_unusable=true
-  fi
 fi
 
 # Rule 1: base-owned keys always win.

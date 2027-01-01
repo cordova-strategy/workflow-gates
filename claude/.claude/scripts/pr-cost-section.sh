@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Print the PR-description Cost section body for the current branch, gated
-# by the <config-dir>/pr-cost-disclosure sentinel.
-# Exit 0: sentinel enabled and HEAD resolves to a branch -- the complete cost
+# by the pr_cost_disclosure config key.
+# Exit 0: disclosure enabled and HEAD resolves to a branch -- the complete cost
 #         block (delimiters, heading, transcript-analysis.py cost --summary
 #         report, review-round/subagent-spawn count subsections, reproducibility
 #         trailer) is printed to stdout for verbatim embedding in a PR body.
-# Exit 1: sentinel disabled, unreadable, or malformed -- no stdout.
-# Exit 2: sentinel enabled but HEAD is detached -- no stdout.
-# Exit 3: sentinel enabled and HEAD resolves to a branch, but the downstream
+# Exit 1: disclosure disabled, unreadable, or malformed -- no stdout.
+# Exit 2: disclosure enabled but HEAD is detached -- no stdout.
+# Exit 3: disclosure enabled and HEAD resolves to a branch, but the downstream
 #         transcript-analysis.py cost call itself failed -- no stdout.
 # A failing transcript-analysis.py cost-counts call does not change this exit
 # code: the count subsections are replaced with an in-body caveat instead.
@@ -17,9 +17,8 @@ set -euo pipefail
 . "$(dirname "$0")/../hooks/_lib.sh"
 
 # _config_value's exit code 2 (config dir unresolvable) is folded into this
-# script's own exit 1 (sentinel disabled, unreadable, or malformed) by the
-# `|| exit 1` below -- pr_cost_disclosure's own content-matches trim/fold
-# lives once, in _config.sh.
+# script's own exit 1 (disclosure disabled, unreadable, or malformed) by the
+# `|| exit 1` below.
 # The 2>/dev/null keeps _config.sh warnings, which can name the config file's path, out of a public PR body.
 mode=$(_config_value pr_cost_disclosure 2>/dev/null) || exit 1
 [[ "$mode" == "dollars" ]] || exit 1

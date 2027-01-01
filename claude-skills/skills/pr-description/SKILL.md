@@ -84,7 +84,7 @@ not something you can resolve. If none match, proceed without a layer.
 
 Machine-managed, delimited by `<!-- pr-cost:start -->` / `<!-- pr-cost:end -->` — regenerated fresh every sync, never reinserted verbatim (contrast the review-findings block below).
 
-When the script below exits 0, its block is pre-cleared for publication (the account's `pr-cost-disclosure` sentinel is the standing approval), so embed it without asking for per-PR approval — see `docs/private-project-redaction.md` § "Publishing a tooling measurement".
+When the script below exits 0, its block is pre-cleared for publication (the account's `pr_cost_disclosure` key is the standing approval), so embed it without asking for per-PR approval — see `docs/private-project-redaction.md` § "Publishing a tooling measurement".
 
 Resolve the section with one foreground Bash call with `timeout: 600000`:
 
@@ -101,7 +101,7 @@ Resolve the section with one foreground Bash call with `timeout: 600000`:
   Never recompose, round, or re-narrate the figures. Embed it as raw markdown,
   never inside a code fence. A fenced block renders its GFM alert and its
   `### Cost by …` tables as literal text instead of a callout and tables.
-- **Exit 1:** disabled, unreadable, or malformed `<config-dir>/pr-cost-disclosure`
+- **Exit 1:** disabled, unreadable, or malformed `pr_cost_disclosure`
   — delete the block if one exists, no stdout.
 - **Exit 2:** enabled but the branch is the literal `HEAD` (detached) — omit
   the block and say why, no stdout.
@@ -109,9 +109,8 @@ Resolve the section with one foreground Bash call with `timeout: 600000`:
   never finished — omit the block and note in the body that the report failed
   to generate, unlike exit 1's silent deletion.
 
-The sentinel check (`<config-dir>/pr-cost-disclosure`, trimmed and lowercased, exactly `dollars`) is per Claude account, not per repo: cost is an organizational fact, and each account is its own billing entity.
-Resolves that one config-dir path only — never unions it with `$HOME/.claude`, or one account's opt-in would activate disclosure under another.
-Do not pre-check the sentinel yourself; the script performs that check internally.
+The `pr_cost_disclosure` check (exactly `dollars`) is per Claude account, not per repo: cost is an organizational fact, and each account is its own billing entity.
+Do not pre-check the key yourself; the script performs that check internally.
 Session/turn counts, per-model-ID dollars, per-review-skill round counts, and per-agent-type dispatch counts are not
 neutral — they signal engagement scale, model mix, and review cadence. That is the intended read
 under an account that opted in; it is not a property of the output format, and an account enabling
@@ -121,7 +120,7 @@ The `Scope:` caption also prints the local branch name. See `docs/transcript-ana
 
 ## Prose tightening pass
 
-Gate: run `~/.claude/scripts/config-get.sh pr_description_tighten_prose`. On exit 0, dispatch `tighten-prose` by name against the drafted body file, leaving the cost block (`<!-- pr-cost:start -->` / `<!-- pr-cost:end -->`), the block delimited by `<!-- code-review:deferred:start -->` / `<!-- code-review:deferred:end -->`, and the attribution trailer untouched (its own carve-out rule already protects code spans, headings, identifiers, and file paths). Exit 1 (disabled), exit 2 (unknown key), and exit 3 (config dir unresolvable) all skip the pass, failing toward off like every other config-dir-only key's resolution-failure behavior (see `docs/config-file.md`). Run it after `$ARGUMENTS` is folded in and before `## Checks`, so `## Checks` validates the final tightened bytes, not pre-rewrite text.
+Gate: run `~/.claude/scripts/config-get.sh pr_description_tighten_prose`. On exit 0, dispatch `tighten-prose` by name against the drafted body file, leaving the cost block (`<!-- pr-cost:start -->` / `<!-- pr-cost:end -->`), the block delimited by `<!-- code-review:deferred:start -->` / `<!-- code-review:deferred:end -->`, and the attribution trailer untouched (its own carve-out rule already protects code spans, headings, identifiers, and file paths). Exit 1 (disabled), exit 2 (unknown key), and exit 3 (config dir unresolvable) all skip the pass. Run it after `$ARGUMENTS` is folded in and before `## Checks`, so `## Checks` validates the final tightened bytes, not pre-rewrite text.
 
 ## Checks
 

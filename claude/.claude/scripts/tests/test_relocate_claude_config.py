@@ -26,6 +26,7 @@ from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _UNTRACKED_LISTING_WARNING_FRAGMENT,
     _backup_entry_names,
+    _checkout_tracking_settings_json,
     _claude_shim,
     _fixture_git,
     _last_nonempty_line,
@@ -688,9 +689,10 @@ class TestPersonalSkillsRelinkFailure:
         self, tmp_path: Path
     ) -> None:
         """The claude stow refuses a link it does not own, so the run stops
-        before any re-link and nothing lands in the link's target."""
+        before any re-link and nothing lands in the link's target. The checkout
+        tracks a settings.json, so a copy made before the stow would land there."""
         home = tmp_path / "home"
-        new_repo = _make_repo(tmp_path, "new-repo")
+        new_repo = _checkout_tracking_settings_json(tmp_path, "new-repo")
         own_claude_dir = tmp_path / "own-claude-dir"
         own_claude_dir.mkdir()
         home.mkdir()

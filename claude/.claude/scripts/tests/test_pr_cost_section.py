@@ -9,8 +9,7 @@ the fixture directory mirrors that layout with a copy of the real _lib.sh.
 
 CLAUDE_CONFIG_DIR is pinned per test via subprocess env, isolated from this
 machine's real ~/.claude, to control the pr_cost_disclosure row's presence and
-value. Only the tests that pin the legacy pr-cost-disclosure file's
-content write that file.
+value.
 """
 from __future__ import annotations
 
@@ -529,16 +528,11 @@ def _run_script(script_copy: Path, cwd: Path, config_dir: Path) -> subprocess.Co
     )
 
 
-def _write_sentinel(config_dir: Path, content: str) -> None:
-    config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "pr-cost-disclosure").write_text(content)
-
-
 def _enable_cost_disclosure(config_dir: Path) -> None:
     append_config_rows(config_dir, 'pr_cost_disclosure = "dollars"\n')
 
 
-class TestSentinelEnabledBranchResolves:
+class TestDisclosureEnabledBranchResolves:
     def test_prints_the_complete_cost_block_and_exit_zero(self, tmp_path, script_fixture):
         repo, _bare = _make_repo_with_remote(tmp_path)
         config_dir = tmp_path / "claude_config"
@@ -550,23 +544,7 @@ class TestSentinelEnabledBranchResolves:
         assert result.stdout == _EXPECTED_COST_BLOCK
 
 
-class TestSentinelMixedCase:
-    """The script explicitly lowercases before comparing -- a regression to
-    that step would silently flip real users' DOLLARS/Dollars sentinels from
-    enabled to disabled with no other test catching it."""
-
-    def test_uppercase_sentinel_still_enables(self, tmp_path, script_fixture):
-        repo, _bare = _make_repo_with_remote(tmp_path)
-        config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "DOLLARS\n")
-
-        result = _run_script(script_fixture, repo, config_dir)
-
-        assert result.returncode == 0
-        assert result.stdout == _EXPECTED_COST_BLOCK
-
-
-class TestSentinelAbsent:
+class TestDisclosureNotSet:
     def test_no_stdout_and_exit_one(self, tmp_path, script_fixture):
         cwd = tmp_path / "cwd"
         cwd.mkdir()
@@ -579,12 +557,12 @@ class TestSentinelAbsent:
         assert result.stdout == ""
 
 
-class TestSentinelWrongValue:
+class TestDisclosureWrongValue:
     def test_no_stdout_and_exit_one(self, tmp_path, script_fixture):
         cwd = tmp_path / "cwd"
         cwd.mkdir()
         config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "usd\n")
+        append_config_rows(config_dir, 'pr_cost_disclosure = "usd"\n')
 
         result = _run_script(script_fixture, cwd, config_dir)
 
@@ -595,7 +573,7 @@ class TestSentinelWrongValue:
 class TestConfigDirUnresolvable:
     """A relative CLAUDE_CONFIG_DIR can't be resolved by _lib_config_dir --
     _config_value's exit code 2 is folded into this script's own exit 1
-    (sentinel disabled, unreadable, or malformed) by the `|| exit 1` on the
+    (disclosure disabled, unreadable, or malformed) by the `|| exit 1` on the
     _config_value call, rather than crashing or guessing enabled."""
 
     def test_no_stdout_and_exit_one(self, tmp_path, script_fixture):
@@ -610,7 +588,7 @@ class TestConfigDirUnresolvable:
         assert result.stdout == ""
 
 
-class TestSentinelEnabledDetachedHead:
+class TestDisclosureEnabledDetachedHead:
     def test_no_stdout_and_exit_two(self, tmp_path, script_fixture):
         repo, _bare = _make_repo_with_remote(tmp_path)
         head_sha = subprocess.run(
@@ -627,9 +605,9 @@ class TestSentinelEnabledDetachedHead:
 
 
 class TestDownstreamCostCallFails:
-    """Sentinel enabled and HEAD resolves to a branch, but the
+    """Disclosure enabled and HEAD resolves to a branch, but the
     transcript-analysis.py cost call itself fails -- exit 3, distinct from
-    the sentinel-disabled/malformed exit 1 the calling agent would otherwise
+    the disclosure-disabled/malformed exit 1 the calling agent would otherwise
     silently reinterpret as intentional. cost-counts must never be invoked
     in this path -- its own failure caveat is a distinct, exit-0 path
     (TestCountsCallFails)."""
@@ -669,7 +647,7 @@ class TestDownstreamCostCallFailsAfterPartialOutput:
 
 
 class TestCountsCallFails:
-    """Sentinel enabled, HEAD resolves to a branch, and the cost call
+    """Disclosure enabled, HEAD resolves to a branch, and the cost call
     succeeds -- but the downstream cost-counts call fails. This must not
     change the wrapper's own exit code: the caveat paragraph fills the
     counts slot in the same printf call instead of the two report lines,
@@ -754,47 +732,6 @@ class TestConfigReaderWarningsDiscardedOnSuccess:
         assert str(state_file) not in result.stderr
         assert str(config_dir) not in result.stderr
         assert "unrecognized key" not in result.stderr
-
-
-class TestMalformedDisclosureLineFallsThroughToLegacySentinel:
-    """A `pr_cost_disclosure` line the reader skips as malformed leaves the
-    legacy pr-cost-disclosure file to decide, and the discarded warning gives
-    no signal that it did."""
-
-    def test_skipped_line_and_legacy_dollars_publish_the_block_without_a_warning(
-        self, tmp_path, script_fixture,
-    ):
-        repo, _bare = _make_repo_with_remote(tmp_path)
-        config_dir = tmp_path / "claude_config"
-        malformed_line = 'pr_cost_disclosure = "false"'
-        state_file = append_config_rows(config_dir, f"{malformed_line}\n")
-        _write_sentinel(config_dir, "dollars\n")
-
-        result = _run_script(script_fixture, repo, config_dir)
-
-        assert result.returncode == 0
-        assert result.stdout == _EXPECTED_COST_BLOCK
-        assert str(state_file) not in result.stderr
-        assert str(config_dir) not in result.stderr
-        assert malformed_line not in result.stderr
-
-
-class TestSentinelBlankLineThenDollars:
-    """pr-cost-section.sh delegates to _config_value's content-matches
-    handling, which strips leading/trailing [:space:] (including LF) --
-    see _config.sh's _config_location_value comment on this divergence from
-    a [:blank:]-only trim. A leading blank line is stripped along with the
-    rest of the whitespace run, so this sentinel resolves as enabled."""
-
-    def test_judged_enabled_not_disabled(self, tmp_path, script_fixture):
-        repo, _bare = _make_repo_with_remote(tmp_path)
-        config_dir = tmp_path / "claude_config"
-        _write_sentinel(config_dir, "\ndollars\n")
-
-        result = _run_script(script_fixture, repo, config_dir)
-
-        assert result.returncode == 0
-        assert result.stdout == _EXPECTED_COST_BLOCK
 
 
 class TestCostBodyWithShellMetacharacters:

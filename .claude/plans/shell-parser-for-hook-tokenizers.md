@@ -149,7 +149,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - The clauses for 5 and 6 name a tree the module does not recognize and a shfmt not on PATH.
      - The clauses for 2 and 127 also name the extraction step's awk, because the source-path extractors return awk's own status through the same deny reason (`_lib.sh:2643-2648`, `:2661-2666`). The clause for 2 names a fault in the projection module or awk. The clause for 127 names a python3 or awk not on PATH or not runnable.
      - The cap-kill clause says shfmt or python3 was killed by the parse cap or a signal.
-     - The clause for 9, the probe's mismatch (Design item 12), says shfmt's tree for a known command no longer projects to the expected words. It also states the consequence: the hooks keep running on this build and can miss a file a command passes by a flag (rows 103, 175). Dispatch 5 adds that part to the committed clause.
+     - The clause for 9, the probe's mismatch (Design item 12), says shfmt's tree for a known command no longer projects to the expected words. It also states the consequence: the hooks keep running on this build and can miss a file a command passes by a flag (rows 103, 175). Dispatch 5 adds that part to the committed clause. Dispatch 7 adds that they can miss a git write (row 186).
      - Any other status takes the default clause: a tool in the parse or extraction step failed, with its exit status. It names python3, its cap wrapper, awk, and the temp file awk's here-string can need, as today's default arm names python3, awk and that temp file (`_lib.sh:2608`). It drops that arm's "check that each runs" instruction.
    - **`_lib_shell_parse_deny_tail STATUS WORKAROUND`** prints the instruction that follows a clause in a deny. WORKAROUND is `with-file-workaround` or `without-file-workaround`. It is the one home of the status-to-tail mapping: `_lib_command_words_deny_reason` and PR 2's worktree gate both call it, and neither holds a case statement of its own (staff-platform-engineer round 10 R3).
      - One precedence rule comes first. When the module is not linked, the tail is the tool-fault sentence alone, whatever the status, 3 and 7 included. `_lib_shell_parse` returns those two before it consults the link, and the clause then names the unlinked module, which no rewrite of the command fixes. Today's reason omits the workaround in that case too (`_lib.sh:2625`).
@@ -253,7 +253,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - A newline inside a word becomes a space, as today.
    - **`git-records` (PR 2).** The record grammar stays byte-identical, so the bash consumer from `require-worktree-for-git-writes.sh:311` onward does not change.
      - A newline inside a word stays, so `_contains_wire_delimiter` still yields a SENTINEL.
-     - A simple command's segment is its `Args` words. Assignments and redirects are no longer tokens of it, which is the source of the deny-to-allow rows in Dispatch 6's table.
+     - A simple command's segment is its `Args` words. Assignments and redirects are no longer tokens of it, which is a source of the deny-to-allow rows in Dispatch 6's table.
      - Each array literal and `for` or `select` word list, found through the kind table `words` uses (row 157), is read as the base parser read it. Dispatch 6's table shows any verdict that still differs, such as a list with a newline before `do`:
        - An array literal's element values form a segment with in-group 1, as the base's split at `(` gave them (`parse-git-command.py:314-322`). So `c=(git push)` then `"${c[@]}"` still denies.
        - A `for` or `select` word list goes through `emit_segment` unchanged, as the segment the base built from it: the keyword, the variable name, `in` and the list's words. So `classify_git_segment` finds `git` at any position (`:189`), and a `cd` in the list threads nothing, because the segment starts with the keyword (`:240`).
@@ -262,6 +262,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
          - Records nested in the list come before the list's segment, as for a simple command.
          - The list's segment comes before the loop's other records, its in-group-1 CD record included, because bash expands the list before the first iteration.
      - Top-level statements, taken in order, are plain segments. The first gets preceding-op `START`. A later one gets `;` after a newline or `;`, and `&` after a backgrounded statement.
+     - A list nested in a construct works the same way: its first statement takes the construct's incoming op, and a later one the separator before it. So a later write in a block right of `||` carries `;`, as the old parser gave its one-line form (row 188).
      - A `BinaryCmd` passes its incoming op to its left side and its own op to its right. `|&` reads as `|`.
      - In-group has one meaning per record type, and the module docstring states both (row 85):
        - On a GIT record, 1 means the write's cwd cannot be judged, so the consumer denies any non-read (`require-worktree-for-git-writes.sh:395-397`).
@@ -269,9 +270,9 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - GIT records:
        - A git command keeps in-group 0, and is judged at the running cwd, inside `{ }`, `time`, `!`, a pipe side, and the condition or body of `if`, `while`, `until`, `for`, `select` and `case` (rows 64, 87).
        - Subshells, coprocesses, command and process substitutions, backticks and function bodies give every nested record in-group 1.
-     - CD records. A `cd` is threaded only where the old parser threaded it and bash certainly ran it in the parent shell:
+     - CD records. A `cd` is threaded only where bash certainly ran it in the parent shell:
        - A plain `cd`, one with no assignment prefix, that is a top-level statement or the leftmost operand of a top-level `&&` or `||` list threads for the rest of the command.
-       - A plain `cd` that is a later `&&` operand of a top-level list threads for the rest of that list. Where the list ends, the projection emits an in-group-1 CD record, so the statements after it see an unresolved cwd.
+       - A plain `cd` that is a later `&&` operand of a top-level list threads up to that list's next `||`, or to the list's end (row 188). There the projection emits an in-group-1 CD record, so what follows sees an unresolved cwd.
        - Every other `cd` emits in-group 1:
          - List operators: the right operand of `||`.
          - Pipes and background: a pipe side, and a backgrounded statement with everything nested in it.
@@ -279,8 +280,9 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
          - Conditionals and loops: anything inside an `if`, `while`, `until`, `for`, `select` or `case`.
        - `FOO=x cd`, `builtin cd`, `command cd`, `pushd` and `popd` emit an in-group-1 CD record wherever they stand.
        - A loop whose condition or body holds any `cd` form emits an in-group-1 CD record after its list's segment, where it has one, and before the first record from its condition or body, because a later iteration starts at the cwd an earlier one left.
-     - Under these rules no `cd` shape turns from deny to allow against the old parser, apart from the cut residual's continuation hides, such as `cd /x # c \<LF>git push` (row 129). Verification 3's differential table checks that.
+     - Under these rules a `cd` shape turns from deny to allow only where bash runs each write it lets through in the directory the gate judged, or never runs that write. Row 188 names the two exceptions. Verification 3's differential table checks that.
      - A simple command's nested statements emit before its own record, in the order bash runs them.
+     - Record order does not follow the JSON's key order. The projection takes a node's children in an order the module fixes, such as `NODE_FIELDS`' own, so a build that reorders keys gives the same records (row 186).
      - `classify_cd_segment`, `classify_git_segment`, `_needs_expansion`, `_contains_wire_delimiter`, `_is_literal_git_version_query`, `GIT_FLAGS_WITH_ARG`, `FIELD_SEP` and `emit_segment` carry over verbatim. The in-group-1 CD records the rules above add go through `emit_segment` too, so the record grammar does not change.
      - The unbalanced-quote, unbalanced-group and unterminated-heredoc SENTINELs give way to shfmt's syntax-error exit, which `_lib_shell_parse` turns into status 3.
    - **Isolation.** The splitter's interpreter-isolation and capability-pin tests carry over to the module. `json` is stdlib and outside the pin. The module's copies live in the contract test file, which needs no shfmt, so they never skip. The splitter's own copies go with its test file in PR 1b.
@@ -299,21 +301,22 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
    - The fast path's relocation check at :273 matches `pushd` and `popd` as well as `cd`, so a worktree session's `pushd /main && git push` reaches the parser (row 104).
      - It does not send a command to the parser for holding a backslash-newline alone. A cooperative agent never splits `cd` or `-C` with one. The gate's tier omits `untrusted-input`, so `docs/hooks.md:13` waives the shape.
      - The fast path decides only while the session's lock is held and the collision guard allows (`require-worktree-for-git-writes.sh:278-279`). With the lock absent, or the guard denying, every command holding a contiguous `git` falls through to the parser, as in a main-tree session (staff-platform-engineer round 11 R1).
-   - The write deny at :396 adds a `cd` whose effect is uncertain to its list of causes. Its remedy, a literal `cd <worktree-path> && git ...`, stays.
+   - The write deny at :396 adds a `cd` whose effect is uncertain to its list of causes. Its remedy, a literal `cd <worktree-path> && git ...`, stays, with "Run this as" becoming "Run this in its own Bash call, as", because an uncertain `cd` earlier in the command makes every later write deny.
    - The header changes in the places below. None of them lists the parse path's tools or how to repair one, because the SessionStart notice and the recovery entry hold that diagnosis (rows 77, 84).
      - The Mechanism paragraph says the gate parses through `_lib_shell_parse`, and cites the module for the record grammar and the in-group rules. Its list of what keeps a resolution from being clean adds a `cd` whose effect is uncertain.
      - The precondition paragraph becomes one line: any parse failure denies with a reason that names the cause, and `docs/hooks.md` § "Gate deadlock recovery" gives the recovery.
-     - Known gaps close: the newline, same-line-heredoc and no-size-cap gaps. The same-line-heredoc gap's substitution forms, such as a quoted delimiter that is itself a `git push` line, stay open as part of the cut residual line below (row 128).
+     - Known gaps close: the newline, same-line-heredoc and no-size-cap gaps. The same-line-heredoc gap's substitution forms, such as a quoted delimiter that is itself a `git push` line, are part of the cut residual line below (row 128).
      - Known gaps added, one line each:
        - An over-cap command denies.
        - A quote-split or continuation-split `git`, such as `g\it`, `gi""t` or `gi\<LF>t`, leaves the command without a contiguous `git`, so the prefilter at :223 allows it before any parse (row 105).
        - With the session's lock held, a quote-split or continuation-split `cd`, `pushd`, `popd` or `-C`, such as `c\d /main && git push`, `c\<LF>d /main && git push` or `git -\<LF>C /main push`, skips the parse at :273-276, so its write is judged at the session's cwd. This pre-dates the change [verified: ciso-reviewer round 7 R3, cited in row 121].
        - The gate reads none of `--git-dir`, `--work-tree`, `GIT_DIR=` or `env -C` as a relocation, so a write they point elsewhere is judged at the running cwd. The parser reads `--git-dir` and `--work-tree` only as flags that consume the next word (`parse-git-command.py:71-84`). This pre-dates the change.
        - A command the Bash tool runs as zsh is judged on bash's reading of it. The line cites the decision file's zsh residual (Design item 10, row 114).
-       - The cut residual, beside the zsh line, worded as Design item 10's cut-residual Known-gaps items say: it names the classes, the flush-comment class among them, and cites the decision file's cut residual (rows 128-130). Plan evidence, not header text: for this gate the heredoc classes pre-date the change, because the base parser dropped every heredoc body, and the continuation members the base denied are regressions the engineer accepted (row 129). The engineer cut the flush-comment class for this gate too (rows 135, 145).
-       - A shfmt that stops writing a key a valid command can omit leaves an empty record list, which this gate reads as nothing to judge and allows. The line cites the decision file's dropped-key limit (Design item 10, row 24).
+       - The cut residual, beside the zsh line, worded as Design item 10's cut-residual Known-gaps items say: it names the classes, the flush-comment class among them, and cites the decision file's cut residual (rows 128-130). Plan evidence, not header text: the members the base denied are regressions. Rows 129 and 189 give their acceptance. The engineer cut the flush-comment class for this gate too (rows 135, 145).
+       - A shfmt that stops writing a key a valid command can omit can leave an empty record list, which this gate reads as nothing to judge and allows, or a write judged in the wrong directory. The line cites the decision file's dropped-key limit (Design item 10, row 24). It also covers a build that writes the same words another way, which can hide a write or its `cd` (row 186).
        - Quoted text a builtin runs as shell, such as `bash -c`, `eval` or `trap`, holds a command the parse does not read. The base parser kept quoted text whole too. The line cites the decision file's quoted-text residual (Design item 10).
-       - Each deny-to-allow row of Dispatch 6's table that the engineer accepts and no line above covers, such as a run-time argument shape holding `git push`, adds one line citing its decision-file heading. Row 163's answer does not reach this gate.
+       - Each deny-to-allow row of Dispatch 6's table that the engineer accepts and no line above covers, such as a run-time argument shape holding `git push`, adds one line citing its decision-file heading. Row 163's answer does not reach this gate. A row where the new records read the command as bash does is no gap and adds no line.
+     - Known gap narrowed: the entry on a write sent to another tree (`require-worktree-for-git-writes.sh:63-84`) keeps only the shapes the new records still miss. Among them it names a `cd`, `pushd` or `popd` behind a wrapper form Design item 2 does not list, such as `builtin pushd`, `command -p cd` or `builtin -- cd`, and a `cd` that fails although its directory exists (row 188). It already holds the `--git-dir` relocation shapes, so the line above on them merges into it.
      - Known gaps changed: the three python3-less entries name a machine where the parse path cannot run, not python3, and keep their §32 citations. The capped-calls entry counts `_lib_shell_parse`'s two capped calls, which run together in one pipeline.
 5. **The self-review evaluator (PR 2)**, a dependent of row 1's scope (row 52). `load_git_record_builder()` loads the module by path, as it loads `parse-git-command.py` today. It returns a `build_records(command)` closure and `FIELD_SEP`, so `assess` and `runs_git_diff` keep their parameters.
    - **The closure's return** is one `GitRecordsResult(records, unparsed)` value, the single carrier of a withheld or credited reason from the closure to `run` (staff-sdet round 11 R3):
@@ -555,11 +558,12 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
      - 127, python3 or awk missing or not runnable: `command -v python3` and `command -v awk`. The fix for python3 is the one `docs/hooks.md` § "Python version" gives.
      - 2, the module or the extraction step's awk faulted: the status-5 diagnostic piped into the hooks directory's `shell-syntax-tree.py words` under `python3 -I -S`, then `echo $?`. A nonzero exit is a module fault, so pull a claude-config fix. Exit 0 points at awk.
      - Any other status comes from python3, its cap wrapper, or the extraction step's awk and its here-string: run the status-2 diagnostic, and if it passes, check that awk runs and that `TMPDIR` is writable (`docs/hooks.md:590`).
-     - 9, the session-start probe's words changed: run the status-5 diagnostic. Install the mvdan/sh release binary at the floor, or pull a claude-config fix. No gate denies on this status, because the probe runs only at session start and in the Cursor report (Design item 12). Until it is fixed, the hooks keep running on this build and can miss a file a command passes by a flag, so the item says to fix it before the next gated command (row 175).
+     - 9, the session-start probe's words changed: run the status-5 diagnostic. Install the mvdan/sh release binary at the floor, or pull a claude-config fix. No gate denies on this status, because the probe runs only at session start and in the Cursor report (Design item 12). Until it is fixed, the hooks keep running on this build and can miss a file a command passes by a flag, so the item says to fix it before the next gated command (row 175). PR 2 adds that they can miss a git write (row 186).
      - 10, shfmt below the floor: a version requirement that the same two checks report. `shfmt --version` shows the build. Install shfmt at or above the floor, re-run `./install.sh`, and restart Claude Code. What the hooks do on that build, one case per sub-item:
        - Its parses succeed: no hook denies because of the version.
        - Its parses also fail: each gated command denies under that failure's own status, such as 5 or 8. The same install fixes both.
      - The module not linked: re-run `./install.sh` from the claude-config checkout, the route the :592 paragraph gives today for the splitter.
+     - PR 2 widens the entry's statement of which commands reach the parse. It adds a command holding `git` that the worktree gate parses, a read such as `git status` included, where worktree enforcement is active.
      - The entry says the hooks and the SessionStart check run whichever shfmt the PATH Claude Code starts with resolves, from the session's working directory. A version-manager shim can therefore pick a different build per directory, as `docs/hooks.md:538` says for python3. § "Python version"'s hazards apply to the shfmt version call and probe too (Dispatch 5).
    - **Three ways out.** The entry gives these:
      - A denied command runs from a terminal outside Claude Code. That covers a rebase, merge, cherry-pick or revert already in progress, whose `--continue` the lockout denies too.
@@ -574,7 +578,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
    - PR 2 adds a CHANGELOG entry with four facts:
      - Without shfmt, an enforced main-tree session can run no git command.
      - The evaluator's two behavior changes apply, the comment form and a `git diff` whose word a continuation splits (Design item 5).
-     - A `cd` whose effect is uncertain leaves the cwd unresolved, so a later write denies, in a linked-worktree session too (row 85). These deny: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push` and `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...`.
+     - A `cd` whose effect is uncertain leaves the cwd unresolved, so a later write denies, in a linked-worktree session too (row 85). These deny: `{ cd /wt && git push; }`, `if [ -d x ]; then cd x; fi; git commit`, `[ -d /wt ] && cd /wt; git push` and `pushd /wt && git push`. The way through is a plain `cd <worktree> && git ...` in its own Bash call.
      - The worktree gate denies, and the evaluator gives no R5 credit to, a command holding a carriage return. The gate's deny names the carriage return, so the way through is to remove it from the command line.
 10. **Records.**
     - PR 1b creates `docs/design-decisions/tokenizing-gates-parse-with-shfmt.md`. It follows the `bats-core-adoption-declined.md` precedent for a dependency decision, and scopes the decision to the three redaction gates. Its wording, under PR 1b's wording rule (Critical files, row 141), one rule per item:
@@ -609,6 +613,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
           - `SglQuoted.Value` holds no command, yet its drop loses a word: `git commit '-F' x` then projects `git`, `commit`, an empty word and `x` [verified: staff-backend-engineer plan-review round 19 R3].
           - In the redaction gates, a drop that empties part of a command leaves its other words, so a flag under the dropped key goes unread. A drop that empties the whole command leaves no words, which `_lib_command_words` denies with status 4.
           - In the worktree gate, from PR 2, a drop that empties the record list reads as "nothing to judge" and allows (`require-worktree-for-git-writes.sh:46-50`), on a gate whose tier lists `irreversible`.
+          - There, a drop of `Stmt.Background` keeps the records, so the gate can judge a write in the wrong directory, and nothing names the drop (row 187).
           - Two checks narrow the window at the pinned build. The child-position matrix asserts a flag surfaces from each command-bearing child position it lists, and the real-bash comparison checks the words, so a drop under one of those positions fails CI (Verification 6).
           - The SessionStart probe compares the expected words of each construct it holds, so a drop under one of them names status 9 at the next session start (Design item 12).
           - For a key that holds no command, such as `SglQuoted.Value`, neither the child-position matrix nor the probe reaches it, because the probe holds no single-quoted word. The real-bash comparison may, through row 132's `-f body='a reply'` shape [unverified] (staff-backend-engineer plan-review round 20 R3).
@@ -624,6 +629,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
           - The same heading, not a new one, also holds the wider class status 9 reports (row 175), one fact per item:
             - A build whose tree passes the strict check can still project other words, as when it writes plain text another way.
             - The redaction gates then keep running on that build, and can miss the content of a file a command passes by a flag. They still scan the command's own text and the staged diff.
+            - From PR 2, the worktree gate keeps running on it too, and can allow a git write it does not see or judge one in the wrong directory (row 186).
             - The SessionStart check and the Cursor report name it when the probe holds the changed construct. No gate does.
             - The posture holds for now, and any shfmt release that yields status 9 reopens it. No engineer answer accepts it as permanent debt.
         - The empty-`Lit` over-deny, from the `Lit.Value` caveat, a separate limit beside the dropped-key one, one fact per item (row 24):
@@ -651,7 +657,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
         - The miss is accepted on implementation scope, not under `docs/hooks.md`'s cooperative-agent waiver, because nothing shows that a cooperative agent never emits a shape bash and zsh read differently (row 114).
       - A fourth accepted residual, beside the zsh gap, the cut residual (rows 128-130). Its heading is the one each gate's Known-gaps line cites. Its member list below is the cut residual's one list, and other plan sites point to it. The decision file carries each member as its shape, one example and any exception to which gates it hides from, one line each, without the builds or reviews that showed it. One fact per item:
         - In each member below, shfmt's tree can show the gates a command other than the one bash runs, so a source flag or a git write bash runs can stay unread.
-        - Each entry gives the shape, its trigger and the builds it was seen on. A member hides from the three redaction gates and the worktree gate unless its entry says otherwise. For the worktree gate a heredoc member pre-dates the change, because the base parser dropped every heredoc body. The pins' first run settles each entry on CI's shfmt (Verification 6).
+        - Each entry gives the shape, its trigger and the builds it was seen on. A member hides from the three redaction gates and the worktree gate unless its entry says otherwise. For the worktree gate, row 188 names the heredoc members the base denied. The pins' first run settles each entry on CI's shfmt (Verification 6).
         - The members, one class per item:
           - Delimiter mismatch. shfmt decides a heredoc delimiter's quoting from its last part, and keeps a backslash in a double-quoted delimiter where bash's quote removal drops it. Spellings whose last part decides as bash does agree, such as `EO"F"`, `EOF""`, `E\OF`, `\EOF`, `"EOF"` and `'EOF'`. Each member was seen on bash 5.3.20, and also on 3.2.57, which is below the repo's floor and recorded as an observation only (row 121, Out of scope):
             - A delimiter quoted in a part other than its last, such as `E"O"F`, `"E"OF`, `E'O'F`, `-E"O"F` or `""EOF`. bash keeps the body as written, and shfmt reads the body as unquoted.
@@ -675,8 +681,8 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
             - A quoted heredoc inside backticks whose terminator a continuation splits.
             - A single-quoted word a continuation splits inside backticks.
             - `$\<LF>(`, as in `"$\<LF>(…)"` or `${x:-$\<LF>(git push)}`.
-            - `$\<LF>` before a quoted part of a flag, as in `git commit -$\<LF>'F' /dirty.md` or `-$\<LF>"F"`, seen on bash 5.3.20 and 3.2.57 (staff-sdet round 17 R2). The words show the flag as `-$F` while bash passes `-F`, so an exact-match flag test misses the flag name (ciso-reviewer code-review round 4 R4). BSD `xargs -n1` at the merge base splits the single-quoted spelling into `-$` and `F`, so the base never read `-F` either [verified: session ran BSD `xargs -n1` on it; GNU `xargs` not run]. Its reach in the worktree gate's records, as in `git -$\<LF>'C' /main push`, was not run [unverified].
-            - A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`. shfmt reads the two lines as one command, so the redaction gates still see the next line's flag and path. It hides only from the worktree gate.
+            - `$\<LF>` before a quoted part of a flag, as in `git commit -$\<LF>'F' /dirty.md` or `-$\<LF>"F"`, seen on bash 5.3.20 and 3.2.57 (staff-sdet round 17 R2). The words show the flag as `-$F` while bash passes `-F`, so an exact-match flag test misses the flag name (ciso-reviewer code-review round 4 R4). BSD `xargs -n1` at the merge base splits the single-quoted spelling into `-$` and `F`, so the base never read `-F` either [verified: session ran BSD `xargs -n1` on it; GNU `xargs` not run]. In the worktree gate, `git -$\<LF>'C' /main push` gives the same records and verdicts before and after the change (row 188).
+            - A trailing comment ending in a backslash, as in `cd /x # c \<LF>git push`. shfmt reads the two lines as one command, so the redaction gates still see the next line's flag and path. It hides only from the worktree gate, whose base parser missed it too (row 188).
           - A flush `#`. shfmt reads a `#` that begins with no whitespace after the end of a word part, such as a quote, an expansion, an extglob pattern or an array literal's closing paren, as a comment, where bash keeps it in the word. In shfmt's tree the `Comment`'s `Hash` offset then equals the preceding node's end offset (row 135, ciso-reviewer code-review round 8 R1):
             - shfmt's comment takes the rest of the line, later commands and flags included, out of the tree. bash runs what follows.
             - The triggers below are examples of that mechanism, not a closed list. A newly found trigger of it is a member already, and needs only a fixture entry (row 145).
@@ -708,7 +714,7 @@ The engineer first chose two ordered PRs, one per tokenizer (row 46), then split
             - It is no class row 128's answer named.
             - Its acceptance is the engineer's choice to record it as a gap rather than add a deny [engineer-verified: "Cut it, record as gap (Recommended)"], to cut it for the worktree gate too [engineer-verified: "Cut it there too (Recommended)"] (row 135), and to accept the whole class by its mechanism, triggers not yet found included [engineer-verified: "Cut by mechanism (Recommended)"] (row 145).
           - No recorded question states the `docs/hooks.md:47` counter-reading for the flush-comment class or the `$\<LF>` quoted-part flag member, so the plan claims no acceptance of it for either. For `deny-pii-in-commits.sh` and `deny-private-project-refs.sh`, the architect reads the flush-comment class as resting instead on the basis that each member is a command construction (rows 150, 152) [unverified].
-        - For the worktree gate, whose old parser dropped every heredoc body, the heredoc classes pre-date the change. Its continuation members the base denied are regressions under the same acceptance.
+        - For the worktree gate, each member the base denied is a regression. The same acceptance covers them, except the seven heredoc ones, which the engineer accepted separately (row 189).
         - Ordinary continuations, such as a multi-line `gh api` call, parse into the words bash sees, so the residual is the hides, not every backslash-newline (row 132).
         - Every member has a committed pin on shfmt's reading of it. No committed case runs a member under bash, so each member's bash side rests on the review runs its entry cites (Verification 6 and 7).
         - The file carries no count of how often agents write such commands.
@@ -1709,7 +1715,8 @@ Row 78 [assumption]: how the plan applies rows 76 and 77 is the session's
   - For status 9's changes outside that class, no engineer acceptance
     governs over row 76. Row 175 holds their posture, on the architect's
     verdict under the engineer's delegation.
-  — anchors: row76, row77
+  — anchors: row76, row77 — superseded by row186: the last item, for the
+  worktree gate's warned case
 
 Row 79 [mechanism]: one informational SessionStart hook,
   check-hook-dependencies.sh, which is check-python-floor.sh renamed and
@@ -1806,6 +1813,8 @@ Row 85 [mechanism]: in-group on a CD record means "not threaded", and a
   - Threading a `cd` right of `&&` past the end of its list, as the old
     parser does. When the left operand fails, the `cd` never runs, and a
     later statement runs in the original cwd.
+  — superseded by row188: that a `cd` is threaded only where the old
+  parser threaded it, and that no `cd` shape turns from deny to allow
 
 Row 86 [assumption]: `-ln bash` rejects dialect-only node types.
   `@test "x" { echo hi; }` exits 1 under `-ln bash` and yields a TestDecl
@@ -1933,7 +1942,9 @@ Row 100 [assumption]: the architect consult's recommendation, in the
   from deny to allow. Design item 2 lists the rules, with the list-end
   and loop records the session added [unverified: the session applies it
   under row 99's delegation; the engineer has not reviewed it]
-  — anchors: row99
+  — anchors: row99 — superseded by row188: that a `cd` is threaded only
+  where the old parser threaded it, and that no `cd` shape flips from
+  deny to allow
 
 Row 101 [assumption]: Claude Code's workspace trust for hooks, one fact
   per item [unverified: quoted from the round-3 ciso-reviewer finding,
@@ -2451,7 +2462,8 @@ Row 122 [mechanism]: SUPERSEDED by row 128, and kept, trimmed to what
     for the worktree gate the class pre-dates the change [verified:
     ciso-reviewer round 10 R1 and round 11 R1, by reading
     parse-git-command.py:100-132].
-  — anchors: row121
+  — anchors: row121 — superseded by row188: the last item, for the two
+  members that close on the opener line
 
 Row 123 [assumption]: each redaction gate's header records, as a Known
   gap, that a continuation split of the gated command word or
@@ -2713,7 +2725,8 @@ Row 129 [assumption]: the tier reading row 128's selection rests on,
     for either (rows 135, 145, 146). For deny-pii-in-commits.sh and
     deny-private-project-refs.sh, the architect reads rows 150 and 152
     as the flush-comment class's basis instead [unverified].
-  — anchors: row128
+  — anchors: row128 — superseded by row188: that the base worktree parser
+  took `-C /main` from the `-C` form
 
 Row 130 [assumption]: every member of Design item 10's cut-residual
   list needs a construction a cooperative agent does not write
@@ -3255,7 +3268,8 @@ Row 146 [assumption]: the plan records the `$\<LF>` quoted-part flag
     worktree parser taking `-C /main` from both `-C` spellings [verified:
     PR 1a's scratch table, BSD xargs only, read in PR 1b's plan
     revision; not committed].
-  — anchors: root
+  — anchors: root — superseded by row188: the last item's reading of the
+  `-C` spellings
 
 Row 147 [assumption]: no separate human re-hash of the pinned shfmt
   asset precedes the pin [engineer-verified: "Waive it (Recommended)"],
@@ -3736,7 +3750,8 @@ Row 175 [assumption]: the three redaction gates do not check for status 9,
     decides the worktree gate's case before Dispatch 6.
   - Revisit when any shfmt release yields status 9.
   - Design item 12 gives the reasons against a check in the gates.
-  — anchors: row24, row76, row78, row80
+  — anchors: row24, row76, row78, row80 — superseded by row186: the
+  scope item's pending decision on the worktree gate
 
 Row 176 [assumption]: Design item 2's unexpanded-path deny text departs
   from what row 161's answer covers, in wording the session and the
@@ -4053,6 +4068,154 @@ Row 185 [assumption]: the recovery entry's cap-kill item gains a chain
   - The status-3 item's last outcome already gives the way through for any
     valid text shfmt rejects (Design item 9).
   — anchors: row102, row178, row180
+
+Row 186 [assumption]: the worktree gate does not check for status 9 at
+  command time either. It takes row 175's posture, for now and to be
+  revisited. One fact per item:
+  - The engineer accepted the gap [engineer-verified:
+    "Accept the gap (Recommended)"]. The quote covers the case the
+    question described: a future shfmt writes plain words like `git` or
+    `cd` another way, and the gate allows a write it should block, with
+    only a session-start warning. Row 187 holds the case with no warning.
+  - The engineer kept the records of that gap [engineer-verified:
+    "Keep all (Recommended)"]: the clause's missed git write (Design
+    item 1), and one sentence each in the gate header, the decision file,
+    the recovery entry and the PR body.
+  - Both questions' wording is the session's, and "for now and to be
+    revisited" is the architect's [unverified].
+  - What a miss reaches [verified: parse-git-command.py:189-194 and :240,
+    which PR 2 carries over, and require-worktree-for-git-writes.sh:410-517,
+    read in this revision]:
+    - A changed `git` word leaves no record, so the gate allows the
+      write, in the main working tree too.
+    - A changed `cd` or `-C` word leaves the write judged in the wrong
+      directory.
+    - Either can destroy another session's uncommitted work. Row 175's
+      fallback, the scan of the command's own text, has no counterpart
+      here.
+    - A write with no record also skips the collision guard. A deny the
+      fast path's guard call computed is discarded, and an absent lock
+      stays untaken, so two sessions can write one linked worktree
+      [verified: require-worktree-for-git-writes.sh:338-345, :504-508,
+      :534].
+    - A changed subcommand or path fails closed.
+  - A changed key order is harmless here too, by Design item 2's
+    record-order rule.
+  - The likely cause is a consumer's newer shfmt that writes plain words
+    another way under the same types and keys. That is judged unlikely
+    [unverified]. The command's own text cannot cause it (row 175).
+  - The probe holds `git` and `cd`, so such a change gives status 9 at the
+    next session start [verified: _lib.sh:2760, :3060].
+  - Design item 12's reasons against a check in the gates hold. Here a
+    deny on status 9 would also stop every git read and `git pull` the
+    gate parses.
+  - Revisit when any shfmt release yields status 9.
+  — anchors: row24, row76, row78, row175
+
+Row 187 [assumption]: a shfmt that drops one key can make the worktree
+  gate allow a main-tree write with no warning. The engineer accepted that
+  [engineer-verified: "Accept it (Recommended)"]. One fact per item:
+  - The quote covers this one key's drop. The question said the case gives
+    no warning at all, and its wording is the session's [unverified].
+  - The key is `Stmt.Background`, which marks a command run with `&`. It
+    is the only such key found [unverified: the architect's reading of
+    Design item 2's rules].
+  - Without it, the tree passes the strict check and no probe word
+    changes, so nothing names the drop [verified:
+    shell-syntax-tree.py:265, :454-466; _lib.sh:3060-3067].
+  - In a main-tree session, `cd <worktree> && npm run dev &` followed by
+    `git commit -m x` is then judged in the worktree and allowed, though
+    bash commits in the main tree. With the key present it denies.
+  - No command an agent types causes the drop. A renamed or replaced key
+    exits 5 and denies [verified: shell-syntax-tree.py:355-357], so only
+    a release that writes nothing at all for `&` opens the gap. No such
+    release is known [unverified].
+  - Verification 7 runs a backgrounded `cd` on CI's pinned shfmt, so a
+    pin bump to such a release fails CI.
+  - It needed its own answer. Row 186's covers the warned case, row 24's
+    second answer covers an empty record list, and `docs/hooks.md:26`
+    makes a new fail-open path a stop-and-ask.
+  - Set aside: a probe that also checks the key. It takes a probe-only
+    projection, an expected line and a test, and it buys a warning, not a
+    deny. The engineer chose not to add a dropped-key test on the probe
+    for now (Alternatives weighed).
+  — anchors: row24, row76, row78, row186
+
+Row 188 [mechanism]: a `cd` shape may turn from deny to allow only where
+  bash runs each write it lets through in the directory the gate judged,
+  or never runs that write. One fact per item:
+  - The engineer kept this rule and the `||` rule below
+    [engineer-verified: "Keep them (Recommended)"]. The question's wording
+    is the session's [unverified]. It said the changed verdicts come
+    separately, so the quote accepts no table row.
+  - Dispatch 6's first table run found five such rows outside the cut
+    residual [verified: that table]. In four, the old parser misread a
+    line break, a comment line or a leading redirect, and so denied an
+    ordinary write after `cd <worktree>`.
+  - The fifth is a write on a later line of `cd <worktree> || { … }`. The
+    gate allows it only after its own `cd` to that directory works
+    [verified: require-worktree-for-git-writes.sh:429-434]. So bash's
+    plain `cd` works too and skips the block.
+  - Two exceptions break the rule:
+    - The cut residual's hidden `cd` in a `case` arm (row 135).
+    - A `cd` that fails although its directory exists, such as
+      `cd <worktree> extra || { … }` or one whose redirect fails, with the
+      write on a later line. The old gate denied it, and bash runs the
+      write in the original directory [verified: ciso-reviewer R3 of this
+      row's plan-review]. No cooperative agent writes it [unverified].
+      Row 190 accepts the extra-word form. The session names the
+      failing-redirect form when it shows the engineer the table.
+  - Set aside: carrying `||` to every statement of such a block. It would
+    deny `git diff --quiet || { echo x; git commit -m y; }` in a worktree
+    session that holds no lock yet, which the old gate allowed and where
+    the cwd is known.
+  - A `cd` that is a later `&&` operand stops threading at the next `||`.
+    In `npm test && cd <worktree> || { … }`, a failed test skips the `cd`,
+    so a write in the block runs in the original directory. The old gate
+    denied that write on a later line, and threading past the `||` allows
+    it [verified: ciso-reviewer R1 of this row's plan-review, both parsers
+    run and the gate's verdicts traced].
+  - The base parser did not drop every heredoc body. It matched only an
+    identifier delimiter and stopped at the first raw terminator line
+    [verified: parse-git-command.py:94, :121-133].
+  - So the base denied seven heredoc members this change allows: the
+    double-quoted, ANSI-C and locale delimiters, the two backtick forms
+    that close on the opener line, the lone backslash, and the comment on
+    the opener line [verified: the same table].
+  - Row 128's answer named their classes, but this plan then said the old
+    gate already missed them. Row 189 holds the answer given on the
+    corrected reading.
+  - The `$\<LF>` member's `-C` form and the trailing-comment member give
+    the same records and verdicts in both parsers, so neither needs an
+    answer [verified: the same table].
+  - `builtin pushd`, `command -p cd` and `builtin -- cd` leave no CD
+    record in either parser. The header names them and no code reads them,
+    because a cooperative agent does not write them [unverified: the
+    architect's judgment].
+  — anchors: row65, row85, row99, row129
+
+Row 189 [assumption]: the worktree gate may miss row 188's seven heredoc
+  members, which the old gate denied [engineer-verified:
+  "Accept (Recommended)"]. The question said the plan had wrongly recorded
+  that the old gate missed them. Its wording is the session's
+  [unverified] — anchors: row128, row188
+
+Row 190 [assumption]: the worktree gate may allow
+  `cd <worktree> extra || {` with a `git commit` on a later line, which
+  the old gate denied and bash runs in the main tree [engineer-verified:
+  "Accept (Recommended)"]. The question's wording is the session's
+  [unverified], and it named the extra-word form alone — anchors: row188
+
+Row 191 [mechanism]: PR 2 adds no gate-level case per verdict-changing
+  table row, about 530 of them. Each such row outside the compound matrix
+  gets one records case instead, unless a planned case already holds its
+  input. The engineer delegated the choice [engineer-verified: "Ask the
+  architect"], so this decision is the architect's. The consumer that
+  turns records into verdicts does not change (Design item 2). So a
+  records case catches a wrong projection, and Verification 7's gate-level
+  cases catch wrong wiring. Set aside: a gate-level case for each row
+  outside the matrix, which runs that unchanged consumer again for each
+  — anchors: row85, row188
 ```
 
 ## Critical files
@@ -4179,9 +4342,10 @@ What a PR body holds (row 133, staff-platform-engineer round 14 R2), one rule pe
     - The file-size fix's answer for PR 1b and PR 2, in the engineer's words, with the question's wording as the session's (rows 137, 140).
     - Its size answer.
   - PR 2:
-    - The changed-case table and the engineer's answer (Verification 3).
+    - The changed-case table and the engineer's answer (Verification 3). Beside it, their earlier answers with each question's wording as the session's: "Keep them (Recommended)" on the `cd` rule, and "Accept (Recommended)" on the seven heredoc members and on the extra-word `cd` (rows 188 to 190).
     - PR 1b's file-size fix's answer, quoted with a link to PR 1b's body (row 137).
     - The engineer's answers on the dropped-key limit for the worktree gate, "Yes, accept for it too (Recommended)", and on the flush-comment cut there, "Cut it there too (Recommended)", with each question's wording as the session's (rows 24, 135).
+    - Status 9's posture for the worktree gate and its rationale, labeled the architect's, beside the engineer's answers, "Accept the gap (Recommended)" and, on the case with no warning, "Accept it (Recommended)", with each question's wording as the session's (rows 186, 187).
     - Verification 8, 10 and 11's PR 2 parts.
     - Its size answer.
 
@@ -4708,7 +4872,7 @@ Session steps, one per item:
 
 ### PR 2 — the worktree gate and the evaluator
 
-PR 2 starts once PR 1b merges, on a new branch from the default tip. Dispatches 6 and 7 run in sequence. One session step sits between them: put every row of Dispatch 6's table that changes a gate verdict, deny-to-allow and allow-to-deny alike, to the engineer. Dispatch 7 edits the moved cases' expectations only after the engineer answers (Verification 3). The dropped-key limit's worktree-gate consequence is already answered (row 24). Status 9's posture for the worktree gate is not, so PR 2's plan revision decides it before Dispatch 6 (row 175).
+PR 2 starts once PR 1b merges, on a new branch from the default tip. Dispatches 6 and 7 run in sequence. One session step sits between them: put every row of Dispatch 6's table that changes a gate verdict, deny-to-allow and allow-to-deny alike, to the engineer. Dispatch 7 edits the moved cases' expectations only after the engineer answers (Verification 3). The dropped-key limit's worktree-gate consequence is already answered (row 24). So are status 9's posture for the worktree gate (row 186) and the case with no warning (row 187).
 
 PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` for its own branch. The session asks as PR 1a's size step says, with PR 2's projected size (staff-platform-engineer round 13 R3).
 
@@ -4717,7 +4881,7 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
 - `git-records` raises `TreeNotRecognized` on a root `File` with no `Pos`, the rule Design item 4 states, and Verification 7's root-`Pos` module case pins it. The moved blank-input cases at `test_parse_git_command.py:461-466` then exit 5, so the changed-case table shows them.
 - `git mv` `claude/.claude/hooks/tests/test_parse_git_command.py` to `claude/.claude/hooks/tests/test_shell_syntax_tree_git_records.py` as the dispatch's first commit, with no other edit.
   - Its moved cases keep testing `parse-git-command.py` through this dispatch, so no expectation changes before the engineer answers.
-  - New test classes in the same file call `git-records` on real shfmt behind `require_shfmt()`: the realistic smoke set, and Verification 7's array and list, root-`Pos`, git-word, wrapper, placeholder and in-group cases, a `$HOME/bin/git push` case included.
+  - New test classes in the same file call `git-records` on real shfmt behind `require_shfmt()`: the realistic smoke set, and Verification 7's array and list, root-`Pos`, git-word, wrapper, placeholder, key-order and in-group cases, a `$HOME/bin/git push` case included.
 - `claude/.claude/hooks/tests/test_ask_new_dependency_disclosure.py:4`: the docstring's citation of the renamed test file.
 - `claude/.claude/hooks/tests/test_shell_syntax_tree_contract.py`:
   - The child-position matrix gains its `git-records` cells. Each cell's expected in-group, for a git write and for a `cd`, comes from Design item 2's rules in the fixture table.
@@ -4736,10 +4900,10 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
       - The trailing-comment member: `cd <main> # c \<LF>git push`.
       - The `$\<LF>(` member: `echo ${x:-$\<LF>(git push)}`.
       - The delimiter-is-a-command form: `git push` as its delimiter and its second line.
-    - The `$\<LF>` quoted-part flag member's input is the `-C` form `git -$\<LF>'C' /main push`. Its row goes as a question, because no answer names the `-C` form and the base parser read its `-C /main` (row 146).
+    - The `$\<LF>` quoted-part flag member's input is the `-C` form `git -$\<LF>'C' /main push`. Its row shows as unchanged, not as a question (row 188).
     - The flush-comment member hides the rest of a line, not a whole line, so its input is the worktree form a visible non-write head command gives it: `( echo "x"#; git push` with the `)` on a later line. shfmt's tree holds `echo "x"` alone, and bash runs both (staff-sdet plan-review round 18 R1). Its row shows as accepted by the engineer's answer for this gate, "Cut it there too (Recommended)" (row 135).
     - The flush-comment member takes a second row, for a hidden `cd` in a `case` arm: `cd <wt> && case x in x) echo "a"#; cd <main>` with `;; esac; git push` on a later line. The row gives its base verdict, a SENTINEL deny, and its new verdict in all three columns (ciso-reviewer plan-review round 20 R1). It shows as covered by "Cut it there too (Recommended)", the session's reading of that answer (row 135).
-    - Every other deny-to-allow row among them is the accepted regression of row 129, and the session step shows it as accepted, not as a question.
+    - Every other deny-to-allow row among them is the accepted regression of row 129, and the session step shows it as accepted, not as a question. Row 188's seven heredoc members show as accepted by row 189's answer.
   - Row 132's shapes. Each row says whether the new records follow bash's reading, and one that does not contradicts row 132 and stops the session.
   - Array literals and `for` and `select` lists holding `git push` or `git -C <main>`, delivered by `"${c[@]}"` or the loop variable, and Design item 10's run-time argument shapes holding `git push` (row 157).
   - Lists that hold `git` only as data: `git` among other tool names, a list beginning with `cd` before a later write, a list holding `git` with a newline before `do`, a list that is exactly `git --version`, and a keyed array such as `declare -A m=([vcs]=git [forge]=gh)`.
@@ -4751,7 +4915,10 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
   - It marks every verdict change, deny-to-allow or allow-to-deny.
   - Each zsh-shape row also says whether the new records follow bash's reading or zsh's.
   - A comment PR 2's body links carries it (row 133).
-- Every `cd` row is allow-to-deny or unchanged. A `cd` row that turns from deny to allow contradicts row 85, so the session stops and revises this plan. The cut residual's rows are the one exception, because row 129 accepts them.
+- A `cd` row that turns from deny to allow says where bash runs the write it lets through, both when the commands before it succeed and when they fail. If any outcome runs the write outside the directory the gate judged, the row contradicts row 188, so the session stops and revises this plan, unless row 188 names the shape as an exception.
+- The first run found the five `cd` rows of row 188. Before this dispatch commits, it adds the CD record at a list's next `||` (Design item 2) and Verification 7's case for it. It then runs the table again with two added inputs, each on one line and over several lines:
+  - `true && cd <W> && true || { echo x; git commit -m x; } && true`.
+  - `cd <W> extra || { echo x; git commit -m x; }`, whose deny-to-allow row shows as accepted (row 190).
 - The table covers at least these moved cases in `test_parse_git_command.py`:
   - The SENTINEL cases at :139, :142, :171 and :182.
   - The heredoc-opener tail case at :296.
@@ -4766,10 +4933,12 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
 
 **Dispatch 7 — wire the worktree gate and the evaluator.**
 - `claude/.claude/hooks/tests/test_shell_syntax_tree_git_records.py`: the moved cases move onto `git-records`. Each expectation edit maps to a row of the engineer-reviewed table.
+  - One parametrized records test takes each verdict-changing table row outside the compound matrix whose input no other planned case holds (row 191).
   - A case that exercises only `classify_cd_segment`, `classify_git_segment` or the record encoding calls those functions on word lists, with no shfmt, so the classifier keeps a fast pure layer that never skips.
   - The other moved cases, which exercise the walker, the in-group rules or the step from command to words, run on real shfmt behind `require_shfmt()`.
 - `claude/.claude/hooks/require-worktree-for-git-writes.sh` (Design item 4), its deny through `_lib_shell_parse_deny_tail`, the :273 widening and the header's added Known gaps included.
 - `claude/.claude/hooks/evaluate-code-writer-self-review.py` (Design item 5), its `GitRecordsResult` and `DiffReread` carrier, the `Assessment.unparsed_rereads` field, and `run`'s withheld and credited log lines included.
+- `claude/.claude/hooks/_lib.sh`: status 9's clause gains the missed git write (Design item 1, row 186). `claude/.claude/hooks/tests/_shell_parse_expectations.py`: `PROBE_MISMATCH_CLAUSE` follows it.
 - Delete `claude/.claude/hooks/parse-git-command.py`.
 - Header comment only: the `parse-git-command.py` mention at `claude/.claude/hooks/deny-repo-relocation.sh:20`.
 - Tests under `claude/.claude/hooks/tests/`:
@@ -4779,7 +4948,6 @@ PR 2's first commit past 400 changed lines meets `require-diff-size-prompt.sh` f
     - The deny tests assert on reason text, not a bare deny.
     - The shfmt-absent escape-hatch cases join the python3-absent ones at :1566-1622.
     - The shfmt-absent allow case for a non-git command, and the gate-level in-group, `cd`, fast-path, `popd`, relocation known-gap, git-word, wrapper, placeholder, array, loop-list `||` and no-input cases of Verification 7.
-    - One gate-level case per verdict-changing row of the engineer-reviewed table.
     - Verification 7's carriage-return case: in a main-tree session, `git status` followed by a carriage return denies with the status-3 clause and the valid-bash sentence, and no file workaround.
     - Verification 7's cut-residual pins, its unlinked-module cases, and its continuation-split relocation and `git` pins (rows 105, 128).
   - `test_shell_syntax_tree_contract.py`: Verification 7's carriage-return parity test, beside Dispatch 6's argv and byte-cap pins.
@@ -4902,7 +5070,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 abou
    - Dispatch 1's amendment runs row 132's precondition before any other edit, and a difference stops the session.
    - PR 1a's body records the form each dumped shape took, provisional on the session's build until CI's first run settles it (Critical files).
 3. Dispatch 6 builds the changed-case table from a differential run of old `build_records` against new `git-records`, over the moved cases, the compound matrix of every `cd` shape and container, the zsh-differing shapes, the cut residual's members and row 132's shapes (Dispatch 6). Each row gives both verdicts in each of three sessions: a main-tree one, and a linked-worktree one with its lock held and with it absent. Each zsh-shape row says whether the new records follow bash's reading or zsh's.
-   - Every `cd` row is allow-to-deny or unchanged. A `cd` row that turns from deny to allow stops the session, which revises this plan and re-runs `/plan-review`. The cut residual's rows are the one exception, because row 129 accepts them.
+   - A `cd` row that turns from deny to allow, and whose write bash can run outside the directory the gate judged in any outcome of the commands before it, stops the session, which revises this plan and re-runs `/plan-review`. Row 188 names the two exceptions.
    - The new column applies `_lib_shell_parse`'s order before it builds records (staff-platform-engineer round 10 R2):
      - The byte cap gives status 7 and a carriage return status 3, each with no records and no shfmt run (row 118).
      - Every other input runs through real shfmt and the module.
@@ -4911,9 +5079,8 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 abou
      - With the lock held, the fast path at :273-279 then decides. A command it lets through unparsed is allow in both builds there, so that column marks no change for it.
      - With the lock absent, the fast path skips its exit at :278, so every command holding a contiguous `git` reaches the parser, as in the main-tree column. A row whose two linked-worktree columns differ shows a verdict that depends on the lock state.
    - The cut residual's inputs show their verdict in all three columns, one class per item:
-     - The heredoc classes are expected unchanged, because the base parser dropped every heredoc body.
-     - A continuation member the base denied shows as the accepted regression of row 129.
-     - The `$\<LF>` quoted-part flag member's `-C` row goes as a question, because no answer names the `-C` form (row 146).
+     - Row 188's seven heredoc members, which the base denied, show as accepted by row 189's answer. Any other continuation member the base denied shows as the accepted regression of row 129.
+     - The `$\<LF>` quoted-part flag member's `-C` row and the trailing-comment member's row show as unchanged (row 188).
      - The flush-comment member's rows, the hidden write and the `case` arm's hidden `cd`, show as accepted by the engineer's answer for this gate, "Cut it there too (Recommended)" (row 135).
    - After Dispatch 6, before any moved expectation changes, the session puts every verdict-changing row, deny-to-allow and allow-to-deny alike, to the engineer.
    - Dispatch 7 edits the moved expectations only after the answer, each edit mapping to a row. PR 2's body carries the engineer's answer, with the table in a comment it links (row 133).
@@ -5216,10 +5383,12 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 abou
      - Each git-word spelling yields a GIT record with subcommand `push`: `$HOME/bin/git push`, as the shlex token did (row 27), `\git push`, `g\it push`, `gi""t push`, `"git" push`, `'git' push`, `"$HOME"/bin/git push` and `$(brew --prefix)/bin/git push`.
      - Each wrapper keeps a GIT record: `command git push`, `env X=1 git push` and `xargs git push`.
      - No placeholder emits `FIELD_SEP` or a newline inside a record: `git -C "$X" push`, `git -C /a"$X" push`, `cd /a"$X" && git push`, `git "$X" push` and `git $X`.
+     - Reversing the key order of every object in a real tree changes no record, for a `cd` before a git write in an `&&` list, an `if`, a loop and a `case` (Design item 2).
      - In-group:
        - A git command inside `{ }`, `time`, `!`, a pipe side, and a conditional or loop body keeps in-group 0.
        - A top-level `cd`, and the leftmost `cd` of a top-level `&&` or `||` list, keep in-group 0.
        - In `[ -d /wt ] && cd /wt && git push; git commit -m x`, the `cd` keeps in-group 0 for the push, and an in-group-1 CD record precedes the commit.
+       - In `true && cd /wt && true || { echo x; git push; } && true`, an in-group-1 CD record precedes the push (row 188). The operand before the `||` and the operator after the block each fail a narrower rule (staff-sdet R1 of row 188's plan-review).
        - Each of these emits an in-group-1 CD record, one case each:
          - List operators: a `cd` right of `||`.
          - Pipes and background: a `cd` on a pipe side, backgrounded, or nested in a backgrounded `{ }`.
@@ -5243,7 +5412,7 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 abou
        - With both python3 and shfmt absent, the deny names python3.
      - The changed worktree-parser cases match the engineer-reviewed table, and every other moved case passes unchanged, the `time` row at :411 included.
      - An unbalanced quote and an unterminated heredoc each deny with the status-3 wording.
-     - In a main-tree session, the gate allows a stub shfmt's tree with an omittable key removed from a statement holding a git write. The tree carries a root `Pos`, so the case is also the allow twin of the no-input case. The case is labeled as pinning the header's dropped-key line, and it flips when the gap closes (ciso-reviewer plan-review round 20 R2).
+     - In a main-tree session, the gate allows a stub shfmt's tree with an omittable key removed from a statement holding a git write. The tree carries a root `Pos`, so the case is also the allow twin of the no-input case. The case is labeled as pinning the header's dropped-key line, and it flips when the gap closes (ciso-reviewer plan-review round 20 R2). A second tree, for `cd <worktree> & git push` with `Background` removed, allows too (row 187).
      - In a main-tree session, `git status` followed by a carriage return denies with the status-3 clause and the valid-bash sentence. The reason holds neither the file workaround nor the tool-fault sentence (row 118, Design item 4).
      - In a main-tree session, `c=(git push)` and `c=(git -C <main> push)`, each then run as `"${c[@]}"`, and `for c in git; do "$c" push; done` deny, and `c=(git status)` then `"${c[@]}"` allows (row 157).
      - In a main-tree session, `cd <worktree> || for c in git push; do :; done` denies, because the list's segment carries the `||` (Design item 2, `require-worktree-for-git-writes.sh:395`).
@@ -5252,20 +5421,23 @@ Projected diff: PR 1a about 2,500 changed lines, PR 1b about 4,400 and PR 2 abou
        - The flush-comment entries hide the rest of a line, not a whole line, so this rule exempts them by name too. One case takes their worktree form, `( echo "x"#; git push` with the `)` on a later line, and allows. A second takes the `case` arm's hidden `cd`, `cd <wt> && case x in x) echo "a"#; cd <main>` with `;; esac; git push` on a later line, and allows (ciso-reviewer plan-review round 20 R1). The engineer cut the shape for this gate, "Cut it there too (Recommended)" (row 135, staff-sdet plan-review round 18 R1).
        - The cases pin the header's cut-residual line, and the list's comment names the decision file's residual (row 128).
        - Dispatch 6's table shows each one's base verdict.
-       - The base allowed the heredoc members too, because `strip_heredocs` dropped the body.
+       - Two entries deny instead, before and after the change: the delimiter quoted in a part other than its last, and the single-quoted word split inside backticks.
      - In a linked-worktree session holding its own lock, `git commit -m "$(cat <<'EOF'`, with a multi-line message, `EOF`, and then `)"` on the next line, reaches the parser through the fast path's `(` match and allows.
      - In a main-tree session, row 132's `git commit \` shape denies as a main-tree write, and `cd <worktree> && \` then `git push` on the next line allows, so an ordinary continuation reaches the consumer as bash runs it.
      - With the module unlinked, the gate denies an over-cap command and a command holding a carriage return, each with the not-linked clause and the tool-fault sentence (staff-platform-engineer round 10 R3).
      - `cd /w | cat; git reset --hard` denies in a main-tree session.
      - For a command that reaches the parser, a write inside `for`, `if`, `{ }` or `time` is judged at the running cwd. It allows after `cd <worktree> &&` and denies in the main tree.
      - `cd <worktree> && git push` allows in a main-tree session.
+     - In a main-tree session, `cd <missing directory> || { echo x; git commit -m x; }` denies (row 188).
      - In a main-tree session these deny, with `<worktree>` a real linked worktree:
        - `{ cd <worktree>; } & echo x; git push`, `{ cd <worktree>; } | cat; git push` and `time cd <worktree> | cat; git push`.
        - `{ cd <worktree> && git push; }` and `time cd <worktree> && git push`.
        - `[ -d <worktree> ] && cd <worktree>; git push`.
+       - `npm test && cd <worktree> && npm run build || { echo x; git commit -m x; }` (row 188).
        - `cd <worktree> && for i in 1 2; do git commit -qm x; cd ..; done`.
      - One case per `cd`-bearing class denies a write after the construct: a `cd` in a conditional condition, a conditional body, a loop condition, a loop body, a `case` item, a function body and a pipe side.
      - In a linked-worktree session holding its own lock, these deny: `if [ -d x ]; then cd x; fi; git commit -m y`, `pushd <main> && git push` and `popd && git push` through the widened fast path, and `builtin cd <main> && git push`.
+     - In the same session, `[ -d x ] && cd x; cd <worktree> && git add -A` denies, and its reason says to run the write in a Bash call of its own (Design item 4).
      - In a linked-worktree session holding its own lock, `c\d <main> && git push`, `c\<LF>d <main> && git push` and `git -\<LF>C <main> push` each allow, pinned as the header's relocation known gap.
      - In a main-tree session, the git-word spellings the prefilter admits, and the wrappers above, deny as writes. The placeholder cases deny through the UNRESOLVED status, the empty `cd` target or the placeholder subcommand.
      - `g\it push`, `gi""t push` and `gi\<LF>t push` allow in a main-tree session, pinned as the header's known gap (row 105).

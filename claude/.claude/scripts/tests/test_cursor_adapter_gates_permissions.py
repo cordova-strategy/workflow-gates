@@ -117,6 +117,8 @@ ASK_COMMANDS = {
     "cleanup-merged-branches --all-projects --dry-run": "cleanup-merged-branches --all-projects --dry-run",
     "~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh": "~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh",
     "cleanup-idle-open-pr-worktrees": "cleanup-idle-open-pr-worktrees",
+    "update-claude-config-plugins *": "update-claude-config-plugins",
+    "~/.claude/scripts/update-claude-config-plugins.sh *": "~/.claude/scripts/update-claude-config-plugins.sh --yes",
     "~/.claude/scripts/diff-size-ack.sh": "~/.claude/scripts/diff-size-ack.sh",
     "~/.claude/scripts/config-set.sh worktree_required false": "~/.claude/scripts/config-set.sh worktree_required false",
     "~/.claude/scripts/config-set.sh round_consult_gate false": "~/.claude/scripts/config-set.sh round_consult_gate false",

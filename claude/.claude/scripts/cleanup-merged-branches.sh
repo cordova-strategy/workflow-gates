@@ -592,7 +592,7 @@ classify_branch() {
   # and no unescaped double quotes may appear in it, comments included.
   # The shell would substitute them away — silently, in the case of a
   # comment — and could execute whatever they expanded to.
-  if ! classification=$(printf '%s' "$pr_json" | python3 -c "
+  if ! classification=$(printf '%s' "$pr_json" | python3 -I -c "
 import json, sys
 
 tip = sys.argv[1]

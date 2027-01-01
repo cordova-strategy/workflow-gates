@@ -1,103 +1,55 @@
 # config-keys.psv — the single schema for every key claude-config.toml can
 # hold. Read by both _config.sh (bash) and _config.py (Python); a change here
-# is the only place a key's shape, default, or resolution mode can diverge
-# between the two readers. See docs/config-file.md for the full design
-# record.
+# is the only place a key's shape or default can diverge between the two
+# readers. See docs/config-file.md for the full design record.
 #
 # Grammar (reuses install.sh's SENTINEL_INVENTORY row grammar verbatim — no
 # surrounding whitespace around any `|`, IFS='|' read -r would otherwise bake
 # leading/trailing spaces into every field; leading-`#` and blank lines are
 # skipped by both readers):
-#   key|type|default|resolution|legacy-probe-on-resolution-failure|legacy-import-locations|legacy-filename|legacy-polarity|human-name|docs-anchor|prompt-description
+#   key|type|default|human-name|docs-anchor|prompt-description
 #
 # key: the state-file key name (snake_case). Also the config-get.sh argument
 #   and the _config_enabled/_config_value bash and Python argument.
 # type: `bool`, or `enum:<value>` for a key whose enabled state is a specific
-#   non-boolean literal (today only `enum:dollars`, for pr_cost_disclosure's
-#   content-matches semantics). The value subset every reader accepts is
-#   exactly a bare `true`/`false`, or a double-quoted `[a-z0-9_-]+` token (an
-#   enum literal, e.g. `"dollars"`) — bare booleans and quoted strings are
-#   both genuine TOML; a bare enum token is not and is rejected as malformed.
-#   See _config.sh's header for why this is decoded directly rather than via
-#   a second parser.
-# default: this key's effective value when absent from the state file AND
-#   its legacy file is absent — `true` or `false`. An enum-typed key's
-#   "enabled" default, when it has one, is never `true` here; a `false`
-#   default plus a state-file value of the enum literal is how an enum key
-#   is enabled.
-# resolution: `config-dir` (the resolved config dir only) or
-#   `config-dir-or-home` (union: resolved config dir OR the literal
-#   $HOME/.claude, so a sentinel armed before CLAUDE_CONFIG_DIR adoption
-#   still activates — no current row uses it).
-# legacy-probe-on-resolution-failure: `true` or `false`. The probe applies
-#   only to a `config-dir-or-home` key: when the resolved config dir cannot be
-#   determined, `true` resolves the key from the literal $HOME/.claude.
-#   `_config_resolve` in _config.sh holds the resolution details.
-#   `true` also sets the fail-safe value for an internal read failure to `true`
-#   (see _config_resolve_fail_safe in _config.sh).
-# legacy-import-locations: `config-dir` or `config-dir-and-home`. Governs
-#   only the one-time migrate-legacy-config.sh recovery import, never
-#   ordinary reads: `config-dir-and-home` keys are checked at both
-#   $HOME/.claude/<legacy-filename> and the resolved-config-dir legacy path,
-#   treating either as "legacy value present." `config-dir-and-home` is
-#   marked for two reason categories:
-#   - The four former machine-promptable keys
-#     (permission_prompt_tracking, error_mode_nudge, cost_ledger_recording,
-#     pr_cost_recording): install.sh's old `configure_machine_level_opt_ins`
-#     writer always wrote $HOME/.claude/$path_template regardless of
-#     CLAUDE_CONFIG_DIR, so a diverged-CLAUDE_CONFIG_DIR user's prior opt-in
-#     for one of these keys may physically exist only at $HOME/.claude, a
-#     location this key's own corrected post-migration `resolution` never
-#     reads from again once migrated.
-#   - pr_cost_disclosure: its old resolution (`_report_account_sentinel`:
-#     $CLAUDE_CONFIG_DIR when set and absolute, else $HOME/.claude, *never
-#     both*) means a diverged user's real governing value could be sitting
-#     at either location depending on when they set CLAUDE_CONFIG_DIR
-#     relative to when they opted in — import recovers "whichever location
-#     actually governed," not a guess. See tests/config-schema-audit.md for
-#     the resolved-config-dir-wins tiebreak this key alone needs.
-#   Every other key with a `legacy-filename` was never auto-written by
-#   install.sh at all (a user hand-toggles it directly, already at wherever
-#   its own `resolution` reads from), so `config-dir` is correct and no
-#   recovery check is needed.
-# legacy-filename: the exact SENTINEL_INVENTORY path-template this key
-#   replaces — permanently readable, since this fallback has no removal
-#   date and claude/.claude/** goes live on `git pull` with no guaranteed
-#   install.sh re-run.
-# legacy-polarity: `presence-enables` (old file present = new key true), or
-#   `presence-disables` (old file present = new key false; the new key
-#   itself defaults `true`), or `content-matches` (old file's trimmed,
-#   lowercased content, not mere presence, decides the value — today only
-#   pr_cost_disclosure).
+#   non-boolean literal (today only `enum:dollars`, for pr_cost_disclosure).
+#   The value subset every reader accepts is exactly a bare `true`/`false`, or
+#   a double-quoted `[a-z0-9_-]+` token (an enum literal, e.g. `"dollars"`) —
+#   bare booleans and quoted strings are both genuine TOML; a bare enum token
+#   is not and is rejected as malformed. See _config.sh's header for why this
+#   is decoded directly rather than via a second parser.
+# default: this key's effective value when the state file has no row for it —
+#   `true` or `false`. An enum-typed key's "enabled" default, when it has one,
+#   is never `true` here; a `false` default plus a state-file value of the
+#   enum literal is how an enum key is enabled.
 # human-name, docs-anchor: display text for config-get.sh, install.sh's
-#   reporter, and the query CLI — human-name reflects the key's new
-#   positive-sense capability, not its old kill-switch/suppression framing.
+#   reporter, and the query CLI — human-name names the capability in its
+#   positive sense, not as a kill switch or suppression.
 # prompt-description: non-empty iff this key is offered by install.sh's
 #   interactive machine-level opt-in prompt — a non-empty value here is what
 #   makes a key promptable; there is no separate scope field.
 #
 # The four enforcement-critical keys (worktree_required, round_consult_gate,
 # commit_stall_block, authorization_boundary_restore)
-# require claude-hook-review on any future change to this file's
-# default, resolution, legacy-probe-on-resolution-failure, or
-# legacy-import-locations column for their own row — see docs/config-file.md.
-worktree_required|bool|true|config-dir|false|config-dir|||Worktree enforcement|README.md § Worktree enforcement|Denies git commit/push/etc. and the Edit, Write and MultiEdit tools in the main working tree of every repo without a per-repo .claude/worktree-optout. See README 'Worktree enforcement'.
-permission_prompt_tracking|bool|false|config-dir|false|config-dir-and-home|track-permission-prompts|presence-enables|Permission-prompt tracking|docs/permission-prompt-tracking.md|Logs each interactive permission-prompt Notification (credential-shaped values redacted) to ~/.claude/.permission-prompt-log.jsonl, so you can see which commands still trigger a prompt under auto permission mode. No per-repo opt-out.
-error_mode_nudge|bool|false|config-dir|false|config-dir-and-home|.error-mode-nudge-enabled|presence-enables|Error-mode analysis nudge|docs/error-mode-nudge.md|Nudges you to run /error-mode-analysis after a repeated-failure sequence in a session, so a stuck debugging loop gets flagged instead of continuing silently. See docs/error-mode-nudge.md.
-cost_ledger_recording|bool|false|config-dir|false|config-dir-and-home|.cost-ledger-enabled|presence-enables|Cost ledger recording|docs/cost-ledger.md|Lets cost-ledger --record append this machine's weekly cost/efficiency figures to $CLAUDE_CONFIG_DIR/cost-ledger.md (override via COST_LEDGER_PATH). See docs/cost-ledger.md.
-pr_cost_recording|bool|false|config-dir|false|config-dir-and-home|.pr-cost-enabled|presence-enables|PR cost ledger recording|docs/pr-cost.md|Lets pr-cost --record append this machine's per-PR AI-tooling dollar cost rows to $CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv (override via PR_COST_LEDGER_PATH). It also lets transcript-analysis.py routing-guard --capture publish per-branch review-loop token counts, and whether the routing and pilot config keys were on or off for each branch, to <config-dir>/routing-guard-captures of the account named by --config-dir. routing-guard compute reads those files from the directory of each account listed in its note, only while that account's key is on. transcript-analysis.py routing-study, run from any account on this machine, reads the pr-cost ledger and the session config-keys log of the active account and of each declared account, only while that account's key is on. It copies that ledger's rows for the checkout's own repository to a new owner-only run file in ~/.local/state/routing-study/, each beside the routing state that log held at the row's merge. It also creates <config-dir>/machine-id in the first opted-in account when that account has none. The run file is meant to be carried to another machine, by a route that can pass through a third-party file store (`docs/transcript-analysis-routing-gate.md` § "Sending a file to the pooling machine"). See docs/pr-cost.md.
-pr_cost_disclosure|enum:dollars|false|config-dir|false|config-dir-and-home|pr-cost-disclosure|content-matches|PR cost disclosure|README.md § PR cost disclosure|
-pr_description_tighten_prose|bool|true|config-dir|false|config-dir|pr-description-tighten-prose-optout|presence-disables|Prose-tightening pass|docs/hooks.md § Prose tightening opt-out|
-handoff_nudge|bool|true|config-dir|false|config-dir|.handoff-nudge-disabled|presence-disables|Handoff-near-cap nudge|docs/handoff-nudge.md|
-memory_audit_nudge|bool|true|config-dir|false|config-dir|.memory-audit-nudge-disabled|presence-disables|Memory-store audit nudge|docs/memory-audit-nudge.md|
-consume_durable_continuity|bool|true|config-dir|false|config-dir|.consume-durable-continuity-disabled|presence-disables|Durable-continuity auto-consume|docs/hooks.md § Utility hooks|
-commit_stall_block|bool|true|config-dir|false|config-dir|.commit-stall-block-disabled|presence-disables|Commit-stall auto-advance|docs/commit-stall-block.md|
-session_title_from_branch|bool|true|config-dir|false|config-dir|.session-title-disabled|presence-disables|Branch-based session-title (machine-wide)|docs/hooks.md § Utility hooks|
-round_consult_gate|bool|true|config-dir|false|config-dir|.round-consult-gate-disabled|presence-disables|Round-3 architect-consult gate|docs/hooks.md § Gate hooks|
-round_consult_round2_pilot|bool|false|config-dir|false|config-dir|.round-consult-round2-pilot|presence-enables|Round-2 architect-consult pilot (retired, still read by the routing guard)|docs/design-decisions/round2-consult-trigger-pilot.md|
-authorization_boundary_restore|bool|true|config-dir|false|config-dir|.authorization-boundary-disabled|presence-disables|Authorization-boundary restore on compact|docs/hooks.md § Utility hooks|
-test_selection_tracking|bool|false|config-dir|false|config-dir|||Test-selection tracking|README.md § Tests|
-architect_fix_plan_pilot|bool|false|config-dir|false|config-dir|||Architect-authored fix-plan pilot|docs/design-decisions/architect-authored-fix-plan-pilot.md|
-review_orchestrator_routing|bool|false|config-dir|false|config-dir|||Review-orchestrator routing|docs/design-decisions/review-orchestrator-routing-gate.md|
-plugin_bootstrap|bool|true|config-dir|false|config-dir|||Project-plugin registry bootstrap|docs/hooks.md § Utility hooks|
-agent_branch_records|bool|false|config-dir|false|config-dir|||Agent branch-records archive|docs/agent-branch-records.md|
+# require claude-hook-review on any future change to this file's default
+# column for their own row — see docs/config-file.md.
+worktree_required|bool|true|Worktree enforcement|README.md § Worktree enforcement|Denies git commit/push/etc. and the Edit, Write and MultiEdit tools in the main working tree of every repo without a per-repo .claude/worktree-optout. See README 'Worktree enforcement'.
+permission_prompt_tracking|bool|false|Permission-prompt tracking|docs/permission-prompt-tracking.md|Logs each interactive permission-prompt Notification (credential-shaped values redacted) to ~/.claude/.permission-prompt-log.jsonl, so you can see which commands still trigger a prompt under auto permission mode. No per-repo opt-out.
+error_mode_nudge|bool|false|Error-mode analysis nudge|docs/error-mode-nudge.md|Nudges you to run /error-mode-analysis after a repeated-failure sequence in a session, so a stuck debugging loop gets flagged instead of continuing silently. See docs/error-mode-nudge.md.
+cost_ledger_recording|bool|false|Cost ledger recording|docs/cost-ledger.md|Lets cost-ledger --record append this machine's weekly cost/efficiency figures to $CLAUDE_CONFIG_DIR/cost-ledger.md (override via COST_LEDGER_PATH). See docs/cost-ledger.md.
+pr_cost_recording|bool|false|PR cost ledger recording|docs/pr-cost.md|Lets pr-cost --record append this machine's per-PR AI-tooling dollar cost rows to $CLAUDE_CONFIG_DIR/pr-cost-ledger.tsv (override via PR_COST_LEDGER_PATH). It also allows runs with no one typing, through record-cost-ledgers.py, which nothing starts yet. Such a run, started from any opted-in account's session, sends this account's branch names for the recorded repository to its origin host with that session's gh sign-in. Never-pushed branch names and other projects' branch names can be among them. The run's output is kept under the account that started it, and can include this account's PR numbers, machine id, unattributed spend and paths. The key also lets transcript-analysis.py routing-guard --capture publish per-branch review-loop token counts, and whether the routing and pilot config keys were on or off for each branch, to <config-dir>/routing-guard-captures of the account named by --config-dir. routing-guard compute reads those files from the directory of each account listed in its note, only while that account's key is on. transcript-analysis.py routing-study, run from any account on this machine, reads the pr-cost ledger and the session config-keys log of the active account and of each declared account, only while that account's key is on. It copies that ledger's rows for the checkout's own repository to a new owner-only run file in ~/.local/state/routing-study/, each beside the routing state that log held at the row's merge. It also creates <config-dir>/machine-id in the first opted-in account when that account has none. The run file is meant to be carried to another machine, by a route that can pass through a third-party file store (`docs/transcript-analysis-routing-gate.md` § "Sending a file to the pooling machine"). See docs/pr-cost.md.
+pr_cost_disclosure|enum:dollars|false|PR cost disclosure|README.md § PR cost disclosure|
+pr_description_tighten_prose|bool|true|Prose-tightening pass|docs/hooks.md § Prose tightening opt-out|
+handoff_nudge|bool|true|Handoff-near-cap nudge|docs/handoff-nudge.md|
+memory_audit_nudge|bool|true|Memory-store audit nudge|docs/memory-audit-nudge.md|
+consume_durable_continuity|bool|true|Durable-continuity auto-consume|docs/hooks.md § Utility hooks|
+commit_stall_block|bool|true|Commit-stall auto-advance|docs/commit-stall-block.md|
+session_title_from_branch|bool|true|Branch-based session-title (machine-wide)|docs/hooks.md § Utility hooks|
+round_consult_gate|bool|true|Round-3 architect-consult gate|docs/hooks.md § Gate hooks|
+round_consult_round2_pilot|bool|false|Round-2 architect-consult pilot (retired, still read by the routing guard)|docs/design-decisions/round2-consult-trigger-pilot.md|
+authorization_boundary_restore|bool|true|Authorization-boundary restore on compact|docs/hooks.md § Utility hooks|
+test_selection_tracking|bool|false|Test-selection tracking|CONTRIBUTING.md § Tests and lint|
+architect_fix_plan_pilot|bool|false|Architect-authored fix-plan pilot|docs/design-decisions/architect-authored-fix-plan-pilot.md|
+review_orchestrator_routing|bool|false|Review-orchestrator routing|docs/design-decisions/review-orchestrator-routing-gate.md|
+plugin_bootstrap|bool|true|Project-plugin registry bootstrap|docs/hooks.md § Utility hooks|
+agent_branch_records|bool|false|Agent branch-records archive|docs/agent-branch-records.md|

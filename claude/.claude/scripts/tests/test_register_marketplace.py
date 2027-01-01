@@ -33,12 +33,14 @@ def _make_claude_full_shim(
     marketplace_add_log: Path,
     plugin_install_log: Path | None = None,
     fail_marketplace_add: bool = False,
+    fail_marketplace_list: bool = False,
+    fail_plugin_list: bool = False,
 ) -> Path:
     """Handles marketplace list/add plus `plugin list --json` and
     `plugin install` — the full set of `claude` subcommands
     register-marketplace.sh's whole script invokes. No production path runs
     `marketplace remove`, so a test asserts its log stays empty. `plugin list --json`
-    always reports no installed user-scope plugins. `plugin install` is a
+    reports no installed user-scope plugins. `plugin install` is a
     no-op that also logs the installed plugin id when `plugin_install_log` is
     given, so tests can assert on the `enabledPlugins` install loop; callers
     that only care about marketplace registration can omit it."""
@@ -51,11 +53,16 @@ def _make_claude_full_shim(
         args = sys.argv[1:]
         install_log = {install_log_repr}
         fail_marketplace_add = {fail_marketplace_add!r}
+        fail_marketplace_list = {fail_marketplace_list!r}
+        fail_plugin_list = {fail_plugin_list!r}
 
         def is_subcommand(*parts):
             return args[:len(parts)] == list(parts)
 
         if is_subcommand("plugin", "marketplace", "list") and "--json" in args:
+            if fail_marketplace_list:
+                print("simulated marketplace list failure", file=sys.stderr)
+                sys.exit(1)
             print({marketplace_list_json!r})
             sys.exit(0)
 
@@ -73,6 +80,9 @@ def _make_claude_full_shim(
             sys.exit(0)
 
         if is_subcommand("plugin", "list") and "--json" in args:
+            if fail_plugin_list:
+                print("simulated plugin list failure", file=sys.stderr)
+                sys.exit(1)
             print("[]")
             sys.exit(0)
 
@@ -345,6 +355,69 @@ class TestMarketplaceAddFailure:
         assert "simulated add failure" in result.stderr
         assert _read_log(install_log) == []
         assert _read_log(remove_log) == []
+
+
+class TestListingFailure:
+    def test_failed_marketplace_list_reports_error_and_adds_nothing(self, tmp_path: Path) -> None:
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps({"enabledPlugins": {"some-plugin@claude-config": True}})
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        add_log = tmp_path / "add.log"
+        remove_log = tmp_path / "remove.log"
+        install_log = tmp_path / "install.log"
+        _make_claude_full_shim(
+            bin_dir, [], remove_log, add_log, install_log, fail_marketplace_list=True
+        )
+
+        result = _run_register_marketplace_script(
+            _REGISTER_MARKETPLACE_SH,
+            home=home,
+            extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+
+        assert result.returncode == 1
+        assert "[register-marketplace] error: 'claude plugin marketplace list --json' failed" in result.stderr
+        assert "simulated marketplace list failure" in result.stderr
+        assert _read_log(add_log) == []
+        assert _read_log(install_log) == []
+
+    def test_failed_plugin_list_reports_error_and_installs_nothing(self, tmp_path: Path) -> None:
+        """claude-config is recorded at this checkout, so no `marketplace add`
+        runs before the plugin listing."""
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps({"enabledPlugins": {"some-plugin@claude-config": True}})
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        add_log = tmp_path / "add.log"
+        remove_log = tmp_path / "remove.log"
+        install_log = tmp_path / "install.log"
+        _make_claude_full_shim(
+            bin_dir,
+            [{"name": "claude-config", "source": "directory", "path": str(_REGISTER_MARKETPLACE_SH.parents[3])}],
+            remove_log,
+            add_log,
+            install_log,
+            fail_plugin_list=True,
+        )
+
+        result = _run_register_marketplace_script(
+            _REGISTER_MARKETPLACE_SH,
+            home=home,
+            extra_env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+
+        assert result.returncode == 1
+        assert "[register-marketplace] error: 'claude plugin list --json' failed" in result.stderr
+        assert "simulated plugin list failure" in result.stderr
+        assert _read_log(add_log) == []
+        assert _read_log(install_log) == []
 
 
 class TestSelfLocation:

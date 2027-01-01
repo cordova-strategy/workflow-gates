@@ -23,62 +23,48 @@
 # is cheap for a cooperative agent.
 # The Known gaps below include git writes this hook allows unchecked.
 #
-# Mechanism: `parse-git-command.py` (co-located) tokenizes the raw command
-# with the stdlib shlex module — quote- and heredoc-aware, unlike a
-# regex/sed split on the raw string — into an ordered stream of CD and GIT
-# records plus any literal global `-C`. This hook threads cwd across the CD
+# Mechanism: `_lib_shell_parse` (_lib.sh) parses the command with shfmt, and
+# `shell-syntax-tree.py` turns the tree into an ordered stream of CD and GIT
+# records plus any literal global `-C`. That module's docstring states the
+# record grammar and the in-group rules. This hook threads cwd across the CD
 # records and judges each GIT record:
 #   - a read-only subcommand (allowlist) is always allowed — cwd is
 #     irrelevant, since a read cannot clobber the working tree or index.
 #   - a write subcommand is allowed only when its effective cwd resolves,
 #     through a plain literal `cd`/`-C` chain, to a linked worktree of this
 #     repo. Anything that keeps that resolution from being clean — a cd/-C
-#     target needing shell expansion (~, $VAR, $(...), glob), a write inside
-#     a subshell/command-substitution/backtick group, a write reached via
-#     `||` or `&`, or more than one global `-C` — denies the write when the
-#     command is fully parsed, rather than guessing which cwd it would run in.
+#     target needing shell expansion (~, $VAR, $(...), glob), a `cd` whose
+#     effect is uncertain, a write inside a
+#     subshell/command-substitution/backtick group, a write reached via `||`
+#     or `&`, or more than one global `-C` — denies the write when the command
+#     is fully parsed, rather than guessing which cwd it would run in.
 #     The fast path below skips that parsing (see the `||`/`&` Known gap).
-# See parse-git-command.py's module docstring for the exact record grammar.
 #
-# python3 is a hard precondition for this hook (present or absent is
-# checked explicitly below); any parser invocation failure (missing
-# binary, missing script, non-zero exit, timeout) denies — a gate must
-# fail closed on its own tooling. A command that mentions "git" only
-# inside a heredoc body, a quoted string, or backticked/substituted text
-# with no real invocation produces empty parser output, which is a
-# legitimate, safe "nothing to judge" result and is allowed.
+# Any parse failure denies with a reason that names the cause, and
+# docs/hooks.md § "Gate deadlock recovery" gives the recovery.
 #
 # Rollback: a bad parser could deny every main-tree git write, including
 # `git pull` (not on the read-only allowlist) — the fix-forward path is
-# itself gated. Escape hatch: write `.claude/worktree-optout` (a file
-# write, not a git op) or turn the machine-level `worktree_required` key off, then pull.
+# itself gated. Escape hatch, in a repo with no `.claude/worktree-required`: the
+# engineer writes `.claude/worktree-optout` or turns `worktree_required` off, then pulls.
 #
 # Known gaps (what this model does NOT close):
 #   - A `git` reached only through an alias, a wrapper script, or another
 #     level of indirection this parser cannot see is undecidable — a
 #     command containing no literal `git`/`*/git` token produces no GIT
-#     record and is allowed, same as any non-git command. A command word
-#     supplied by a `$(...)` or backtick substitution in front of a `git` segment is not seen, so
-#     `$(echo rm) git --version` is judged on `git --version` alone and allowed.
+#     record and is allowed, same as any non-git command.
 #   - A write is judged in the directory given by the session's working
-#     directory, a `-C` after the `git` word, and a `cd` that is the first word
-#     of the command or of a part after `;`, `&&`, `||`, `|` or `&`. A write the
-#     command sends to another tree in any other way, the main working tree
-#     included, is allowed whenever the judged directory is a linked worktree
-#     the collision guard allows. Shapes that do so include:
-#     - A `cd` after `then`, `else`, `do`, `{`, `!`, `builtin`, `command` or a
-#       `VAR=` prefix, or after a line break that no `;`, `&&`, `||`, `|` or `&`
-#       precedes.
-#     - A `cd` that leaves the shell's directory unchanged but is still
-#       followed: one that `&&` or `||` skips, one in a pipeline, or one sent to
-#       the background with `&`.
-#     - `pushd`, `env -C`, `env --chdir=`, or a sourced script that changes
-#       directory.
+#     directory, a `-C` after the `git` word, and the `cd`s that
+#     shell-syntax-tree.py's docstring says are threaded. A write the command
+#     sends to another tree in any other way, the main working tree included, is
+#     allowed whenever the judged directory is a linked worktree the collision
+#     guard allows. Shapes that do so include:
+#     - A `cd`, `pushd` or `popd` behind a wrapper form the parse does not read,
+#       such as `builtin pushd`, `command -p cd` or `builtin -- cd`.
+#     - A `cd` that fails although its directory exists.
+#     - `env -C`, `env --chdir=`, or a sourced script that changes directory.
 #     - `--git-dir`, `--work-tree`, a `GIT_DIR=` or `GIT_WORK_TREE=` assignment,
 #       or `-c core.worktree=`.
-#     - A `cd` after a process substitution whose `)` sits directly before `;`,
-#       `|` or `&`, which the parser reads as part of one word and so never
-#       reads that `cd`.
 #     This is permanent debt until an agent is observed attempting a git write
 #     through one of these shapes against a checkout holding real work, not a
 #     throwaway test repo (docs/hooks.md § "Threat-model tiers").
@@ -94,19 +80,43 @@
 #     - See `_lib_capped_for`'s header in `_lib.sh` for whether a hung gate
 #       blocks the call, including the effect of `onFailure`.
 #     - This is accepted for a developer-machine guardrail.
-#   - A newline does not split segments in the parser, so a command followed
-#     by a newline and a git write is judged as one segment. After a
-#     read-only subcommand or `cd <dir>` the write is never judged.
-#   - A same-line heredoc opener drops the rest of that line from the
-#     parser's input, so a git write after the opener is never judged
-#     (`echo <<X; <write>`, `<<X <write>`, `git status <<X; <write>`).
-#   - No cap on the size of the command string handed to the parser —
-#     bounded in practice by the 5s parser timeout, not by an explicit
-#     size check.
-#   - The _lib_capped-wrapped git/python3 calls in this file run
-#     uncapped on a machine lacking both timeout(1) and gtimeout(1), so a
-#     stalled call (locked index, network mount) hangs this gate rather than
-#     degrading gracefully.
+#   - These writes are allowed although bash runs them in the session's
+#     directory: `cd <worktree> extra || { echo; git commit; }`,
+#     `cd <worktree> >/nonexistent/x || { echo; git commit; }` and
+#     `GIT=/usr/bin/git; $GIT commit`.
+#     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Worktree gate misses".
+#   - A command over the parse byte cap denies.
+#   - A quote-split or continuation-split `git`, such as `g\it`, `gi""t` or
+#     `gi\<newline>t`, leaves no contiguous `git`, so the prefilter allows the
+#     command before any parse.
+#   - With the session's lock held, a quote-split or continuation-split `cd`,
+#     `pushd`, `popd` or `-C`, such as `c\d /main && git push` or
+#     `git -\<newline>C /main push`, skips the parse, so its write is judged at
+#     the session's working directory.
+#   - A command the Bash tool runs as zsh is judged on bash's reading of it.
+#     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Zsh gap".
+#   - shfmt's tree can show this gate a command other than the one bash runs, so a
+#     git write hidden that way is not judged. The cut residual's classes do so:
+#     - Odd heredoc delimiters.
+#     - A heredoc inside backticks.
+#     - Some extglob patterns.
+#     - Standard input fed to a command interpreter.
+#     - Backslash-newline joins.
+#     - The flush-comment class, a `#` with no whitespace after a word part.
+#     Each is a command construction a cooperative agent does not write, which
+#     the cooperative tier waives.
+#     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Cut residual".
+#   - A shfmt that stops writing a key a valid command can omit, or that writes
+#     the same words another way, can hide a write or its `cd`, or have a write
+#     judged in the wrong directory, without this gate denying.
+#     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Dropped key".
+#   - A git write inside a quoted string a builtin evaluates as shell, such as
+#     `eval`, `trap` or `bash -c`, sits in a word no parser reads.
+#     docs/design-decisions/tokenizing-gates-parse-with-shfmt.md § "Quoted text".
+#   - The `_lib_capped`-wrapped git calls in this file and `_lib_shell_parse`'s
+#     two capped calls run uncapped on a machine lacking both timeout(1) and
+#     gtimeout(1), so a stalled call (locked index, network mount) hangs this
+#     gate rather than degrading gracefully.
 #   - The collision guard's liveness check (`kill -0` on a stored PID) can
 #     rarely false-deny if that PID is reused by an unrelated process after
 #     the original session exited. For the guard's own lock, the false deny is
@@ -166,11 +176,11 @@
 #     falls through to full parsing, which allows every read it classifies.
 #   - A fast-path collision denial falls through to full parsing rather
 #     than denying directly, so a denied write now costs roughly double
-#     the collision guard's git-subprocess calls plus a python3 spawn
+#     the collision guard's git-subprocess calls plus a parse
 #     versus a single call. Only the already-rare, already-blocked deny
 #     path pays this, not the common allow path.
-#   - An absent-lock command falls through to full parsing (python3 spawn)
-#     for as long as the lock stays absent. For a write, this cost adds to
+#   - An absent-lock command falls through to full parsing (a shfmt and a
+#     python3 spawn) for as long as the lock stays absent. For a write, this cost adds to
 #     the guard's own acquisition cost rather than replacing it.
 #   - The fresh-lock-acquisition `additionalContext` note's own pre-check
 #     has a narrow TOCTOU window against the guard's own O_EXCL write. A
@@ -211,13 +221,13 @@
 #     denies until this session's first lock acquisition — see
 #     docs/design-decisions.md §32.
 #     With a lock present that the guard allows, the fast path allows it
-#     unparsed if it has no `cd` word, `-C`, `(` or backtick.
-#   - A python3-less machine cannot complete a first git operation, read or
-#     write, against a never-locked worktree — see
+#     unparsed if it has no `cd`, `pushd` or `popd` word, `-C`, `(` or backtick.
+#   - A machine where the parse path cannot run cannot complete a first git
+#     operation, read or write, against a never-locked worktree — see
 #     docs/design-decisions.md §32.
-#   - A python3-less write against an already foreign-locked worktree
-#     denies citing python3 rather than the true foreign-lock holder — see
-#     docs/design-decisions.md §32.
+#   - On such a machine, a write against an already foreign-locked worktree
+#     denies citing the parse failure rather than the true foreign-lock holder —
+#     see docs/design-decisions.md §32.
 #   - The gate allows without parsing the command when its first repo-root
 #     lookup yields no root or that repository has enforcement off.
 #     So a write aimed at an enforced repository through `cd` or `git -C` is
@@ -319,18 +329,19 @@ fi
 # the command could move a write elsewhere, so it is safe without the
 # parser. This guard is load-bearing — a worktree session running
 # `cd <main-repo> && git reset --hard` must still be caught, so any hint of
-# relocation (a `cd` word, a `-C` flag, or a subshell/substitution/backtick
-# group) falls through to full parsing regardless of session cwd. The
+# relocation (a `cd`, `pushd` or `popd` word, a `-C` flag, or a
+# subshell/substitution/backtick group) falls through to full parsing
+# regardless of session cwd. The
 # check is a deliberately conservative over-approximation — it may route a
 # command with no real relocation risk (e.g. `-C` mentioned only in a
-# comment string) to the parser too, which just costs a python3 spawn, not
+# comment string) to the parser too, which just costs a parse, not
 # a false allow. The collision guard below is called only when this
 # worktree's lock is already present. When the lock is absent, the guard
 # call is skipped and the command falls through to full parsing, where a
 # read is allowed with no guard call at all and only a write record
 # re-runs the guard.
 if $SESSION_IS_WORKTREE; then
-  if ! [[ "$COMMAND" =~ (^|[^[:alnum:]_])cd([^[:alnum:]_]|$) ]] \
+  if ! [[ "$COMMAND" =~ (^|[^[:alnum:]_])(cd|pushd|popd)([^[:alnum:]_]|$) ]] \
      && [[ "$COMMAND" != *'-C'* ]] \
      && [[ "$COMMAND" != *'('* ]] \
      && [[ "$COMMAND" != *'`'* ]]; then
@@ -350,21 +361,17 @@ fi
 # plausibly relocate a write, or the fast path's own collision-guard call
 # denied above (it cannot tell read from write on its own). Parse it
 # properly.
-PARSER="$(dirname "$0")/parse-git-command.py"
 if ! command -v python3 >/dev/null 2>&1; then
-  emit_deny "python3 is required to parse this command safely and was not found on PATH. Install python3 (see claude-config README) or run this git operation from inside a linked worktree whose lock this session already holds, where the fast path above does not require python3. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
+  emit_deny "python3 is required to parse this command safely and was not found on PATH. $(_lib_shell_parse_deny_tail "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS" without-file-workaround) ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 
-# 5s ceiling matches _lib_jq's and require-plan-review.sh's established
-# precedent for local, non-network subprocess calls. Parsing a Bash
-# command string is a pure in-memory operation with no I/O, so this leaves
-# ample headroom; a cap kill here is treated as a parser failure
-# and denies, same as any other non-zero exit.
-RECORDS=$(printf '%s' "$COMMAND" | _lib_capped python3 "$PARSER" 2>/dev/null)
-PARSER_EXIT=$?
-if [ "$PARSER_EXIT" -ne 0 ]; then
-  emit_deny "the command parser exited abnormally (exit $PARSER_EXIT) or timed out. Refusing to evaluate git discipline under an unparseable command. If this persists, check that claude/.claude/hooks/parse-git-command.py is present and executable with python3. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
+RECORDS=$(_lib_shell_parse "$COMMAND" git-records)
+PARSE_STATUS=$?
+if [ "$PARSE_STATUS" -ne 0 ]; then
+  PARSE_CLAUSE=$(_lib_shell_parse_failure_clause "$PARSE_STATUS")
+  PARSE_TAIL=$(_lib_shell_parse_deny_tail "$PARSE_STATUS" without-file-workaround)
+  emit_deny "this command could not be checked: ${PARSE_CLAUSE}.${PARSE_TAIL:+ $PARSE_TAIL} ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
   exit 0
 fi
 
@@ -407,11 +414,13 @@ emit_deny_folding_fresh_lock_context() {
 # The main-tree and ambiguous-write-cwd denies share this condition on the session's own working tree.
 SESSION_MAIN_TREE_CREATE_STEP="your session's working directory is in the main working tree, ${_LIB_WORKTREE_CREATE_STEP}"
 
+walked=false
 while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
+  walked=true
   [ -z "$rec_type" ] && continue
   case "$rec_type" in
     SENTINEL)
-      emit_deny_folding_fresh_lock_context "$field1. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} The parse failure named first caused this deny, wherever the session runs. The parser also cannot judge shapes such as process substitution (<(...) or >(...)), case patterns, and a ) written directly before an operator such as ; or &&, among others, so rewrite the command more simply."
+      emit_deny_folding_fresh_lock_context "$field1. ${_LIB_WORKTREE_ENFORCEMENT_POINTER} The parse failure named first caused this deny, wherever the session runs, so rewrite the command more simply."
       exit 0
       ;;
     CD)
@@ -456,7 +465,7 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       # whatever `running_cwd` currently holds), an unresolved cd earlier
       # in this command, or an unresolved/ambiguous `-C`.
       if [ "$in_group" = "1" ] || [ "$op" = "||" ] || [ "$op" = "&" ] || [ "$c_status" = "UNRESOLVED" ] || ! $resolvable; then
-        emit_deny_folding_fresh_lock_context "'git $subcmd' is a write whose effective working directory cannot be safely determined (a cd/-C target needing shell expansion, a write inside a subshell/command-substitution/backtick group, a write reached via '||' or backgrounded with '&', or more than one global -C flag). ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Run this as a literal 'cd <worktree-path> && git ...' or 'git -C <worktree-path> ...' with a plain path — not a variable, glob, subshell, or backgrounded cd. If the write belongs in this repository and ${SESSION_MAIN_TREE_CREATE_STEP}"
+        emit_deny_folding_fresh_lock_context "'git $subcmd' is a write whose effective working directory cannot be safely determined (a cd/-C target needing shell expansion, a cd whose effect is uncertain, a write inside a subshell/command-substitution/backtick group, a write reached via '||' or backgrounded with '&', or more than one global -C flag). ${_LIB_WORKTREE_ENFORCEMENT_POINTER} Run this in its own Bash call, as a literal 'cd <worktree-path> && git ...' or 'git -C <worktree-path> ...' with a plain path — not a variable, glob, subshell, or backgrounded cd. If the write belongs in this repository and ${SESSION_MAIN_TREE_CREATE_STEP}"
         exit 0
       fi
 
@@ -527,6 +536,12 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       ;;
   esac
 done <<< "$RECORDS"
+
+# A here-string always supplies at least one line (bash appends a newline, even for empty input), so an unentered loop means its redirect failed.
+if ! $walked; then
+  emit_deny "the parsed records of this command could not be read, so it was not checked. Ask the engineer to free disk space or set a writable TMPDIR. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
+  exit 0
+fi
 
 if [ -n "$FRESH_LOCK_CONTEXT" ]; then
   _lib_emit_allow_with_context "$FRESH_LOCK_CONTEXT"

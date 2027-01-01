@@ -55,11 +55,18 @@ if [ ! -f "$SETTINGS_FILE" ]; then
   echo "[register-marketplace] $SETTINGS_FILE not found — nothing to register for this profile."
   exit 0
 fi
+if ! jq empty -- "$SETTINGS_FILE"; then
+  echo "[register-marketplace] error: jq cannot read $SETTINGS_FILE." >&2
+  exit 1
+fi
 
 echo ""
 echo "=== Registering marketplaces ==="
 # INSTALL_TEST_FIXTURE: repo-relocation-marketplace — start
-marketplace_list_json="$(claude plugin marketplace list --json 2>/dev/null)"
+marketplace_list_json="$(claude plugin marketplace list --json)" || {
+  echo "[register-marketplace] error: 'claude plugin marketplace list --json' failed, so the registered marketplaces cannot be read." >&2
+  exit 1
+}
 existing_marketplaces="$(echo "$marketplace_list_json" | jq -r '.[].name')"
 
 # This repo is itself a marketplace. A directory source needs an absolute
@@ -129,7 +136,11 @@ done < <(jq -r '.extraKnownMarketplaces // {} | to_entries[] |
 
 echo ""
 echo "=== Installing plugins from enabledPlugins ==="
-existing_plugins="$(claude plugin list --json 2>/dev/null | jq -r '.[] | select(.scope == "user") | .id')"
+plugin_list_json="$(claude plugin list --json)" || {
+  echo "[register-marketplace] error: 'claude plugin list --json' failed, so the installed plugins cannot be read." >&2
+  exit 1
+}
+existing_plugins="$(echo "$plugin_list_json" | jq -r '.[] | select(.scope == "user") | .id')"
 while read -r plugin; do
   marketplace_name="${plugin##*@}"
   if ! echo "$registered_marketplaces" | grep -qFx "$marketplace_name"; then

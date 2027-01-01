@@ -734,7 +734,7 @@ class TestPrCostReportOrchestration:
 
 class TestPrCostRecordingConfigDirUnresolvable:
     """_config.config_enabled("pr_cost_recording", ...) returning None --
-    distinct from a resolved account simply lacking .pr-cost-enabled. Not
+    distinct from a resolved account simply not being opted in. Not
     reachable through account_config_dir itself (root.parent is always a
     concrete Path, per this call site's own comment), so these force the
     condition directly through _config.config_enabled rather than through

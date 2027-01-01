@@ -67,6 +67,7 @@ every deny envelope it emits must match the expected schema shape.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -102,6 +103,7 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+from repo_paths import tracked_paths
 
 from ._bash_floor_copies import PLUGIN_LIBS
 from ._lib_sh_helpers import DIFF_SIZE_ACK_COMMAND
@@ -225,8 +227,9 @@ _REPO_LOCAL_SETTINGS_PATH = _REPO_ROOT / ".claude" / "settings.json"
 _ATTRIBUTION_SETTINGS_PATHS = (SETTINGS_BASE_JSON, _REPO_LOCAL_SETTINGS_PATH)
 
 
-# The render's output and the gitignored overlay sit beside the tracked
-# settings.base.json locally but never in a CI checkout, so discovery skips them.
+# Discovery skips these two names beside settings.base.json. settings.json there
+# is the kept file, which has its own test, or a render's output where ~/.claude
+# links into the checkout. settings.overlay.json is gitignored.
 _GENERATED_SETTINGS_NAMES = frozenset({"settings.json", "settings.overlay.json"})
 
 
@@ -234,7 +237,7 @@ def _tree_settings_paths(repo_root: Path = _REPO_ROOT) -> list[Path]:
     """Return the tracked `settings*.json` files directly under `claude/.claude/` and `.claude/`.
 
     Reads the working tree. Excludes `*.local.json` and, under `claude/.claude/`,
-    the generated names, so a local run and CI collect the same files.
+    `_GENERATED_SETTINGS_NAMES`, so a local run and CI collect the same files.
     A settings file in a subdirectory or under another name is not found.
     """
     candidates = [
@@ -3078,9 +3081,6 @@ _SECOND_DIRNAME_SITE_HOOKS: dict[str, list[str]] = {
     "nudge-handoff-near-context-cap.sh": [
         '\' _ "$(dirname "$0")/_lib.sh" "$CONFIG_DIR" "$SESSION_ID" 2>/dev/null)',
     ],
-    "require-worktree-for-git-writes.sh": [
-        'PARSER="$(dirname "$0")/parse-git-command.py"',
-    ],
     "ask-new-dependency-disclosure.sh": [
         'HELPER_SCRIPT="$(dirname "$0")/parse-manifest-dependencies.py"',
     ],
@@ -3097,7 +3097,7 @@ _SECOND_DIRNAME_SITE_HOOKS: dict[str, list[str]] = {
 def test_second_dirname_site_not_swept(hook_name: str) -> None:
     """The sweep to ${0%/*} touches only the $0-relative _lib.sh source line.
 
-    These four hooks carry one or more second, unrelated `dirname "$0"` uses
+    These three hooks carry one or more second, unrelated `dirname "$0"` uses
     (locating a sibling script or resolving git state, not _lib.sh) that
     must survive unchanged.
     """
@@ -4021,3 +4021,142 @@ def test_deny_text_cites_a_heading_root_claude_md_still_has(
     assert normalize_heading(cited.group(1)) in root_claude_md_headings, (
         f"{hook.name} quotes {cited.group(1)!r}, which is no longer a heading in root CLAUDE.md"
     )
+
+
+# ------------------------------------------------------------------ #
+# The kept settings.json                                              #
+# ------------------------------------------------------------------ #
+
+_KEPT_SETTINGS_SHA256 = "da212d9af5393db8f36f0bb4076954439acbd87cd3ad35fbd9227793416dc95d"
+
+# Kept-file entries that settings.base.json drops on purpose, as _permission_entries and _hook_registrations name them.
+_ENTRIES_REMOVED_FROM_BASE: frozenset[tuple[str, ...]] = frozenset()
+
+
+def _permission_entries(settings: dict) -> set[tuple[str, ...]]:
+    return {
+        ("permissions", field, json.dumps(entry))
+        for field, value in settings.get("permissions", {}).items()
+        for entry in (value if isinstance(value, list) else [value])
+    }
+
+
+def _hook_registrations(settings: dict) -> set[tuple[str, ...]]:
+    return {
+        ("hooks", event, group.get("matcher", ""), handler.get("command", ""), handler.get("if", ""))
+        for event, groups in settings.get("hooks", {}).items()
+        for group in groups
+        for handler in group.get("hooks", [])
+    }
+
+
+def _entries_missing_from_base(kept: dict, base: dict) -> set[tuple[str, ...]]:
+    return (_permission_entries(kept) | _hook_registrations(kept)) - (
+        _permission_entries(base) | _hook_registrations(base) | _ENTRIES_REMOVED_FROM_BASE
+    )
+
+
+def test_the_kept_settings_json_is_unchanged_and_settings_base_holds_what_it_holds() -> None:
+    """A profile that has not rendered still runs the kept file, and an edit to it reaches no rendered profile."""
+    # The index copy, because a render writes over the working-tree file where ~/.claude links into the checkout.
+    kept_bytes = subprocess.check_output(["git", "show", ":claude/.claude/settings.json"], cwd=_REPO_ROOT)
+    kept = json.loads(kept_bytes)
+    base = json.loads(SETTINGS_BASE_JSON.read_text())
+    problems: list[str] = []
+
+    if hashlib.sha256(kept_bytes).hexdigest() != _KEPT_SETTINGS_SHA256:
+        problems.append("its content changed")
+
+    commands = {command for _, _, _, command, _ in _hook_registrations(kept)}
+    if not commands:
+        problems.append("it registers no hook command, so no script was checked")
+    for command in sorted(commands):
+        script_name = _hook_command_script_name(command)
+        if script_name is None or not (_MAIN_HOOKS_DIR / script_name).is_file():
+            problems.append(f"its hook command {command!r} names no hook script that exists")
+
+    problems.extend(f"settings.base.json lacks {entry}" for entry in sorted(_entries_missing_from_base(kept, base)))
+
+    assert not problems, (
+        "claude/.claude/settings.json is kept as it was so existing links still work; edit settings.base.json instead. "
+        "After a merge of main that changes the old file, port the change to settings.base.json by hand, "
+        "then take main's copy of the old file and update _KEPT_SETTINGS_SHA256. Problems:\n" + "\n".join(problems)
+    )
+
+
+_CONTROL_DENY_RULE = "Bash(sudo)"
+_CONTROL_COMMIT_HANDLER = {"command": "gate.sh", "if": "Bash(git commit *)"}
+_CONTROL_PUSH_HANDLER = {"command": "gate.sh", "if": "Bash(git push *)"}
+_CONTROL_UNCONDITIONAL_HANDLER = {"command": "other.sh"}
+_CONTROL_HANDLERS = (_CONTROL_COMMIT_HANDLER, _CONTROL_PUSH_HANDLER, _CONTROL_UNCONDITIONAL_HANDLER)
+
+
+def _control_settings(deny_rules: tuple[str, ...], handlers: tuple[dict, ...]) -> dict:
+    return {
+        "permissions": {"deny": list(deny_rules)},
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": list(handlers)}]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("base_deny_rules", "base_handlers", "missing_entry"),
+    [
+        pytest.param(
+            (), _CONTROL_HANDLERS, ("permissions", "deny", f'"{_CONTROL_DENY_RULE}"'), id="permissions-entry"
+        ),
+        pytest.param(
+            (_CONTROL_DENY_RULE,),
+            (_CONTROL_COMMIT_HANDLER, _CONTROL_PUSH_HANDLER),
+            ("hooks", "PreToolUse", "Bash", "other.sh", ""),
+            id="registration",
+        ),
+        pytest.param(
+            (_CONTROL_DENY_RULE,),
+            (_CONTROL_COMMIT_HANDLER, _CONTROL_UNCONDITIONAL_HANDLER),
+            ("hooks", "PreToolUse", "Bash", "gate.sh", "Bash(git push *)"),
+            id="if-variant",
+        ),
+    ],
+)
+def test_the_kept_settings_comparison_reports_an_entry_base_lacks(
+    base_deny_rules: tuple[str, ...], base_handlers: tuple[dict, ...], missing_entry: tuple[str, ...]
+) -> None:
+    kept = _control_settings((_CONTROL_DENY_RULE,), _CONTROL_HANDLERS)
+
+    assert _entries_missing_from_base(kept, _control_settings(base_deny_rules, base_handlers)) == {missing_entry}
+
+
+# A path to claude/.claude/settings.json reads as a path to the shipped settings, which are in settings.base.json.
+_KEPT_SETTINGS_PATH_BUILD_RE = re.compile(
+    r'(CLAUDE_DIR|HOOKS_DIR\.parent|(REPO_ROOT|repo_root) / "claude" / "\.claude") / "settings\.json"'
+    r'|(REPO_ROOT|repo_root|parents\[\d\]) / "claude/\.claude/settings\.json"'
+)
+
+
+def test_no_python_file_builds_a_path_to_the_kept_settings_json() -> None:
+    python_files = tracked_paths("*.py")
+    assert python_files
+
+    matches = []
+    for relative_path in python_files:
+        text = (_REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        for match in _KEPT_SETTINGS_PATH_BUILD_RE.finditer(text):
+            matches.append(f"{relative_path}:{text.count(chr(10), 0, match.start()) + 1}")
+
+    assert not matches, "read SETTINGS_BASE_JSON from helpers instead:\n" + "\n".join(matches)
+
+
+@pytest.mark.parametrize(
+    "banned_form",
+    [
+        'CLAUDE_DIR / "{name}"',
+        'HOOKS_DIR.parent / "{name}"',
+        'REPO_ROOT / "claude" / ".claude" / "{name}"',
+        'repo_root / "claude" / ".claude" / "{name}"',
+        'REPO_ROOT / "claude/.claude/{name}"',
+        'repo_root / "claude/.claude/{name}"',
+        'parents[4] / "claude/.claude/{name}"',
+    ],
+)
+def test_the_kept_settings_path_pattern_matches_each_banned_form(banned_form: str) -> None:
+    assert _KEPT_SETTINGS_PATH_BUILD_RE.search(banned_form.format(name="settings.json"))

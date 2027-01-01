@@ -2745,7 +2745,7 @@ _lib_shell_parse_failure_clause() {
     "$_LIB_SHELL_PARSE_NO_SHFMT_STATUS") printf 'shfmt is not on PATH' ;;
     "$_LIB_SHELL_PARSE_OVERSIZE_STATUS") printf 'the command is over the %s-byte parse cap' "$_LIB_SHELL_PARSE_MAX_BYTES" ;;
     "$_LIB_SHELL_PARSE_SHFMT_FAULT_STATUS") printf 'the parse step failed: shfmt exited with an error, or the parse rejected a command known to be valid bash' ;;
-    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against, and the hooks keep running on this build and can miss a file a command passes by a flag' ;;
+    "$_LIB_SHELL_PARSE_PROBE_MISMATCH_STATUS") printf 'the parse of a fixed valid command printed other words than expected, so shfmt or the projection module differs from the build the hooks were written against, and the hooks keep running on this build and can miss a file a command passes by a flag, or a git write' ;;
     "$_LIB_SHELL_PARSE_NO_PYTHON3_STATUS") printf 'python3 or awk is not on PATH or not runnable' ;;
     *) printf "a tool in the parse or extraction step failed (exit %s): python3, its cap wrapper, awk, or the temp file that awk's here-string can need" "$status" ;;
   esac
@@ -3098,7 +3098,7 @@ _lib_shfmt_dependency_cause() {
 }
 
 # _lib_shell_parse_deny_tail STATUS WORKAROUND
-# Prints the instruction, if any, that follows the failure clause in a deny.
+# Prints the instruction that follows the failure clause in a deny.
 # WORKAROUND is with-file-workaround or without-file-workaround.
 _lib_shell_parse_deny_tail() {
   local status="${1-}" workaround="${2-}"
@@ -3114,7 +3114,11 @@ _lib_shell_parse_deny_tail() {
         return 0
         ;;
       "$_LIB_SHELL_PARSE_OVERSIZE_STATUS")
-        [ "$workaround" != with-file-workaround ] || printf '%s' "$file_workaround"
+        if [ "$workaround" = with-file-workaround ]; then
+          printf '%s' "$file_workaround"
+        else
+          printf 'Split the command into separate Bash calls.'
+        fi
         return 0
         ;;
       "$_LIB_COMMAND_WORDS_NO_WORDS_STATUS")
@@ -6178,10 +6182,10 @@ _lib_reviewer_round_state_value() {
 }
 
 # _lib_round_consult_gate_disabled
-# Returns 0 (true) iff round_consult_gate is disabled per its config-keys.psv
-# schema row (presence-disables legacy polarity) -- the kill switch for
+# Returns 0 (true) iff the round_consult_gate config key is off -- it is the
+# kill switch for
 # require-architect-consult.sh, same shape as
-# _lib_permission_prompt_tracking_active above. Zero-arity: this sentinel is
+# _lib_permission_prompt_tracking_active above. Zero-arity: this switch is
 # machine-global with nothing repo- or session-scoped to look up. Fails
 # toward NOT disabled (i.e. the gate stays armed) on _config_enabled's exit
 # code 2 (unresolvable config dir), exit code 3 (config-keys.psv unreadable),

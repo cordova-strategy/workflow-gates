@@ -1,7 +1,7 @@
 """Tests for ask-new-dependency-disclosure.sh and its helper,
 parse-manifest-dependencies.py.
 
-Three tiers, mirroring test_parse_git_command.py:
+Three tiers:
   1. Unit, against compute_new_dependency_names (pure, no I/O) — imported
      via importlib, since the helper's filename is not a valid Python
      identifier and this avoids a subprocess spawn per case.
@@ -1051,7 +1051,7 @@ class TestHookFilterSteps:
 
     def test_python3_present_but_unusable_silent_allow_not_degraded(self, isolated_home, tmp_path):
         """The Xcode Command Line Tools shim shape: python3 is on PATH but
-        `python3 -c ''` exits nonzero. This must resolve to silent allow,
+        `python3 -I -c ''` exits nonzero. This must resolve to silent allow,
         not degraded ask — the two are easy to conflate since both
         originate from "the helper didn't run"."""
         shim_dir = tmp_path / "shim"
@@ -1335,12 +1335,12 @@ class TestHookDegradedAskDistinguishedFromOrdinaryAsk:
         assert "@" not in reason
 
     def test_python3_that_passes_the_probe_but_cannot_run_the_helper_degrades_to_ask(self, isolated_home, tmp_path):
-        """Step 6 accepts any python3 whose `-c ''` exits 0, so a python3 that then fails the helper
+        """Step 6 accepts any python3 whose `-I -c ''` exits 0, so a python3 that then fails the helper
         spawn must degrade at step 7 rather than allow silently."""
         shim_dir = tmp_path / "shim"
         shim_dir.mkdir()
         shim = shim_dir / "python3"
-        shim.write_text("#!/bin/sh\n" 'if [ "$1" = "-c" ] && [ -z "$2" ]; then exit 0; fi\n' "exit 1\n")
+        shim.write_text("#!/bin/sh\n" 'if [ "$1 $2" = "-I -c" ] && [ -z "$3" ]; then exit 0; fi\n' "exit 1\n")
         shim.chmod(shim.stat().st_mode | stat.S_IEXEC)
         manifest = _manifest_file(tmp_path, '{"dependencies":{}}')
         payload = edit_input(

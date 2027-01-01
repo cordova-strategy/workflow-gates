@@ -13,4 +13,4 @@ review-pr|_lib.sh|_lib_review_pr_artifact_path|_lib_review_pr_provenance_field
 review-pr|_lib.sh|_lib_review_pr_worktree_name_prefix|_lib_review_pr_reviewer_findings_dir
 reviewer-round|_lib.sh|_lib_reviewer_round_state_file|_lib_round_consult_gate_disabled
 push-parser|_lib.sh|_lib_git_push_word_is_computed|_lib_push_protected_branches
-config-writer|_config.sh|_config_quote_value_for_write|_config_scaffold
+config-writer|_config.sh|_config_quote_value_for_write|_config_set

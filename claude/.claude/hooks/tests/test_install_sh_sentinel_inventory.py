@@ -1,5 +1,5 @@
-"""Tests for the REPO_MARKER_INVENTORY array, report_sentinel_inventory, and
-the legacy-config-migration execution step in install.sh."""
+"""Tests for the REPO_MARKER_INVENTORY array and report_sentinel_inventory in
+install.sh."""
 from __future__ import annotations
 
 import os
@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 from _config import schema
 
 from .conftest import _write_repo_optout
@@ -19,8 +20,6 @@ _OPT_INS_START = "# INSTALL_TEST_FIXTURE: machine-level-opt-ins — start\n"
 _OPT_INS_END = "# INSTALL_TEST_FIXTURE: machine-level-opt-ins — end"
 _INVENTORY_START = "# INSTALL_TEST_FIXTURE: sentinel-inventory — start\n"
 _INVENTORY_END = "# INSTALL_TEST_FIXTURE: sentinel-inventory — end"
-_MIGRATION_START = "# INSTALL_TEST_FIXTURE: legacy-config-migration — start\n"
-_MIGRATION_END = "# INSTALL_TEST_FIXTURE: legacy-config-migration — end"
 
 
 def _extract_block(start_marker: str, end_marker: str, must_contain: str) -> str:
@@ -78,12 +77,6 @@ def _extract_opt_ins_and_inventory_blocks() -> str:
     opt_ins = _extract_block(_OPT_INS_START, _OPT_INS_END, "configure_machine_level_opt_ins")
     inventory = _extract_block(_INVENTORY_START, _INVENTORY_END, "REPO_MARKER_INVENTORY=(")
     return opt_ins + "\n" + inventory
-
-
-def _extract_migration_block() -> str:
-    """The legacy-config-migration fixture block: a single statement that
-    executes migrate-legacy-config.sh, plus its `||` non-abort fallback."""
-    return _extract_block(_MIGRATION_START, _MIGRATION_END, "migrate-legacy-config.sh")
 
 
 def _config_sh_prelude() -> str:
@@ -251,113 +244,35 @@ class TestSentinelInventoryArray:
         ]
 
 
-class TestLegacyConfigMigrationExecution:
-    """Coverage for the legacy-config-migration fixture block: install.sh
-    executes migrate-legacy-config.sh as a separate process (not `source`s
-    it) before the interactive opt-in prompts run, and a non-zero exit
-    from it must not abort the rest of install.sh."""
-
-    def _stub_migrate_script(self, repo: Path, exit_code: int) -> None:
-        script_path = repo / "claude" / ".claude" / "scripts" / "migrate-legacy-config.sh"
-        script_path.parent.mkdir(parents=True, exist_ok=True)
-        script_path.write_text(
-            "#!/usr/bin/env bash\n"
-            'echo "MIGRATION_RAN pid=$$"\n'
-            f"exit {exit_code}\n"
-        )
-        script_path.chmod(0o755)
-
-    def _run_migration_block(self, repo: Path, exit_code: int) -> subprocess.CompletedProcess:
-        self._stub_migrate_script(repo, exit_code)
-        script = (
-            "set -e\n"
-            'echo "OUTER_PID=$$"\n'
-            + _extract_migration_block()
-            + "\necho AFTER_MIGRATION\n"
-        )
-        env = dict(os.environ)
-        env["REPO_DIR"] = str(repo)
-        return subprocess.run(
-            [_BASH, "-c", script],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-
-    def test_migration_script_runs_as_a_separate_process(self, tmp_path: Path) -> None:
-        """Executed (`"$REPO_DIR/.../migrate-legacy-config.sh"`), not
-        sourced (`. "$REPO_DIR/.../migrate-legacy-config.sh"`) -- a sourced
-        script forks no new process, so its own $$ would equal the
-        caller's; an executed one always gets a distinct PID."""
-        result = self._run_migration_block(tmp_path, exit_code=0)
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        outer_pid = next(
-            line for line in result.stdout.splitlines() if line.startswith("OUTER_PID=")
-        ).split("=", 1)[1]
-        migration_pid = next(
-            line for line in result.stdout.splitlines() if line.startswith("MIGRATION_RAN pid=")
-        ).rsplit("=", 1)[1]
-        assert migration_pid != outer_pid, (
-            "migrate-legacy-config.sh must run as its own process (executed, "
-            "not sourced) -- a sourced script would report the same $$ as "
-            "the caller"
-        )
-
-    def test_nonzero_exit_does_not_abort_the_rest_of_install_sh(self, tmp_path: Path) -> None:
-        result = self._run_migration_block(tmp_path, exit_code=1)
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "AFTER_MIGRATION" in result.stdout, (
-            "a failed legacy-config migration must not abort the rest of install.sh"
-        )
-        assert (
-            "[install] warning: legacy config migration failed, run "
-            "claude/.claude/scripts/migrate-legacy-config.sh directly to retry" in result.stderr
-        )
-
-    def test_zero_exit_prints_no_warning(self, tmp_path: Path) -> None:
-        result = self._run_migration_block(tmp_path, exit_code=0)
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "AFTER_MIGRATION" in result.stdout
-        assert result.stderr == ""
-
-    def test_migration_execution_precedes_configure_opt_ins_call_site_in_file_order(
-        self,
-    ) -> None:
-        """install.sh's own comment on this block states the ordering is
-        deliberate: a freshly-imported legacy value must be what the
-        interactive opt-in prompts (and the report) see. Pinned against
-        install.sh's own text, the same technique
-        TestBlockOrderingDependency uses above, since a functional test
-        can't observe a real-call-site reordering (every test in this
-        class runs the migration block in isolation, bypassing
-        configure_machine_level_opt_ins's own TTY gate)."""
-        install_text = _INSTALL_SH.read_text()
-        migration_call_index = install_text.index(
-            '"$REPO_DIR/claude/.claude/scripts/migrate-legacy-config.sh"'
-        )
-        configure_call_site_index = install_text.index("\nconfigure_machine_level_opt_ins\n")
-        assert migration_call_index < configure_call_site_index, (
-            "migrate-legacy-config.sh must execute before "
-            "configure_machine_level_opt_ins's real call site, or a "
-            "freshly-imported legacy value isn't visible to this run's prompts"
-        )
-
-
 class TestConfigureMachineLevelOptInsNonInteractiveSnapshot:
+    @pytest.mark.parametrize(
+        ("planted_filename", "planted_content", "reported_line"),
+        [
+            pytest.param(
+                "pr-cost-disclosure",
+                "dollars\n",
+                "PR cost disclosure: false (source: default)",
+                id="leftover-legacy-file-and-no-config-file",
+            ),
+            pytest.param(
+                "claude-config.toml",
+                'pr_cost_disclosure = "dollars"\n',
+                "PR cost disclosure: dollars (source: config file)",
+                id="config-row",
+            ),
+        ],
+    )
     def test_non_tty_run_leaves_full_home_snapshot_byte_identical(
-        self, tmp_path: Path
+        self, tmp_path: Path, planted_filename: str, planted_content: str, reported_line: str
     ) -> None:
         """report_sentinel_inventory is read-only by design, and
         configure_machine_level_opt_ins must still no-op under closed
-        stdin now that both are schema-driven. The pr-cost-disclosure
-        legacy file is included here so a reporter that rewrote it in
-        place (rather than only reading it) would be caught."""
+        stdin now that both are schema-driven."""
         home = tmp_path / "home"
         home.mkdir()
         (home / ".claude").mkdir()
         (home / ".claude" / "existing-file.txt").write_text("pre-existing content\n")
-        (home / ".claude" / "pr-cost-disclosure").write_text("dollars\n")
+        (home / ".claude" / planted_filename).write_text(planted_content)
         repo = tmp_path / "repo"
         repo.mkdir()
         _write_repo_optout(repo)
@@ -393,6 +308,7 @@ class TestConfigureMachineLevelOptInsNonInteractiveSnapshot:
         assert after == before, (
             "a non-interactive run must not create, remove, or modify anything under $HOME"
         )
+        assert reported_line in result.stdout
 
 
 class TestReportSentinelInventory:
@@ -424,17 +340,21 @@ class TestReportSentinelInventory:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Permission-prompt tracking: true (source: config file)" in result.stdout
 
-    def test_legacy_file_row_reports_legacy_file_source(self, tmp_path: Path) -> None:
+    def test_unreadable_state_file_warns_that_keys_show_defaults(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "track-permission-prompts").write_text("")
+        state_file = home / ".claude" / "claude-config.toml"
+        state_file.symlink_to(tmp_path / "absent-target")
         repo = tmp_path / "repo"
         repo.mkdir()
 
         result = _run_report(_base_env(home, repo))
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Permission-prompt tracking: true (source: legacy file)" in result.stdout
+        assert (
+            f"[install] warning: {state_file} exists but cannot be read, "
+            "so every config key below shows its default" in result.stderr
+        )
 
     def test_repo_scope_reports_current_repo_only(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -454,14 +374,14 @@ class TestReportSentinelInventory:
     ) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "pr-cost-disclosure").write_text("dollars\n")
+        (home / ".claude" / "claude-config.toml").write_text('pr_cost_disclosure = "dollars"\n')
         repo = tmp_path / "repo"
         repo.mkdir()
 
         result = _run_report(_base_env(home, repo))
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "PR cost disclosure: dollars (source: legacy file)" in result.stdout
+        assert "PR cost disclosure: dollars (source: config file)" in result.stdout
 
     def test_pr_cost_disclosure_absent_reports_false_default(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -474,13 +394,11 @@ class TestReportSentinelInventory:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "PR cost disclosure: false (source: default)" in result.stdout
 
-    def test_unresolvable_config_dir_reports_could_not_resolve_for_non_probed_key(
+    def test_unresolvable_config_dir_reports_could_not_resolve(
         self, tmp_path: Path
     ) -> None:
-        """A relative CLAUDE_CONFIG_DIR makes the config dir unresolvable.
-        permission_prompt_tracking carries legacy-probe-on-resolution-failure:
-        false (config-keys.psv), so it must surface the resolution failure
-        rather than silently falling back."""
+        """A relative CLAUDE_CONFIG_DIR makes the config dir unresolvable, and
+        the report must surface that rather than silently falling back."""
         home = tmp_path / "home"
         home.mkdir()
         repo = tmp_path / "repo"
@@ -515,12 +433,37 @@ class TestReportSentinelInventory:
         result = _run_report_config_key_directly(
             env,
             isolated_hooks_dir / "_config.sh",
-            'permission_prompt_tracking "Permission-prompt tracking" "docs/x.md#y" "config-dir"',
+            'permission_prompt_tracking "Permission-prompt tracking" "docs/x.md#y"',
         )
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Permission-prompt tracking: could not resolve (config-keys.psv is missing or unreadable" in result.stdout
         assert "CLAUDE_CONFIG_DIR is a relative path" not in result.stdout
+
+    def test_truncated_schema_row_reports_schema_specific_message(self, tmp_path: Path) -> None:
+        """Covers _report_config_key's exit-4 branch. `fal` is a `false` default
+        cut short."""
+        home = tmp_path / "home"
+        home.mkdir()
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        env = _base_env(home, repo)
+        isolated_hooks_dir = tmp_path / "isolated-hooks"
+        isolated_hooks_dir.mkdir()
+        (isolated_hooks_dir / "_config.sh").symlink_to(_CONFIG_SH)
+        # Without the trailing newline, the reader's `read` loop skips the row.
+        (isolated_hooks_dir / "config-keys.psv").write_text("permission_prompt_tracking|bool|fal\n")
+
+        result = _run_report_config_key_directly(
+            env,
+            isolated_hooks_dir / "_config.sh",
+            'permission_prompt_tracking "Permission-prompt tracking" "docs/x.md#y"',
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "Permission-prompt tracking: could not resolve (config-keys.psv is missing or unreadable" in result.stdout
+        assert "CLAUDE_CONFIG_DIR is a relative path" not in result.stdout
+        assert "schema row truncated?" in result.stderr
 
     def test_enable_hint_shown_for_every_disabled_repo_marker(
         self, tmp_path: Path
@@ -558,12 +501,7 @@ class TestPrCostDisclosureExpectedContentField:
         )
 
 
-class TestProseTighteningOptOutSentinel:
-    """Behavioral coverage for pr_description_tighten_prose: an
-    opt-out-polarity key (legacy-polarity presence-disables) whose default
-    is `true` -- absence is the default-on state, presence of its legacy
-    file opts out."""
-
+class TestProseTighteningDefault:
     def test_absent_reports_default_true_state(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         home.mkdir()
@@ -575,14 +513,14 @@ class TestProseTighteningOptOutSentinel:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert "Prose-tightening pass: true (source: default)" in result.stdout
 
-    def test_legacy_optout_file_present_reports_false_state(self, tmp_path: Path) -> None:
+    def test_false_row_reports_false_from_config_file(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         (home / ".claude").mkdir(parents=True)
-        (home / ".claude" / "pr-description-tighten-prose-optout").write_text("")
+        (home / ".claude" / "claude-config.toml").write_text("pr_description_tighten_prose = false\n")
         repo = tmp_path / "repo"
         repo.mkdir()
 
         result = _run_report(_base_env(home, repo))
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "Prose-tightening pass: false (source: legacy file)" in result.stdout
+        assert "Prose-tightening pass: false (source: config file)" in result.stdout

@@ -325,6 +325,7 @@ class TestOverrides:
             (".github/workflows/tests.yml", "claude/.claude/hooks/tests/test_python_floor.py"),
             (".github/workflows/tests.yml", "claude/.claude/scripts/tests/test_ci_python_pin_lib.py"),
             (".github/workflows/tests.yml", "claude/.claude/tests/test_ci_python_matches_dev_interpreter.py"),
+            (".github/workflows/tests.yml", "claude/.claude/tests/test_ci_fresh_install.py"),
             (".github/workflows/macos-gate-tests.yml", "claude/.claude/tests/test_ci_macos_gate_workflow.py"),
             (".github/workflows/macos-gate-tests.yml", "claude/.claude/tests/test_ci_python_matches_dev_interpreter.py"),
             (".github/workflows/macos-gate-tests.yml", "claude/.claude/hooks/tests/test_shfmt_version.py"),
