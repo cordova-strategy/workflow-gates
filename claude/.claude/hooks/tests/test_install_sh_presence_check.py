@@ -1,6 +1,6 @@
 """Tests for install.sh's presence-check block, which ends the run when a required tool is not on PATH.
 
-The block is extracted by its INSTALL_TEST_FIXTURE markers and run under `set -e`, as install.sh runs it.
+The block runs under `set -e`, as install.sh runs it.
 """
 from __future__ import annotations
 

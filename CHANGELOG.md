@@ -62,9 +62,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **Only the current Claude Code release is now supported.** This replaces what earlier entries here say about `install.sh` warning below Claude Code 2.1.295: `README.md` no longer states a minimum version, and `install.sh` no longer checks `claude --version`.
-  - Update Claude Code before installing or pulling, for the reason `README.md` § "Requirements" gives.
-  - Every `fresh-install` and `wsl-install` run installs the latest Claude Code, and `fresh-install` drops its `latest_claude` input.
+- **Only the current Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
+  - Update Claude Code before installing or pulling.
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
   - The gate now reads a newline as a command separator, so `git status` with `git commit` on the next line denies in the main tree.

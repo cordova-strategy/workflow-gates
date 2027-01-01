@@ -60,7 +60,7 @@ _STUB_USAGE_EXIT_STATUS = 64
 # Bounds a hung local bash run; no vendor value applies.
 _BASH_RUN_TIMEOUT_SECONDS = 10
 
-# Tools install.sh's presence check requires, other than the `git` and `python3` stubs the whole-script run writes.
+# The whole-script run writes its own `git` and `python3` stubs.
 _TOOLS_THAT_JUST_EXIT_ZERO = tuple(tool for tool in PRESENCE_CHECK_TOOLS if tool not in ("git", "python3"))
 
 
