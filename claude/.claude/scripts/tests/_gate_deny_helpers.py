@@ -15,9 +15,7 @@ def _routing_deny_record(
     """A review-orchestrator routing gate denial in either transcript shape: "current" (an is_error tool_result)
     or "legacy" (a hook_blocking_error attachment).
 
-    The message starts with the gate's own "Blocked by ... gate:" wording. The assertion fails a fixture whose
-    wording denials._denial_hook_label no longer labels as the routing gate, so a reworded gate cannot leave
-    every deny test passing for the wrong reason.
+    The message starts with the gate's own "Blocked by ... gate:" wording.
     """
     message = f"Blocked by {_ROUTING_DENY_LABEL_TEXT} gate: {body}"
     denial_label = denials._denial_hook_label("", message)
