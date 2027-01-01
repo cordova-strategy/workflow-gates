@@ -175,7 +175,7 @@ class TestRunLog:
 
     @pytest.mark.parametrize("kind", ["symlink", "fifo"])
     def test_log_path_that_is_not_a_regular_file_is_not_written(self, tmp_path: Path, kind: str) -> None:
-        """An append to a FIFO with no reader never returns, so an unguarded one fails at the timeout."""
+        """An unguarded append to the FIFO fails at the timeout."""
         home, _old_repo, bin_dir = _installed_git_checkout(tmp_path)
         log_path = home / _LOG_NAME
         link_target = tmp_path / "link-target"
@@ -373,7 +373,7 @@ class TestNextStepMessage:
         )
 
         def restore_default_signal_actions() -> None:
-            # An ignored signal stays ignored across exec, and bash cannot trap one.
+            # A non-interactive bash cannot trap a signal that was ignored when it started (bash manual, `trap`).
             for trapped in _TRAPPED_SIGNALS:
                 signal.signal(trapped, signal.SIG_DFL)
 
@@ -415,7 +415,7 @@ class TestSessionCheck:
 
         _assert_run_ended(result, home, 1, "unchanged")
         _assert_next_step_message(result.stderr, _NOTHING_CHANGED)
-        _assert_no_reserved_phrase(result.stderr)
+        _assert_no_reserved_phrase(result.stdout + result.stderr)
         assert "pid 4242,4243" in result.stderr
         assert "Quit those sessions, then run the same command again" in result.stderr
         assert [line for line in result.stderr.splitlines() if line.startswith("ps ")] == [
@@ -480,7 +480,7 @@ class TestSessionCheck:
         shutil.copy2(shutil.which("bash"), claude_named_bash)
 
         run = subprocess.Popen(
-            # The trailing exit keeps this bash from exec'ing the script in its own place.
+            # Without the trailing exit, bash 5.3.20 was observed to exec the script in its own place.
             [str(claude_named_bash), "-c", '"$@"; exit $?', "bash", str(_SCRIPT), str(home / "new-repo")],
             env=_script_run_env(home, bin_dir=bin_dir, pgrep_body=None),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,

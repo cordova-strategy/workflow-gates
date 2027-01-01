@@ -37,7 +37,7 @@ These rules govern every relocate command, whether `/repo-relocation` hands it o
 3. The gate passes `/repo-relocation` as the first prompt of the session it starts, because a name-only skill runs only when named (`docs/skills.md` § "Skills available by name (no description budget cost)"). After a run that changed nothing, it asks for the destination again. To continue after a finished move, such as one that left the peer in place, answer that question with the path `~/.claude-config-source` names.
 4. That session keeps the launching terminal's environment, apart from `CLAUDE_CONFIG_DIR` and whatever a shell hook that runs on `cd` changes. direnv's zsh hook is one, so under zsh the session takes `<dir>`'s direnv scope.
 
-- Unless it is killed, a run that does not finish ends with a next-step message on stderr. A failed re-link ends with its own closing text instead. That closing text, and the message of a primary-form run that moved the checkout, end with the `--repair` command to run.
+- Unless it is killed, a run that does not finish ends with a next-step message on stderr. A failed re-link ends with its own closing text instead.
 - Both modes also re-link the `claude-skills` package at `~/.claude/skills`, with a stow that passes no `--adopt`. A link at one of its top-level paths that no longer resolves moves to `~/.claude-config-relocate-backup/<name>.<suffix>` first, a name unique to each move, and the output names each move. A real directory at `~/.claude/skills` is left alone and reported, as `install.sh` does.
 - Both modes also re-point links in each config dir listed in `~/.claude/transcript-config-dirs`, other than `~/.claude` and any dir inside the checkout. With no such file in `~/.claude` when this step runs, it does nothing.
   - A link at one of this repo's package paths in that dir, nested ones included, now points to that path in the new checkout when it no longer resolves and its text ends in `/claude/.claude/<path>` or `/claude-skills/<path>` for its own `<path>`. The new text is relative, as Stow writes it.
@@ -47,7 +47,7 @@ These rules govern every relocate command, whether `/repo-relocation` hands it o
   - Output names a listed dir only by its line number. One line per dir gives how many links it re-pointed, could not re-point, and left alone, and how many directories it could not search. Each link left alone is named on its own line. This command did not touch it, so re-link or remove it yourself.
   - This step runs after the relocation's own steps. Interrupting a run that blocks on a listed dir, such as one on an unreachable mount, leaves those steps done. An error printed earlier for a package that failed is not repeated in a closing line.
   - The run prints `checking line <N> of ~/.claude/transcript-config-dirs` before it first probes a listed dir, and `walking the dir on line <N> …` before it walks one. The last such line an interrupted run printed names the line to take out of the list or make reachable.
-  - If Ctrl-C does not stop a run blocked on a listed dir, take the pid from the run log's last start line and run `ps -o pid,tty,lstart -p <pid>`. Run `kill -9 <pid>` only when the terminal and start time shown are this run's, because a run that could not write the log leaves an older run's start line last. If the run survives that, make the listed dir reachable, because `kill -9` may not end a process in uninterruptible wait.
+  - If Ctrl-C does not stop a run blocked on a listed dir, take the pid from the run log's last start line and run `ps -o pid,tty,lstart -p <pid>`. Run `kill -9 <pid>` only when the terminal and start time shown are this run's, because a run that could not write the log leaves an older run's start line last. If the run survives that, make the listed dir reachable.
   - After an interrupted run, follow its next-step message.
     - A killed run prints none:
       - If the killed run had printed `re-stowing at` or `stowing at`, or only `<new-path>` exists, run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when the first run passed it. When that succeeds it prints `Done.` and the manual steps.
@@ -105,19 +105,19 @@ A one-line manifest, `~/.claude-config-source`, records the checkout's current a
 
 ## Run log
 
-Each run appends to `~/.claude-config-relocate.log`. A usage error and `-h` write nothing.
+Each run appends to `~/.claude-config-relocate.log`.
 
-- A run opens with `<time> start pid=<pid> <arguments>` and closes with `<time> end pid=<pid> exit=<status> state=<state>`. The time is local, with its UTC offset. Each argument is shell-quoted.
+- A run opens with `<time> start pid=<pid> <arguments>` and closes with `<time> end pid=<pid> exit=<status> state=<state>`. Each argument is shell-quoted.
 - A run finished only when its end line shows both `exit=0` and `state=done`.
 - The state is one of:
   - `done`: the run printed its closing `Done.` text.
   - `unchanged`: the run ended before its first change, a refusal included.
   - `not-moved`: the unstow had started and only the old path exists.
   - `moved`: a primary-form run moved the checkout and did not finish linking.
-  - `repair-incomplete`: a `--repair` run made its first change and did not finish.
+  - `repair-incomplete`: a `--repair` run reached its first change and did not finish.
   - `unclear`: the unstow had started, and both paths exist or neither does.
 - Between those two lines are the run's error and warning lines, and its notice that `git worktree repair` also reaches a directory the run did not pass to it.
-- The log leaves out the other progress lines, the output of Stow, git and `claude`, the closing and next-step text, and the `--repair` and `ps` commands the run prints.
+- The log leaves out the output of Stow, git and `claude`, and the `--repair` and `ps` commands the run prints.
 - A run that cannot write the log prints no warning. A start line with no end line therefore means the run is still going, was killed, or could not write the log.
 
 ## Importing a peer clone's worktrees

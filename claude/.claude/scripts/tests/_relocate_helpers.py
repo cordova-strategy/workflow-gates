@@ -270,8 +270,7 @@ def _script_run_env(
     pgrep_body: str | None = _PGREP_FINDS_NOTHING,
     base_path: str | None = None,
 ) -> dict[str, str]:
-    """The environment for a run of the whole script. PATH holds, in order, a `pgrep` stub running
-    `pgrep_body` (none when it is None), `leading_path_dirs`, `bin_dir`, then `base_path` or the real PATH."""
+    """The environment for a run of the whole script."""
     path_dirs = [*leading_path_dirs, *([bin_dir] if bin_dir is not None else [])]
     if pgrep_body is not None:
         path_dirs.insert(0, _write_shim(home.parent / "pgrep-stub", "pgrep", pgrep_body))
@@ -292,7 +291,7 @@ def _run_script(
     pgrep_body: str | None = _PGREP_FINDS_NOTHING,
     base_path: str | None = None,
 ) -> subprocess.CompletedProcess:
-    """Run the whole script against the fake `home`. `_script_run_env` builds its PATH, `timeout` ends a hung
+    """Run the whole script against the fake `home`. `timeout` ends a hung
     run as a failure, and `cwd` is the directory the script starts in."""
     env = _script_run_env(
         home, bin_dir=bin_dir, leading_path_dirs=leading_path_dirs, pgrep_body=pgrep_body, base_path=base_path

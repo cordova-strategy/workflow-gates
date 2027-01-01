@@ -940,8 +940,8 @@ _repair_linked_worktrees() (
     if ! $is_named; then
       printf -v notice '[relocate-claude-config] git worktree repair also reaches %q, which this checkout records, and may write its .git file to name this checkout. If it belonged to another checkout, link it back with: git -C <other checkout> worktree repair %q. If it held no .git, git creates one making it a worktree of this checkout.' "$record_path" "$record_path"
       printf '%s\n' "$notice"
-      # A finished run's start tail covers it on screen, so it is logged, unlike other progress lines.
-      # No later check finds what it reports.
+      # No later check finds what this notice reports.
+      # A finished run's start tail covers it on screen.
       _append_log "$notice"
     fi
   done
@@ -1069,7 +1069,6 @@ EOF
   RELINK_FAILURE_REPORTED=true
 }
 
-# True iff anything, a dangling symlink included, is at path $1.
 _path_is_present() {
   [ -e "$1" ] || [ -L "$1" ]
 }
@@ -1155,8 +1154,8 @@ _report_run_end() {
 # Refuse while this user has a `claude` process running, because the unstow removes the hooks it loads.
 # --repair does not call this, because it removes only links that already dangle.
 _refuse_if_claude_is_running() {
-  # -a makes macOS's pgrep list its own ancestors, such as a session that launched this run.
-  # On Linux it prints command lines instead, which can hold another session's prompt.
+  # -a makes macOS's pgrep list its own ancestors, such as a session that launched this run (pgrep(1)).
+  # On Linux it prints command lines instead (pgrep(1)), which can hold another session's prompt.
   local -a query=(-u "$EUID" -x claude)
   if [ "$(uname -s 2>/dev/null)" != Linux ]; then
     query=(-a "${query[@]}")
