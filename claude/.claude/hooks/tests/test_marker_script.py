@@ -2495,7 +2495,7 @@ class TestMarkerScriptFailedMarkerWriteExitStatus:
             isolated_home, cumulative_diff_repo, self.SID
         )
         assert subject_path.exists()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         marker_dir.mkdir(parents=True)
         marker_dir.chmod(0o500)
         try:
@@ -4479,7 +4479,7 @@ class TestMarkerScriptCumulativeReview:
             extra_env=env,
         )
         assert result.returncode == 0, result.stderr
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         files = list(marker_dir.iterdir())
         assert len(files) == 1
         assert files[0].name.endswith(f".{sid}")
@@ -4500,7 +4500,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "no recorded" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"a missing subject must not write a marker: {stray}"
 
@@ -4519,7 +4519,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "is empty" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an empty subject must not write a marker: {stray}"
 
@@ -4540,7 +4540,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "is empty" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"a lone-trailing-newline subject must not write a marker: {stray}"
 
@@ -4570,7 +4570,7 @@ class TestMarkerScriptCumulativeReview:
         # asserting both ends keeps the hint from going stale if the producer renames the token.
         assert DIFF_EMPTY_LINE_PREFIX in record_result.stderr
         assert DIFF_EMPTY_LINE_PREFIX in result.stderr
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an empty subject must not write a marker: {stray}"
 
@@ -4596,7 +4596,7 @@ class TestMarkerScriptCumulativeReview:
             subject_path.chmod(0o644)
         assert result.returncode == 2
         assert "could not read" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an unreadable subject must not write a marker: {stray}"
 
@@ -4712,7 +4712,7 @@ class TestMarkerScriptCumulativeReview:
         assert write_a.returncode == 0, write_a.stderr
         assert not subject_a.exists(), "session A's write must consume its own subject"
 
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         marker_names = {f.name for f in marker_dir.iterdir()}
         assert any(name.endswith(f".{sid_a}") for name in marker_names)
         assert any(name.endswith(f".{sid_b}") for name in marker_names)
@@ -5145,7 +5145,7 @@ class TestMarkerScriptCumulativeReview:
         assert "could not hash the recorded cumulative-review subject" in result.stderr
         assert "a failing awk in the diff normalizer is a possible cause" in result.stderr
         assert subject_path.exists(), "a failed write must leave the subject for a retry"
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         assert not marker_dir.exists() or list(marker_dir.iterdir()) == []
 
     @pytest.mark.parametrize("failure_mode", ["no-output", "partial-output"])

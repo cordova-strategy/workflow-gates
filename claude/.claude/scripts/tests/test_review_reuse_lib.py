@@ -385,6 +385,45 @@ def _file_added_to_a_renamed_directory(repo: Path) -> _Reviewed:
     return reviewed
 
 
+def _file_renamed_differently_on_each_side(repo: Path) -> _Reviewed:
+    _git_output(repo, "mv", "other.txt", "branch-name.txt")
+    _commit_files(repo, "rename on the branch", {})
+    reviewed = _review(repo)
+    _git_output(repo, "checkout", "-q", "main")
+    _git_output(repo, "mv", "other.txt", "main-name.txt")
+    _commit_files(repo, "rename on main", {})
+    _git_output(repo, "checkout", "-q", "feat")
+    # Only git 2.50.0 or later can detect removal of the merge.renames pin, which older merge-ort ignores.
+    _git_output(repo, "config", "merge.renames", "false")
+    # The sync is built by hand, because a rebase hits a rename conflict where git ignores merge.renames.
+    _git_output(repo, "checkout", "main", "--", "main-name.txt")
+    both_names_tree = _git_output(repo, "write-tree")
+    synced = _git_output(repo, "commit-tree", both_names_tree, "-p", "main", "-m", "synced with both names")
+    _git_output(repo, "reset", "-q", "--hard", synced)
+    return reviewed
+
+
+def _edited_renames_under_a_low_rename_limit(repo: Path) -> _Reviewed:
+    # Two renamed-and-edited files are more rename candidates than a limit of 1 lets git compare.
+    contents = {name: _BASE_LINES.replace("line ", f"{name} line ") for name in ("first", "second")}
+    _seed_main(repo, {f"{name}.txt": text for name, text in contents.items()})
+    _commit_files(repo, "branch change", {
+        f"{name}.txt": text.replace(f"{name} line 10\n", "branch line 10\n") for name, text in contents.items()
+    })
+    reviewed = _review(repo)
+    _git_output(repo, "checkout", "-q", "main")
+    for name in contents:
+        _git_output(repo, "mv", f"{name}.txt", f"moved-{name}.txt")
+    _commit_files(repo, "rename and edit on main", {
+        f"moved-{name}.txt": text.replace(f"{name} line 2\n", "main line 2\n") for name, text in contents.items()
+    })
+    _git_output(repo, "checkout", "-q", "feat")
+    _git_output(repo, "rebase", "-q", "main")
+    assert "branch line 10\n" in (repo / "moved-first.txt").read_text(), "control: git followed the rename"
+    _git_output(repo, "config", "merge.renameLimit", "1")
+    return reviewed
+
+
 def _run_lib(repo: Path, function_name: str, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", "-c", 'set -euo pipefail; . "$1"; shift; "$@"', "bash", str(_LIB), function_name, *args],
@@ -456,6 +495,8 @@ def _row(build: Callable[[Path], _Reviewed], expected: str, *difference_lines: s
         _row(_driver_named_text, "difference", "-branch line 10"),
         _row(_renormalized_line_endings, "difference", "+branch line 10"),
         _row(_file_added_to_a_renamed_directory, _NOT_PLAIN_TEXT),
+        _row(_file_renamed_differently_on_each_side, _NOT_PLAIN_TEXT),
+        _row(_edited_renames_under_a_low_rename_limit, "none"),
     ],
 )
 def test_verdict_for_a_built_repository(tmp_path, build, expected, difference_lines):
@@ -622,7 +663,7 @@ def test_the_merge_and_diff_calls_ignore_system_attributes(tmp_path, monkeypatch
         f'    merge-tree | diff-tree) echo "$argument ${{GIT_ATTR_NOSYSTEM-unset}}" >> {shlex.quote(str(calls_log))} ;;\n'
         "  esac\n"
         "done\n"
-        f'exec {shlex.quote(shutil.which("git"))} "$@"\n'
+        f'exec {shlex.quote(str(shutil.which("git")))} "$@"\n'
     )
     (shim_dir / "git").chmod(0o755)
 

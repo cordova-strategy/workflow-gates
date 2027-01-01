@@ -70,15 +70,17 @@ _review_reuse_added_work() {
 }
 
 # _review_reuse_pinned_git EMPTY_TREE GIT_ARG...
-# Fixes the settings that would otherwise let config or attributes change how a merge or a diff comes out.
+# Runs git with fixed attributes, diff context and merge settings, so local config cannot change those.
 # `.git/info/attributes` is not covered, so a caller must rule it out.
 # merge.default must be empty, because `text` runs a configured driver named `text`.
+# 7000 is git's default merge.renameLimit when neither it nor diff.renameLimit is set (`git help config`).
 _review_reuse_pinned_git() {
   local empty_tree="$1"
   shift
   GIT_ATTR_NOSYSTEM=1 GIT_DIFF_OPTS=-u3 git --attr-source="$empty_tree" \
     -c core.attributesFile=/dev/null -c merge.default= -c merge.renormalize=false \
-    -c merge.directoryRenames=conflict -c merge.conflictStyle=merge "$@"
+    -c merge.renames=true -c merge.renameLimit=7000 -c merge.directoryRenames=conflict \
+    -c merge.conflictStyle=merge "$@"
 }
 
 # _review_reuse_compare REVIEWED_BASE REVIEWED_COMMIT CURRENT_BASE CURRENT_COMMIT [DIFF_TREE_OPTION...]

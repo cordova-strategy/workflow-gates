@@ -1367,7 +1367,7 @@ class TestRecordFlagWithoutASession:
         # all four --record failure branches share that tail, so a bare-tail
         # assertion can't distinguish this branch from the other three.
         assert "could not resolve the repo root, config directory, or session id" in result.stderr
-        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-subject-markers"
+        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME
         assert not subject_dir.exists() or list(subject_dir.iterdir()) == []
 
 
@@ -1562,7 +1562,7 @@ class TestDiffFileFlag:
         assert _diff_artifact_path(env, local, self.SID).exists()
         assert "subject" not in result.stderr
 
-        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-subject-markers"
+        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME
         assert not subject_dir.exists() or list(subject_dir.iterdir()) == []
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
@@ -1717,7 +1717,7 @@ class TestDiffFileFlag:
         local, _bare = _make_repo_with_remote(tmp_path)
         _make_feature_branch(local, "feat/combined-mv-failure")
         subprocess.run(["git", "checkout", "-q", "feat/combined-mv-failure"], cwd=local, check=True)
-        env = _env_with_gh_shim_and_failing_mv(tmp_path, "main", "cumulative-review-subject-markers")
+        env = _env_with_gh_shim_and_failing_mv(tmp_path, "main", CUMULATIVE_REVIEW_SUBJECT_DIR_NAME)
 
         result = _run_script(local, env, record=True, diff_file=True)
 
@@ -1727,7 +1727,7 @@ class TestDiffFileFlag:
         artifact = _diff_artifact_path(env, local, self.SID)
         assert artifact.exists()
 
-        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-subject-markers"
+        subject_dir = Path(env["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME
         leftover_dotfiles = [p for p in subject_dir.iterdir() if p.name.startswith(".")]
         assert leftover_dotfiles == []
 
@@ -1740,7 +1740,7 @@ class TestDiffFileFlag:
         local, _bare = _make_repo_with_remote(tmp_path)
         _make_feature_branch(local, "feat/combined-diff-file-mv-failure")
         subprocess.run(["git", "checkout", "-q", "feat/combined-diff-file-mv-failure"], cwd=local, check=True)
-        env = _env_with_gh_shim_and_failing_mv(tmp_path, "main", "cumulative-review-diff-markers")
+        env = _env_with_gh_shim_and_failing_mv(tmp_path, "main", CUMULATIVE_REVIEW_DIFF_DIR_NAME)
 
         result = _run_script(local, env, record=True, diff_file=True)
 
@@ -1750,7 +1750,7 @@ class TestDiffFileFlag:
         subject = _subject_path(env, local, self.SID)
         assert subject.exists()
 
-        diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-diff-markers"
+        diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_DIFF_DIR_NAME
         leftover_dotfiles = [
             p for p in list(subject.parent.iterdir()) + list(diff_dir.iterdir())
             if p.name.startswith(".")
@@ -1777,7 +1777,7 @@ class TestDiffFileFlagWithoutASession:
         assert "diff --git a/file.txt b/file.txt" in result.stdout
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
         assert DIFF_FILE_LINE_PREFIX not in result.stderr
-        diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / "cumulative-review-diff-markers"
+        diff_dir = Path(env["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_DIFF_DIR_NAME
         assert not diff_dir.exists() or list(diff_dir.iterdir()) == []
 
     def test_empty_diff_reports_diff_empty_once_and_skips_both_artifacts_without_a_session(self, tmp_path):
@@ -1797,7 +1797,7 @@ class TestDiffFileFlagWithoutASession:
         assert not any(line.startswith(DIFF_FILE_LINE_PREFIX) for line in stderr_lines)
         assert "--record could not resolve the repo root, config directory, or session id" in result.stderr
         assert "--diff-file could not resolve the repo root, config directory, or session id" in result.stderr
-        for artifact_dir_name in ("cumulative-review-subject-markers", "cumulative-review-diff-markers"):
+        for artifact_dir_name in (CUMULATIVE_REVIEW_SUBJECT_DIR_NAME, CUMULATIVE_REVIEW_DIFF_DIR_NAME):
             artifact_dir = Path(env["CLAUDE_CONFIG_DIR"]) / artifact_dir_name
             assert not artifact_dir.exists() or list(artifact_dir.iterdir()) == []
 

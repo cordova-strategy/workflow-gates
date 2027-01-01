@@ -116,7 +116,7 @@ def test_ready_for_review_step3_reviews_what_the_review_file_line_names() -> Non
 
     pr_diff_script_source = (SCRIPTS_DIR / "pr-diff-against-base.sh").read_text()
     for stderr_prefix in (REVIEW_FILE_LINE_PREFIX, REVIEW_SCOPE_LINE_PREFIX):
-        assert stderr_prefix in pr_diff_script_source
+        assert f"printf '{stderr_prefix} " in pr_diff_script_source
 
 
 _READY_FOR_REVIEW_STEP4_HEADING = "## 4. Skill-procedural-fidelity review (halt on findings)"
