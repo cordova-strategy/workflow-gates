@@ -91,7 +91,7 @@ verdict = "split pending"
 seam = "Test-class families `TestCheckSkillLength` and `TestCheckSkillLengthMergeAwareBase`, with the merge builders (`_build_clean_merge_growing_skill`) moving with the second"
 
 ["claude/.claude/hooks/tests/test_config_lib.py"]
-ceiling = 1847
+ceiling = 1844
 verdict = "split pending"
 seam = "Test-class families following the reader and writer halves of `_config.sh`: resolution (`TestDefaultResolution`, `TestExitCodeContract`), writer (`TestConfigSet`, `TestConfigSetAgainstEveryStatePathKind`) and memoization (`TestMemoization`, `TestMemoizationOverrideAndSharing`)"
 
