@@ -257,6 +257,19 @@ _TIER_DISPOSITION_SECTIONS = [
         "docs/hooks.md",
         "## Threat-model tiers",
         [
+            "It never means content being committed or published, wherever that content "
+            "sits in the tool call, so a content shape gets no waiver from this rule.",
+            "When it is unclear whether a spelling is ordinary, whether an ordinary one "
+            "reaches the same gap, or whether routine work can leave the same state, the "
+            "finding is not waived.",
+            "A change that edits this rule is judged by the rule's merge-base text.",
+        ],
+        id="hooks-doc-ordinary-spelling",
+    ),
+    pytest.param(
+        "docs/hooks.md",
+        "## Threat-model tiers",
+        [
             "Except for a gap that needs a shape a cooperative agent would never emit, "
             "a gap discovered later counts as recorded this way only once the human's answer "
             "to a blocking stop-and-ask accepts that gap as permanent debt, and the commit "
