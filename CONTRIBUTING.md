@@ -4,7 +4,7 @@
 
 ## Contribution workflow
 
-The skills form a sequential pipeline, and hooks gate several of the transitions between them. See the [workflow diagram in the README](./README.md#workflow) for the full pipeline and which hook gates each transition.
+The skills form a sequential pipeline, and hooks gate several of the transitions between them. See the [workflow diagram in the README](./README.md#workflow).
 
 ## Worktrees
 
@@ -71,7 +71,7 @@ scripts/venv-run.sh python3 claude/.claude/scripts/select-tests.py
 - It runs `timing` tests in a second, serial pass. Pass `-n 0` for a single pass, which `--lf` needs for an exact rerun.
 - A two-pass run skips tests marked `saturates_cpu`. Pass `-n 0 -m saturates_cpu` to run them.
 
-`select-tests.py` is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on every PR and main push, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
+`select-tests.py` is the required local command for agents, including in `/ready-for-review`. CI's `tests` check runs the suite on PRs and main pushes, except a change limited to the documentation and license files that `tests.yml` lists. Its Linux runners also skip the macOS-only and below-floor-bash cases. See [`docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md`](docs/design-decisions/ci-stays-an-unconditional-full-suite-backstop.md) and [`docs/design-decisions/local-test-selection-is-name-and-import-only.md`](docs/design-decisions/local-test-selection-is-name-and-import-only.md).
 
 Set `test_selection_tracking = true` in `<config-dir>/claude-config.toml` (off by default) to log the selection outcome and pytest duration of `select-tests.py` runs to `<config-dir>/.test-selection-log.jsonl`. Like [`.permission-prompt-log.jsonl`](docs/permission-prompt-tracking.md#known-limitations), the log is append-only with no automatic rotation; trim it manually if disk space or data age is a concern.
 
@@ -100,7 +100,7 @@ add `trigger-cases.json` files for additional skills.
 
 When editing a `SKILL.md` or a skill part (`claude-skills/skills/<skill>/parts/*.md`), invoke the skill on its own diff before committing. A skill edit can violate the rules it enforces — the skill is the reviewer of its own changes. Run `/skill-review` via the Skill tool and check the diff against its output before staging the file. (`/skill-review` is provided by the `skill-management@claude-config` plugin, auto-enabled after `./install.sh` — see [docs/skills.md — Project-scoped plugins](./docs/skills.md#project-scoped-plugins).)
 
-The same rule applies to agent files (`claude/.claude/agents/*.md`, `plugins/*/agents/*.md`): run `/agent-review` via the Skill tool and check the diff against its output before staging. `/agent-review` is a stowed skill (no plugin install needed) and is dispatcher-invoked by `/code-review`; unlike `/skill-review` it is not hook-enforced (see [README — Workflow](./README.md#workflow) for the asymmetry rationale).
+The same rule applies to agent files (`claude/.claude/agents/*.md`, `plugins/*/agents/*.md`): run `/agent-review` via the Skill tool and check the diff against its output before staging. `/agent-review` is a stowed skill (no plugin install needed) and is dispatcher-invoked by `/code-review`; unlike `/skill-review` it is not hook-enforced (see [docs/skills.md — Skill architecture notes](./docs/skills.md#skill-architecture-notes) for the asymmetry rationale).
 
 ## Forking
 

@@ -120,6 +120,7 @@ fi
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: git-floor-check — start
 # Compared field by field, because a lexical comparison ranks 2.100 below 2.43.
+# The floor is the git Ubuntu 24.04 ships, not the oldest git the code runs on.
 GIT_MINIMUM_VERSION="2.43"
 git_version_pattern='^git version ([0-9]{1,9})\.([0-9]{1,9})'
 git_version_status=0

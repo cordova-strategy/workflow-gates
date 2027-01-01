@@ -773,6 +773,7 @@ def test_case_study_pooled_figure_markers_are_registered_or_new() -> None:
 
 
 _ANCHOR_LINK_RE = re.compile(r"\]\(([^)#\s]*)#([^)\s]*)\)")
+_LINE_ANCHOR_RE = re.compile(r"L\d+(-L\d+)?")
 
 
 def _github_heading_slugs(markdown_text: str) -> set[str]:
@@ -801,10 +802,16 @@ def _broken_anchor_links(markdown_path: Path) -> list[str]:
     links = _anchor_links(markdown_path)
     targets = {path: markdown_path.parent / path if path else markdown_path for path, _ in links}
     slugs_by_path = {
-        path: _github_heading_slugs(target.read_text()) if target.is_file() else set()
+        path: _github_heading_slugs(target.read_text()) if target.suffix == ".md" and target.is_file() else set()
         for path, target in targets.items()
     }
-    return [f"{path}#{anchor}" for path, anchor in links if anchor not in slugs_by_path[path]]
+
+    def resolves(path: str, anchor: str) -> bool:
+        if targets[path].suffix == ".md":
+            return anchor in slugs_by_path[path]
+        return targets[path].is_file() and _LINE_ANCHOR_RE.fullmatch(anchor) is not None
+
+    return [f"{path}#{anchor}" for path, anchor in links if not resolves(path, anchor)]
 
 
 def _anchor_link_corpus() -> list[Path]:
@@ -823,13 +830,13 @@ def _anchor_link_corpus() -> list[Path]:
     ]
 
 
-def test_anchor_links_resolve_to_a_heading() -> None:
+def test_anchor_links_resolve() -> None:
     corpus = _anchor_link_corpus()
     assert any(_anchor_links(path) for path in corpus), "no anchor link found in any tracked markdown file"
 
     broken = [f"{path.relative_to(REPO_ROOT)}: {link}" for path in corpus for link in _broken_anchor_links(path)]
 
-    assert not broken, "anchor links that resolve to no heading:\n" + "\n".join(broken)
+    assert not broken, "anchor links that do not resolve:\n" + "\n".join(broken)
 
 
 def test_broken_anchor_detector_reports_only_the_seeded_broken_links(tmp_path: Path) -> None:
@@ -841,6 +848,7 @@ def test_broken_anchor_detector_reports_only_the_seeded_broken_links(tmp_path: P
         "# fenced comment\n"
         "```\n"
     )
+    (tmp_path / "script.sh").write_text("# Known gaps\n")
     source_path = tmp_path / "source.md"
     source_path.write_text(
         "## Own heading\n"
@@ -854,6 +862,9 @@ def test_broken_anchor_detector_reports_only_the_seeded_broken_links(tmp_path: P
         "[in a fenced block, not checked](target.md#in-fenced-block)\n"
         "```\n"
         "[no such heading](#no-such-heading)\n"
+        "[not a Markdown heading](script.sh#known-gaps)\n"
+        "[line anchor](script.sh#L1)\n"
+        "[no such script](missing.sh#L1)\n"
     )
 
     assert _broken_anchor_links(source_path) == [
@@ -861,4 +872,6 @@ def test_broken_anchor_detector_reports_only_the_seeded_broken_links(tmp_path: P
         "target.md#fenced-comment",
         "missing.md#twice",
         "#no-such-heading",
+        "script.sh#known-gaps",
+        "missing.sh#L1",
     ]

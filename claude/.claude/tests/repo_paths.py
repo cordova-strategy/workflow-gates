@@ -12,7 +12,6 @@ CI_SKIPPED_PATHS = frozenset({"LICENSE", "CHANGELOG.md", "CODE_OF_CONDUCT.md"})
 
 
 def tracked_paths(*pathspecs: str) -> list[str]:
-    """Repo-relative paths git tracks, limited to `pathspecs` when any are given."""
     listing = subprocess.run(
         ["git", "ls-files", "-z", "--", *pathspecs],
         cwd=REPO_ROOT,

@@ -53,6 +53,7 @@ _PREVIOUSLY_MISSING_PATHS = (
     ".shellcheckrc",
     "scripts/list-shell-files.sh",
 )
+_TEST_READ_DOC_PATHS = ("SECURITY.md", "CONTRIBUTING.md")
 
 
 _SKIP_REGEX_ASSIGNMENT_PREFIX = "SKIP_REGEX="
@@ -109,7 +110,7 @@ class TestSkipRegexBounded:
     def test_previously_missing_paths_do_not_match(self):
         pattern = _skip_regex_pattern()
         wrongly_skipped = [
-            p for p in _PREVIOUSLY_MISSING_PATHS if _grep_e_matches(pattern, p)
+            p for p in (*_PREVIOUSLY_MISSING_PATHS, *_TEST_READ_DOC_PATHS) if _grep_e_matches(pattern, p)
         ]
         assert not wrongly_skipped, (
             "SKIP_REGEX matches paths that tests actually read — these would "

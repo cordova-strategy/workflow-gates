@@ -1,6 +1,6 @@
 # Skill reference
 
-Full descriptions for skills, slash commands, and project-scoped plugins in this repo. For the pipeline overview and which hook gates each transition, see the [README](../README.md#workflow).
+Full descriptions for skills, slash commands, and project-scoped plugins in this repo. For the pipeline overview, see the [README](../README.md#workflow).
 
 ## Skills (slash commands)
 
