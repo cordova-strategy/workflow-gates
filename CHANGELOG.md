@@ -66,6 +66,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **Only the latest Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
   - Update Claude Code before installing or pulling.
+- **Reviews of hook gates no longer ask to block or record a gap reached only by a spelling no cooperative agent writes, or by first making a call just to set up the bypass.** `docs/hooks.md` § "Threat-model tiers" has the rule and its limits. `claude-hook-review` 2.7.2 (patch) lets a hook's Known-gaps list leave out any gap the repo's threat-model rules exempt from listing. The plugin must update to 2.7.2 to carry the change.
 - **`/code-review` now defers a test-only finding that only a real use supported, when a test or check already covers that use.** A wrong detail or an unwanted extra effect on a covered use can therefore regress with CI green, outside the rule's exceptions, such as a security exposure.
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
