@@ -10,11 +10,10 @@ This repo's hooks default to guarding a **cooperative** agent that makes honest 
 
 - A review finding that needs a command or staged-content shape a cooperative agent would never emit is not a defect in a gate whose `# tier-threat-model:` line is present but omits `untrusted-input`.
 - A gate with no tier line at all is not yet classified and gets no waiver.
-- Non-gate hooks get no waiver from this framework.
-- A gap in shared library code is judged as a gap in each gate that calls it.
-- A helper that a non-gate script also calls, directly or through a library, or that no gate calls, gets no waiver.
-- A review of a gate that lists `untrusted-input` also asks it to catch damaging tool calls, commands and file paths alike, that an agent would make only because content from outside the session told it to, such as a fetched page that says to pipe an installer into a shell.
-- No tier asks a gate to catch a command or path spelling that is not ordinary, as `docs/hooks.md` § "Threat-model tiers" defines it.
+- Non-gate hooks get no waiver, and neither does a shared helper unless every caller is a gate that waives the gap.
+- A gate that lists `untrusted-input` must also catch a plainly written damaging command or path that an agent would run only because outside content told it to, such as piping a fetched installer into a shell.
+- At every tier, a command or path disguised only so a text match misses it is waived, and so is a route that needs an earlier call made only to set up the bypass.
+- **Do not report a waived gap or ask for it to be documented.** Do report it when you are unsure it is waived, or when the change makes the gate allow something it denied at the merge-base.
 - A gate is at least as strict as any gate whose header names it as that gate's backstop against evasion.
 - A shared helper function is never relaxed just because one of its many callers denies less.
 - A gate that lists `irreversible` is never relaxed on false-positive cost alone.
