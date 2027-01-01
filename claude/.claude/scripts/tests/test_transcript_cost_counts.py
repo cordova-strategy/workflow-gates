@@ -8,6 +8,7 @@ import pytest
 from transcript_analysis import redaction, subagent_mix
 
 from ._ancestor_session_helpers import FOREIGN_PATH, WORKTREE_PATH, WORKTREE_SLUG, with_cwd
+from ._subagent_helpers import _cost_counts_args
 from .conftest import (
     _agent_use,
     _asst,
@@ -20,23 +21,6 @@ from .conftest import (
     _write_session,
     _write_subagent_dispatch,
 )
-
-
-def _cost_counts_args(
-    *,
-    projects: str = "*",
-    this_repo: bool = False,
-    branches: str | None = None,
-    this_repo_slugs: list[str] | None = None,
-) -> object:
-    """this_repo_slugs, when given, pre-seeds args._this_repo_slugs -- the
-    cache _resolve_project_scope reads first (see its own docstring), so a
-    direct cmd_cost_counts() call under --this-repo lists no worktrees and
-    reads no ancestor directory."""
-    attrs = {"projects": projects, "this_repo": this_repo, "branches": branches}
-    if this_repo_slugs is not None:
-        attrs["_this_repo_slugs"] = this_repo_slugs
-    return type("A", (), attrs)()
 
 
 class TestTrackedAgentFilenamesMatchAgentTypeNameCharset:

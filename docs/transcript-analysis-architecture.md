@@ -1244,12 +1244,13 @@ The subagent command family splits at command seams rather than one file per mod
 - `tests/test_transcript_cost_counts.py` covers `cmd_cost_counts`'s refusals, rendering, nested-spawn counting and
   attribution, disclosure allowlist, and the agent-type charset pin
 
-The first four share `tests/_subagent_helpers.py`, a plain module, not a test file itself.
-`tests/test_transcript_analysis_multi_root_scope.py` imports it too. All its consumers import it relatively, as
+All five share `tests/_subagent_helpers.py`, a plain module, not a test file itself.
+`tests/test_transcript_analysis_multi_root_scope.py` and `tests/test_transcript_review_rounds.py` import it too.
+All its consumers import it relatively, as
 `from ._subagent_helpers import ...` — see `.claude/rules/test-tree-packaging.md` for why. It holds
 only helpers used by more than one file:
-`_sum_column_across_rows`, `_subagent_mix_args`, and `_subagents_args`. Each file keeps its other
-family-only helpers local to itself.
+`_sum_column_across_rows`, `_subagent_mix_args`, `_subagents_args`, and `_cost_counts_args`. Each file keeps its
+other family-only helpers local to itself.
 Each command's format-drift canary tests live with that command: `cmd_skill_pair`'s in
 `tests/test_transcript_skill_pair.py` and `cmd_cache_efficiency`'s in `tests/test_transcript_cache_efficiency.py`.
 `TestSubagentFormatContract` lives

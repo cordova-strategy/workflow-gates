@@ -29,6 +29,7 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_free_text_corpus,
     _write_orchestrator_subagent_tree,
 )
+from ._subagent_helpers import _cost_counts_args
 from ._transcript_archive_helpers import ARCHIVE_GAP_NOTE
 from .conftest import (
     _agent_use,
@@ -43,7 +44,6 @@ from .conftest import (
     _write_subagent_dispatch,
     archive_free_env,
 )
-from .test_transcript_cost_counts import _cost_counts_args
 
 # Earlier than every re-verify-by date in pricing._MODEL_RATE_EXPIRES, so a render that
 # receives it never prints the stale-rate line whatever the live clock reads.

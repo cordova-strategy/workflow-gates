@@ -1,5 +1,6 @@
 """Test helpers shared by the subagent family's test files (test_transcript_subagents*.py,
-test_transcript_subagent_mix*.py) and by test_transcript_analysis_multi_root_scope.py's cross-subcommand tables."""
+test_transcript_subagent_mix*.py, test_transcript_cost_counts.py), by test_transcript_analysis_multi_root_scope.py's
+cross-subcommand tables, and by test_transcript_review_rounds.py."""
 
 
 def _sum_column_across_rows(out: str, *, header_contains: str, label: str, row_prefix: str) -> int:
@@ -71,3 +72,20 @@ def _subagents_args(
         "since": since,
         "extra_config_dirs": extra_config_dirs,
     })()
+
+
+def _cost_counts_args(
+    *,
+    projects: str = "*",
+    this_repo: bool = False,
+    branches: str | None = None,
+    this_repo_slugs: list[str] | None = None,
+) -> object:
+    """this_repo_slugs, when given, pre-seeds args._this_repo_slugs -- the
+    cache _resolve_project_scope reads first (see its own docstring), so a
+    direct cmd_cost_counts() call under --this-repo lists no worktrees and
+    reads no ancestor directory."""
+    attrs = {"projects": projects, "this_repo": this_repo, "branches": branches}
+    if this_repo_slugs is not None:
+        attrs["_this_repo_slugs"] = this_repo_slugs
+    return type("A", (), attrs)()
