@@ -32,6 +32,7 @@ class TestMvSourceIsRepoRoot:
         reason = run_hook_reason(HOOK, bash_input(f"mv {REPO_ROOT} /tmp/elsewhere"))
         assert reason is not None
         assert "relocate-claude-config" in reason
+        assert "the user, not the agent, runs" in reason
 
     def test_mv_quoted_repo_root_denied(self):
         """GH-783: a quoted source path must still deny -- without

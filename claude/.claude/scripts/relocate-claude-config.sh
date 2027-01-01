@@ -1151,7 +1151,7 @@ _report_run_end() {
   exit "$status"
 }
 
-# Refuse while this user has a `claude` process running, because the unstow removes the hooks it loads.
+# The unstow removes the hooks a running session loads.
 # --repair does not call this, because it removes only links that already dangle.
 _refuse_if_claude_is_running() {
   # -a makes macOS's pgrep list its own ancestors, such as a session that launched this run (pgrep(1)).

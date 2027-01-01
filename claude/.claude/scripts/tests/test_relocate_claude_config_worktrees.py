@@ -151,7 +151,6 @@ class TestWholeScriptWorktreeRepair:
         assert "outside\\ worktree" in quoted_outside
         assert outside_reached[0].count(quoted_outside) == 2
         assert f"git -C <other checkout> worktree repair {quoted_outside}" in outside_reached[0]
-        # The run's log keeps this notice, because it is otherwise only on the terminal.
         assert outside_reached[0] in _log_lines(home)
         assert "which does not exist" not in result.stdout + result.stderr
         repair_heading = f"repairing linked worktrees of {_bash_quote(str(new_root))}"

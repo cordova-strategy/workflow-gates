@@ -390,9 +390,7 @@ def _assert_hooks_link_into(home: Path, checkout: Path) -> None:
 def _run_printed_retry_line(
     first_run_stderr: str, home: Path, bin_dir: Path, timeout: float | None = None
 ) -> subprocess.CompletedProcess:
-    """Run the line a failed run's stderr ends with, as a user would. It runs
-    only when it names the fake home's installed copy and that copy is there,
-    so it cannot reach a real installed one."""
+    """The asserts keep a printed command from reaching a real installed copy."""
     installed_copy = _installed_copy_path(home)
     assert installed_copy.is_file() and not installed_copy.is_symlink(), f"no regular-file installed copy at {installed_copy}"
     printed_line = _last_nonempty_line(first_run_stderr)
