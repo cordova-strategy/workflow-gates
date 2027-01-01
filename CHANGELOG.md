@@ -6,6 +6,11 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Added
 
+- **A new script, `record-cost-ledgers.py <directory>`, runs `pr-cost --record` for one repository and keeps each run's output under `<config-dir>/ledger-runs/`. Nothing starts it yet.** An existing `pr_cost_recording` opt-in now covers it:
+  - The key also allows runs with no one typing.
+  - A run started from any opted-in account's session sends this account's branch names for the recorded repository to its `origin` host, with that session's `gh` sign-in. Never-pushed branch names and other projects' branch names can be among them.
+  - The run's output is kept under the account that started it. It can include this account's PR numbers, machine id, unattributed spend and paths.
+
 - **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
 
 - **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, the session now consults `plan-architect`, including for questions a skill prescribes. It skips the consult where a skill bars the dispatch or fixes the question's text. Each consult costs an extra Opus dispatch. An agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes. If an unstated threat model would decide it, the agent names the failure and asks. A reviewer given a `declared:` value follows that value's rules instead.

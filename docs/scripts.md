@@ -34,6 +34,23 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 
 - **`transcript-analysis.py`** — analysis toolkit for Claude Code transcripts (`<config-dir>/projects/*/*.jsonl`, unioned by default across every root declared in `~/.claude/transcript-config-dirs`, with single-account exceptions listed in `docs/transcript-analysis.md` § "Corpus scope: the declared-roots file"; single-account scope alone does not make a figure publishable, see `docs/private-project-redaction.md` § "Publishing a tooling measurement"); local-only reads except the subcommands `docs/transcript-analysis.md` lists as calling `gh` or writing to disk. Invoked directly: `python3 ~/.claude/scripts/transcript-analysis.py <subcommand>`. The per-subcommand reference is the files that the index in [`docs/transcript-analysis.md`](transcript-analysis.md) lists; the `/transcript-analysis` skill documents which subcommand answers which question. For where each piece of its logic lives (the `transcript_analysis/` package vs. the script itself), see [`docs/transcript-analysis-architecture.md`](transcript-analysis-architecture.md).
 
+- **`record-cost-ledgers.py`** — `record-cost-ledgers.py <directory>` runs `pr-cost --record --all-accounts --this-repo` for the repository that holds `<directory>`, and keeps the run's output. It is meant for unattended runs, and nothing starts it yet. [`docs/pr-cost.md`](pr-cost.md) says what the opt-in then covers.
+  - **Exit codes:**
+    - `0`: `pr-cost` exited 0, or the session account's `pr_cost_recording` is off, in which case nothing starts and nothing is written.
+    - `1`: anything else that goes wrong, including an opt-in that cannot be used, whether or not the key reads as off.
+    - `2`: a wrong argument.
+  - **Run files:** each run writes a new file in `<config-dir>/ledger-runs/`. A failure before the file is created goes to stderr and leaves none.
+    - The name starts with a key for the repository, which all its worktrees share, then the UTC start time.
+    - The last line is JSON with `pr-cost`'s exit code, negative when a signal ended it.
+    - A file with no last line is from a run that is still going, was stopped, or failed before it could write that line.
+    - A run that exits 0 can still print a line to act on.
+    - Nothing deletes them. They are readable by their owner only, and git ignores them.
+  - **Do not publish one.** It can hold other opted-in accounts' output, and config paths and config lines, those of accounts not opted in included.
+  - **Unset `PR_COST_LEDGER_PATH` when more than one account resolves.** Every run that starts `pr-cost` fails otherwise.
+  - **No hook or other trigger may start it** until an unattended run does both of these, whatever the given directory's own git data says.
+    - It reads only worktrees of that directory's own repository.
+    - It sends nothing to an `origin` host that has no stored `gh` sign-in. A token in the environment does not count as one.
+
 - **`compaction-context.py`** — derives the facts a compaction must keep verbatim from one session transcript. `state --transcript PATH` prints a block of three things:
 
   - The skills loaded this session, each with its SKILL.md path, most recently loaded first.
