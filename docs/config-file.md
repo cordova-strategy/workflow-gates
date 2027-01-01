@@ -72,7 +72,7 @@ over any paraphrase here.
 | `round_consult_gate` | bool | `true` | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
 | `round_consult_round2_pilot` | bool | `false` | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, still read by the routing guard) |
 | `authorization_boundary_restore` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
-| `test_selection_tracking` | bool | `false` | no | [README § Tests](../README.md#tests) |
+| `test_selection_tracking` | bool | `false` | no | [CONTRIBUTING § Tests and lint](../CONTRIBUTING.md#tests-and-lint) |
 | `architect_fix_plan_pilot` | bool | `false` | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |
 | `review_orchestrator_routing` | bool | `false` | no | [review-orchestrator-routing-gate.md](design-decisions/review-orchestrator-routing-gate.md) |
 | `plugin_bootstrap` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) (the `plugin_bootstrap = false` switch and rollback) |

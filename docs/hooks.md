@@ -1,6 +1,6 @@
 # Hook reference
 
-Full descriptions for every hook in `claude/.claude/hooks/`. For the gate summary (which hook blocks which command), see the Hook → Gates → Cleared-by table in the [README](../README.md#workflow). The "Threat-model tiers" table below is the one exception to that main-dir scope: it also covers the 4 plugin gates under `plugins/*/hooks/`.
+Full descriptions for every hook in `claude/.claude/hooks/`. The "Threat-model tiers" table below is the one exception to that main-dir scope: it also covers the 4 plugin gates under `plugins/*/hooks/`.
 
 ## Threat-model tiers
 
@@ -320,7 +320,7 @@ A new gate registers every handler with `"onFailure": "block"` and ends its scri
     5. Replace this bullet and every sub-item under it with a statement that the script is a stub registered nowhere, because the alignment suite requires the bullet to stay.
   - **Around the rollback:**
     - The rollback leaves the `EVENT_SPEC_IDS["PreCompact"]` entry in `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py`, because it is a lookup keyed on a registration that no longer exists and is harmless.
-    - The rollback also updates the prose in `README.md` and `docs/handoff-nudge.md` that describes the hook as live, including the layer count and item 5 under Context management in `README.md`. It also updates the advisory nudge message in `claude/.claude/hooks/nudge-handoff-near-context-cap.sh`, which says a `PreCompact` hook already asks the summary to keep the task's state.
+    - The rollback also updates the prose in `README.md` and `docs/handoff-nudge.md` that describes the hook as live. It also updates the advisory nudge message in `claude/.claude/hooks/nudge-handoff-near-context-cap.sh`, which says a `PreCompact` hook already asks the summary to keep the task's state.
     - It adds its own `CHANGELOG.md` entry that records the removal instead of editing the earlier entry, whose pointers to this bullet then name a stub.
     - The stub stays, so a session still holding the old registration never names a deleted file.
   - **Headings:** the six `###` headings are the names of `claude-skills/skills/handoff/SKILL.md`'s §1, §2, §2.6, §3, §3.5 and §6 headings. `test_steer_compaction_summary.py` fails when the text and the skill diverge.
@@ -576,6 +576,12 @@ This does not cover the skill-management plugin's hooks.
 The project-plugin reconciler's lock probe also runs `python3`, and `docs/hooks.md` § "Utility hooks" states the consequence in its `lock_unavailable` row.
 
 Scripts such as `marker.sh clear-stale` also run `python3`. The floor applies to those scripts, and this section does not list their below-floor behavior.
+
+## Running without `timeout`
+
+- With neither `timeout` nor `gtimeout` on the PATH Claude Code starts with, the capped hook calls run uncapped. A hung shfmt or python3 then stalls each command a hook parses until the harness's hook timeout, 600 seconds by default (source in § "Gate deadlock recovery").
+- `check-hook-dependencies.sh` names the missing cap tool at session start only when its own python3 and shfmt calls return.
+- Three callers refuse or skip instead of running uncapped: `branch-divergence-status.sh` exits 1, `check-branch-divergence.sh` skips its fetch, and `reconcile-project-plugins.sh` logs `preflight_failed missing_timeout_and_gtimeout` to its audit log and skips reconciliation.
 
 ## Gate deadlock recovery
 
