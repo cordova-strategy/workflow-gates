@@ -17,7 +17,7 @@ Step 3's diff script saves which commit it handed to review, and the base it mea
 
 - They are equal: step 3 runs no review.
 - The re-apply hit only text conflicts: step 3 reviews everything that differs between the two, in every file.
-- Anything else, added work included: step 3 reviews the whole diff.
+- Anything else, including added work that the check finds: step 3 reviews the whole diff.
 
 **Problem:** for every stow consumer, a moved base can change the normalized PR diff without changing the PR's own work, so step 3 of `/ready-for-review` reviews the whole PR again.
 
@@ -51,7 +51,7 @@ A clean review of the difference writes the `cumulative-review` marker for the c
 - a merge setting that hides a conflict (rows 7, 17 and 25);
 - two different diffs that share one normalized value, a limit the marker already has;
 - a marker written without a review, self-attested as today;
-- work that was added and then undone by a sync where this branch's reflog does not show it: in another clone, on a detached HEAD or under another branch name. The branch then still holds only the reviewed change on the new base.
+- work that was added and then undone by a sync where this branch's reflog does not show it: in another clone, on a detached HEAD, under another branch name, or typed into an earlier sync itself. The branch then still holds only the reviewed change on the new base.
 
 **Assumption ledger:**
 
@@ -99,7 +99,7 @@ A clean review of the difference writes the `cumulative-review` marker for the c
 - **One `git merge-tree` comparison.** It treats merges and rebases alike, and reports a failure by its exit status. anchors: row6, row7, row10, row12, row19, row20, row25, row26, row27
   - *Dropping context lines from the marker value* weakens the key for every use and still misses conflicts.
   - *Accepting any run of base merges by commit shape* misses rebases and hand edits.
-- **The branch's reflog to find added work.** Work added after the last clean pass gets a full review, whether the next sync keeps it, conflicts with it or undoes it. Git already keeps the list. anchors: row21, row23, row24
+- **The branch's reflog to find added work.** Work added after the last clean pass gets a full review when this reflog shows its commit or amend between syncs, whether the next sync keeps it, conflicts with it or undoes it. Git already keeps the list. anchors: row21, row23, row24
   - *Author times of the branch's commits* miss a commit that a rebase dropped (row 23).
   - *A commit count* misses it too when another commit takes its place, and misses an amend.
 - **No new flag.** Only step 3 passes `--record` with `--diff-file`, so that pair asks the question. A second script would copy the base order. anchors: root
@@ -115,10 +115,10 @@ A clean review of the difference writes the `cumulative-review` marker for the c
 
 **What still gets a full review:**
 
-- a branch that its own later commit or amend changed, a fix included, even when a later sync undid the change;
+- a branch whose reflog shows, between syncs, a later commit or amend that changed its files, a fix included, even when a later sync undid the change;
 - a branch rebuilt on a moved base by `git reset` and `git cherry-pick`;
 - a branch whose latest step 3 pass did not end clean, or whose marker the same session overwrote by reviewing another branch;
-- a hand edit in a merge or rebase that had no conflict, or a rebase without conflicts that dropped such an edit;
+- a hand edit made in a later merge or rebase and still on the branch, or a reviewed one that a later sync dropped, when re-applying the reviewed change hits no conflict;
 - a rebase that conflicted only on an intermediate commit, when the resolution changed the result;
 - a conflict that is not plain text: a file kept over its deletion, a binary, a symlink, a submodule, a file mode, or a renamed or split directory;
 - a repository whose `.git/info/attributes` is not empty, or a sync where a merge attribute gave a result that git's plain merge, without a conflict, does not;
@@ -285,7 +285,7 @@ Send each check's output to its own file in a fresh `mktemp -d` directory.
 
 ## Out of scope
 
-- **The sync guidance.** `git-feature-branch-sync` stays as it is (row 2). Rebasing a branch that holds a merge still drops that merge's hand edits, as today, and the next step 3 then reviews the whole diff or shows the loss in the difference.
+- **The sync guidance.** `git-feature-branch-sync` stays as it is (row 2). Rebasing a branch that holds a merge still drops that merge's hand edits, as today.
 - **Reviewing how base changes interact with the PR.** The Ask accepts this.
 - **`marker.sh`, the commit gate and the push gate.** The design does not need a change to `marker.sh` (row 15), and nothing here changes what the gates check.
 - **A pass kind of its own in the review ledger.** `code-review/SKILL.md` already names `other` for a round that reviews neither the staged diff nor the cumulative diff.

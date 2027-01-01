@@ -52,10 +52,10 @@ Step 3 reviews too little, and step 7 then releases the push and the PR. Human r
 
 ## What still gets a full review
 
-- a branch that its own later commit or amend, made between syncs, changed, a fix included, even when a later sync undid the change;
+- a branch whose reflog shows, between syncs, a later commit or amend that changed its files, a fix included, even when a later sync undid the change;
 - a branch rebuilt on a moved base by `git reset` and `git cherry-pick`;
 - a branch whose latest step 3 pass did not end clean, or whose marker the same session overwrote by reviewing another branch;
-- a hand edit made in a merge or rebase, or a reviewed one that a later sync dropped, when re-applying the reviewed change hits no conflict;
+- a hand edit made in a later merge or rebase and still on the branch, or a reviewed one that a later sync dropped, when re-applying the reviewed change hits no conflict;
 - a rebase that conflicted only on an intermediate commit, when the resolution changed the result;
 - a conflict that is not plain text: a file kept over its deletion, a binary, a symlink, a submodule, a file mode, or a renamed or split directory;
 - a repository whose `.git/info/attributes` is not empty, or a sync where a merge attribute gave a result that git's plain merge, without a conflict, does not;
