@@ -160,6 +160,20 @@ class TestChainOperators:
         assert run_hook(HOOK, bash_input("ls -la | grep mv")) == "allow"
 
 
+class TestTildeSource:
+    def test_mv_tilde_slash_source_resolving_to_repo_root_denied(self):
+        cmd = f"mv ~/{REPO_ROOT.name} /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT.parent) == "deny"
+
+    def test_mv_bare_tilde_source_resolving_to_repo_root_denied(self):
+        cmd = "mv ~ /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT) == "deny"
+
+    def test_mv_tilde_slash_unrelated_source_allowed(self):
+        cmd = f"mv ~/{REPO_ROOT.name}/README.md /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT.parent) == "allow"
+
+
 class TestMultipleSources:
     def test_mv_multiple_sources_last_one_is_destination(self):
         """mv src1 src2 ... dir/ treats every argument but the last as a

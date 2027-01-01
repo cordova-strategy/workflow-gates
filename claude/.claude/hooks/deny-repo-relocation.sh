@@ -40,13 +40,15 @@
 #     undecidable at this level. A command name quoted directly in $COMMAND
 #     (`'mv' src dst`) IS caught — $COMMAND is quote-stripped before
 #     splitting into fragments.
-#   - `mv`/`rsync` flags that consume the following word as a value (e.g.
-#     `-t DIR`) are not specially recognized, so a flag's value word could be
-#     misjudged as a source. This can only over-deny, never miss a real
-#     relocation, so it is left unhandled.
+#   - `mv -t DIR <source>` and `mv --target-directory=DIR <source>` (GNU mv)
+#     are allowed, because the hook treats the last word as the destination.
 #   - COMMAND_UNQUOTED's sed/tr strip failure fails closed: its exit status
 #     is checked and denies with an explicit message rather than falling
 #     through to this hook's normal "no relocation matched" allow path.
+#   - Every relocation is allowed when `readlink -f` is missing or fails on
+#     this hook's own path, because the protected repo root is then unknown.
+#   - A glob or brace source (`mv <parent>/* <dest>`) is allowed.
+#   - A `~user`, `~+` or `~-` source is not expanded, so it is allowed.
 
 set -uo pipefail
 
@@ -157,14 +159,18 @@ _relocation_positional_sources() {
 # print nothing (unresolved) on failure — the caller treats an unresolved
 # source as fail-open, per this hook's documented "Known gaps" above. Skips
 # candidates carrying unexpanded shell syntax ($VAR, $(...), backticks)
-# rather than resolving them literally as filenames. readlink -f runs first
-# (works on both BSD and GNU readlink); the cd+pwd -P fallback only covers
-# readlink being entirely absent from PATH, not readlink -f failing on a
-# particular candidate.
+# rather than resolving them literally as filenames.
 _relocation_resolve_source() {
   local cwd="$1" candidate="$2" resolved
   case "$candidate" in
     *'$'*|*'`'*) return 1 ;;
+  esac
+  # The shell expands `~` before mv/rsync runs, but $COMMAND holds the unexpanded text.
+  case "$candidate" in
+    \~|\~/*)
+      [ -n "${HOME:-}" ] || return 1
+      candidate="${HOME}${candidate:1}"
+      ;;
   esac
   if command -v readlink >/dev/null 2>&1; then
     resolved=$(cd -- "$cwd" 2>/dev/null && readlink -f -- "$candidate" 2>/dev/null) || return 1

@@ -157,6 +157,7 @@ After a refused or failed move the peer stays at `<peer>.aside`, and step 5 tell
 40. **The refusal's `ps` line leaves out the command.** `args` prints the command of every pid listed, and that can hold another session's prompt. An agent that ran the line would take those prompts into its own transcript. The pid and start time still identify a process with no terminal, a case row 39 did not find. anchors: row22, row39
 41. **One progress line is logged: the notice that `git worktree repair` may write in a directory the script did not pass to it.** The start tail covers that line after a finished run, and step 6 has no check that would find it. The notice that Stow ignores an untracked entry stays out, because the entry's content stays in the checkout and `install.sh` ignores the same entries. `[verified: by reading relocate-claude-config.sh:522-562, 914-916; install.sh:478-491; repo-relocation/SKILL.md step 6]` anchors: row1, row6
 42. `claude/.claude/scripts/tests/test_relocate_claude_config_repair.py`, `claude/.claude/scripts/tests/test_relocate_claude_config_untracked_entries.py` and `claude/.claude/scripts/tests/test_relocate_claude_config_declared_dirs_integration.py` join this plan's Critical files. `[engineer-verified: "Keep all three (Recommended)"]` anchors: root
+43. `claude/.claude/hooks/tests/test_deny_repo_relocation.py` joins this plan's Critical files. `[engineer-verified: "Add it (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -208,6 +209,7 @@ Two dispatches to `code-writer`, in this order, because the second describes wha
 - `docs/scripts.md`: the script's entry gains the refusal and the log.
 - `claude/.claude/hooks/deny-repo-relocation.sh`: the denial message says that the engineer runs `relocate-claude-config`, from a plain terminal with every session quit, and names `/repo-relocation` as the walk-through.
 - `CHANGELOG.md`: one entry under Unreleased, with a migration note to run `./install.sh` before the next relocation.
+- `claude/.claude/hooks/tests/test_deny_repo_relocation.py`
 
 Projected diff: about 530 changed lines: 150 in the script, 300 in tests, 80 in the skill, docs, hook message, changelog and exception table.
 
