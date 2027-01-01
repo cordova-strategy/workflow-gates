@@ -5062,7 +5062,7 @@ _lib_validate_plugin_id() (
 
 # _lib_strip_control_chars VALUE
 # Prints VALUE without C0, DEL, or C1 control characters.
-# VALUE must fit PATH_MAX (4096 bytes on Linux), which keeps it short enough for jq's argv and its gsub.
+# VALUE must fit PATH_MAX, which keeps it short enough for jq's argv and its gsub.
 # A failing jq returns non-zero and prints nothing, so a caller never gets an unsanitized value.
 _lib_strip_control_chars() {
   # shellcheck disable=SC2016 # single-quoted on purpose: $value is a jq binding, not a shell variable.
