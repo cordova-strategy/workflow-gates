@@ -484,6 +484,16 @@ def link_bash_into(bin_dir: Path) -> Path:
     return link
 
 
+def exec_past_stub_dir(real_binary: str) -> str:
+    """The last line of a PATH stub that hands off to `real_binary`.
+
+    The first PATH entry must be the directory the stub was found through, and
+    not the only entry. Dropping it keeps a PATH-searching `real_binary`, such as
+    a harness's `rm` guard, from finding the stub again and looping.
+    """
+    return f'PATH="${{PATH#*:}}" exec {shlex.quote(real_binary)} "$@"\n'
+
+
 def _shell_exec_argv_strings(argv) -> list[str]:
     """`argv` as `str` elements. Accepts `str`, `bytes` and `Path` elements, or a single such value."""
     if isinstance(argv, str | bytes | os.PathLike):
