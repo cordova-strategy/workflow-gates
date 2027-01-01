@@ -30,6 +30,7 @@ A finding that shows shipped code, a shipped test or shipped text wrong stays AD
 ## Trade-off of item 13's per-control unit
 
 - With one deny test per control, deleting the arm that closes one of a control's further bypass paths can leave every test passing.
+- The one deny test need only show that the caller is rejected, so a later change that writes before it rejects can leave every test passing. When that test claims only the rejection, a finding that asks it to check for the write is DEFER if the orchestrator does not count the rejected call as typical use, even when the write is a security exposure.
 - A control enforced at several sites, for example per route or per handler, also keeps one deny test, so deleting the guard at a second site can leave every test passing.
   - One deny test for several sites departs from the per-endpoint-or-boundary volume in the integration row of `test-conventions/SKILL.md` § "1. Test pyramid".
   - It also departs from the "test unauthorized callers" line in that file's "Happy path alone is insufficient when:" list.
@@ -50,7 +51,7 @@ A finding that shows shipped code, a shipped test or shipped text wrong stays AD
   - Such a limitation reaches a PR body's deferred-findings table, or the findings `/review-pr` posts, only when a reviewer raised it, since item 10 does not ask the orchestrator to raise it.
   - The orchestrator's own pass can miss a deployment or environment assumption that typical use does break, since nothing in item 10 points the orchestrator at one, such as single tenancy.
 - Whether a test or check covers "what the change does there", or only a detail of it, is a judgment.
-- A wrong detail or an unwanted extra effect on a covered use, such as a payload, call argument or response field that `test-conventions/SKILL.md` § "What each test layer should verify" asks a test to check, can regress with CI green, outside the covered-use condition's exceptions. That includes a way around a gate or marker check that is neither a security exposure nor a loss that cannot be undone, such as a commit that skips its review. The enforcement-invariant bar applies to the later diff that opens it, once a review round notices.
+- A wrong detail or an unwanted extra effect on a covered use can regress with CI green, outside the covered-use condition's exceptions. That includes a payload, call argument or response field that `test-conventions/SKILL.md` § "What each test layer should verify" asks a test to check. It also includes a way around a gate or marker check that is neither a security exposure nor a loss that cannot be undone, such as a commit that skips its review.
 - A fix that adds doc coverage is outside the covered-use condition, so a real use alone can still support ADDRESS.
 - A covered-use DEFER at a site an earlier verdict settled still takes the contradiction route's consult or stop, unless it carries.
 
