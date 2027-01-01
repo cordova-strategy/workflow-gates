@@ -640,11 +640,6 @@ _REGISTERED_FACTS: list[DocCountFact] = [
                 description="docs/hooks.md: require-diff-size-prompt.sh trigger at N or more changed lines",
             ),
             Occurrence(
-                rel_path="README.md",
-                pattern=r"brings the branch's diff to (\d+) or more changed lines",
-                description="README.md: require-diff-size-prompt.sh trigger at N or more changed lines",
-            ),
-            Occurrence(
                 rel_path=_DIFF_SIZE_PROMPT_HOOK_REL_PATH,
                 pattern=r"origin/<base> to (\d+) or more changed lines",
                 description="require-diff-size-prompt.sh header: trigger at N or more changed lines",

@@ -325,6 +325,11 @@ Branch names also leave this machine unredacted: read mode and `--record` send t
 
 `--record` additionally requires the `pr_cost_recording` config key to resolve true (prompted by `install.sh`, alongside `cost_ledger_recording`; see [`docs/config-file.md`](config-file.md)) — a write-taking subcommand shipped to every stow user stays consent-gated. The same key also gates `transcript-analysis.py routing-guard` (`--capture` writes its own per-account directory); see `docs/transcript-analysis-routing-gate.md` § "routing-guard". It also decides which accounts' rows `transcript-analysis.py routing-study` reads, as that command's section in `docs/transcript-analysis-routing-gate.md` states.
 
+**Unattended runs.** The key also allows runs with no one typing, through [`record-cost-ledgers.py`](scripts.md). Nothing starts that script yet.
+- A run started from any opted-in account's session sends this account's branch names for the recorded repository to its `origin` host, with that session's `gh` sign-in.
+- Never-pushed branch names and other projects' branch names can be among them. See "Which branch names reach GitHub" under "`--record`'s capture".
+- The run's output is kept under the account that started it. It can include this account's PR numbers, machine id, unattributed spend and paths.
+
 For a `line N: non-numeric commit_count` refusal, see "Empty cells" under "Upgrading an existing ledger".
 
 Never hand-edit this file: with no checksum/hash-chain layer over prior rows, an out-of-band edit (typo fix, row deletion, manual dollar edit) leaves no detectable trace — append only through the tool. Two edits are exempt: restoring the trailing tabs an editor stripped, and blanking a `model_breakdown` or `review_rounds` cell that fails to parse (keep its tab). Only the tab restore leaves every value unchanged. Blanking discards that row's breakdown or rounds, which is permanent once the transcripts age out, so first check whether a one-character fix would keep the cell. Inside the retention window, a forced re-capture (see "The re-record contract") is the way back. Make either edit only while no `--record` runs, and confirm it by running read mode, which must parse the file.

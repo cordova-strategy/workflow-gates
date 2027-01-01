@@ -93,7 +93,6 @@ fi
 # markers below and runs them under a stubbed `python3` on PATH. Keep both
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: python-floor-check — start
-# README.md § "Requirements" gives the reason for this floor.
 python3_floor="$_PYTHON_FLOOR_MAJOR.$_PYTHON_FLOOR_MINOR"
 python3_floor_status=0
 # shellcheck disable=SC2119 # passing `command` as the RUNNER would silence this, but a dummy runner argument obscures that the probe runs bare here.
@@ -120,8 +119,8 @@ fi
 # markers below and runs them under a stubbed `git` on PATH. Keep both
 # markers on their own line, wrapping the whole block.
 # INSTALL_TEST_FIXTURE: git-floor-check — start
-# README.md § "Requirements" gives the reason for this floor.
 # Compared field by field, because a lexical comparison ranks 2.100 below 2.43.
+# The floor is the git Ubuntu 24.04 ships, not the oldest git the code runs on.
 GIT_MINIMUM_VERSION="2.43"
 git_version_pattern='^git version ([0-9]{1,9})\.([0-9]{1,9})'
 git_version_status=0
