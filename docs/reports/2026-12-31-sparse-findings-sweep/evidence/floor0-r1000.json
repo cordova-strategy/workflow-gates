@@ -1,0 +1,177 @@
+[
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 60,
+    "fixtures": 60,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.03,
+        "sign_flip_adopt_rate": 0.03
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.017,
+        "sign_flip_adopt_rate": 0.016
+      }
+    ],
+    "finding_floor": 0,
+    "replicates_by_kept_fixtures": {
+      "51": 1,
+      "54": 24,
+      "55": 58,
+      "56": 119,
+      "57": 216,
+      "58": 259,
+      "59": 220,
+      "60": 103
+    }
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 60,
+    "fixtures": 60,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.198,
+        "sign_flip_adopt_rate": 0.2
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.133,
+        "sign_flip_adopt_rate": 0.132
+      }
+    ],
+    "finding_floor": 0,
+    "replicates_by_kept_fixtures": {
+      "51": 1,
+      "52": 3,
+      "53": 7,
+      "54": 15,
+      "55": 51,
+      "56": 123,
+      "57": 203,
+      "58": 262,
+      "59": 237,
+      "60": 98
+    }
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 126,
+    "fixtures": 126,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.032,
+        "sign_flip_adopt_rate": 0.032
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.019,
+        "sign_flip_adopt_rate": 0.02
+      }
+    ],
+    "finding_floor": 0,
+    "replicates_by_kept_fixtures": {
+      "112": 2,
+      "113": 1,
+      "114": 3,
+      "115": 12,
+      "116": 18,
+      "117": 35,
+      "118": 71,
+      "119": 90,
+      "120": 168,
+      "121": 166,
+      "122": 152,
+      "123": 155,
+      "124": 82,
+      "125": 40,
+      "126": 5
+    }
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 126,
+    "fixtures": 126,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.395,
+        "sign_flip_adopt_rate": 0.396
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.303,
+        "sign_flip_adopt_rate": 0.307
+      }
+    ],
+    "finding_floor": 0,
+    "replicates_by_kept_fixtures": {
+      "113": 1,
+      "114": 6,
+      "115": 4,
+      "116": 15,
+      "117": 44,
+      "118": 68,
+      "119": 113,
+      "120": 163,
+      "121": 175,
+      "122": 176,
+      "123": 137,
+      "124": 70,
+      "125": 26,
+      "126": 2
+    }
+  }
+]
