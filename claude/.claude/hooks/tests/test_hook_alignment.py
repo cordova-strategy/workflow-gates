@@ -2575,14 +2575,16 @@ _HOOK_THREAT_MODEL_SECTION = (
     "earlier call made only to set up the bypass. - **Do not report a waived gap or "
     "ask for it to be documented.** Do report it when you are unsure it is waived, "
     "or when the change makes the gate allow something it denied at the "
-    "merge-base. - A gate is at least as strict as any gate whose header names "
+    "merge-base, unless `docs/hooks.md` § \"Threat-model tiers\" says that is not "
+    "a regression. - A gate is at least as strict as any gate whose header names "
     "it as that gate's backstop against evasion. - A shared helper function is "
     "never relaxed just because one of its many callers denies less. - A gate that "
     "lists `irreversible` is never relaxed on false-positive cost alone. - A tier "
     "scopes what a reviewer treats as a defect in *this* gate; it never licenses "
     "the agent this repo guards to use a shape the gate happens to miss. See "
-    "`docs/hooks.md` § \"Threat-model tiers\" for the tier definitions and each "
-    "gate's classification."
+    "`docs/hooks.md` § \"Threat-model tiers\" for the tier definitions, each "
+    "gate's classification and the limits on these waivers. A change that edits "
+    "these waivers is judged by their merge-base text."
 )
 
 
