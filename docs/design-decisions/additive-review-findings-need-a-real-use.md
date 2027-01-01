@@ -2,7 +2,7 @@
 
 *2026-12-21.*
 
-`claude-skills/skills/code-review/SKILL.md` § "Finding disposition" states when a finding whose fix only adds test, check or doc coverage is ADDRESS and when it is DEFER. Its checklist item 13 covers the controls that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" names, with one allow test and one deny test per control.
+`claude-skills/skills/code-review/parts/DISPOSITION.md` § "Finding disposition" states when a finding whose fix only adds test, check or doc coverage is ADDRESS and when it is DEFER. Checklist item 13, in `claude-skills/skills/code-review/parts/CHECKLIST.md`, covers the controls that `test-conventions/SKILL.md` § "Security controls require both allow and deny paths" names, with one allow test and one deny test per control.
 
 ## Why
 
@@ -10,9 +10,28 @@ In a long review of a branch in this repository, later rounds re-added deny test
 
 The fix sits in the guidance, not the ledger: `review-ledger.sh` already requires a rationale on every ADDRESS row, so the wording that made ADDRESS free was the skill's.
 
+The covered-use condition, which DEFERs a finding that asks to add or tighten a test or check on a use that one already covers, answers a second failure. A real use reaching the code admits nearly any extra assertion in new code, however unlikely the regression. So test-only findings the engineer read as gold plating were still fixed.
+
+A replay of past findings was run before adopting the condition. It was too small to separate the wording's effect from run-to-run variation, so the wording rests on its logic.
+
 ## Relation to the defect-class exit rule
 
-[defect-class-exit-rule.md](defect-class-exit-rule.md) declined parts 1 and 2 of an exit rule that would ADDRESS only a false statement, a wrong behavior or a documented behavior with no test, and DEFER test-pinning grain under the closed-list criteria. The engineer's reason was "for this sample, the deferrals are unacceptable". This rule defers only a fix that adds test, check or doc coverage when no checklist item or real use names it, under criterion 3. A finding that shows shipped code, a shipped test or shipped text wrong stays ADDRESS. This rule does not reintroduce that class-wide deferral. That record's open part, about fixes that add a mechanism, a test family or prose, stays open.
+[defect-class-exit-rule.md](defect-class-exit-rule.md) declined parts 1 and 2 of an exit rule that would ADDRESS only a false statement, a wrong behavior or a documented behavior with no test, and DEFER test-pinning grain under the closed-list criteria. The engineer's reason was "for this sample, the deferrals are unacceptable".
+
+This rule defers a fix that only adds test, check or doc coverage, under criterion 3, in two cases:
+
+- No checklist item or real use names it.
+- The covered-use condition applies: only a real use supports ADDRESS, the fix adds or tightens a test or check, and a test or check already covers that use.
+
+The covered-use condition overlaps part 2, test-pinning grain, and is narrower. It never defers:
+
+- a prose finding;
+- a finding that a test cannot fail for what it claims to check;
+- a finding on a use that no test or check covers;
+- a finding whose addition a checklist item requires;
+- a finding within the rule's harm exceptions, such as a security exposure.
+
+A finding that shows shipped code, a shipped test or shipped text wrong stays ADDRESS. This rule does not reintroduce that class-wide deferral. That record's open part, about fixes that add a mechanism, a test family or prose, stays open.
 
 ## Trade-off of item 13's per-control unit
 
@@ -29,13 +48,17 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 
 - An injection or sanitizer defense that is neither access control nor a privilege boundary falls outside item 13's test override. Even its first deny test is DEFER unless the orchestrator counts the input it rejects as typical use, even under `input=untrusted`. For a Backend-domain diff, checklist item 29 still asks that the validation exist.
 - A reviewer can still phrase a coverage gap as a surviving mutant, and a lenient orchestrator can file it as showing something wrong.
-- A borderline typical-use ADDRESS stays ADDRESS unless the orchestrator concedes the disposition challenge's flip.
+- A borderline typical-use ADDRESS that the covered-use condition does not reach stays ADDRESS unless the orchestrator concedes the disposition challenge's flip.
 - A change whose purpose is a rare-state or I/O-error path keeps that path's test only when the orchestrator counts the path's own trigger as typical use, since no checklist item asks for a test of new behavior in general.
 - Reviewers keep raising per-arm findings, and each costs a DEFER row.
 - Unless the orchestrator reads a gate, hook or marker check as a control item 13 covers, a deny arm only a forged, stale or hand-written entry reaches is DEFER. Deleting that arm can then leave every test passing. The enforcement-invariant bar fires on a diff that opens a path once a review round notices it.
-- Checklist item 10 in `code-review/SKILL.md` carries a typical-use condition, so naming the item does not make an additive finding ADDRESS unless the orchestrator counts as typical use the case or setup that breaks the limitation the finding would document, such as a memory-limited container the code ignores by design.
+- Checklist item 10 in `code-review/parts/CHECKLIST.md` carries a typical-use condition, so naming the item does not make an additive finding ADDRESS unless the orchestrator counts as typical use the case or setup that breaks the limitation the finding would document, such as a memory-limited container the code ignores by design.
   - Such a limitation reaches a PR body's deferred-findings table, or the findings `/review-pr` posts, only when a reviewer raised it, since item 10 does not ask the orchestrator to raise it.
   - The orchestrator's own pass can miss a deployment or environment assumption that typical use does break, since nothing in item 10 points the orchestrator at one, such as single tenancy.
+- Whether a test or check covers "what the change does there", or only a detail of it, is a judgment.
+- A wrong detail or an unwanted extra effect on a covered use, such as a payload, call argument or response field that `test-conventions/SKILL.md` § "What each test layer should verify" asks a test to check, can regress with CI green, outside the harm exceptions. That includes a way around a gate or marker check that is neither a security exposure nor a loss that cannot be undone, such as a commit that skips its review. The enforcement-invariant bar applies to the later diff that opens it, once a review round notices.
+- A fix that adds doc coverage is outside the covered-use condition, so a real use alone can still support ADDRESS.
+- A covered-use DEFER at a site an earlier verdict settled still takes the contradiction route's consult or stop, unless it carries.
 
 ## Alternatives set aside
 
@@ -51,9 +74,14 @@ The fix sits in the guidance, not the ledger: `review-ledger.sh` already require
 - A sentence appended to criterion 3 naming the only way to reach the covered state: it relabels what the Finding disposition section already decides, and any example of such a way primes tests for it.
 - Keeping input validation in item 13: every parse filter on untrusted data would become a control owed tests.
 - A `docs/design-decisions.md` §16 citation after "ADDRESS is the default": the rule reads without it, so the sentence carries none.
+- Requiring the rationale to name an ordinary edit that would break the behavior: a reviewer can nearly always name one.
+- Fixing only checklist items and seen failures: new behavior with no test would go unfixed.
+- Defining coverage as covering "the use's main result": the same finding could go either way by how the use was named.
+- Exempting DEFER rows from the contradiction route: that is a separate change to when the engineer is stopped.
 
 ## Sources
 
-- `claude-skills/skills/code-review/SKILL.md` — Finding disposition and checklist item 13
+- `claude-skills/skills/code-review/parts/DISPOSITION.md` — Finding disposition
+- `claude-skills/skills/code-review/parts/CHECKLIST.md` — checklist item 13
 - [finding-disposition-by-review-surface.md](finding-disposition-by-review-surface.md) — the ADDRESS default this rule narrows for coverage additions, and the rule that size is not a disposition axis, which stands
 - [defect-class-exit-rule.md](defect-class-exit-rule.md) — the class-wide deferral this rule does not reintroduce
