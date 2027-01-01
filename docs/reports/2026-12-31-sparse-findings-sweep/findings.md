@@ -240,7 +240,7 @@ What the fields in a row mean (`summarize_cell`, `evals/review_bench/calibrate.p
 - `k`: how many times each arm runs on each defect. In `calibrate`'s precision draws, it scales how many findings a fixture is expected to get. See "What k = 1 stands for" under "How to read the tables".
 - `replicates`: how many simulated campaigns the row's rates are taken over.
 - `true_difference` and `delta`: `true_difference` is the new arm's true precision minus the baseline's. A row at -0.05 is a false-adopt cell, and a row at 0.0 is a power cell. `delta` is the margin.
-- `acted_fixtures` and `over_cap_share`: how many fixtures, and what share of them, can have a new-arm rate that differs from the baseline's. The share is 1.0 in every row, so `acted_fixtures` equals `fixtures`.
+- `acted_fixtures` and `over_cap_share`: how many fixtures, and what share of them, can have a new-arm rate that differs from the baseline's.
 - `harm`: how the true difference is spread over the fixtures `acted_fixtures` counts. `normal` gives each of them the same shift, plus noise of its own.
 - `flips` and `sign_flip_path`: an `exact` replicate works out its p-value from every sign pattern of its kept fixtures and does not use `flips`. A `monte-carlo` replicate keeps too many fixtures for that, so it draws `flips` random sign patterns instead. A `mixed` row holds replicates of both kinds.
 - `alphas`: one entry per one-sided alpha. `sign_flip_adopt_rate` is the rate the report's tables give. `t_interval_adopt_rate` is the same kind of rate for the fixture t-interval.
