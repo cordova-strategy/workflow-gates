@@ -10,7 +10,7 @@ In a long review of a branch in this repository, later rounds re-added deny test
 
 The fix sits in the guidance, not the ledger: `review-ledger.sh` already requires a rationale on every ADDRESS row, so the wording that made ADDRESS free was the skill's.
 
-The covered-use condition, which DEFERs a finding that asks to add or tighten a test or check on a use that one already covers, answers a second failure. A real use reaching the code admits nearly any extra assertion in new code, however unlikely the regression. So test-only findings the engineer read as gold plating were still fixed.
+The covered-use condition, stated below, answers a second failure. A real use reaching the code admits nearly any extra assertion in new code, however unlikely the regression. So test-only findings the engineer read as gold plating were still fixed.
 
 A replay of past findings was run before adopting the condition. It was too small to separate the wording's effect from run-to-run variation, so the wording rests on its logic.
 
@@ -23,13 +23,7 @@ This rule defers a fix that only adds test, check or doc coverage, under criteri
 - No checklist item or real use names it.
 - The covered-use condition applies: only a real use supports ADDRESS, the fix adds or tightens a test or check, and a test or check already covers that use.
 
-The covered-use condition overlaps part 2, test-pinning grain, and is narrower. It never defers:
-
-- a prose finding;
-- a finding that a test cannot fail for what it claims to check;
-- a finding on a use that no test or check covers;
-- a finding whose addition a checklist item requires;
-- a finding within the rule's harm exceptions, such as a security exposure.
+The covered-use condition overlaps part 2, test-pinning grain, and is narrower. It never defers a finding that the exceptions in `claude-skills/skills/code-review/parts/DISPOSITION.md` § "Finding disposition" cover, such as a security exposure.
 
 A finding that shows shipped code, a shipped test or shipped text wrong stays ADDRESS. This rule does not reintroduce that class-wide deferral. That record's open part, about fixes that add a mechanism, a test family or prose, stays open.
 
@@ -56,7 +50,7 @@ A finding that shows shipped code, a shipped test or shipped text wrong stays AD
   - Such a limitation reaches a PR body's deferred-findings table, or the findings `/review-pr` posts, only when a reviewer raised it, since item 10 does not ask the orchestrator to raise it.
   - The orchestrator's own pass can miss a deployment or environment assumption that typical use does break, since nothing in item 10 points the orchestrator at one, such as single tenancy.
 - Whether a test or check covers "what the change does there", or only a detail of it, is a judgment.
-- A wrong detail or an unwanted extra effect on a covered use, such as a payload, call argument or response field that `test-conventions/SKILL.md` § "What each test layer should verify" asks a test to check, can regress with CI green, outside the harm exceptions. That includes a way around a gate or marker check that is neither a security exposure nor a loss that cannot be undone, such as a commit that skips its review. The enforcement-invariant bar applies to the later diff that opens it, once a review round notices.
+- A wrong detail or an unwanted extra effect on a covered use, such as a payload, call argument or response field that `test-conventions/SKILL.md` § "What each test layer should verify" asks a test to check, can regress with CI green, outside the covered-use condition's exceptions. That includes a way around a gate or marker check that is neither a security exposure nor a loss that cannot be undone, such as a commit that skips its review. The enforcement-invariant bar applies to the later diff that opens it, once a review round notices.
 - A fix that adds doc coverage is outside the covered-use condition, so a real use alone can still support ADDRESS.
 - A covered-use DEFER at a site an earlier verdict settled still takes the contradiction route's consult or stop, unless it carries.
 
