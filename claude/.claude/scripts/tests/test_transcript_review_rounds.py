@@ -15,6 +15,7 @@ from helpers import REPO_ROOT, heading_texts, normalize_heading
 from transcript_analysis import corpus, pricing, render, review_rounds, scope, session_scan, subagent_mix
 
 from ._ancestor_session_helpers import with_cwd
+from ._gate_deny_helpers import _routing_deny_record
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
     _NON_STRING_TIMESTAMP_RECORD,
@@ -28,7 +29,6 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_free_text_corpus,
     _write_orchestrator_subagent_tree,
 )
-from ._routing_guard_helpers import _routing_deny_record
 from ._transcript_archive_helpers import ARCHIVE_GAP_NOTE
 from .conftest import (
     _agent_use,
