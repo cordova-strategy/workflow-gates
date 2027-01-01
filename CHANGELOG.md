@@ -13,6 +13,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
 
+- **`check-hook-dependencies.sh` now warns at session start and resume when `dirname` or `readlink` is missing from the PATH Claude Code started with.** `README.md` § "Requirements" says what each missing tool does to the gates. A missing `dirname` skips the hook's shfmt check, so it reports no shfmt verdict while `dirname` is missing, a missing shfmt or one that reports another version included. The notice covers Claude Code sessions. The Cursor adapter's sessionStart report does not carry it. The notice reaches each stow consumer's sessions at the next session start or resume after a pull, with no migration step.
+
 - **New working rules in the global `CLAUDE.md`.** Before an `AskUserQuestion` about a plan, a rule's wording, a test or run design, or a draft issue or PR comment, the session now consults `plan-architect`, including for questions a skill prescribes. It skips the consult where a skill bars the dispatch or fixes the question's text. Each consult costs an extra Opus dispatch. An agent now proposes a safeguard only against a failure that has been seen, that ordinary use would hit, or that the task's threat model includes. If an unstated threat model would decide it, the agent names the failure and asks. A reviewer given a `declared:` value follows that value's rules instead.
 
 - **A session now reports its PR's merge and gives one recommendation.** `/ready-for-review` starts a new script, `merge-watch.sh`, beside its CI watch, and a handoff restarts it while a PR is open. The script exits when the PR merges, which wakes the session and sends it to a new name-only skill, `/post-merge`. The report only reads. The session then waits for you, or goes on with a turn that the merge interrupted.
@@ -62,6 +64,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **Only the latest Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
+  - Update Claude Code before installing or pulling.
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
   - The gate now reads a newline as a command separator, so `git status` with `git commit` on the next line denies in the main tree.

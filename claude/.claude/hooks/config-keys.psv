@@ -48,7 +48,7 @@ session_title_from_branch|bool|true|Branch-based session-title (machine-wide)|do
 round_consult_gate|bool|true|Round-3 architect-consult gate|docs/hooks.md § Gate hooks|
 round_consult_round2_pilot|bool|false|Round-2 architect-consult pilot (retired, still read by the routing guard)|docs/design-decisions/round2-consult-trigger-pilot.md|
 authorization_boundary_restore|bool|true|Authorization-boundary restore on compact|docs/hooks.md § Utility hooks|
-test_selection_tracking|bool|false|Test-selection tracking|README.md § Tests|
+test_selection_tracking|bool|false|Test-selection tracking|CONTRIBUTING.md § Tests and lint|
 architect_fix_plan_pilot|bool|false|Architect-authored fix-plan pilot|docs/design-decisions/architect-authored-fix-plan-pilot.md|
 review_orchestrator_routing|bool|false|Review-orchestrator routing|docs/design-decisions/review-orchestrator-routing-gate.md|
 plugin_bootstrap|bool|true|Project-plugin registry bootstrap|docs/hooks.md § Utility hooks|

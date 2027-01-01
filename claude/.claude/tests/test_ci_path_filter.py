@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    REPO_ROOT,
     ci_test_slice_job,
     execute_ci_detect_step,
     extract_ci_detect_step_run_block,
@@ -31,6 +30,7 @@ from helpers import (
     run_ci_detect_step,
 )
 from pytest_node_ids import collected_node_ids
+from repo_paths import CI_SKIPPED_PATHS, tracked_paths
 
 
 @pytest.fixture(autouse=True)
@@ -38,10 +38,6 @@ def _guard_shell_exec(monkeypatch):
     """This tree has no conftest, so each module installs the guard itself."""
     install_shell_exec_guard(monkeypatch)
 
-
-_INTENDED_DENY_LIST = frozenset(
-    {"LICENSE", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "CONTRIBUTING.md"}
-)
 
 # A sample of the 13 paths the prior allow-list (REGEX) silently skipped —
 # tests must never be skipped on any of these.
@@ -57,6 +53,7 @@ _PREVIOUSLY_MISSING_PATHS = (
     ".shellcheckrc",
     "scripts/list-shell-files.sh",
 )
+_TEST_READ_DOC_PATHS = ("SECURITY.md", "CONTRIBUTING.md")
 
 
 _SKIP_REGEX_ASSIGNMENT_PREFIX = "SKIP_REGEX="
@@ -99,23 +96,12 @@ def _grep_e_matches(pattern: str, candidate: str) -> bool:
     return result.returncode == 0
 
 
-def _tracked_files() -> list[str]:
-    out = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return [p for p in out.split("\0") if p]
-
-
 class TestSkipRegexBounded:
     """Pattern-only checks against SKIP_REGEX."""
 
     def test_deny_list_paths_match(self):
         pattern = _skip_regex_pattern()
-        for path in sorted(_INTENDED_DENY_LIST):
+        for path in sorted(CI_SKIPPED_PATHS):
             assert _grep_e_matches(pattern, path), (
                 f"SKIP_REGEX must match {path} — it's part of the intended "
                 "deny-list"
@@ -124,7 +110,7 @@ class TestSkipRegexBounded:
     def test_previously_missing_paths_do_not_match(self):
         pattern = _skip_regex_pattern()
         wrongly_skipped = [
-            p for p in _PREVIOUSLY_MISSING_PATHS if _grep_e_matches(pattern, p)
+            p for p in (*_PREVIOUSLY_MISSING_PATHS, *_TEST_READ_DOC_PATHS) if _grep_e_matches(pattern, p)
         ]
         assert not wrongly_skipped, (
             "SKIP_REGEX matches paths that tests actually read — these would "
@@ -134,16 +120,16 @@ class TestSkipRegexBounded:
     def test_skip_regex_matches_exactly_the_intended_deny_list(self):
         """Bounds SKIP_REGEX against every tracked file, not a sample.
 
-        The two tests above only ever probe 15 specific strings — a future
+        The two tests above only probe the strings they list — a future
         edit that widens SKIP_REGEX (e.g. `CHANGELOG\\.md$` -> `.*\\.md$`)
         would pass both unchanged. This test catches that: it fails the
-        moment SKIP_REGEX matches anything outside the intended 5-file set.
+        moment SKIP_REGEX matches anything outside CI_SKIPPED_PATHS.
         """
         pattern = _skip_regex_pattern()
-        matched = {p for p in _tracked_files() if _grep_e_matches(pattern, p)}
-        assert matched == _INTENDED_DENY_LIST, (
+        matched = {p for p in tracked_paths() if _grep_e_matches(pattern, p)}
+        assert matched == CI_SKIPPED_PATHS, (
             f"SKIP_REGEX matches {sorted(matched)}, expected exactly "
-            f"{sorted(_INTENDED_DENY_LIST)} — a broadened deny-list "
+            f"{sorted(CI_SKIPPED_PATHS)} — a broadened deny-list "
             "silently reintroduces fail-open skipping"
         )
 
@@ -217,7 +203,7 @@ class TestDetectStepFailOpenSetsChanged:
 
     def test_deny_listed_multi_file_diff_sets_changed_false(self, tmp_path: Path):
         repo, base_sha, head_sha = init_ci_detect_step_test_repo(
-            tmp_path, {"LICENSE": "MIT\n", "SECURITY.md": "policy\n"}
+            tmp_path, {"LICENSE": "MIT\n", "CHANGELOG.md": "notes\n"}
         )
         outputs = run_ci_detect_step(repo, base_sha, head_sha)
         assert outputs.get("changed") == "false", (
@@ -245,7 +231,7 @@ class TestDetectStepFailOpenSetsChanged:
         repo, _base_sha, base_sha = init_ci_detect_step_test_repo(
             tmp_path, {"claude/.claude/CLAUDE.md": "notes\n"}
         )
-        subprocess.run(["git", "mv", "claude/.claude/CLAUDE.md", "SECURITY.md"], cwd=repo, check=True)
+        subprocess.run(["git", "mv", "claude/.claude/CLAUDE.md", "CHANGELOG.md"], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-q", "-m", "rename"], cwd=repo, check=True)
 
         outputs = run_ci_detect_step(repo, base_sha, "HEAD")

@@ -45,4 +45,4 @@ Anthropic's official `plugin-dev` plugin (at `anthropics/claude-plugins-official
 
 ## Why this skill is not gated
 
-See [`docs/skills.md` — skill architecture notes](../../../../docs/skills.md#skill-architecture-notes) for the gated vs not-gated decision rule.
+See [`docs/skills.md` — skill architecture notes](../../../docs/skills.md#skill-architecture-notes) for the gated vs not-gated decision rule.

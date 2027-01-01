@@ -128,7 +128,7 @@ class TestCallSiteWiring:
         end = install_text.find(_FIXTURE_END)
         assert end != -1, f"{_FIXTURE_END!r} not found in {_INSTALL_SH}"
         tail = install_text[end:]
-        call_lines = [line.strip() for line in tail.splitlines() if line.strip() == "prompt_contributor_intent"]
+        call_lines = [line for line in tail.splitlines() if line.rstrip() == "prompt_contributor_intent"]
         assert call_lines, (
             "install.sh must call prompt_contributor_intent as a bare, "
             "unconditional statement after the fixture block; got no such "

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from _skill_md_helpers import (
     _assert_citation_resolves_to_heading,
+    _blank_code_regions,
     _closed_fence_line_indices,
     _section_between,
     _skill_file,
@@ -23,6 +25,7 @@ from helpers import (
     markdown_table_rows,
     normalize_heading,
 )
+from repo_paths import CI_SKIPPED_PATHS, tracked_paths
 
 
 def test_handoff_nudge_doc_cites_handoff_warrant_check_section() -> None:
@@ -758,3 +761,108 @@ def test_case_study_pooled_figure_markers_are_registered_or_new() -> None:
         "compliant file using the phrase incidentally:\n"
         + "\n".join(f"  {name}" for name in unregistered)
     )
+
+
+_ANCHOR_LINK_RE = re.compile(r"\]\(([^)#\s]*)#([^)\s]*)\)")
+_LINE_ANCHOR_RE = re.compile(r"L\d+(-L\d+)?")
+
+
+def _github_heading_slugs(markdown_text: str) -> set[str]:
+    """`heading_texts` is not reusable here because it strips the underscores GitHub keeps."""
+    lines = markdown_text.split("\n")
+    fenced_lines = _closed_fence_line_indices(lines)
+    slugs: set[str] = set()
+    repeats: Counter[str] = Counter()
+    for index, line in enumerate(lines):
+        heading = re.match(r"#{1,6}\s+(.+?)\s*$", line)
+        if index in fenced_lines or not heading:
+            continue
+        link_text_only = re.sub(r"\]\([^)]*\)", "", heading.group(1))
+        slug = re.sub(r"[^\w\- ]", "", link_text_only.lower()).replace(" ", "-")
+        slugs.add(f"{slug}-{repeats[slug]}" if repeats[slug] else slug)
+        repeats[slug] += 1
+    return slugs
+
+
+def _anchor_links(markdown_path: Path) -> list[tuple[str, str]]:
+    prose = _blank_code_regions(markdown_path.read_text())
+    return [(path, anchor) for path, anchor in _ANCHOR_LINK_RE.findall(prose) if "://" not in path]
+
+
+def _broken_anchor_links(markdown_path: Path) -> list[str]:
+    links = _anchor_links(markdown_path)
+    targets = {path: markdown_path.parent / path if path else markdown_path for path, _ in links}
+    slugs_by_path = {
+        path: _github_heading_slugs(target.read_text()) if target.suffix == ".md" and target.is_file() else set()
+        for path, target in targets.items()
+    }
+
+    def resolves(path: str, anchor: str) -> bool:
+        if targets[path].suffix == ".md":
+            return anchor in slugs_by_path[path]
+        return targets[path].is_file() and _LINE_ANCHOR_RE.fullmatch(anchor) is not None
+
+    return [f"{path}#{anchor}" for path, anchor in links if not resolves(path, anchor)]
+
+
+def _anchor_link_corpus() -> list[Path]:
+    """Why files are left out:
+
+    - `.claude/plans/` holds historical records.
+    - A change limited to a CI-skipped path runs no test, so a broken link there would surface only on a later change.
+    - A symlink's tracked content is its target path, so it has no links of its own.
+    """
+    return [
+        REPO_ROOT / relative_path
+        for relative_path in tracked_paths("*.md")
+        if not relative_path.startswith(".claude/plans/")
+        and relative_path not in CI_SKIPPED_PATHS
+        and not (REPO_ROOT / relative_path).is_symlink()
+    ]
+
+
+def test_anchor_links_resolve() -> None:
+    corpus = _anchor_link_corpus()
+    assert any(_anchor_links(path) for path in corpus), "no anchor link found in any tracked markdown file"
+
+    broken = [f"{path.relative_to(REPO_ROOT)}: {link}" for path in corpus for link in _broken_anchor_links(path)]
+
+    assert not broken, "anchor links that do not resolve:\n" + "\n".join(broken)
+
+
+def test_broken_anchor_detector_reports_only_the_seeded_broken_links(tmp_path: Path) -> None:
+    (tmp_path / "target.md").write_text(
+        "## The [`snake_case`](source.md) key\n"
+        "## Twice\n"
+        "## Twice\n"
+        "```bash\n"
+        "# fenced comment\n"
+        "```\n"
+    )
+    (tmp_path / "script.sh").write_text("# Known gaps\n")
+    source_path = tmp_path / "source.md"
+    source_path.write_text(
+        "## Own heading\n"
+        "[ok](#own-heading) [ok](target.md#the-snake_case-key) [ok](target.md#twice-1)\n"
+        "[underscore dropped](target.md#the-snakecase-key)\n"
+        "[fenced line](target.md#fenced-comment)\n"
+        "[no such file](missing.md#twice)\n"
+        "[external, not checked](https://example.com/page#section)\n"
+        "`[in a code span, not checked](target.md#in-code-span)`\n"
+        "```markdown\n"
+        "[in a fenced block, not checked](target.md#in-fenced-block)\n"
+        "```\n"
+        "[no such heading](#no-such-heading)\n"
+        "[not a Markdown heading](script.sh#known-gaps)\n"
+        "[line anchor](script.sh#L1)\n"
+        "[no such script](missing.sh#L1)\n"
+    )
+
+    assert _broken_anchor_links(source_path) == [
+        "target.md#the-snakecase-key",
+        "target.md#fenced-comment",
+        "missing.md#twice",
+        "#no-such-heading",
+        "script.sh#known-gaps",
+        "missing.sh#L1",
+    ]

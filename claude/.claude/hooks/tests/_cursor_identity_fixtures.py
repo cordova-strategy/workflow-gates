@@ -238,7 +238,8 @@ class PsStub:
         `cap-kill` or `absent`. An unknown request form is (`unknown`, its arguments, `-`)."""
         if not self.log_path.exists():
             return []
-        return [tuple(line.split("\t")) for line in self.log_path.read_text().splitlines()]  # type: ignore[misc]
+        logged_fields = (line.split("\t") for line in self.log_path.read_text().splitlines())
+        return [(kind, pid, answer) for kind, pid, answer in logged_fields]
 
     def assert_no_unknown_requests(self) -> None:
         unknown = [request for request in self.requests() if request[0] == "unknown"]
