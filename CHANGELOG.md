@@ -57,7 +57,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **Agents are told to announce a change in the changelog, not in upgrade notes across other docs, and to write feature docs in their own `code-writer` dispatch.**
+- **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
 
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.

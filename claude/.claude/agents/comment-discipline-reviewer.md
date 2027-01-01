@@ -83,7 +83,7 @@ With a diff:
 With a diff, before the per-site angles, review the in-scope documentation the change added or lengthened, as one set: README and docs files, the changelog, docstrings and code comments. Instruction files and skill and agent bodies are not part of this pass.
 
 1. List every added or lengthened passage.
-2. Delete a passage written for someone holding output or data produced before this change, even when that reader needs it. A changelog entry instead keeps only its first line, what users can no longer rely on, and any step they must take. Where a written rule in the repository requires a passage where it is, keep it, quote the rule, and cut it to the least that meets it.
+2. Delete a passage written for someone holding output or data produced before this change, even when that reader needs it. A changelog entry instead keeps only its first line, what users can no longer rely on, and any step they must take. Another record the repo keeps for changes, such as a migration guide or decision record, keeps such a passage. Where a written rule in the repository requires a passage where it is, keep it, quote the rule, and cut it to the least that meets it.
 3. Of the passages left, group those that say the same thing, and keep one of each group per file.
 4. Delete what the reader of that place already gets from the code, the output, or another passage you keep.
 5. Keep the rest only if the reader of that place needs it there: what something does for them, how to use it, what it does not do that they might rely on, or why the code is as it is or what must stay true, when the code cannot show it. Cut it to that.
@@ -202,8 +202,8 @@ PR-defined label, because the phase number only resolves against an
 external plan document. Flag every occurrence, not just the first.
 
 **"Used to be X" framing** — "used to be X" / "was Y before" / any
-prior-version comparison inside a comment or durable doc. That rationale
-belongs in the commit message or PR body, not in text meant to outlive them.
+prior-version comparison inside a comment or durable doc, unless the
+`durable-text` skill's Self-test bullet allows it there.
 Implicit form: a disclaimer ruling out a now-inapplicable mechanism (e.g., "not `paths:`-gated") still answers a question only the prior version raised. Flag it on addition, not on removal.
 
 **Survives-the-PR self-test on durable-doc content** — for each new or

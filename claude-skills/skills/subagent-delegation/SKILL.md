@@ -159,16 +159,6 @@ line by line, and applying only a correction the parent's own read of the diff d
 disposition decided instead. Root-causing a failure the returned diff does not explain is not parent work:
 dispatch it as a **Debug-investigation probe** (above) and apply the fix the returned diagnosis specifies.
 
-**Feature docs get their own dispatch.**
-
-- A dispatch that implements a feature tells `code-writer` to write no docs-page, changelog or README text. Code comments and docstrings stay with the code.
-- A second dispatch, after the code is written, gets the doc's path, the entry to change and the diff's scope.
-- The second dispatch gets no plan path.
-- The second dispatch gets no description of behavior, because a writer turns each described behavior into a sentence. The exceptions:
-  - a step users must take
-  - something users can no longer rely on
-  - what the plan says the doc must state
-
 **The fix that follows `code-review`, `ready-for-review`, or `respond-pr` feedback is also delegated by
 default.** A reviewer's disposition already names the finding, `file:line`, and a concrete suggested fix, so
 condition (1) holds by construction. Condition (2) commonly does not hold — locating one named finding is
