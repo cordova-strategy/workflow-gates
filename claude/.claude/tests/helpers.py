@@ -245,7 +245,6 @@ def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
 
 
 def skill_file(skill_name: str, skills_dir: Path, plugins_dir: Path) -> Path:
-    """Locate a SKILL.md by name — stowed skills first, then plugin skills."""
     candidate = skills_dir / skill_name / "SKILL.md"
     if candidate.exists():
         return candidate
