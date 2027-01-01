@@ -90,6 +90,7 @@ A clean review of the difference writes the `cumulative-review` marker for the c
 28. Row 22's answer also covers the growth of `Projected diff:` to about 850 lines. About 120 of them move test helpers, unchanged, to a shared module. Nobody has asked. `[unverified]` anchors: row22
 29. Step 3 may accept the branch when work added and lost again is invisible to this branch's reflog (another clone, a detached HEAD, another branch name) and what remains is what was already reviewed. The question began "One gap remains." and ended "Accept it?" `[engineer-verified: "Accept it (Recommended)"]` anchors: root
 30. This plan stays one PR at its `Projected diff:` of about 850 lines, which answers what row 28 assumed. The question asked whether to keep it as one PR after the growth from about 700. `[engineer-verified: "One PR (Recommended)"]` anchors: row22
+31. `claude/.claude/hooks/tests/test_marker_script.py` joins this plan's Critical files `[engineer-verified: "Keep it (Recommended)"]` anchors: root
 
 **Mechanisms:**
 
@@ -227,6 +228,9 @@ The test files:
 - `claude-skills/skills/tests/test_review_scope_rules.py` — the pinned step 3 cache and scope clauses.
 - `claude-skills/skills/tests/test_ready_for_review_skill.py` — step 4's two pinned conditions. New pins: the "What to review." paragraph, step 3's `/code-review` sentence naming the `REVIEW_FILE:` path, its halt when that line is missing, and both stderr prefixes appearing in the script.
 - `claude/.claude/scripts/tests/test_ready_for_review_run.py` — the pinned `cache-hit` text.
+- `claude/.claude/hooks/tests/test_marker_script.py` — two changes:
+  - The test that `marker.sh write <skill>` touches no other marker directory now compares the files in those directories before and after the write. It used to require the directories to be empty, but its `--record` setup now leaves the branch's record in one of them. It still fails when a write adds a file outside `<skill>-markers/`.
+  - The names of the three `cumulative-review` directories come from constants that `helpers.py` gains for them.
 
 **Skill**
 
