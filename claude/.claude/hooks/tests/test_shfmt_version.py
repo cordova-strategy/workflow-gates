@@ -57,6 +57,7 @@ from helpers import (
 )
 from helpers import completed_process_output as _output_of
 
+from ._install_sh_blocks import _extract_marked_block
 from ._lib_sh_helpers import BASH_RUN_TIMEOUT_SECONDS, run_bash_after_sourcing
 from ._shell_parse_expectations import (
     SHFMT_NEWER_VERSION,
@@ -78,7 +79,6 @@ from .test_git_floor import (
     run_install_sh_in_tmp_repo,
     shfmt_required_version,
 )
-from .test_install_sh_claude_code_version_check import _extract_marked_block
 
 _INSTALL_DIR_SEAM = "CI_SHFMT_INSTALL_DIR"
 _INSTALL_SCRIPT = "scripts/ci-install-pinned-shfmt.sh"

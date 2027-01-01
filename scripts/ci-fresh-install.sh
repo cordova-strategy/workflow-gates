@@ -6,10 +6,10 @@
 #
 # Usage:
 #   ci-fresh-install.sh create-user <bundle>                              (as root)
-#   ci-fresh-install.sh run <sha> <claude-version-or-empty> [extra-dir]   (as that user)
+#   ci-fresh-install.sh run <sha> [extra-dir]                             (as that user)
 #
 # <bundle> is a git bundle whose HEAD is <sha>, at an absolute path the user can read.
-# An empty version installs the latest Claude Code.
+# run installs the latest Claude Code.
 # [extra-dir] repeats the gate check on a repository under that directory.
 # README.md is read from the parent of this script's directory.
 set -euo pipefail
@@ -26,7 +26,7 @@ die() {
 }
 
 usage() {
-  die "usage: ci-fresh-install.sh create-user <bundle> | run <sha> <claude-version-or-empty> [extra-dir]"
+  die "usage: ci-fresh-install.sh create-user <bundle> | run <sha> [extra-dir]"
 }
 
 create_user() {
@@ -103,13 +103,12 @@ check_gate() {
 }
 
 run_install() {
-  local tested_sha="$1" claude_version="$2" extra_dir="$3"
+  local tested_sha="$1" extra_dir="$2"
   local readme="$SCRIPT_DIR/../README.md" clone_dir="$HOME/claude-config"
   local head_sha installed_version final_version clone_real linked resolved marketplaces found extra_repo
 
   (( EUID != 0 )) || die "run must run as the install user, not root."
   [[ "$tested_sha" =~ ^[0-9a-f]{40}$ ]] || die "not a full commit SHA: $tested_sha"
-  [[ -z "$claude_version" || "$claude_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "not a Claude Code version X.Y.Z: $claude_version"
   [[ -z "$extra_dir" || -d "$extra_dir" ]] || die "no such directory: $extra_dir"
 
   export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1
@@ -129,14 +128,12 @@ run_install() {
   install_python
 
   echo "=== Claude Code CLI ==="
-  curl -fsSL https://claude.ai/install.sh | bash -s -- ${claude_version:+"$claude_version"}
+  curl -fsSL https://claude.ai/install.sh | bash
   if [[ -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
     die "installing Claude Code wrote a real ~/.claude/settings.json, which stow would refuse to replace."
   fi
   installed_version=$(run_in_login_shell -c 'claude --version')
-  if [[ -n "$claude_version" && "$installed_version" != "$claude_version "* ]]; then
-    die "asked for Claude Code $claude_version, got: $installed_version"
-  fi
+  echo "$installed_version"
 
   echo "=== README.md Quickstart block ==="
   run_in_login_shell "$work_dir/quickstart.sh" 2>&1 | tee "$work_dir/first-install.log"
@@ -192,8 +189,8 @@ case "${1:-}" in
     create_user "$2"
     ;;
   run)
-    [[ $# -eq 3 || $# -eq 4 ]] || usage
-    run_install "$2" "$3" "${4:-}"
+    [[ $# -eq 2 || $# -eq 3 ]] || usage
+    run_install "$2" "${3:-}"
     ;;
   *) usage ;;
 esac

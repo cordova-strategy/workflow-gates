@@ -700,7 +700,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
   - a repository's own settings that set `resume-context` to `name-only`, which was not checked with the flag;
   - a repository's own settings that set `resume-context` to `on` with any route other than the Skill tool, such as a scheduled prompt or a subagent preload, none of which was checked with the flag;
   - a session started before the `git pull` that brought the override, until it restarts;
-  - Claude Code below v2.1.129, which ignores the override (`README.md`'s minimum is 2.1.295, and `install.sh` warns only at install);
+  - Claude Code below v2.1.129, which ignores the override;
   - other clients, such as the Cursor adapter.
 
   Outside Claude Code the slash route may load nothing, because the skill's only call to the script is Claude Code's `!` injection, and the shell command in the skill's step 5 is the route there. This was not observed on the Cursor adapter.

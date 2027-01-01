@@ -172,13 +172,6 @@ def test_a_change_to_the_wsl_workflow_or_a_script_it_runs_starts_it() -> None:
     assert set(path_filters) == {_WSL_WORKFLOW_PATH, "scripts/_ci-fresh-install-lib.sh", "scripts/ci-fresh-install.sh"}
 
 
-def test_both_workflows_pin_the_same_claude_code_version() -> None:
-    pinned = _workflow(_WSL_WORKFLOW_PATH)["jobs"]["wsl"]["env"]["CLAUDE_VERSION"]
-
-    assert re.fullmatch(r"\d+\.\d+\.\d+", pinned)
-    assert f"'{pinned}'" in _workflow()["jobs"]["container"]["env"]["CLAUDE_VERSION"]
-
-
 def test_a_step_using_wsl_makes_one_call_on_its_last_line() -> None:
     """The Windows runner's default shell takes a step's exit code from its last native command only."""
     steps = _workflow(_WSL_WORKFLOW_PATH)["jobs"]["wsl"]["steps"]
@@ -286,11 +279,11 @@ def _add_a_trigger(workflow: dict) -> None:
 
 
 def _pass_a_secret_to_the_job(workflow: dict) -> None:
-    workflow["jobs"]["container"]["env"]["API_KEY"] = "${{ secrets.API_KEY }}"
+    workflow["jobs"]["container"].setdefault("env", {})["API_KEY"] = "${{ secrets.API_KEY }}"
 
 
 def _pass_the_token_to_the_job(workflow: dict) -> None:
-    workflow["jobs"]["container"]["env"]["GH_TOKEN"] = "${{ github.token }}"
+    workflow["jobs"]["container"].setdefault("env", {})["GH_TOKEN"] = "${{ github.token }}"
 
 
 def _persist_the_checkout_credentials(workflow: dict) -> None:
