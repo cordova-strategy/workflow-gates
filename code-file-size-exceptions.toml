@@ -41,7 +41,7 @@ seam = "Writer half (`_config_set`, `_config_quote_value_for_write`) apart from 
 issue = 1117
 
 ["claude/.claude/hooks/_lib.sh"]
-ceiling = 6547
+ceiling = 6556
 verdict = "structural exception"
 reason = "In-file reorganization and the gate for moving any cluster are recorded in #1117, which governs this file's shape and ceiling. No further seam is assessed here."
 
@@ -459,7 +459,7 @@ verdict = "split pending"
 seam = "Test-class families by concern: window and arithmetic (`TestWindowAndDays`, `TestMicroDollars`), input defects (`TestUnpriced`, `TestReadability`, `TestUndatedTurns`, `TestStaleness`), request-id collisions (`TestRequestIdCollisions`), canaries and validator (`TestCanaries`, `TestValidator`), errors and output (`TestErrors`, `TestOutputContract`, `TestPublicSurfacePin`)"
 
 ["claude/.claude/scripts/tests/test_worktree_lib.py"]
-ceiling = 1979
+ceiling = 1990
 verdict = "split pending"
 seam = "Test-class families by helper: in-use detection (`TestWorktreeInUseIdlePath`, `TestWorktreeInUseLiveProcess`, `TestCollectProcessCwdsExcludesSelf`), resolution and listing (`TestResolveWorktreeForBranch`, `TestCollectAllWorktrees`, `TestWorktreeMatchesFilter`), state checks (`TestWorktreeIsClean`, `TestWorktreeRemovalVerdict`), ensure checks (`TestEnsureNameCheck`, `TestEnsureClassify`, `TestEnsureTargetCheck`, `TestEnsureDescribeRecord`)"
 

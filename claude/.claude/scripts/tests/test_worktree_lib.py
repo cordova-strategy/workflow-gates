@@ -1015,6 +1015,17 @@ class TestCollectAllWorktrees:
     quoted, exercised by test_quoted_lock_reason_is_stored_verbatim below.
     """
 
+    def test_fails_outside_a_repository(self, tmp_path):
+        result = _run_bash(f'''
+cd "{tmp_path}"
+rc=0
+collect_all_worktrees || rc=$?
+echo "rc:$rc count:${{#ALL_WT_PATHS[@]}}"
+''')
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "rc:1 count:0\n"
+
     def test_multiple_records_capture_distinct_lock_and_prunable_state(self, tmp_path):
         local, _ = _make_repo_with_remote(tmp_path)
         _make_feature_branch(local, "feat/plain")
