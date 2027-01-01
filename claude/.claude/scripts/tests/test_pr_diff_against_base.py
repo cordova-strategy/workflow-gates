@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    CUMULATIVE_REVIEW_DIFF_DIR_NAME,
+    CUMULATIVE_REVIEW_SUBJECT_DIR_NAME,
     DIFF_EMPTY_LINE_PREFIX,
     DIFF_FILE_LINE_PREFIX,
     GITLINK_AFTER,
@@ -153,7 +155,7 @@ def _subject_path(env: dict, repo: Path, session_id: str) -> Path:
     to _lib_repo_root's resolution of `repo`. Suffixed with the session id the
     same <repo-hash>.<session-id> way every completion marker is keyed."""
     config_dir = Path(env["CLAUDE_CONFIG_DIR"])
-    return config_dir / "cumulative-review-subject-markers" / f"{_repo_hash(repo)}.{session_id}"
+    return config_dir / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME / f"{_repo_hash(repo)}.{session_id}"
 
 
 def _diff_artifact_path(env: dict, repo: Path, session_id: str) -> Path:
@@ -161,7 +163,7 @@ def _diff_artifact_path(env: dict, repo: Path, session_id: str) -> Path:
     recipe as _subject_path above, keyed into its own directory since the two
     artifacts have independent lifecycles."""
     config_dir = Path(env["CLAUDE_CONFIG_DIR"])
-    return config_dir / "cumulative-review-diff-markers" / f"{_repo_hash(repo)}.{session_id}"
+    return config_dir / CUMULATIVE_REVIEW_DIFF_DIR_NAME / f"{_repo_hash(repo)}.{session_id}"
 
 
 def _staged_diff_artifact_path(env: dict, repo: Path, session_id: str) -> Path:

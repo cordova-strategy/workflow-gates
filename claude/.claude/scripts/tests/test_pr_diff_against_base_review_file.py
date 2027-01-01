@@ -14,21 +14,28 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    CUMULATIVE_REVIEW_DIFF_DIR_NAME,
+    CUMULATIVE_REVIEW_MARKER_DIR_NAME,
+    CUMULATIVE_REVIEW_STATUS_LABEL,
+    CUMULATIVE_REVIEW_SUBJECT_DIR_NAME,
     DIFF_FILE_LINE_PREFIX,
     REVIEW_FILE_LINE_PREFIX,
     REVIEW_SCOPE_LINE_PREFIX,
     SCRIPTS_DIR,
+    head_sha,
     symlink_hooks_lib_chain,
 )
 
 from ._pr_diff_helpers import (
     _SCRIPT,
     _commit_files,
+    _commit_on_main,
     _diff_file_announced_path,
     _env_with_shim_dir,
     _finish_conflicted_rebase,
     _git_output,
     _isolate_ambient_git_config,
+    _land_on_main_and_rebase,
     _make_mv_shim,
     _numbered_lines,
     _repo_hash,
@@ -68,14 +75,13 @@ def _seed(session_id: str) -> None:
 @pytest.fixture(autouse=True)
 def _isolated_git_gh_and_session(tmp_path, monkeypatch):
     _isolate_ambient_git_config(monkeypatch, tmp_path)
-    # The shim fails every gh call these tests make, so the base falls back to the default branch.
+    # The shim fails every gh call these tests make, so a test with no stack-base key gets the default branch as its base.
     _make_gh_pr_view_shim(tmp_path / "gh_shim")
     monkeypatch.setenv("PATH", os.pathsep.join([str(tmp_path / "gh_shim"), os.environ["PATH"]]))
     _seed(_SESSION_ID)
 
 
 def _make_seeded_repo(tmp_path: Path) -> Path:
-    """A repo with a remote whose pushed `main` holds app.txt and other.txt."""
     repo, _bare = _make_repo_with_remote(tmp_path)
     _commit_files(repo, "seed", {"app.txt": _numbered_lines(), "other.txt": _numbered_lines()})
     _git_output(repo, "push", "-q", "origin", "main")
@@ -83,15 +89,10 @@ def _make_seeded_repo(tmp_path: Path) -> Path:
 
 
 def _make_branch_repo(tmp_path: Path) -> Path:
-    """`_make_seeded_repo` with `feat` checked out, editing line 10 of app.txt."""
     repo = _make_seeded_repo(tmp_path)
     _git_output(repo, "checkout", "-q", "-b", "feat")
     _commit_files(repo, "branch change", {"app.txt": _BRANCH_LINES})
     return repo
-
-
-def _head(repo: Path) -> str:
-    return _git_output(repo, "rev-parse", "HEAD")
 
 
 def _pass(cwd: Path) -> subprocess.CompletedProcess:
@@ -109,26 +110,22 @@ def _write_clean_marker(repo: Path) -> None:
 
 
 def _record_clean_review(repo: Path) -> str:
-    """Run a pass and mark it clean, returning the reviewed commit."""
     _pass(repo)
     _write_clean_marker(repo)
-    return _head(repo)
+    return head_sha(repo)
 
 
 def _marker_status(repo: Path) -> str:
     status = subprocess.run([str(_MARKER_SH), "status"], cwd=repo, capture_output=True, text=True, check=False)
     assert status.returncode == 0, status.stderr
-    label = "  cumulative-review: "
+    label = f"  {CUMULATIVE_REVIEW_STATUS_LABEL}"
     (line,) = [line for line in status.stdout.splitlines() if line.startswith(label)]
     return line.removeprefix(label).split()[0]
 
 
 def _push_base_change(repo: Path, files: dict[str, str]) -> None:
-    branch = _git_output(repo, "branch", "--show-current")
-    _git_output(repo, "checkout", "-q", "main")
-    _commit_files(repo, "move main", files)
+    _commit_on_main(repo, files)
     _git_output(repo, "push", "-q", "origin", "main")
-    _git_output(repo, "checkout", "-q", branch)
 
 
 def _move_base_and_rebase(repo: Path, files: dict[str, str]) -> None:
@@ -143,13 +140,8 @@ def _conflict_the_base_and_resolve(repo: Path) -> None:
 
 
 def _drop_commit_by_landing_it_on_the_base(repo: Path, commit: str) -> None:
-    """Push a copy of `commit` to main and rebase, which drops the branch's own copy."""
-    branch = _git_output(repo, "branch", "--show-current")
-    _git_output(repo, "checkout", "-q", "main")
-    _git_output(repo, "cherry-pick", commit)
+    _land_on_main_and_rebase(repo, commit)
     _git_output(repo, "push", "-q", "origin", "main")
-    _git_output(repo, "checkout", "-q", branch)
-    _git_output(repo, "rebase", "-q", "origin/main")
 
 
 def _stderr_values(stderr: str, prefix: str) -> list[str]:
@@ -185,7 +177,7 @@ def _assert_none(result: subprocess.CompletedProcess, reviewed_commit: str) -> N
 def _record_path(repo: Path, branch: str = "feat") -> Path:
     config_dir = Path(os.environ["CLAUDE_CONFIG_DIR"])
     branch_hash = hashlib.sha256(branch.encode()).hexdigest()
-    return config_dir / "cumulative-review-subject-markers" / f"{_repo_hash(repo)}.{branch_hash}"
+    return config_dir / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME / f"{_repo_hash(repo)}.{branch_hash}"
 
 
 def _record_lines(repo: Path, branch: str = "feat") -> list[str]:
@@ -200,7 +192,7 @@ class TestNothingToReview:
     def test_a_moved_base_gives_none_however_often_it_moves(self, tmp_path):
         repo = _make_branch_repo(tmp_path)
         reviewed = _record_clean_review(repo)
-        marker = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "cumulative-review-markers" / f"{_repo_hash(repo)}.{_SESSION_ID}"
+        marker = Path(os.environ["CLAUDE_CONFIG_DIR"]) / CUMULATIVE_REVIEW_MARKER_DIR_NAME / f"{_repo_hash(repo)}.{_SESSION_ID}"
         record = [marker.read_text().rstrip("\n"), reviewed, _git_output(repo, "merge-base", "origin/main", "HEAD")]
         assert _record_lines(repo) == record
 
@@ -270,8 +262,9 @@ class TestDifferenceFile:
             "How this branch differs from the change the last clean review pass covered, "
             "re-applied to the current base.\n"
         )
-        for line in ("-main line 10", "-branch line 10", "+resolved line 10"):
+        for line in ("-main line 10", "-branch line 10"):
             assert line in difference.splitlines()
+        assert difference.splitlines().count("+resolved line 10") == 2, "each comparison shows the resolution"
         assert "unrelated PR line" not in difference
         assert _review_scope(result) == (
             f"only the difference from the change reviewed at {reviewed} re-applied to the current base"
@@ -279,7 +272,7 @@ class TestDifferenceFile:
 
         _write_clean_marker(repo)
         assert _marker_status(repo) == "live"
-        resolution_reviewed = _head(repo)
+        resolution_reviewed = head_sha(repo)
         _move_base_and_rebase(repo, {"app.txt": _numbered_lines({8: "main line 8", 10: "main line 10"})})
         _assert_none(_pass(repo), resolution_reviewed)
 
@@ -315,10 +308,10 @@ class TestWholeDiff:
         assert result.returncode == 0, result.stderr
         assert _shim_match_count(shim_dir) == 1
         _assert_whole_diff(result)
-        assert _record_lines(repo)[1] == _head(repo)
+        assert _record_lines(repo)[1] == head_sha(repo)
 
     def test_a_latest_pass_that_never_ended_clean(self, tmp_path):
-        """The older clean review's marker remains, and the sync drops the later fix, so that review would say none."""
+        """The older clean review's marker remains."""
         repo = _make_branch_repo(tmp_path)
         _record_clean_review(repo)
         fix = _commit_files(repo, "fix", {"fix.txt": "fix\n"})
@@ -405,6 +398,14 @@ class TestWholeDiff:
 
         _assert_whole_diff(_pass(repo))
 
+    def test_a_fix_committed_before_a_conflicted_rebase(self, tmp_path):
+        repo = _make_branch_repo(tmp_path)
+        _record_clean_review(repo)
+        _commit_files(repo, "fix", {"fix.txt": "fix\n"})
+        _conflict_the_base_and_resolve(repo)
+
+        _assert_whole_diff(_pass(repo))
+
     def test_a_difference_file_that_cannot_be_written(self, tmp_path):
         repo = _make_branch_repo(tmp_path)
         _record_clean_review(repo)
@@ -418,7 +419,7 @@ class TestWholeDiff:
         assert [path.name for path in diff_dir.iterdir() if path.name.startswith(".")] == []
 
     def test_a_library_that_is_not_installed(self, tmp_path):
-        """A per-file stow layout links the script and not the new library until ./install.sh runs again."""
+        """A per-file stow layout links the script and not the library until ./install.sh runs again."""
         repo = _make_branch_repo(tmp_path)
         install = tmp_path / "install"
         (install / "scripts").mkdir(parents=True)
@@ -438,7 +439,7 @@ class TestWholeDiff:
 class TestBranchRecord:
     def test_the_record_names_the_diffed_commit_when_a_commit_lands_during_the_run(self, tmp_path):
         repo = _make_branch_repo(tmp_path)
-        diffed_commit = _head(repo)
+        diffed_commit = head_sha(repo)
         shim_dir = tmp_path / "committing_git"
         shim_dir.mkdir()
         committed_flag = shlex.quote(str(shim_dir / "committed"))
@@ -458,7 +459,7 @@ class TestBranchRecord:
         result = _run_script(repo, _env_with_shim_dir(shim_dir), record=True, diff_file=True)
 
         assert result.returncode == 0, result.stderr
-        assert _head(repo) != diffed_commit, "control: the shim committed during the run"
+        assert head_sha(repo) != diffed_commit, "control: the shim committed during the run"
         assert "during-run.txt" in _git_output(repo, "ls-tree", "--name-only", "HEAD").splitlines()
         assert "during-run.txt" not in result.stdout
         assert _record_lines(repo)[1] == diffed_commit
@@ -532,7 +533,7 @@ class TestNoReviewFileLine:
         repo = _make_branch_repo(tmp_path)
 
         result = _run_script(
-            repo, _env_with_failing_mv(tmp_path, "cumulative-review-diff-markers"), record=True, diff_file=True,
+            repo, _env_with_failing_mv(tmp_path, CUMULATIVE_REVIEW_DIFF_DIR_NAME), record=True, diff_file=True,
         )
 
         assert result.returncode == 0, result.stderr

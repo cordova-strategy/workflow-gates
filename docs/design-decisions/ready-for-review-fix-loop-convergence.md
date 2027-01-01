@@ -2,7 +2,7 @@
 
 *2026-09-17.*
 
-**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** `ready-for-review`'s step text no longer guarantees every pushed HEAD a full cumulative review. After the base moved, step 3 can run no review, or review only a difference file.
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** `ready-for-review`'s step text no longer guarantees every pushed HEAD a full cumulative review.
 
 **Superseded in part by [ready-for-review-state-machine.md](ready-for-review-state-machine.md) (2026-12-24):** the clause "so a skill-procedural-fidelity finding's own fix does not trigger a second step-4 pass" holds only when `findings` was reported to `ready-for-review-run.py` before the fix commit.
 

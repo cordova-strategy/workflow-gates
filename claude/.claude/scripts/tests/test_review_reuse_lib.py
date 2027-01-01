@@ -17,10 +17,12 @@ from helpers import SCRIPTS_DIR, init_git_repo
 
 from ._pr_diff_helpers import (
     _commit_files,
+    _commit_on_main,
     _env_with_shim_dir,
     _finish_conflicted_rebase,
     _git_output,
     _isolate_ambient_git_config,
+    _land_on_main_and_rebase,
     _numbered_lines,
     _squash_merge_parent,
     _stack_on_parent,
@@ -34,6 +36,7 @@ _DIFF_TREE_OPTIONS = ("-r", "-p")
 _ADDED_WORK = "work was added to the branch after the reviewed commit"
 _DIFFERS = "the reviewed change re-applied to the current base differs from the branch"
 _NOT_PLAIN_TEXT = "re-applying the reviewed change hit a conflict that is not plain text"
+_SECOND_COMPARISON_HEADING = "Second comparison: from the same re-apply with every conflict resolved to the current base."
 
 _BASE_LINES = _numbered_lines()
 _BRANCH_LINES = _numbered_lines({10: "branch line 10"})
@@ -53,7 +56,6 @@ def _isolated_git(tmp_path, monkeypatch):
 
 
 def _make_repo(tmp_path: Path) -> Path:
-    """`main` holding app.txt and other.txt, with `feat` checked out at the same commit."""
     repo = init_git_repo(tmp_path / "repo", branch="main")
     _commit_files(repo, "base", {"app.txt": _BASE_LINES, "other.txt": _BASE_LINES})
     _git_output(repo, "checkout", "-q", "-b", "feat")
@@ -62,14 +64,6 @@ def _make_repo(tmp_path: Path) -> Path:
 
 def _review(repo: Path, base_ref: str = "main") -> _Reviewed:
     return _Reviewed(_git_output(repo, "rev-parse", "HEAD"), _git_output(repo, "merge-base", base_ref, "HEAD"))
-
-
-def _commit_on_main(repo: Path, files: dict[str, str | bytes], *, remove: tuple[str, ...] = ()) -> None:
-    _git_output(repo, "checkout", "-q", "main")
-    for relative_path in remove:
-        _git_output(repo, "rm", "-q", relative_path)
-    _commit_files(repo, "move main", files)
-    _git_output(repo, "checkout", "-q", "feat")
 
 
 def _seed_main(repo: Path, files: dict[str, str | bytes]) -> None:
@@ -144,9 +138,9 @@ def _conflicted_rebase_with_hand_edits(repo: Path) -> _Reviewed:
     return reviewed
 
 
-def _conflicted_merge(repo: Path, resolution: str) -> _Reviewed:
+def _conflicted_merge(repo: Path, resolution: str, *, main_content: str = _MAIN_LINES) -> _Reviewed:
     reviewed = _reviewed_branch_change(repo)
-    _commit_on_main(repo, {"app.txt": _MAIN_LINES})
+    _commit_on_main(repo, {"app.txt": main_content})
     _start_conflicted_sync(repo, "merge", "main")
     _commit_files(repo, "merge main", {"app.txt": resolution})
     return reviewed
@@ -163,6 +157,21 @@ def _conflict_resolved_to_the_branch_side(repo: Path) -> _Reviewed:
 def _conflict_in_a_file_marked_no_diff(repo: Path) -> _Reviewed:
     _seed_main(repo, {".gitattributes": "app.txt -diff\n"})
     return _conflicted_merge_resolved(repo)
+
+
+def _resolution_keeps_a_block_the_base_deleted(repo: Path) -> _Reviewed:
+    # The base keeps lines 1, 2 and 18 to 20, so most of the deleted block is further than 3 lines from a conflict marker.
+    return _conflicted_merge(repo, _BRANCH_LINES, main_content="line 1\nline 2\nline 18\nline 19\nline 20\n")
+
+
+def _retargeted_into_a_conflict_before_the_parent_landed(repo: Path) -> _Reviewed:
+    parent_block = "".join(f"parent line {number}\n" for number in range(1, 13))
+    _git_output(repo, "checkout", "-q", "-b", "parent", "main")
+    _commit_files(repo, "parent", {"app.txt": _BASE_LINES + parent_block})
+    _git_output(repo, "checkout", "-q", "-B", "feat", "parent")
+    child_block = parent_block.replace("parent line 6\n", "child line 6\n")
+    _commit_files(repo, "edit a line the parent added", {"app.txt": _BASE_LINES + child_block})
+    return _review(repo, base_ref="parent")
 
 
 # --- no conflict, different tree ---
@@ -183,15 +192,6 @@ def _retargeted_before_the_parent_landed(repo: Path) -> _Reviewed:
 
 
 # --- added work ---
-
-
-def _land_on_main_and_rebase(repo: Path, commit: str) -> None:
-    """Land a copy of `commit` on main, so the rebase drops the branch's own as already applied."""
-    _git_output(repo, "checkout", "-q", "main")
-    _git_output(repo, "cherry-pick", commit)
-    _git_output(repo, "checkout", "-q", "feat")
-    _git_output(repo, "rebase", "-q", "main")
-    assert _git_output(repo, "rev-list", "--count", "main..feat") == "1", "control: the rebase dropped the fix"
 
 
 def _fix_dropped_by_a_rebase(repo: Path) -> _Reviewed:
@@ -393,7 +393,6 @@ def _run_lib(repo: Path, function_name: str, *args: str, env: dict | None = None
 
 
 def _compare(repo: Path, reviewed: _Reviewed, env: dict | None = None) -> tuple[str, str]:
-    """The comparison's verdict line and whatever follows it, for the checked-out commit on main."""
     current_base = _git_output(repo, "merge-base", "main", "HEAD")
     current_commit = _git_output(repo, "rev-parse", "HEAD")
     result = _run_lib(
@@ -406,7 +405,6 @@ def _compare(repo: Path, reviewed: _Reviewed, env: dict | None = None) -> tuple[
 
 
 def _verdict(repo: Path, reviewed: _Reviewed, env: dict | None = None) -> tuple[str, str]:
-    """The check for added work, then the comparison when it finds none."""
     added_work = _run_lib(
         repo, "_review_reuse_added_work", "feat", "refs/heads/main", reviewed.commit,
         _git_output(repo, "rev-parse", "HEAD"), env=env,
@@ -434,8 +432,13 @@ def _row(build: Callable[[Path], _Reviewed], expected: str, *difference_lines: s
             "+resolved line 10", "+hand-edited line 2", "+added in the resolution",
         ),
         _row(_conflicted_merge_resolved, "difference", "-main line 10", "-branch line 10", "+resolved line 10"),
-        _row(_conflict_resolved_to_the_branch_side, "difference", "-main line 10", " branch line 10"),
+        _row(_conflict_resolved_to_the_branch_side, "difference", "-main line 10", " branch line 10", "+branch line 10"),
         _row(_conflict_in_a_file_marked_no_diff, "difference", "-main line 10", "+resolved line 10"),
+        _row(_resolution_keeps_a_block_the_base_deleted, "difference", "+line 8", "+branch line 10", "+line 13"),
+        _row(
+            _retargeted_into_a_conflict_before_the_parent_landed, "difference",
+            "+parent line 5", "+child line 6", "+parent line 9",
+        ),
         _row(_hand_edit_in_a_clean_merge, _DIFFERS),
         _row(_retargeted_before_the_parent_landed, _DIFFERS),
         _row(_amend_after_a_clean_rebase, _ADDED_WORK),
@@ -484,6 +487,22 @@ def test_added_work_that_a_sync_undid_is_found_where_the_comparison_alone_sees_n
 
     assert _compare(repo, reviewed) == ("none", ""), "control: the comparison alone would skip the review"
     assert _verdict(repo, reviewed) == (_ADDED_WORK, "")
+
+
+def test_the_second_comparison_leaves_out_a_reviewed_line_that_applied_cleanly(tmp_path):
+    repo = _make_repo(tmp_path)
+    _commit_files(repo, "branch change", {"app.txt": _numbered_lines({2: "branch line 2", 10: "branch line 10"})})
+    reviewed = _review(repo)
+    _commit_on_main(repo, {"app.txt": _MAIN_LINES})
+    _start_conflicted_sync(repo, "merge", "main")
+    _commit_files(repo, "merge main", {"app.txt": _numbered_lines({2: "branch line 2", 10: "resolved line 10"})})
+
+    verdict, difference = _compare(repo, reviewed)
+
+    assert verdict == "difference"
+    _, second_comparison = difference.split(f"{_SECOND_COMPARISON_HEADING}\n")
+    assert "+resolved line 10" in second_comparison.splitlines()
+    assert "branch line" not in second_comparison
 
 
 def test_a_configured_conflict_style_does_not_change_the_difference(tmp_path):
@@ -559,6 +578,14 @@ def test_a_reflog_that_dropped_the_reviewed_commit_gives_its_own_reason(tmp_path
             "*merge-tree *", 1, _clean_rebase,
             "git could not check: git merge-tree printed no tree id", id="merge-tree-exits-1-and-prints-nothing",
         ),
+        pytest.param(
+            "*merge-tree *-X ours *", 128, _conflicted_merge_resolved,
+            "git could not check: git merge-tree -X ours gave no clean tree", id="base-side-merge-tree",
+        ),
+        pytest.param(
+            "*merge-tree *-X ours *", 0, _conflicted_merge_resolved,
+            "git could not check: git merge-tree -X ours gave no clean tree", id="base-side-merge-tree-prints-nothing",
+        ),
     ],
 )
 def test_a_failed_git_call_reads_as_unchecked(tmp_path, args_glob, exit_status, build, expected):
@@ -570,6 +597,15 @@ def test_a_failed_git_call_reads_as_unchecked(tmp_path, args_glob, exit_status, 
 
     assert _verdict(repo, reviewed, env=env) == (expected, "")
     assert _shim_match_count(shim_dir) == 1
+
+
+def test_a_failed_second_diff_tree_reads_as_unchecked(tmp_path):
+    repo = _make_repo(tmp_path)
+    reviewed = _conflicted_merge_resolved(repo)
+    shim_dir = _git_shim_that_fails_on_subcommand(tmp_path, "*diff-tree *", exit_status=128, fail_only_match_number=2)
+
+    assert _verdict(repo, reviewed, env=_env_with_shim_dir(shim_dir)) == ("git could not check: git diff-tree failed", "")
+    assert _shim_match_count(shim_dir) == 2
 
 
 def test_the_merge_and_diff_calls_ignore_system_attributes(tmp_path, monkeypatch):
@@ -593,4 +629,4 @@ def test_the_merge_and_diff_calls_ignore_system_attributes(tmp_path, monkeypatch
     verdict, _difference = _compare(repo, reviewed, env=_env_with_shim_dir(shim_dir))
 
     assert verdict == "difference"
-    assert calls_log.read_text().splitlines() == ["merge-tree 1", "diff-tree 1"]
+    assert calls_log.read_text().splitlines() == ["merge-tree 1", "merge-tree 1", "diff-tree 1", "diff-tree 1"]

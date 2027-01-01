@@ -109,7 +109,6 @@ def _git_output(repo: Path, *args: str) -> str:
 
 
 def _commit_files(repo: Path, message: str, files: dict[str, str | bytes]) -> str:
-    """Write `files` (relative path to content), commit everything changed, and return the new commit id."""
     for relative_path, content in files.items():
         target = repo / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -119,8 +118,24 @@ def _commit_files(repo: Path, message: str, files: dict[str, str | bytes]) -> st
     return _git_output(repo, "rev-parse", "HEAD")
 
 
+def _commit_on_main(repo: Path, files: dict[str, str | bytes], *, remove: tuple[str, ...] = ()) -> None:
+    _git_output(repo, "checkout", "-q", "main")
+    for relative_path in remove:
+        _git_output(repo, "rm", "-q", relative_path)
+    _commit_files(repo, "move main", files)
+    _git_output(repo, "checkout", "-q", "feat")
+
+
+def _land_on_main_and_rebase(repo: Path, commit: str) -> None:
+    """Land a copy of `commit` on main, so the rebase drops the branch's own as already applied."""
+    _git_output(repo, "checkout", "-q", "main")
+    _git_output(repo, "cherry-pick", commit)
+    _git_output(repo, "checkout", "-q", "feat")
+    _git_output(repo, "rebase", "-q", "main")
+    assert _git_output(repo, "rev-list", "--count", "main..feat") == "1", "control: the rebase dropped the fix"
+
+
 def _stack_on_parent(repo: Path) -> None:
-    """A `parent` branch off `main` adding parent.txt, with `feat` moved onto it."""
     _git_output(repo, "checkout", "-q", "-b", "parent", "main")
     _commit_files(repo, "parent", {"parent.txt": "added by the parent\n"})
     _git_output(repo, "checkout", "-q", "-B", "feat", "parent")
@@ -140,7 +155,6 @@ def _numbered_lines(replacements: dict[int, str] | None = None) -> str:
 
 
 def _start_conflicted_sync(repo: Path, *sync_args: str) -> None:
-    """Run a git sync command that must stop on a conflict."""
     result = subprocess.run(["git", *sync_args], cwd=repo, capture_output=True, text=True, check=False)
     assert result.returncode == 1, f"control: expected a conflict: {result.stdout}{result.stderr}"
 

@@ -5,8 +5,8 @@
 #
 # Provides:
 #   REVIEW_REUSE_OBJECT_ID_PATTERN — ERE for a full object id, SHA-1 or SHA-256
-#   _review_reuse_added_work       — whether work was added to a branch since a reviewed commit
-#   _review_reuse_compare          — the branch against the reviewed change re-applied to the current base
+#   _review_reuse_added_work
+#   _review_reuse_compare
 #
 # Both functions work on the repository at the cwd.
 # docs/design-decisions/cumulative-review-survives-base-moves.md records the design and its limits.
@@ -71,7 +71,6 @@ _review_reuse_added_work() {
 
 # _review_reuse_pinned_git EMPTY_TREE GIT_ARG...
 # Fixes the settings that would otherwise let config or attributes change how a merge or a diff comes out.
-# A merge attribute or setting can merge a conflict silently.
 # `.git/info/attributes` is not covered, so a caller must rule it out.
 # merge.default must be empty, because `text` runs a configured driver named `text`.
 _review_reuse_pinned_git() {
@@ -86,12 +85,15 @@ _review_reuse_pinned_git() {
 # Re-applies REVIEWED_BASE..REVIEWED_COMMIT to CURRENT_BASE and compares the result with CURRENT_COMMIT.
 # The first line printed is the verdict:
 #   none        — the trees are equal
-#   difference  — the re-apply hit only text conflicts; the diff from its tree to CURRENT_COMMIT follows
+#   difference  — the re-apply hit only text conflicts; two diffs to CURRENT_COMMIT follow
 #   any other   — why the whole diff needs review
+# The first diff starts at the re-apply's tree, conflict markers included.
+# The second starts at the same re-apply with every conflict resolved to CURRENT_BASE,
+# because a line kept from inside a conflict is unchanged in the first.
 _review_reuse_compare() {
   local reviewed_base="$1" reviewed_commit="$2" current_base="$3" current_commit="$4"
   shift 4
-  local empty_tree merge_status merged_tree current_tree difference
+  local empty_tree merge_status merged_tree current_tree difference base_side_tree base_side_difference
   local -a fields=()
 
   if ! empty_tree=$(git hash-object -t tree /dev/null 2>/dev/null); then
@@ -173,9 +175,19 @@ _review_reuse_compare() {
     return 0
   fi
 
-  if ! difference=$(_review_reuse_pinned_git "$empty_tree" diff-tree "$@" "$merged_tree" "$current_commit" -- 2>/dev/null); then
+  # Every conflict left here is one in a file's text, which `-X ours` resolves, so a non-zero exit is a failure.
+  if ! base_side_tree=$(_review_reuse_pinned_git "$empty_tree" merge-tree --write-tree -X ours \
+    --merge-base="$reviewed_base" "$current_base" "$reviewed_commit" 2>/dev/null) ||
+    [[ ! $base_side_tree =~ $REVIEW_REUSE_OBJECT_ID_PATTERN ]]; then
+    _review_reuse_unchecked "git merge-tree -X ours gave no clean tree"
+    return 0
+  fi
+  if ! difference=$(_review_reuse_pinned_git "$empty_tree" diff-tree "$@" "$merged_tree" "$current_commit" -- 2>/dev/null) ||
+    ! base_side_difference=$(_review_reuse_pinned_git "$empty_tree" diff-tree "$@" "$base_side_tree" "$current_commit" -- 2>/dev/null); then
     _review_reuse_unchecked "git diff-tree failed"
     return 0
   fi
-  printf 'difference\n%s\n' "$difference"
+  printf 'difference\n%s\n%s\n%s\n' "$difference" \
+    "Second comparison: from the same re-apply with every conflict resolved to the current base." \
+    "$base_side_difference"
 }

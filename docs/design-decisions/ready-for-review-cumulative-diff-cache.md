@@ -2,7 +2,7 @@
 
 *2026-09-02. Formerly `docs/design-decisions.md` §44.*
 
-**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** an unchanged diff is no longer the only way to reuse a clean review. When the base moved, step 3 can run no review, or review only a difference file.
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** an unchanged diff is no longer the only way to reuse a clean review.
 
 **Superseded in part by [cumulative-review-marker-keyed-on-normalized-diff.md](cumulative-review-marker-keyed-on-normalized-diff.md) (2026-10-22):** the marker value is the sha256 of the diff with hunk headers and text entries' `index` lines normalized. A rebase that only shifts line numbers or text files' blob ids therefore also reuses the prior review. The base-ref exclusion and both named residuals stand. That file widens the first named residual. It also adds a PR-side relocation residual.
 

@@ -9,10 +9,10 @@ The `cumulative-review` marker's value covers the diff from the merge-base to HE
 A clean full-PR review is not repeated merely because the base branch moved, whether the branch was then synced by merge or by rebase. `pr-diff-against-base.sh --record --diff-file`, which only `/ready-for-review` step 3 runs, answers with one `REVIEW_FILE:` line:
 
 - `none`: the branch is the reviewed change re-applied to the current base, and step 3 runs no review.
-- A difference file: the re-apply hit only text conflicts, and step 3 reviews everything that differs between the two, in every file.
-- The `DIFF_FILE:` path: step 3 reviews the whole diff. This covers work that a commit or amend added between syncs, a difference without a conflict, a conflict that is not plain text, no usable earlier pass, and anything git could not do.
-
-Only a conflicted sync narrows the pass.
+- A difference file: the re-apply hit only text conflicts, and step 3 reviews two comparisons with the branch, each covering every file:
+  - One starts from the re-apply with its conflicts marked, and shows what a resolution dropped.
+  - One starts from the re-apply with every conflict resolved to the current base. It shows every line the branch holds that neither the current base nor a cleanly applied reviewed change supplies.
+- The `DIFF_FILE:` path: step 3 reviews the whole diff.
 
 ## How it works
 
@@ -34,18 +34,18 @@ Only a conflicted sync narrows the pass.
 
 ## What a wrong `REVIEW_FILE:` line lets through
 
-Step 3 reviews too little, and step 7 then releases the push and the PR. Human review stands behind it, and CI where the repository has it. `none` needs equal trees and the difference covers every file, which leaves these causes:
+Step 3 reviews too little, and step 7 then releases the push and the PR. Human review stands behind it, and CI where the repository has it. `none` needs equal trees. The difference file's second comparison shows every line the branch holds that neither the current base nor a cleanly applied reviewed change supplies. That leaves these causes:
 
 - a merge setting that hides a conflict and is not among those fixed above;
 - two different diffs that share one marker value, [a limit the marker already has](cumulative-review-marker-keyed-on-normalized-diff.md);
 - a marker written without a review, which is self-attested;
 - work added and then undone by a sync where this branch's reflog does not show it: in another clone, on a detached HEAD or under another branch name. The branch then holds only the reviewed change on the new base, so no unreviewed code passes, but the lost work goes unnoticed;
-- a fix typed directly into a sync (a merge, or a rebase conflict resolution) rather than a separate commit, and lost in a second sync before the next clean review, even in the same clone and branch. Step 3 then runs no review, or reviews a difference that does not show the lost fix. No unreviewed code gets through, but the lost fix goes unnoticed. A lost separate commit or amend is still noticed where this branch's reflog shows it.
+- a fix typed directly into a sync (a merge, or a rebase conflict resolution) rather than a separate commit, and lost in a second sync before the next clean review, even in the same clone and branch. Step 3 then runs no review, or reviews a difference that does not show the lost fix. No unreviewed code gets through.
 
 ## Limits
 
 - Step 3 reviewers do not see a base change that lands beside a PR hunk, or how base changes interact with the PR, a switch to another base branch included. Step 2 and CI read the merged tree only where they run, so after `none` human review can be the only check left.
-- Work added during a conflicted sync is reviewed only as part of the difference. That covers a fix typed into the resolution, and commits from another clone that arrive in the same fetch as the sync.
+- Work added during a conflicted sync is reviewed only through the difference file's two comparisons, not as part of the whole diff. That covers a fix typed into the resolution, and commits from another clone that arrive in the same fetch as the sync.
 - Where a merge attribute merged a file its own way, step 3 may review a difference that nobody resolved by hand.
 - After `none`, `marker.sh status` still reads `historical`, and a lapsed run restarts instead of resuming.
 - Nothing prunes the record of each branch or the difference file of each session. The difference file holds source text.
@@ -59,7 +59,7 @@ Step 3 reviews too little, and step 7 then releases the push and the PR. Human r
 - a rebase that conflicted only on an intermediate commit, when the resolution changed the result;
 - a conflict that is not plain text: a file kept over its deletion, a binary, a symlink, a submodule, a file mode, or a renamed or split directory;
 - a repository whose `.git/info/attributes` is not empty, or a sync where a merge attribute gave a result that git's plain merge, without a conflict, does not;
-- a branch whose reflog no longer holds the reviewed commit. By default git may drop an entry once it is 90 days old, or 30 days old when its commit is no longer reachable from the branch tip;
+- a branch whose reflog no longer holds the reviewed commit. By default git may drop an entry once it is 90 days old (`gc.reflogExpire`), or 30 days old (`gc.reflogExpireUnreachable`) when its commit is no longer reachable from the branch tip;
 - a review recorded elsewhere or not at all: another clone, worktree path or account, a detached HEAD, or a branch with no record;
 - a run where git, or writing a file, failed.
 

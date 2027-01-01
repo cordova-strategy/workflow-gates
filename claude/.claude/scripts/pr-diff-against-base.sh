@@ -80,7 +80,6 @@ if [ "$STAGED" -eq 1 ] && [ "$RECORD" -eq 1 ]; then
   exit 2
 fi
 
-# Stays empty under --staged and on a detached HEAD.
 BRANCH=""
 if [ "$STAGED" -eq 1 ]; then
   DIFF_MARKER_DIR_NAME="code-review-diff-markers"
@@ -207,7 +206,6 @@ _cleanup_diff_temp_files() {
 }
 trap _cleanup_diff_temp_files EXIT
 
-# Path of this branch's record. Reads CONFIG_DIR, REPO_HASH and BRANCH.
 _branch_record_path() {
   local branch_hash
   branch_hash=$(_lib_hash_diff_text "$BRANCH") || return 1
@@ -269,16 +267,17 @@ _decide_review_scope() {
   fi
 }
 
-# Writes DIFFERENCE_TEXT to DIFFERENCE_PATH under a line-by-line reading guide.
 _write_difference_file() {
   DIFFERENCE_PATH="$DIFF_DIR/$REPO_HASH.$SESSION_ID.difference"
   DIFFERENCE_TMP=$(mktemp "$DIFF_DIR/.$REPO_HASH.$SESSION_ID.difference.XXXXXX" 2>/dev/null) || return 1
   {
     printf '%s\n' \
       "How this branch differs from the change the last clean review pass covered, re-applied to the current base." \
-      'A line starting with "-" is in the current base or the reviewed change, and not in the branch.' \
-      'Conflict markers show where those two conflicted: the "<<<<<<<" section is the current base, the ">>>>>>>" section the reviewed change.' \
-      'A line starting with "+" is in the branch and not in the re-applied change.' \
+      'It holds two comparisons, and in both a line starting with "-" is not in the branch and a line starting with "+" is.' \
+      'The first starts from the re-apply with its conflicts marked, so it shows what a resolution dropped.' \
+      'There the "<<<<<<<" section is the current base and the ">>>>>>>" section the reviewed commit, which can hold lines no review covered.' \
+      'The second starts from the re-apply with every conflict resolved to the current base.' \
+      'Its "+" lines are the lines the branch holds that neither the current base nor a cleanly applied reviewed change supplies.' \
       "" \
       "$DIFFERENCE_TEXT"
   } > "$DIFFERENCE_TMP" || return 1
@@ -286,7 +285,6 @@ _write_difference_file() {
   DIFFERENCE_TMP=""
 }
 
-# Replaces this branch's record with the pass this run hands out.
 # The old record goes first, so a failed write leaves none for a later run to trust.
 _replace_branch_record() {
   local record_path record_value
@@ -382,7 +380,6 @@ if [ "$WRITE_DIFF_FILE" -eq 1 ]; then
   fi
 fi
 
-# Only --record with --diff-file asks what still needs review.
 # A non-empty DIFF_FILE_PATH means the --diff-file block resolved CONFIG_DIR, REPO_HASH, SESSION_ID and DIFF_DIR.
 REVIEW_SCOPE=""
 REVIEWED_COMMIT=""

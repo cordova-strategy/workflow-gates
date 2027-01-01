@@ -506,7 +506,7 @@ The completion hash itself still lands in `cumulative-review-markers/`, same as 
 - `require-plan-review.sh` matches on plan text across sibling worktrees by design.
 - `plugins/skill-management/hooks/require-skill-review.sh` hashes the toplevel of its own cwd, so a main-tree marker does not match a worktree's hash.
 - `require-ready-for-review.sh` hashes the root of the tree its own hook runs in, so a main-tree marker does not match a worktree's hash.
-- No hook reads the `verification` and `cumulative-review` markers. `marker.sh` reads both, and `pr-diff-against-base.sh` also reads `cumulative-review`.
+- No hook reads the `verification` and `cumulative-review` markers.
 - The `review-pr` marker is read by `review-pr-post.sh` and `marker.sh status`, and removed by `review-pr-finish.sh`. All three key on the main tree's root by design, so they are exempt from the refusal.
 
 If that keying changes, a review checkout needs identifying by a record written when it is created, not by its directory, name shape, and detached HEAD.

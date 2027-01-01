@@ -14,6 +14,9 @@ import time
 import pytest
 from helpers import (
     CANARY_CONTENT,
+    CUMULATIVE_REVIEW_DIFF_DIR_NAME,
+    CUMULATIVE_REVIEW_MARKER_DIR_NAME,
+    CUMULATIVE_REVIEW_SUBJECT_DIR_NAME,
     DIFF_EMPTY_LINE_PREFIX,
     DIFF_FILE_LINE_PREFIX,
     HOOKS_DIR,
@@ -135,7 +138,7 @@ def _cumulative_review_marker_path(home, repo, session_id: str):
     """Same repo-hash recipe as _ready_for_review_marker_path above, just the
     cumulative-review dir."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _cumulative_review_subject_path(home, repo, session_id: str):
@@ -145,7 +148,7 @@ def _cumulative_review_subject_path(home, repo, session_id: str):
     uses, so two sessions recording in the same worktree can't clobber or
     consume each other's subject."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-subject-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _cumulative_review_diff_artifact_path(home, repo, session_id: str):
@@ -156,7 +159,7 @@ def _cumulative_review_diff_artifact_path(home, repo, session_id: str):
     cumulative-review` consumes the subject; nothing consumes this one --
     only `deactivate ready-for-review` removes it)."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-diff-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_DIFF_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _verification_marker_path(home, repo, session_id: str):
@@ -1830,20 +1833,20 @@ class TestMarkerDirectoryNamingConvention:
             # staged above rather than leave either staged.
             _commit_the_fixtures_staged_change(git_repo)
 
+        def foreign_marker_files() -> set[str]:
+            return {
+                f"{marker_file.parent.name}/{marker_file.name}"
+                for marker_file in (isolated_home / ".claude").glob("*-markers/*")
+                if marker_file.parent.name != f"{skill}-markers"
+            }
+
+        # The setup above can leave files of its own, so only what `write` adds counts.
+        files_before_write = foreign_marker_files()
         assert (
             _run(["write", skill], cwd=git_repo, home=isolated_home, extra_env=extra_env).returncode == 0
         )
 
-        # isolated_home pre-creates code-review-markers/, so presence alone
-        # proves nothing — a stray is a *non-empty* foreign marker directory.
-        strays = sorted(
-            d.name
-            for d in (isolated_home / ".claude").iterdir()
-            if d.is_dir()
-            and d.name.endswith("-markers")
-            and d.name != f"{skill}-markers"
-            and any(d.iterdir())
-        )
+        strays = sorted(foreign_marker_files() - files_before_write)
         assert strays == [], (
             f"`marker.sh write {skill}` also wrote into {strays}; each write "
             f"arm must touch only its own marker directory"
@@ -5352,7 +5355,7 @@ class TestMarkerScriptCumulativeReview:
 
         result = _run(["clear-stale", "--dry-run"], cwd=cumulative_diff_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
-        assert "cumulative-review-subject-markers" not in result.stdout
+        assert CUMULATIVE_REVIEW_SUBJECT_DIR_NAME not in result.stdout
         assert subject_path.exists()
 
     def test_clear_stale_does_not_evict_the_subject(
