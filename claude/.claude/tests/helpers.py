@@ -34,6 +34,7 @@ REPO_ROOT = CLAUDE_DIR.parent.parent
 
 HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
+PLUGINS_DIR = REPO_ROOT / "plugins"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
 # The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
@@ -241,6 +242,18 @@ def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
             break
         rows.append(line)
     return rows
+
+
+def skill_file(skill_name: str, skills_dir: Path, plugins_dir: Path) -> Path:
+    candidate = skills_dir / skill_name / "SKILL.md"
+    if candidate.exists():
+        return candidate
+    if plugins_dir.exists():
+        for plugin_dir in sorted(plugins_dir.iterdir()):
+            plugin_candidate = plugin_dir / "skills" / skill_name / "SKILL.md"
+            if plugin_candidate.exists():
+                return plugin_candidate
+    return candidate  # let read_text() surface the FileNotFoundError
 
 
 def skill_runtime_paths(skill_md_path: Path) -> list[Path]:

@@ -16,8 +16,9 @@ from pathlib import Path
 
 from helpers import CLAUDE_DIR, _build_subprocess_env
 
+# claude/.claude/ itself, so `hooks.tests...` below resolves.
 sys.path.insert(0, str(CLAUDE_DIR))
-from hooks.tests._cursor_identity_fixtures import (  # noqa: E402
+from hooks.tests._cursor_identity_fixtures import (
     LEAKED_ADAPTER_ENVIRONMENT,
     only_probe_case,
     run_nested_probe,
