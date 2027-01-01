@@ -99,6 +99,8 @@ This links the entries of `claude/.claude/` one by one into a real `$HOME/.claud
 
 ### Updating after git pull
 
+Before pulling, run `git fetch`, then `git diff HEAD...origin/main -- CHANGELOG.md`, and read the new entries for steps to take before or after the pull.
+
 Edits to existing files, and new files nested under a directory `~/.claude` already links into this checkout, are on disk after `git pull`. A running session may need a restart to read them.
 
 A new entry directly under `claude/.claude/` and any new wrapper under `claude/.local/bin/` need `./install.sh`, because `~/.claude` and `~/.local/bin` are real directories.

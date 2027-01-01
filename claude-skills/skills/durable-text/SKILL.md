@@ -21,6 +21,7 @@ user-invocable: false
 #### Where to put it
 
 - **Place prose where its reader and altitude match.** Not a README deep-dive, an agent-spec FYI, or a skill-body doc back-reference — the fix is relocation, not deletion.
+- **Where the repo keeps a changelog, a change is announced once, there, with any step users must take and anything they can no longer rely on.** Other docs get no upgrade or comparison note unless a repo file requires one.
 
 #### In a plan
 
