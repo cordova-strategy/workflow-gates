@@ -473,7 +473,6 @@ def _missing_tool_sentence(tool_phrase: str) -> str:
 
 
 def _assert_lone_missing_tool_notice(rig: _HookRig, result: subprocess.CompletedProcess, tool_phrase: str) -> None:
-    """Both texts open with the sentence for `tool_phrase` alone, and no shfmt or python3 cause precedes it."""
     screen_text, agent_text = _notice_texts(result)
     sentence = _missing_tool_sentence(tool_phrase)
     other_sentences = [_missing_tool_sentence(phrase) for phrase in ALL_TOOL_PHRASES if phrase != tool_phrase]
@@ -498,8 +497,6 @@ def _assert_lone_missing_tool_notice(rig: _HookRig, result: subprocess.Completed
 
 @requires_jq
 class TestMissingDirnameOrReadlink:
-    """A missing `dirname` skips the shfmt check, because the check would name an unlinked module in place of the real cause."""
-
     def test_a_missing_dirname_prints_its_sentence_alone_and_never_runs_shfmt(self, rig_without_dirname: _HookRig) -> None:
         stub = _place_shfmt(rig_without_dirname, {"tree": CLEAN_COMMAND_TREE, "version_line": SHFMT_REQUIRED_VERSION})
         assert stub is not None

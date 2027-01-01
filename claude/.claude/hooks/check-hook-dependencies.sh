@@ -84,7 +84,7 @@ if [ "$python3_floor_status" -ne 0 ]; then
   screen_citation="$readme_citation"
   agent_lead="$python3_condition Hooks that run python3 are unsupported until then, as docs/hooks.md § \"Python version\" in the claude-config repository explains."
   agent_duty="$readme_agent_duty"
-# Without dirname the shfmt check would name an unlinked module in place of the real cause, so it is skipped.
+# Without dirname the shfmt check would name an unlinked module in place of the real cause unless shfmt reports another version, so it is skipped.
 elif [ "$dirname_found" -eq 1 ]; then
   shfmt_cause_status=0
   shfmt_cause=$(_lib_shfmt_dependency_cause "$shfmt_parse_cap_seconds" "$shfmt_version_cap_seconds") || shfmt_cause_status=$?
