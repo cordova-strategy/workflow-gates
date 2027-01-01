@@ -27,6 +27,8 @@ from helpers import REPO_ROOT, add_linked_worktree, heading_texts, normalize_hea
 from transcript_analysis import ledger_common, pricing, routing_guard, scope, session_scan
 
 from ._ancestor_session_helpers import with_cwd
+from ._gate_deny_helpers import _routing_deny_record
+from ._path_spy_helpers import _install_path_spies
 from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
 from ._review_round_corpus_helpers import (
     _LEAK_SENTINEL_PREFIX,
@@ -57,7 +59,6 @@ from ._routing_guard_helpers import (
     _digest_name,
     _environment_unchanged,
     _install_git_not_found,
-    _install_path_spies,
     _install_subprocess_recorder,
     _invoke_routing_guard,
     _log_row,
@@ -69,7 +70,6 @@ from ._routing_guard_helpers import (
     _real_no_row_stdout,
     _recorder_attachment,
     _RecorderPositiveControls,
-    _routing_deny_record,
     _routing_guard_section_lines,
     _run_recorder_hook,
     _strings_the_output_must_not_name,
