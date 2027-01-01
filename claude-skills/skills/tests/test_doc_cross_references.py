@@ -190,7 +190,6 @@ def test_unguarded_pointers_resolve_to_real_headings(
 # The code-review-layer phrases for the DEFER ban, the ask and the Known-gaps recording pin the ask-and-record path.
 # The layer entries pin that a regression stays blocking at every tier.
 # The layer entries pin that a finding the tier section does not explicitly waive or route stays under the base rules.
-# A tripwire for a wording trim that silently drops a pinned clause.
 _TIER_DISPOSITION_SECTIONS = [
     pytest.param(
         ".claude/skills/code-review-claude-config/SKILL.md",

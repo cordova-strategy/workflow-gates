@@ -191,7 +191,6 @@
 #   holds absent one of block-gh-pr-merge.sh's own documented bypasses:
 #   - the `gh api .../pulls/N/merge` endpoint
 #   - an `eval`/`bash -c` subshell wrapper
-#   - a full-path `gh` invocation
 #   It also assumes branch protection requires CI to pass before merge, a
 #   GitHub setting this hook cannot itself verify.
 # - Unconditional dispatch means _lib_split_fragments et al. now run on
