@@ -1,8 +1,3 @@
-"""Test helpers shared by the subagent family's test files (test_transcript_subagents*.py,
-test_transcript_subagent_mix*.py, test_transcript_cost_counts.py), by test_transcript_analysis_multi_root_scope.py's
-cross-subcommand tables, and by test_transcript_review_rounds.py."""
-
-
 def _sum_column_across_rows(out: str, *, header_contains: str, label: str, row_prefix: str) -> int:
     """Sum one single-token integer column across every row whose leading
     label starts with `row_prefix` (e.g. every multi-root "account-" row).
