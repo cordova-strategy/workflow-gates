@@ -1,0 +1,350 @@
+[
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 6,
+    "fixtures": 6,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.03975,
+        "sign_flip_adopt_rate": 0.0245
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.02225,
+        "sign_flip_adopt_rate": 0.0
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 6,
+    "fixtures": 6,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.06725,
+        "sign_flip_adopt_rate": 0.045
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.03825,
+        "sign_flip_adopt_rate": 0.0
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 9,
+    "fixtures": 9,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.034,
+        "sign_flip_adopt_rate": 0.03175
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.01675,
+        "sign_flip_adopt_rate": 0.01575
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 9,
+    "fixtures": 9,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.076,
+        "sign_flip_adopt_rate": 0.073
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.04375,
+        "sign_flip_adopt_rate": 0.04175
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 12,
+    "fixtures": 12,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.03075,
+        "sign_flip_adopt_rate": 0.0305
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.0195,
+        "sign_flip_adopt_rate": 0.01975
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 12,
+    "fixtures": 12,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.089,
+        "sign_flip_adopt_rate": 0.09025
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.057,
+        "sign_flip_adopt_rate": 0.058
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 20,
+    "fixtures": 20,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.0265,
+        "sign_flip_adopt_rate": 0.02725
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.014,
+        "sign_flip_adopt_rate": 0.014
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 20,
+    "fixtures": 20,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "exact",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.10625,
+        "sign_flip_adopt_rate": 0.10675
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.0665,
+        "sign_flip_adopt_rate": 0.06825
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 24,
+    "fixtures": 24,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.02875,
+        "sign_flip_adopt_rate": 0.02875
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.01425,
+        "sign_flip_adopt_rate": 0.014
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 24,
+    "fixtures": 24,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.12825,
+        "sign_flip_adopt_rate": 0.12975
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.078,
+        "sign_flip_adopt_rate": 0.0795
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 30,
+    "fixtures": 30,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.02725,
+        "sign_flip_adopt_rate": 0.02725
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.0145,
+        "sign_flip_adopt_rate": 0.01475
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 30,
+    "fixtures": 30,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 4000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 12,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.15025,
+        "sign_flip_adopt_rate": 0.15075
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.09475,
+        "sign_flip_adopt_rate": 0.09675
+      }
+    ]
+  }
+]
