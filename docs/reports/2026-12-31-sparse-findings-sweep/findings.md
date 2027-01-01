@@ -248,4 +248,5 @@ What the fields in a row mean (`summarize_cell`, `evals/review_bench/calibrate.p
 - `undefined_replicates`: how many replicates could not compute the statistic (`precision_fixture_terms` in `evals/review_bench/analysis.py`). This happens when fewer than two fixtures carry a finding, or when one arm carries none at all. These replicates adopt nothing.
 - `replicates_by_kept_fixtures`: each key is a kept-fixture count, and each value is how many defined replicates kept that many. Only floor-0 rows carry it.
 - `cells_planned`: how many cells the row's invocation planned. It equals the row count of the row's file.
-- The other fields are covered elsewhere: `metric` in "In plain terms", `seed` in "What ran", `fixtures` in "How to read the tables" and `python_version` in "Header lines".
+- `metric`: which quantity the simulated arms are compared on.
+- The other fields are covered elsewhere: `seed` in "What ran", `fixtures` in "How to read the tables" and `python_version` in "Header lines".
