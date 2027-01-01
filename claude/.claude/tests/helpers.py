@@ -487,9 +487,9 @@ def link_bash_into(bin_dir: Path) -> Path:
 def exec_past_stub_dir(real_binary: str) -> str:
     """The last line of a PATH stub that hands off to `real_binary`.
 
-    It drops the first PATH entry, which must be the directory the stub was found through and not the only entry. Without
-    that, a `real_binary` that is itself a PATH-searching wrapper, such as a
-    harness's `rm` guard, finds the stub again and loops.
+    The first PATH entry must be the directory the stub was found through, and
+    not the only entry. Dropping it keeps a PATH-searching `real_binary`, such as
+    a harness's `rm` guard, from finding the stub again and looping.
     """
     return f'PATH="${{PATH#*:}}" exec {shlex.quote(real_binary)} "$@"\n'
 
