@@ -23,6 +23,7 @@ set -euo pipefail
 SCRIPT_NAME="import-peer-worktrees.sh"
 
 # die <token> <message> [exit status] — the only writer of the last stderr line.
+# Defined before the libraries because it reports a failure to source them.
 die() {
   printf '%s: %s: %s\n' "$SCRIPT_NAME" "$1" "$2" >&2
   exit "${3:-1}"
@@ -49,12 +50,6 @@ LIB_HINT="Ask the user to run ./install.sh from the claude-config checkout."
 . "$(dirname "$0")/_worktree-lib.sh" || die no-lib "could not source _worktree-lib.sh. $LIB_HINT"
 # shellcheck source=_branch-records-lib.sh
 . "$(dirname "$0")/_branch-records-lib.sh" || die no-lib "could not source _branch-records-lib.sh. $LIB_HINT"
-
-# collect_or_die <token> <message> — refreshes the ALL_WT_* arrays; an empty list means the listing failed.
-collect_or_die() {
-  collect_all_worktrees
-  [ "${#ALL_WT_PATHS[@]}" -ne 0 ] || die "$1" "$2"
-}
 
 # config_get <repo> <key> — sets CONFIG_VALUE, empty for an unset key; any other failure dies.
 config_get() {
@@ -187,7 +182,7 @@ import_record() {
     report 1 "skipped $peer_path: add failed"; return 0
   fi
   # A later peer record on the same branch then reads as held, not as a blocked target.
-  collect_or_die list-failed "'git worktree list' failed in the live checkout"
+  collect_all_worktrees || die list-failed "'git worktree list' failed in the live checkout"
   copy_agent_reviews "$peer_path" "$target"
   [ "$COPY_NOTE" = "; agent-reviews copied" ] || notes="$COPY_NOTE"
   upstream_note "$branch"
@@ -233,7 +228,7 @@ classify_record() {
   import_record "$peer_path" "$branch"
 }
 
-collect_or_die no-repo "the working directory is outside any git repository, or 'git worktree list' failed"
+collect_all_worktrees || die no-repo "the working directory is outside any git repository, or 'git worktree list' failed"
 LIVE=$(worktree_canon_path "${ALL_WT_PATHS[0]}")
 
 # Refusals, before any write.
@@ -265,14 +260,14 @@ if _lib_case_insensitive_ne "$LIVE_ORIGIN" "$PEER_ORIGIN"; then
 fi
 
 CDPATH='' cd -- "$PEER_ARG" || die no-peer "cannot enter $PEER_ARG"
-collect_or_die list-failed "'git worktree list' failed in the peer"
+collect_all_worktrees || die list-failed "'git worktree list' failed in the peer"
 PEER=$(worktree_canon_path "${ALL_WT_PATHS[0]}")
 PEER_PATHS=("${ALL_WT_PATHS[@]}")
 PEER_BRANCHES=("${ALL_WT_BRANCHES[@]}")
 PEER_PRUNABLE_REASONS=("${ALL_WT_PRUNABLE_REASONS[@]}")
 PEER_REMOTES=$(git -C "$PEER" remote) || die peer-read-failed "listing the peer's remotes failed"
 CDPATH='' cd -- "$LIVE" || die no-repo "cannot enter $LIVE"
-collect_or_die list-failed "'git worktree list' failed in the live checkout"
+collect_all_worktrees || die list-failed "'git worktree list' failed in the live checkout"
 
 for RECORD_INDEX in "${!PEER_PATHS[@]}"; do classify_record "$RECORD_INDEX"; done
 

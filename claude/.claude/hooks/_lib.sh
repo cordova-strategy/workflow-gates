@@ -5060,6 +5060,15 @@ _lib_validate_plugin_id() (
   exit 0
 )
 
+# _lib_strip_control_chars VALUE
+# Prints VALUE without C0, DEL, or C1 control characters.
+# VALUE must fit PATH_MAX (4096 bytes on Linux), which keeps it short enough for jq's argv and its gsub.
+# A failing jq returns non-zero and prints nothing, so a caller never gets an unsanitized value.
+_lib_strip_control_chars() {
+  # shellcheck disable=SC2016 # single-quoted on purpose: $value is a jq binding, not a shell variable.
+  _lib_jq -n -j --arg value "$1" '$value | gsub("\\p{Cc}"; "")' 2>/dev/null
+}
+
 # _lib_file_size FILE
 # Prints FILE's byte size, measured through a symlink: GNU stat, then BSD/macOS stat, then wc -c.
 # The caller guards with `[ -f ]`, because the `wc -c` fallback blocks on a FIFO or device. An empty result means the size is unknown.
