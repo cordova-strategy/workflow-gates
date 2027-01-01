@@ -71,12 +71,12 @@ Alternatives set aside:
 - **M2. The six invocations**, two per sweep, run from the worktree root in this order:
 
 ```sh
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --finding-floor 0 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 24 --fixtures 30 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-r4000.json
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --finding-floor 0 --fixtures 60 --fixtures 126 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-r1000.json
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 24 --fixtures 30 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor1-r4000.json
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --fixtures 60 --fixtures 126 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor1-r1000.json
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --finding-floor 0 --finding-volume-scale 0.25 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 30 --fixtures 40 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-scale0.25-r4000.json
-scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --finding-floor 0 --finding-volume-scale 0.25 --fixtures 60 --fixtures 126 --out docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-scale0.25-r1000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --finding-floor 0 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 24 --fixtures 30 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-r4000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --finding-floor 0 --fixtures 60 --fixtures 126 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-r1000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 24 --fixtures 30 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor1-r4000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --fixtures 60 --fixtures 126 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor1-r1000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 4000 --finding-floor 0 --finding-volume-scale 0.25 --fixtures 6 --fixtures 9 --fixtures 12 --fixtures 20 --fixtures 30 --fixtures 40 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-scale0.25-r4000.json
+scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precision --k 1 --alpha 0.025 --alpha 0.0125 --replicates 1000 --finding-floor 0 --finding-volume-scale 0.25 --fixtures 60 --fixtures 126 --out docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-scale0.25-r1000.json
 ```
 
   - When asking for the engineer's go-ahead (row 28), the session restates the current footprint: about 9 to 10 CPU-hours, several wall-hours at `--workers 4` (row 20).
@@ -93,7 +93,7 @@ scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precisi
     - After the pause, a short `jq length` count is expected and is reported as the pause, and the partial `--out` file is not committed.
     - `calibrate` has no resume, so that invocation reruns whole on the next go-ahead.
 
-  anchors: root, row2, row3, row4, row8, row9, row16, row20, row23, row28, row29, row30, row33
+  anchors: root, row2, row3, row4, row8, row9, row16, row20, row23, row28, row29, row30, row33, row38
 - **M3. The check script**, `evals/review_bench/.local/sparse-findings-sweep/check_report.py`, never committed. It takes a report path as its one argument. It reads the six evidence files from the report directory's fixed `evidence/` path, so a mutated copy of the report anywhere is checked against the real evidence. Its last output line is `PASS`, or `FAIL` followed by the checks that failed (row 33).
   - Each `-r4000` file holds 12 rows and each `-r1000` file 4 (row 29).
   - All 48 rows carry one `python_version` (row 10).
@@ -113,8 +113,12 @@ scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precisi
   - It invokes `jq` with an argument vector and fixed evidence paths, never through a shell string built from report text.
 
   anchors: row8, row10, row17, row21, row25, row29, row33
-- **M4. The report**, `docs/reports/2026-11-24-sparse-findings-sweep/findings.md`. Its sections, in order:
-  - **In plain terms.** A few sentences on what ran, then four statements:
+- **M4. The report**, `docs/reports/2026-12-31-sparse-findings-sweep/findings.md`. Its sections, in order:
+  - **In plain terms.** A few sentences on what ran, then five statements:
+    - What the sweeps found, stated as what this run shows (row 36):
+      - No count run reaches a power of 0.8 in any sweep. Finding volume moves power more than the floor does. At 126 fixtures and alpha 0.025, power is 0.396 at floor 0, 0.453 at floor 1 and 0.113 at floor 0 with a volume scale of 0.25.
+      - False-adopt rates sit modestly above alpha in most cells of all three sweeps, the floor-1 control included: 13 of (a)'s 16 false-adopt cells, 12 of (b)'s and 10 of (c)'s. The highest are 0.03875 at alpha 0.025 and 0.02075 at 0.0125.
+      - The read-off lines' call-outs, two in (a) and one in (b), are the tail of that shift, so the grid does not single out floor 0 at 20 or 24 fixtures. Why the rates sit above alpha is undetermined.
     - The sweeps are a simulation, not a measurement. `calibrate`'s generator settings are invented design choices, not measurements of any real campaign (`evals/review_bench/calibrate.py:48`).
     - How sparse real benchmark data is remains unmeasured, because no real adjudicated run exists in the repository (row 7).
     - The sign-flip statistic is not wired into `analyze`. `analyze` decides precision with the bootstrap. A later arm cannot be certified while a gate is below `n_min`. Its outcome is inconclusive, or not-certified when a test fails (row 22).
@@ -135,6 +139,7 @@ scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precisi
     - Below 6 kept fixtures no replicate can adopt at 0.025, and below 7 none can at 0.0125 (row 15).
     - `sign_flip_path` reads `exact`, `monte-carlo` or `mixed` (`calibrate.py:545-546`).
     - The regime each floor-0 sweep reaches, by citing the one-arm-only shares in `.claude/plans/sparse-findings-sweep.md` rows 9 and 24.
+    - Floor 1 adds one finding per arm per fixture (`calibrate.py:379-380`), so the control is not a pure control for sparsity (row 37).
     - What k = 1 stands for (row 18). A row shows the rule at its fixture count in this sparse regime. A 126-fixture row matches `n_min`'s value at K = 10. It does not model a K = 10 campaign. The model gives such a campaign about 40 findings per arm per fixture, against about 4 at k = 1.
     - How rows in different sweeps relate (row 16):
       - Rows at a shared fixture count draw the same fixture latents, rates and shift.
@@ -165,27 +170,27 @@ scripts/venv-run.sh python3 evals/run_review_bench.py calibrate --metric precisi
   - **Recipes.** Verification step 4's defect recount with its three output lines. A note says its gate mapping mirrors `GATING_RULE` (`analysis.py:222-229`) but counts an unknown source as code where `gate_of` refuses it. Then two jq lines, each of which runs on any evidence file. The first prints each row's sign-flip rates:
 
 ```sh
-jq -r '.[] | "fixtures=\(.fixtures) true_difference=\(.true_difference) replicates=\(.replicates) " + ([.alphas[] | "alpha=\(.alpha) sign_flip_adopt_rate=\(.sign_flip_adopt_rate)"] | join(" "))' docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-r4000.json
+jq -r '.[] | "fixtures=\(.fixtures) true_difference=\(.true_difference) replicates=\(.replicates) " + ([.alphas[] | "alpha=\(.alpha) sign_flip_adopt_rate=\(.sign_flip_adopt_rate)"] | join(" "))' docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-r4000.json
 ```
 
   The second prints each floor-0 row's undefined share, mean kept count among defined replicates, and shares below 6, 7 and 20 kept fixtures by the rate-explaining rule:
 
 ```sh
-jq -r '.[] | select(has("replicates_by_kept_fixtures")) | . as $row | ($row.replicates_by_kept_fixtures | to_entries | map({kept: (.key | tonumber), count: .value})) as $histogram | ($row.replicates - $row.undefined_replicates) as $defined | "fixtures=\($row.fixtures) true_difference=\($row.true_difference) undefined_share=\($row.undefined_replicates / $row.replicates) mean_kept=\(if $defined > 0 then ($histogram | map(.kept * .count) | add) / $defined else null end) " + ([6, 7, 20] | map(. as $threshold | "below_\($threshold)_share=\(($row.undefined_replicates + ($histogram | map(select(.kept < $threshold) | .count) | add // 0)) / $row.replicates)") | join(" "))' docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-r4000.json
+jq -r '.[] | select(has("replicates_by_kept_fixtures")) | . as $row | ($row.replicates_by_kept_fixtures | to_entries | map({kept: (.key | tonumber), count: .value})) as $histogram | ($row.replicates - $row.undefined_replicates) as $defined | "fixtures=\($row.fixtures) true_difference=\($row.true_difference) undefined_share=\($row.undefined_replicates / $row.replicates) mean_kept=\(if $defined > 0 then ($histogram | map(.kept * .count) | add) / $defined else null end) " + ([6, 7, 20] | map(. as $threshold | "below_\($threshold)_share=\(($row.undefined_replicates + ($histogram | map(select(.kept < $threshold) | .count) | add // 0)) / $row.replicates)") | join(" "))' docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-r4000.json
 ```
 
   - **Evidence.** The six files, which sweep and invocation wrote each, and a statement that each is the `--out` file as written.
 
   The report carries no timing, worker count, absolute path or machine identifier, and no figure with a per-project or per-account dimension (rows 10 and 13). Each row's `python_version` is the one environment-derived field, kept so each evidence file stays byte-identical to its `--out` file. The rule of no timing, worker count, absolute path or machine identifier covers the report and its evidence only. Beyond what the report may carry, this plan may carry only interpreter and tool versions, worker counts and timings, because it records the cost basis (row 20) and the verified environment.
 
-  anchors: root, row1, row7, row8, row10, row13, row14, row15, row16, row17, row18, row19, row21, row22, row25, row29
+  anchors: root, row1, row7, row8, row10, row13, row14, row15, row16, row17, row18, row19, row21, row22, row25, row29, row36, row37, row38
 - **M5. The README row.** One row goes above the two 2026-11-19 rows, newest first (row 24):
 
 ```markdown
-| 2026-11-24 | [Sparse-findings sweep](2026-11-24-sparse-findings-sweep/findings.md) | Simulated false-adopt and power rates of the precision sign-flip rule in `calibrate`'s sparse-findings regime at k = 1, with the synthetic `--out` rows as evidence and the verdict floor's relation to `n_min` left open for the engineer. |
+| 2026-12-31 | [Sparse-findings sweep](2026-12-31-sparse-findings-sweep/findings.md) | Simulated false-adopt and power rates of the precision sign-flip rule in `calibrate`'s sparse-findings regime at k = 1, with the synthetic `--out` rows as evidence and the verdict floor's relation to `n_min` left open for the engineer. |
 ```
 
-  anchors: row24
+  anchors: row24, row38
 
 **Rows:**
 1. Moving the report to this follow-up: [engineer-verified: "Report in follow-up (Recommended)"]. Asked whether they selected it, the engineer answered "Yes, I selected it". The label answered whether the report moves out of PR 3 to a follow-up pinned to PR 3's squash-merge commit (Context). So the tag covers the move and that pin.
@@ -252,17 +257,25 @@ jq -r '.[] | select(has("replicates_by_kept_fixtures")) | . as $row | ($row.repl
 33. The harness does not always show a command's nonzero exit: `git diff --quiet` exiting 1 returned no output, while `false` showed its exit code. [verified: staff-platform-engineer's runs this session, handed over] So M1's check, M3's script and step 5's scans each show a failure in their output.
 34. Step 5 runs no scan beyond its detector and policy scans: [engineer-verified: "I don't see why we need heavier scans"]. It answered whether step 5 should add the heavier redaction scans that Approach's Alternatives sets aside.
 35. The hook's blocklist tier runs only when the private-projects blocklist file is populated. The tier is opt-in (`docs/private-project-redaction.md:52`), and the hook skips it when no blocklist file is readable (`claude/.claude/hooks/deny-private-project-refs.sh:950-959`). [verified: ciso-reviewer's read, handed over]
+36. No power cell in the six evidence files reaches 0.8. Each sweep's highest is at 126 fixtures and alpha 0.025: 0.396 in (a), 0.453 in (b) and 0.113 in (c). [verified: recipe 1 run on the six evidence files this session]
+    - At every shared fixture count and both alphas, the power gap between (a) and (c) exceeds the gap between (a) and (b), apart from the structural zeros at 6 fixtures and alpha 0.0125. The margin is narrowest at 12 fixtures and alpha 0.0125: 0.01625 against 0.0155. [verified: a jq comparison over the six evidence files this session]
+    - 13 of (a)'s 16 false-adopt cells (the `true_difference` -0.05 rows at both alphas), 12 of (b)'s and 10 of (c)'s exceed their alpha. The highest are 0.03875 at alpha 0.025, (a) at 20 fixtures, and 0.02075 at 0.0125, (a) at 24. [verified: jq over the six evidence files this session, testing the sign of `.sign_flip_adopt_rate - .alpha`]
+    - Three cells pass row 8's call-out bound: (a) at 20 fixtures and alpha 0.025, (a) at 24 and 0.0125, and (b) at 12 and 0.0125. Each is its sweep's highest false-adopt rate at its alpha. [verified: the same jq run, with the bound unrounded]
+    - Why the false-adopt rates sit above alpha is undetermined. [unverified: cause]
+    - Stating these findings in the report: [engineer-verified: "Sure plan edit makes sense"], answering the dispatching session's relay of plan-architect's suggested plan change. The change's content is plan-architect's, not the engineer's. [unverified: plan-architect's suggestion]
+37. Floor 1 adds one finding to each arm's total at every fixture (`calibrate.py:379-380`). So the control differs from (a) in finding volume as well as in kept fixtures. [verified: read of those lines this session]
+38. The sweeps ran on 2026-12-31. [verified: this session's listing of `docs/reports/2026-12-31-sparse-findings-sweep/evidence/` shows all six files last modified on Dec 31, the date the dispatching session relays] The report directory takes the run date: [engineer-verified: "Rename directory date to run date. Use sensible naming conventions please"]. M4's header already dates the report by its run date, so M5's Date column takes it too.
 
 ## Critical files
 
-- `docs/reports/2026-11-24-sparse-findings-sweep/findings.md`, new: M4. Reuse the 2026-11-19 comment-docstring study's header lines and recipe layout (`docs/reports/2026-11-19-comment-docstring-study/findings.md:13-17`, `:53-67`).
-- `docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-r4000.json` and `floor0-r1000.json`, new: sweep (a)'s two `--out` files as written.
-- `docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor1-r4000.json` and `floor1-r1000.json`, new: sweep (b)'s.
-- `docs/reports/2026-11-24-sparse-findings-sweep/evidence/floor0-scale0.25-r4000.json` and `floor0-scale0.25-r1000.json`, new: sweep (c)'s.
+- `docs/reports/2026-12-31-sparse-findings-sweep/findings.md`, new: M4. Reuse the 2026-11-19 comment-docstring study's header lines and recipe layout (`docs/reports/2026-11-19-comment-docstring-study/findings.md:13-17`, `:53-67`).
+- `docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-r4000.json` and `floor0-r1000.json`, new: sweep (a)'s two `--out` files as written.
+- `docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor1-r4000.json` and `floor1-r1000.json`, new: sweep (b)'s.
+- `docs/reports/2026-12-31-sparse-findings-sweep/evidence/floor0-scale0.25-r4000.json` and `floor0-scale0.25-r1000.json`, new: sweep (c)'s.
 - `docs/reports/README.md`: M5's one row.
 - This plan file.
 
-If the sweeps run on a later date, the directory takes that date and the file set stays the same.
+The directory takes the sweeps' run date, 2026-12-31 (row 38).
 
 Not committed, all under the gitignored `evals/review_bench/.local/sparse-findings-sweep/`: M3's script, its negative-control copies of the report, Verification step 4's saved output, and the stdout and stderr captures.
 
@@ -292,9 +305,10 @@ Projected diff: about 2,070 added lines without this plan file, within 1,900 to 
      - one table row moved under another table's heading: the block-contiguity check;
      - one `--finding-floor` dropped from a "What ran" command: the command comparison.
    - A control that ends otherwise marks a check to fix before the real run counts.
-   - Then `scripts/venv-run.sh python3 evals/review_bench/.local/sparse-findings-sweep/check_report.py docs/reports/2026-11-24-sparse-findings-sweep/findings.md` passes, which includes M3's recipe check.
+   - Then `scripts/venv-run.sh python3 evals/review_bench/.local/sparse-findings-sweep/check_report.py docs/reports/2026-12-31-sparse-findings-sweep/findings.md` passes, which includes M3's recipe check.
    - That run and step 3's hand read count only against the final text of `findings.md`, and both rerun after any later edit to it, a `/code-review` fix included.
 3. By hand, each of M4's twelve read-off lines agrees with recipe 1's output on its sweep's two files: the `true_difference` 0.0 rows for a power line, the -0.05 rows for a false-adopt line. Each numeric token the script prints from a line it did not render traces to one of these sources. A disagreement, or a token that traces to none, is a defect to fix in `findings.md`.
+   - Recipe 1's output on the six evidence files, for In plain terms' findings statement: its rates, and its counts of false-adopt cells above alpha (row 36).
    - The sweep settings: k = 1, both alphas, delta 0.05, scale 0.25, floors 0 and 1, 4,000 and 1,000 replicates, seed 0, 100,000 flips, the fixture counts, and 12 and 4 cells per file.
    - Row 15's 6 and 7, the floor's 20, and the exact cap's 20 (`analysis.py:47`).
    - `n_min`'s 80% power and its 5-point margin (`analysis.py:43`, `:73-77`).
@@ -317,13 +331,13 @@ git show d5d3ffd139ba:evals/review_bench/defects.json | jq -r 'def gate: if .fil
    - Its known false positives are a tracker ID whose prefix is on the hook's allowlist (`deny-private-project-refs.sh:521`) and a filename whose middle dot-segment is `local`. Row 5's `GH-` commit title is one such match today. Confirm such a match by hand. Any other match is a defect to fix before commit.
 
 ```sh
-git grep --untracked -nE -e '[0-9a-fA-F]{32,}' -e '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-' -e '[0-9]+(\.[0-9]+){3}' -e '/(home|Users)/[A-Za-z0-9_.-]' -e '[.]ssh/' -e 'id_(rsa|dsa|ecdsa|ed25519)' -e '[A-Za-z0-9.-]\.(internal|corp|lan|intranet|private|local)\b' -e '[A-Z]{2,}-[0-9]+' -- docs/reports/2026-11-24-sparse-findings-sweep docs/reports/README.md .claude/plans/sparse-findings-sweep-report.md
+git grep --untracked -nE -e '[0-9a-fA-F]{32,}' -e '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-' -e '[0-9]+(\.[0-9]+){3}' -e '/(home|Users)/[A-Za-z0-9_.-]' -e '[.]ssh/' -e 'id_(rsa|dsa|ecdsa|ed25519)' -e '[A-Za-z0-9.-]\.(internal|corp|lan|intranet|private|local)\b' -e '[A-Z]{2,}-[0-9]+' -- docs/reports/2026-12-31-sparse-findings-sweep docs/reports/README.md .claude/plans/sparse-findings-sweep-report.md
 ```
 
    - The policy scan checks M4's no-timing and no-machine-identifier rule. It covers the report directory and the README only, because the rule covers the report and its evidence only. A match that is a timing figure, worker count, host or OS name is a defect to fix before commit. Any other match passes after a by-hand check.
 
 ```sh
-git grep --untracked -niE -e '[0-9] ?(s|ms|min|mins|minutes?|h|hrs?|hours?|sec|secs|seconds?)\b' -e 'wall|elapsed|cpu|--workers|[0-9] workers?|hours?|minutes?|overnight' -e 'linux|darwin|macos|windows|ubuntu|x86_64|aarch64|arm64' -- docs/reports/2026-11-24-sparse-findings-sweep docs/reports/README.md
+git grep --untracked -niE -e '[0-9] ?(s|ms|min|mins|minutes?|h|hrs?|hours?|sec|secs|seconds?)\b' -e 'wall|elapsed|cpu|--workers|[0-9] workers?|hours?|minutes?|overnight' -e 'linux|darwin|macos|windows|ubuntu|x86_64|aarch64|arm64' -- docs/reports/2026-12-31-sparse-findings-sweep docs/reports/README.md
 ```
 
    - The hook is a backstop to these scans, not a substitute (rows 12 and 31).
