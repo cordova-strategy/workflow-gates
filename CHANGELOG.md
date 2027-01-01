@@ -71,6 +71,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **`relocate-claude-config` now records each run, says what to do next when one does not finish, and refuses to move the checkout while a `claude` process of yours is running.** `/repo-relocation` now hands over its shell commands as a file to `source`.
   - **Migration:** run `./install.sh` after pulling and before the next relocation.
   - `deny-repo-relocation.sh` now also denies a `~` or `~/...` source that resolves to the checkout or a folder above it.
+- **A clean cumulative review now survives a moved base branch.** After a merge or rebase sync, `/ready-for-review` step 3 can run no review, or review only how the branch differs from the change it last reviewed.
+  - A full review still follows work that a commit or amend added between syncs, a difference without a conflict, and a conflict that is not plain text, among other cases that [`docs/design-decisions/cumulative-review-survives-base-moves.md`](docs/design-decisions/cumulative-review-survives-base-moves.md) lists.
+  - The change adds a script file. On a per-file stow layout, run `./install.sh` after pulling; until then every pass reviews the whole diff.
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
   - The gate now reads a newline as a command separator, so `git status` with `git commit` on the next line denies in the main tree.

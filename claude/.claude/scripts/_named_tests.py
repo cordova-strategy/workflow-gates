@@ -181,6 +181,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_HOOKS_TESTS}/test_install_sh_project_scope_plugins.py",
         f"{_SCRIPTS_TESTS}/test_install_dev.py",
     ),
+    # The name match finds only the library's own test file, and the script that sources it has a second one.
+    "claude/.claude/scripts/_review-reuse-lib.sh": (
+        f"{_SCRIPTS_TESTS}/test_review_reuse_lib.py",
+        f"{_SCRIPTS_TESTS}/test_pr_diff_against_base_review_file.py",
+    ),
     # test_shfmt_version.py ties the library's amd64 digest to the CI pin.
     "claude/.claude/scripts/_shfmt-install-lib.sh": (
         f"{_HOOKS_TESTS}/test_shfmt_version.py",

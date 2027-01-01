@@ -1279,7 +1279,7 @@ _lib_normalize_cumulative_review_text() {
 
 # _lib_cumulative_review_value TEXT
 # Prints the cumulative-review marker value: the sha256 of TEXT's normalized form.
-# marker.sh's `write cumulative-review` arm and _lib_cumulative_diff_hash both call it.
+# marker.sh's `write cumulative-review`, _lib_cumulative_diff_hash and pr-diff-against-base.sh's branch record call it.
 # Exit 0, non-empty stdout: the digest.
 # Exit 1, empty stdout: TEXT is empty, or awk or sha256sum failed.
 # The key is not content equality:

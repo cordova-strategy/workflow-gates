@@ -210,7 +210,11 @@ TABLE: Mapping[State, StateSpec] = {
         "3. Code review (halt on findings)",
         {
             Event.CLEAN: EventSpec("the pass is clean by step 3's own definition.", _after_review),
-            Event.CACHE_HIT: EventSpec("the `cumulative-review` line of `marker.sh status` read `live`.", _after_review),
+            Event.CACHE_HIT: EventSpec(
+                "the `cumulative-review` line of `marker.sh status` read `live`, "
+                "or the diff script printed `REVIEW_FILE: none`.",
+                _after_review,
+            ),
         },
     ),
     State.FIDELITY: StateSpec(

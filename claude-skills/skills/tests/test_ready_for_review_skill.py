@@ -22,6 +22,8 @@ from helpers import (
     PR_TITLE_MAX_CHARACTERS,
     PR_TITLE_STOP_REASON_CODE,
     READY_FOR_REVIEW_RESUME_COMMAND,
+    REVIEW_FILE_LINE_PREFIX,
+    REVIEW_SCOPE_LINE_PREFIX,
     SCRIPTS_DIR,
     SINGLE_QUOTED_WORD_APOSTROPHE_ESCAPE,
 )
@@ -81,8 +83,40 @@ def test_ready_for_review_step3_discards_the_diff_stdout() -> None:
     )
     assert "Read the diff only from the file at that path" in section_text, (
         f"{skill_md_path}: step 3 no longer tells the session to read the diff "
-        "from the DIFF_FILE: path now that stdout is discarded"
+        "from the REVIEW_FILE: path now that stdout is discarded"
     )
+
+
+# The three answers the script's REVIEW_FILE: line can give, and what step 3 does with each.
+_PINNED_STEP3_WHAT_TO_REVIEW_PARAGRAPH = (
+    f"**What to review.** The `{REVIEW_FILE_LINE_PREFIX}` stderr line names this pass's subject: "
+    f"- the `{DIFF_FILE_LINE_PREFIX}` path: the whole diff. "
+    "- another path: only how this branch differs from the last clean pass's change re-applied to the current base. "
+    "Give every reviewer this path to read in full, because current files do not show its removed lines. "
+    "This is not the cumulative pass: its `--pass-kind` is `other`. "
+    "- `none`: there is no such difference. Report `cache-hit`; run no `/code-review`, and write no disposition "
+    "record or cache marker. "
+    "Quote the script's `review scope:` line in the Completion summary."
+)
+
+
+def test_ready_for_review_step3_reviews_what_the_review_file_line_names() -> None:
+    skill_md_path = _skill_file("ready-for-review")
+    step3_text = " ".join(_raw_heading_section_text(skill_md_path, _READY_FOR_REVIEW_STEP3_HEADING).split())
+
+    for literal in (
+        _PINNED_STEP3_WHAT_TO_REVIEW_PARAGRAPH,
+        f"where `<path>` is the path the `{REVIEW_FILE_LINE_PREFIX}` line named",
+        f"If no `{REVIEW_FILE_LINE_PREFIX}` line appeared, quote the script's stderr line and halt before "
+        "invoking `/code-review`.",
+    ):
+        assert literal in step3_text, (
+            f"{skill_md_path}: step 3 no longer carries the exact literal {literal!r}"
+        )
+
+    pr_diff_script_source = (SCRIPTS_DIR / "pr-diff-against-base.sh").read_text()
+    for stderr_prefix in (REVIEW_FILE_LINE_PREFIX, REVIEW_SCOPE_LINE_PREFIX):
+        assert stderr_prefix in pr_diff_script_source
 
 
 _READY_FOR_REVIEW_STEP4_HEADING = "## 4. Skill-procedural-fidelity review (halt on findings)"
@@ -95,8 +129,8 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
     drop, and halt-clause removal independently. Step 4's reuse-vs-recompute
     split is pinned by its own text in Step 4 directly. The two
     reuse-vs-recompute literals below are anchored-phrase-presence checks.
-    The reuse literal binds its condition to its action, which pins the
-    cache-miss assignment. The trailing `reviewer_body` assertions guard
+    The reuse literal binds its condition to its action, which pins when step 3's
+    diff file is reused. The trailing `reviewer_body` assertions guard
     `skill-fidelity-reviewer`'s own Input contract wording, which Step 4's
     prose points a reader at.
     """
@@ -122,17 +156,16 @@ def test_ready_for_review_step4_hands_the_reviewer_a_diff_file_path() -> None:
         "alongside --record"
     )
     reuse_clause = (
-        "If this run's latest step 3 was a cache miss, reuse the path "
-        f"its `{DIFF_FILE_LINE_PREFIX}` line named"
+        f"If this run's latest step 3 printed a `{DIFF_FILE_LINE_PREFIX}` line, reuse the path it named"
     )
-    cache_hit_condition = "If that step 3 took the cache-hit branch"
-    for literal in (reuse_clause, cache_hit_condition):
+    no_line_condition = f"If it printed no `{DIFF_FILE_LINE_PREFIX}` line, run"
+    for literal in (reuse_clause, no_line_condition):
         assert literal in step4_text, (
             f"{skill_md_path}: step 4 no longer carries the exact literal {literal!r}"
         )
-    assert step4_text.index(reuse_clause) < step4_text.index(cache_hit_condition), (
-        f"{skill_md_path}: the reuse clause must precede the cache-hit clause, "
-        "whose 'that step 3' refers back to it"
+    assert step4_text.index(reuse_clause) < step4_text.index(no_line_condition), (
+        f"{skill_md_path}: the reuse clause must precede the no-line clause, "
+        "whose 'it' refers back to its step 3"
     )
 
     pr_diff_script_source = (SCRIPTS_DIR / "pr-diff-against-base.sh").read_text()

@@ -2,6 +2,8 @@
 
 *2026-09-04. Formerly `docs/design-decisions.md` §50.*
 
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** the marker is still written only from a clean pass of step 3's own `/code-review`, but that pass is no longer always a cumulative one. After a conflicted sync it can review only a difference file.
+
 **Superseded in part by [cumulative-review-marker-keyed-on-normalized-diff.md](cumulative-review-marker-keyed-on-normalized-diff.md) (2026-10-22):** the first disclosure below no longer holds for a diff with a hunk header or a text entry's `index` line, because a marker whose value was computed by a different recipe reads `historical`. The claim below that a mistimed write reads `historical` and "becomes self-defeating" is weakened. So is the structural guarantee it rests on. A fix that only relocates an edit to a site with identical context leaves the marker `live`. A rebase or merge-sync that changes only function-context text or a text entry's blob ids leaves it `live` too. That file's "The property: a normalized-text equivalence key" section defines the class. Its "Weakened claims elsewhere" section lists the claims affected.
 
 The defect, stated structurally: `marker.sh write cumulative-review` and `marker.sh status` both called the identical helper, `_lib_cumulative_diff_hash`, so the value the write stored was, by construction, whatever the reader would later recompute. A mistimed write — one issued after a fix commit whose only review was a narrow staged-diff `/code-review` — was therefore structurally incapable of producing a marker that failed to match; it stamped whatever diff existed at the moment it ran, regardless of what was reviewed.
