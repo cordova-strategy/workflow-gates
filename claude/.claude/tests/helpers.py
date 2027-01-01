@@ -63,6 +63,19 @@ _CI_MACOS_GATE_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "macos-gate
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
+# The payload paths `_lib_parse_tool_input_or_deny` reads, without jq's leading dot.
+LIB_PARSE_FUNCTION_PATHS = frozenset(
+    {
+        "tool_name",
+        "tool_input.command",
+        "cwd",
+        "session_id",
+        "tool_input.file_path",
+        "agent_type",
+        "agent_id",
+    }
+)
+
 # About 320 KB in 32 lines. Append it after a command whose first line matches.
 # `grep -q` exits on that match while the writer still has output.
 # A pipe into it then returns 141 under pipefail.
@@ -126,8 +139,6 @@ _SOURCE_FIRST_ARGUMENT = '. "$1" || exit "$?"; shift; '
 def _read_shell_output(shell_body: str, what: str, *arguments: str) -> subprocess.CompletedProcess:
     """Run `bash -c shell_body bash *arguments` and assert a zero exit.
 
-    This is the reader behind `_sourced_value`, `_nonempty_shell_lines` and `production_shfmt_argv`.
-    Other helpers in this file run `bash -c` directly.
     A failure names `what`, the exit status and the shell's stderr, so a refused source's floor message reaches the report.
     """
     result = subprocess.run(
@@ -148,6 +159,16 @@ def _sourced_value(var_name: str) -> str:
     return _read_shell_output(
         _SOURCE_FIRST_ARGUMENT + 'printf "%s" "${!1}"', f"{var_name} from _lib.sh", str(_LIB_SH), var_name
     ).stdout.decode()
+
+
+def _declared_function_body(lib_path: Path, function_name: str) -> str:
+    """The library's load stdout is discarded, so it cannot become part of the returned `declare -f` text."""
+    what = f"{function_name}'s definition in {lib_path} (declare -f exits 1 silently for an undefined function)"
+    definition = _read_shell_output(
+        '. "$1" >/dev/null; declare -f "$2"', what, str(lib_path), function_name
+    ).stdout.decode()
+    assert definition, f"reading {what} printed nothing"
+    return definition
 
 
 # SKILL.md fences may be indented when the fixture sits inside a

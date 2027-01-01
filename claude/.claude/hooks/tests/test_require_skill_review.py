@@ -14,6 +14,7 @@ from helpers import (
     DEFAULT_TEST_SESSION_ID,
     HOOKS_DIR,
     SCRIPTS_DIR,
+    _declared_function_body,
     _make_git_exiting_with_status,
     _make_git_recording_argv,
     absolute_git_dir,
@@ -1750,17 +1751,8 @@ class TestSharedGateDiffBaseClosureDefinitionEquality:
         ],
     )
     def test_definition_matches_stowed_lib_sh(self, function_name):
-        harness = '. "{lib}" >/dev/null 2>&1; declare -f {fn}'
-        plugin_result = subprocess.run(
-            ["bash", "-c", harness.format(lib=_PLUGIN_LIB, fn=function_name)],
-            capture_output=True, text=True, check=False,
-        )
-        stowed_result = subprocess.run(
-            ["bash", "-c", harness.format(lib=_STOWED_LIB, fn=function_name)],
-            capture_output=True, text=True, check=False,
-        )
-        assert plugin_result.stdout, f"{function_name} not defined in the plugin's _lib.sh"
-        assert plugin_result.stdout == stowed_result.stdout, (
+        plugin_body = _declared_function_body(_PLUGIN_LIB, function_name)
+        assert plugin_body == _declared_function_body(_STOWED_LIB, function_name), (
             f"plugins/skill-management/hooks/_lib.sh's {function_name} definition "
             "diverges from the stowed claude/.claude/hooks/_lib.sh copy"
         )
@@ -1787,17 +1779,8 @@ class TestCommitShapeMatcherClosureDefinitionEquality:
 
     @pytest.mark.parametrize("function_name", _COMMIT_SHAPE_MATCHER_FUNCTIONS)
     def test_definition_matches_stowed_lib_sh(self, function_name):
-        harness = '. "{lib}" >/dev/null 2>&1; declare -f {fn}'
-        plugin_result = subprocess.run(
-            ["bash", "-c", harness.format(lib=_PLUGIN_LIB, fn=function_name)],
-            capture_output=True, text=True, check=False,
-        )
-        stowed_result = subprocess.run(
-            ["bash", "-c", harness.format(lib=_STOWED_LIB, fn=function_name)],
-            capture_output=True, text=True, check=False,
-        )
-        assert plugin_result.stdout, f"{function_name} not defined in the plugin's _lib.sh"
-        assert plugin_result.stdout == stowed_result.stdout, (
+        plugin_body = _declared_function_body(_PLUGIN_LIB, function_name)
+        assert plugin_body == _declared_function_body(_STOWED_LIB, function_name), (
             f"plugins/skill-management/hooks/_lib.sh's {function_name} definition "
             "diverges from the stowed claude/.claude/hooks/_lib.sh copy"
         )
@@ -1811,12 +1794,8 @@ class TestCommitShapeMatcherClosureDefinitionEquality:
         call then exits 127 at run time, which a `|| continue` guard reads as
         "no git here". `declare -f` output carries no comments, so the token
         scan sees code-position tokens only."""
-        body_result = subprocess.run(
-            ["bash", "-c", f'. "{_PLUGIN_LIB}" >/dev/null 2>&1; declare -f {function_name}'],
-            capture_output=True, text=True, check=False,
-        )
-        assert body_result.stdout, f"{function_name} not defined in the plugin's _lib.sh"
-        callees = sorted(set(re.findall(r"\b_lib_[A-Za-z0-9_]+\b", body_result.stdout)))
+        body = _declared_function_body(_PLUGIN_LIB, function_name)
+        callees = sorted(set(re.findall(r"\b_lib_[A-Za-z0-9_]+\b", body)))
         assert function_name in callees, "the token scan missed the function's own name"
         undefined = subprocess.run(
             [
