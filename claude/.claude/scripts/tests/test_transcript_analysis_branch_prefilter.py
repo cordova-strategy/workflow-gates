@@ -6,6 +6,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import branch_attribution, cli, corpus, cost, pricing, review_rounds, review_trace, session_scan
 
+from ._report_output_helpers import _PRICING_INTEGRITY_MARKER
 from ._transcript_archive_helpers import (
     SECOND_MTIME_NS,
     SECOND_STAMP,
@@ -17,7 +18,6 @@ from ._transcript_archive_helpers import (
     write_live_session,
 )
 from .conftest import (
-    _PRICING_INTEGRITY_MARKER,
     _agent_use,
     _asst,
     _attr_ts,

@@ -6,13 +6,13 @@ from typing import NamedTuple
 
 from transcript_analysis import corpus, review_rounds, reviewer_yield
 
+from ._report_output_helpers import _table_cols
 from .conftest import (
     _agent_use,
     _asst,
     _edit_use,
     _priced,
     _skill_block,
-    _table_cols,
     _tool_result,
     _user_msg,
     _write_jsonl,

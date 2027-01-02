@@ -8,6 +8,7 @@ import re
 import pytest
 from transcript_analysis import edit_format, scope
 
+from ._report_args_helpers import _scope_no_redact_extra_dirs_args as _edit_format_args
 from .conftest import (
     _NON_CONVERSATION_CONTENT_RECORD_TYPES,
     _api_request_blob_rec,
@@ -19,7 +20,6 @@ from .conftest import (
     _write_cost_root,
     _write_jsonl,
 )
-from .conftest import _scope_no_redact_extra_dirs_args as _edit_format_args
 
 
 def _edit_tool_use(tool_id: str, *, file_path: str = "/foo.py", old_string: str = "", new_string: str = "") -> dict:

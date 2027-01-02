@@ -10,6 +10,7 @@ from helpers import HOOKS_DIR
 from transcript_analysis import author_outcome, review_ledger, session_scan
 
 from ._branch_records_helpers import LEDGER_DIRNAME
+from ._ledger_file_helpers import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 from ._ledger_reader_helpers import (
     append_finding,
     fake_transcript_path,
@@ -17,7 +18,6 @@ from ._ledger_reader_helpers import (
     run_review_ledger_append,
 )
 from ._transcript_archive_helpers import account_directory_for, build_archive_home, write_archive_file
-from .conftest import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
@@ -148,7 +148,7 @@ class TestLedgerRowAttribution:
 
 
 class TestReadLedgerRowEntriesForSession:
-    """_write_ledger_file/_ledger_row (the conftest fixtures other
+    """_write_ledger_file/_ledger_row (the _ledger_file_helpers builders other
     tests in this file use) can only ever produce valid-JSON lines, so they
     can't exercise the malformed-line/unreadable-file tolerance
     _read_ledger_rows_from_file's own docstring claims -- the

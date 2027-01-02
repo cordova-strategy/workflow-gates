@@ -8,6 +8,7 @@ from transcript_analysis import (
     scope,
 )
 
+from ._report_args_helpers import _context_distribution_args as _read_scope_args
 from .conftest import (
     _NON_CONVERSATION_CONTENT_RECORD_TYPES,
     _SYNTHETIC_MODEL,
@@ -25,7 +26,6 @@ from .conftest import (
     _write_jsonl,
     _write_subagent_jsonl,
 )
-from .conftest import _context_distribution_args as _read_scope_args
 
 # ---------------------------------------------------------------------------
 # read-scope

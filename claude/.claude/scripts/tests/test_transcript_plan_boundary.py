@@ -10,8 +10,8 @@ import pytest
 from transcript_analysis import handoff_nudge, plan_boundary, pricing, scope
 
 from ._handoff_nudge_helpers import _ramp_curve_from_records
+from ._report_args_helpers import _context_distribution_args as _plan_boundary_args
 from .conftest import _asst, _exit_plan_mode, _priced, _skill_use, _user_msg, _write_cost_root, _write_jsonl
-from .conftest import _context_distribution_args as _plan_boundary_args
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module

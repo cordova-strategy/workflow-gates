@@ -12,6 +12,7 @@ from transcript_analysis import (
     subagents,
 )
 
+from ._report_output_helpers import _table_cols
 from ._subagent_helpers import (
     _subagent_mix_args,
     _subagents_args,
@@ -22,7 +23,6 @@ from .conftest import (
     _asst,
     _hook_deny,
     _read_use,
-    _table_cols,
     _tool_result,
     _two_declared_roots,
     _user_msg,

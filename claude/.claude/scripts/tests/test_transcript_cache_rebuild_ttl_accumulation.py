@@ -15,13 +15,8 @@ from ._cache_rebuild_helpers import (
     _ttl_verdict_dominant_1h_mixed_root_records,
     _ttl_verdict_near_tie_mixed_root_records,
 )
-from .conftest import (
-    _priced,
-    _table_cols,
-    _write_cost_root,
-    _write_jsonl,
-    _write_subagent_jsonl,
-)
+from ._report_output_helpers import _table_cols
+from .conftest import _priced, _write_cost_root, _write_jsonl, _write_subagent_jsonl
 
 
 class TestCacheRebuildTtlVerdictPerRootAccumulation:

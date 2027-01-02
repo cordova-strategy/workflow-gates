@@ -7,8 +7,9 @@ import time
 import pytest
 from transcript_analysis import duration
 
+from ._report_output_helpers import _table_cols
 from ._session_signal_helpers import _branch_args
-from .conftest import _asst, _table_cols, _write_jsonl
+from .conftest import _asst, _write_jsonl
 
 
 class TestDurationGapSplit:

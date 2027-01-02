@@ -3,8 +3,9 @@ column's worktree collapse, and inline sidechain records in buckets and duration
 """
 from transcript_analysis import buckets, duration, scope
 
+from ._report_output_helpers import _table_cols
 from ._session_signal_helpers import _SONNET, _branch_args
-from .conftest import _asst, _attr_ts, _table_cols, _write_jsonl
+from .conftest import _asst, _attr_ts, _write_jsonl
 
 
 class TestBuckets:

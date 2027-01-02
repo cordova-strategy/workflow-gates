@@ -3,7 +3,7 @@
 cross-subcommand tables."""
 from __future__ import annotations
 
-from .conftest import _scope_since_args as _audit_routing_shape_args
+from ._report_args_helpers import _scope_since_args as _audit_routing_shape_args
 
 __all__ = [
     "_audit_routing_samples_args",

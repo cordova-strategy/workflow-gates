@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 from transcript_analysis import context_composition, corpus, read_scope, scope, subagents
 
+from ._report_args_helpers import _context_distribution_args as _context_composition_args
+from ._report_output_helpers import _NO_TRANSCRIPTS_MARKER
 from .conftest import (
-    _NO_TRANSCRIPTS_MARKER,
     _NON_CONVERSATION_CONTENT_RECORD_TYPES,
     _agent_use,
     _api_request_blob_rec,
@@ -23,7 +24,6 @@ from .conftest import (
     _user_msg,
     _write_jsonl,
 )
-from .conftest import _context_distribution_args as _context_composition_args
 
 
 class TestReconciliationIdentity:

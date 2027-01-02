@@ -5,7 +5,7 @@ test_transcript_user_input.py imports from here for the typed-prompt rule's test
 
 The record builders come from _compaction_context_helpers, whose shapes follow docs/precompact-hook-behavior.md.
 Importing that module executes compaction-context.py, so test_transcript_analysis_multi_root_scope.py must not import this one.
-The args-namespace builder lives in conftest.py for that reason.
+The args-namespace builder lives in _report_args_helpers.py for that reason.
 """
 import copy
 import json
@@ -34,7 +34,8 @@ from ._compaction_context_helpers import (
     slash_invocation,
     user_prompt,
 )
-from .conftest import _correction_candidates_args, _write_jsonl
+from ._report_args_helpers import _correction_candidates_args
+from .conftest import _write_jsonl
 
 HEADER_PREFIX = "CORRECTION CANDIDATES SOURCES ("
 FAMILIES_PREFIX = "correction-candidates: families "

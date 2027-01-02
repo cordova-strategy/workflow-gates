@@ -7,15 +7,15 @@ from transcript_analysis import (
     review_trace,
 )
 
+from ._report_args_helpers import _review_trace_args
+from ._report_output_helpers import _table_cols
 from .conftest import (
     _agent_use,
     _asst,
     _bash_use,
     _hook_deny,
     _hook_deny_current,
-    _review_trace_args,
     _skill_use,
-    _table_cols,
     _write_jsonl,
     _write_subagent_jsonl,
 )

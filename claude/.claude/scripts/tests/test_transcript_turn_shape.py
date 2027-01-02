@@ -5,8 +5,9 @@ commands end to end.
 import pytest
 from transcript_analysis import corpus, pricing, render, scope, turn_shape
 
+from ._report_output_helpers import _table_cols
 from ._turn_shape_helpers import _turn_shape_args, _turn_shape_holdout_samples_args, _turn_shape_samples_args
-from .conftest import _asst, _bash_use, _priced, _table_cols, _write_jsonl
+from .conftest import _asst, _bash_use, _priced, _write_jsonl
 
 
 class TestBashCommandIsMutatingGit:

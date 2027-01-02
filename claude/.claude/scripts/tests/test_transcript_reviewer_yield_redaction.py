@@ -6,6 +6,7 @@ import warnings
 import pytest
 from transcript_analysis import cli, redaction, reviewer_yield
 
+from ._report_args_helpers import _reviewer_yield_args
 from ._review_round_corpus_helpers import _FINDINGS_FOUND_BUCKET as FINDINGS_FOUND_BUCKET
 from ._review_round_corpus_helpers import (
     _LEAK_CORPUS_COVERAGE_COUNTS,
@@ -21,14 +22,7 @@ from ._review_round_corpus_helpers import (
 )
 from ._review_round_corpus_helpers import _TABLE2_HEADING as TABLE2_HEADING
 from ._review_round_corpus_helpers import _ZERO_FINDING_BUCKET as ZERO_FINDING_BUCKET
-from .conftest import (
-    _agent_use,
-    _asst,
-    _reviewer_yield_args,
-    _two_declared_roots,
-    _write_jsonl,
-    _write_subagent_dispatch,
-)
+from .conftest import _agent_use, _asst, _two_declared_roots, _write_jsonl, _write_subagent_dispatch
 
 TRACKED_AGENT_TYPE = "ciso-reviewer"
 UNTRACKED_AGENT_TYPE = "staff-synthetic-widget"

@@ -1,6 +1,6 @@
 """Args factories shared by test_transcript_turn_shape.py,
 test_transcript_analysis_listing_scope.py and test_transcript_analysis_multi_root_scope.py."""
-from .conftest import _scope_since_args as _turn_shape_args
+from ._report_args_helpers import _scope_since_args as _turn_shape_args
 
 __all__ = [
     "_turn_shape_args",

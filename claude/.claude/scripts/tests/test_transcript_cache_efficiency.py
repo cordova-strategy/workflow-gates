@@ -6,12 +6,12 @@ import pytest
 from transcript_analysis import cache_efficiency, cli, scope
 
 from ._cache_efficiency_helpers import _cache_efficiency_args
+from ._report_output_helpers import _table_cols
 from .conftest import (
     _agent_use,
     _asst,
     _compact_boundary_rec,
     _priced,
-    _table_cols,
     _user_msg,
     _write_cost_root,
     _write_jsonl,

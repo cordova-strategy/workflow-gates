@@ -7,6 +7,7 @@ import re
 import pytest
 from transcript_analysis import instrument_authoring
 
+from ._report_args_helpers import _cost_trend_args as _instrument_authoring_args
 from .conftest import (
     _agent_use,
     _asst,
@@ -17,7 +18,6 @@ from .conftest import (
     _write_subagent_jsonl,
     _write_use,
 )
-from .conftest import _cost_trend_args as _instrument_authoring_args
 
 
 def _extract_instrument_authoring_call(out: str, shape_label: str, scope: str) -> tuple[int, int]:

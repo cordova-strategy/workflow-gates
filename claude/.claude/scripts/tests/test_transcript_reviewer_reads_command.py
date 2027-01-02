@@ -11,6 +11,8 @@ import pytest
 from helpers import REPO_ROOT
 from transcript_analysis import cli, pricing, publication_scope, reviewer_reads, scope
 
+from ._branch_records_helpers import LEDGER_DIRNAME
+from ._ledger_file_helpers import _ledger_row, _write_named_ledger_file, _write_this_repo_ledger_file
 from ._publication_scope_helpers import scope_header
 from ._read_cost_helpers import _PROJECT_SLUG, _TRACKED_AGENT_TYPE
 from ._review_round_corpus_helpers import _LEAK_SENTINEL_PREFIX, _leak_sentinel
@@ -29,18 +31,7 @@ from ._reviewer_reads_helpers import (
     _round_records,
     _structured_read_exchange,
 )
-from .conftest import (
-    _agent_use,
-    _ledger_row,
-    _read_truncation_notice,
-    _read_use,
-    _skill_block,
-    _user_msg,
-    _write_jsonl,
-    _write_named_ledger_file,
-    _write_this_repo_ledger_file,
-    _write_use,
-)
+from .conftest import _agent_use, _read_truncation_notice, _read_use, _skill_block, _user_msg, _write_jsonl, _write_use
 
 _SCRIPT = REPO_ROOT / "claude" / ".claude" / "scripts" / "transcript-analysis.py"
 _REFUSAL_LINE = "reviewer-reads: requires --this-repo and refuses any --projects scope -- see docs/transcript-analysis.md\n"
@@ -318,7 +309,7 @@ class TestOutputInvariant:
         _write_this_repo_ledger_file(
             tmp_path, f"/home/user/{self._SLUG_SENTINEL}", _leak_sentinel("slot"), ledger_rows,
         )
-        dangling = tmp_path / "review-narrative-ledger" / (
+        dangling = tmp_path / LEDGER_DIRNAME / (
             f"{publication_scope._ledger_repo_hash(f'/home/user/{self._SLUG_SENTINEL}')}.{_leak_sentinel('dangling-slot')}.jsonl"
         )
         dangling.symlink_to(tmp_path / "does-not-exist")
