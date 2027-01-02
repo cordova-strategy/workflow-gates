@@ -1,4 +1,3 @@
-"""The cost ledger's row builder, file seeder, test machine identity and the "today" that record tests inject."""
 from __future__ import annotations
 
 from datetime import date
