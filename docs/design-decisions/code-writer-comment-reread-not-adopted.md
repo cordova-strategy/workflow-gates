@@ -7,8 +7,8 @@ The proposal was a send-back that returns a `code-writer` once to re-read the co
 ## Why it was not adopted
 
 - In the one trial, which was not scored, the ordinary self-review had already deleted most restating docstrings.
-- The reply to the re-read request was refused. The apparent cause is that the request asked the writer to write out its judgment of each sentence. That cause is inferred and was not isolated.
-- The built send-back still logged `clean` for the refused reply, so a `clean` line does not show that the re-read ran.
+- The reply to the re-read request was refused. The apparent cause is that the request asked the writer to write out its judgment of each sentence. That cause was not isolated.
+- The built send-back logged `clean` for the refused reply, so its `clean` line did not show that the re-read ran.
 
 ## When to reopen
 
