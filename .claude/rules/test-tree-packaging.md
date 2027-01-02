@@ -22,6 +22,16 @@ deliberately. `helpers.py` is already importable as a top-level module through
 `pyproject.toml`'s `pythonpath`. Packaging the directory would create a second
 `helpers` module object with its own `REPO_ROOT`.
 
+Add no new helper to `claude/.claude/tests/helpers.py`. Every change to its
+line count edits its row in `code-file-size-exceptions.toml`, so parallel
+branches can conflict there.
+
+- A helper used by one test tree goes in that tree's local module.
+- A helper shared across trees goes in a module beside `helpers.py`, named for
+  its subject, such as `repo_paths.py`. That module may import from `helpers`,
+  but `helpers.py` must not import it.
+- Editing an existing helper in place is fine.
+
 `claude/.claude/tests/test_pytest_collection_config.py` carries the mechanism:
 
 - `TestConftestModuleNamesAreUnique` fails CI on a missing marker.
