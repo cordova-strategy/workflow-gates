@@ -298,7 +298,7 @@ def _write_diff_artifact(
 
 def _gh_shim_source(base_ref: str | None) -> str:
     """Return source for a gh shim answering `gh pr view --json baseRefName
-    --jq .baseRefName`, duplicated from
+    --jq .baseRefName`, matching the `baseRefName` branch of
     scripts/tests/test_pr_diff_against_base.py's helper of the same name.
 
     base_ref=None models `gh pr view` failing (no PR open, or gh not

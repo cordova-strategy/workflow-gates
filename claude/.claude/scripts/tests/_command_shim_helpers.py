@@ -136,9 +136,7 @@ def _direnv_shim_source_exits_nonzero_with_unset_payload(name: str = "GH_TOKEN")
     but still writes an unset payload to stdout. The exit-status guard
     load_repo_environment (cleanup-merged-branches.sh) and
     resolve_ci_checks_gh_token (ci-watch.sh) both apply must discard this
-    cleanly. name defaults to GH_TOKEN, matching every pre-existing call
-    site's fixed payload; ci-watch.sh's own tests pass
-    name="CI_CHECKS_GH_TOKEN"."""
+    cleanly."""
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
         import sys

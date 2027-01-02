@@ -300,9 +300,9 @@ def fake_gh(tmp_path):
 
 
 class TestShimmedEnvScrubsCredentials:
-    """The shared shim-env helper (fake_gh and every hand-rolled site route
-    through it) must strip DIRENV_* and gh-credential vars inherited from
-    the contributor's real shell. Left in place, a real `direnv export
+    """The shared shim-env helper must strip DIRENV_* and
+    gh-credential vars inherited from the contributor's real
+    shell. Left in place, a real `direnv export
     bash` run from a test's tmp_path would emit the *revert* half of the
     contributor's own DIRENV_* diff, restoring a PATH without the test's
     shim dir — the script's next `gh` call would be the contributor's real
