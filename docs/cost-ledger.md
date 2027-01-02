@@ -91,10 +91,9 @@ the window has a row, the run reads no transcript and succeeds.
 W is never above 30, because raising the setting does not bring back deleted
 transcripts. A setting below 14 stops the run before any scan, since on some
 days no closed week is then still whole. One such account blocks a ledger that
-covers several. A `settings.json` that cannot be read, is not a
-JSON object, or holds a value that is not a positive whole number also stops
-the run. `account-N` numbers the scanned `projects/` directories in the order
-of their resolved paths.
+covers several. An unusable `settings.json` also stops the run. `account-N`
+numbers the scanned `projects/` directories in the order of their resolved
+paths.
 
 ## What keeps a week from getting a row
 
@@ -141,7 +140,8 @@ neither exit 0 nor a failure that stops proves that no week was lost:
 - A week whose transcripts are all deleted looks quiet, and is not reported.
 - A week held back until it is too old is not reported once a later week has a
   row, or while this machine has no row.
-- A lost week fails every run until a later week gets a row.
+- A lost week fails every run that still reads its turns, until a later week
+  gets a row.
 
 ## Fixing what holds a week back
 
@@ -182,7 +182,7 @@ Replace its content with `{}`.
 this repo or added by hand.
 
 **A cause that cannot be fixed**, such as malformed usage, a turn that names no
-model, or a damaged sidecar: record the week with `--force WEEK`.
+model, or a sidecar that cannot be used: record the week with `--force WEEK`.
 
 **A clock-skew refusal.** Correct this machine's clock. If the clock is right, a
 transcript holds a turn dated ahead. Find it with this command, for each scanned
@@ -208,10 +208,10 @@ week.
 - It refuses, with exit 1 and no change, a week that is open, outside the
   window, malformed, or without priced turns.
 
-A row recorded while its week was still open can hold only part of the week.
-Nothing in the row shows this, and the row blocks the whole-week row. Redo such
-a row with `--force WEEK`, one week per run, while its week is inside the
-window.
+Use `--force WEEK`, one week per run, to redo a row recorded while its week was
+still open, as long as that week is inside the window. Such a row can hold only
+part of the week. Nothing in the row shows this, and the row blocks the
+whole-week row.
 
 ## What a run does not catch
 
@@ -222,23 +222,25 @@ these cases:
   `declared root <N> unreadable` warning. An unreadable declared-roots file
   yields no declared account, and only the resolved-scope line shows it.
 - An account whose `projects/` resolves to one already listed is dropped, so its
-  `cleanupPeriodDays` is never read; a lower value there can delete a week early.
-- A week whose transcripts are all deleted looks quiet.
+  `cleanupPeriodDays` is never read. A lower value there can delete a week early
+  (inferred, not reproduced).
 - A damaged line inside a readable transcript is skipped.
 - So is an unreadable subagent transcript that the reviewer figures do not
   score, and a `subagents/` directory that cannot be listed.
 - A clock set ahead can write the current week as a closed one.
 - A turn with no usable timestamp belongs to no week.
 - A shorter `cleanupPeriodDays` at another settings level (managed, project,
-  local or `--settings`) can delete a week early. The week then looks like an
-  ordinary low week. Remove or raise the shorter value.
+  local or `--settings`) can delete a week early (inferred, not reproduced). The
+  week then looks like an ordinary low week. Remove or raise the shorter value.
 - After `cleanupPeriodDays` is raised, a week that closed before the raise can
   be recorded short, one reported lost included. `--force`, or deleting the
   row, only writes it short again.
+- A change to the harness's transcript layout can leave subagent spend out of
+  the rows, with at most a warning.
 
 ## Reviewer share and coverage lines
 
-For each week it scans, `--record` prints to stderr the lines that
+For each week it scans, `--record` can print to stderr the lines that
 `docs/transcript-analysis-reviewers.md` § "reviewer-yield" describes: the share
 line (`(Rates pool`) and the coverage line (`(review-orchestrator dispatches`).
 They hold no week back. They are local counts for the operator, not figures for

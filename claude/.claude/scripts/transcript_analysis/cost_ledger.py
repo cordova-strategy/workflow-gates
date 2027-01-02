@@ -533,7 +533,7 @@ def _cost_shortfall_reasons(shortfall: dict | None) -> list[str]:
     reasons = []
     unpriced = {model: tokens for model, tokens in shortfall["unpriced_tokens"].items() if tokens}
     if unpriced:
-        # A model ID is transcript content, so only printable ASCII is printed, up to a fixed length.
+        # A model ID is transcript content.
         printable_ids = ("".join(char for char in model if " " <= char <= "~") for model in unpriced)
         models = ", ".join(
             sorted(model_id[:_PRINTED_MODEL_ID_MAX_CHARS] or "(no model field)" for model_id in printable_ids)

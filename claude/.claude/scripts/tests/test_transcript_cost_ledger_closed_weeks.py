@@ -871,8 +871,8 @@ class TestForceOneWeek:
         [
             ("2026-W24", True, "2026-W24 is not closed yet"),
             ("2026-W20", True, "2026-W20 is too old to record"),
-            ("2026-23", True, "malformed week label"),
-            ("", True, "malformed week label"),
+            ("2026-23", True, "(expected YYYY-Www)"),
+            ("", True, "(expected YYYY-Www)"),
             ("2026-W22", True, "2026-W22 has no priced turns"),
             ("2026-W23", False, "--force needs --record"),
         ],
@@ -908,6 +908,9 @@ class TestFlags:
 
         assert exc_info.value.code == 2
 
+    def test_parser_takes_the_week_that_force_names(self):
+        assert cli.build_parser().parse_args(["cost-ledger", "--record", "--force", "2026-W23"]).force == "2026-W23"
+
     def test_ledger_with_hand_typed_notes_still_reads(self, fake_projects, cost_ledger_file, capsys):
         _seed(cost_ledger_file, _HAND_EDITED_ROW)
 
@@ -917,14 +920,14 @@ class TestFlags:
 
     @pytest.mark.usefixtures("cost_ledger_enabled")
     def test_malformed_ledger_exits_1_before_any_scan(self, fake_projects, cost_ledger_file, monkeypatch, capsys):
-        _seed(cost_ledger_file, "<<<<<<< HEAD")
+        _seed(cost_ledger_file, "not a table row")
         _session(fake_projects, "sess", _turn("2026-06-02"))
         parsed_reads = spy_on_parsed_reads(monkeypatch)
 
         assert _run() == 1
 
         assert parsed_reads == []
-        assert "unresolved merge-conflict marker" in capsys.readouterr().err
+        assert "malformed table row" in capsys.readouterr().err
 
     @pytest.mark.usefixtures("cost_ledger_enabled")
     def test_record_refuses_a_projects_pattern_spanning_directory_levels_and_read_mode_takes_it(
@@ -937,3 +940,16 @@ class TestFlags:
 
         assert cost_ledger_file.read_text() == before
         assert _run(record=False, projects="*/*") == 0
+
+    @pytest.mark.usefixtures("cost_ledger_enabled")
+    def test_record_under_a_projects_pattern_leaves_other_projects_out_of_the_row(
+        self, fake_projects, cost_ledger_file,
+    ):
+        other_project = fake_projects.parent / "-home-user-otherrepo"
+        other_project.mkdir()
+        _session(fake_projects, "sess", _turn("2026-06-02"))
+        _session(other_project, "sess", _turn("2026-06-02", tokens=3_000_000))
+
+        assert _run(projects=fake_projects.name) == 0
+
+        assert [(row["week"], row["usd"]) for row in _rows(cost_ledger_file)] == [("2026-W23", 2.0)]

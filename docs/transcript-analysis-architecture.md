@@ -674,9 +674,8 @@ The cost-ledger command family: `cmd_cost_ledger` and its real implementation,
 `_cost_ledger_report` — read (default) the local per-week cost/efficiency ledger, write a row for
 each closed week that can be recorded whole (`--record`), or compute one named week again
 (`--force WEEK`). The opt-in check and the git-tracked-destination refusal both run inline in
-`_cost_ledger_report`, before either write path, per the governing decomposition plan's rule that a
-ledger's guard checks stay with its write; the git-tracked check itself calls the already-shared
-`ledger_common._ledger_path_is_git_tracked`. Imports `archived_sessions`, `cost`,
+`_cost_ledger_report`, before either write path; the git-tracked check itself calls the
+already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `archived_sessions`, `cost`,
 `cost_ledger_closed_weeks`, `ledger_common`, `pricing`, `render`, `review_trace`, `reviewer_yield`,
 `scope`, and `session_scan` all by module (attribute access), matching `cost.py`'s convention. The
 `reviewer_yield` names it reads are listed in that module's section above. Binds `config_dir` by name

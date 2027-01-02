@@ -576,7 +576,7 @@ class TestCostLedgerRecordParity:
         _write_orchestrator_reviewer_leak_corpus(fake_projects)
         caplog.set_level(logging.DEBUG)
 
-        # The corpus's unusable sidecar keeps the week from a plain run; --force then writes it.
+        # The corpus's unusable sidecar keeps the week from a plain run.
         with pytest.raises(SystemExit):
             cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 8, 5))
         cost_ledger._cost_ledger_report(_cost_ledger_args(record=True, force="2026-W31"), date(2026, 8, 5))
