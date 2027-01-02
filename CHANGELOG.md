@@ -64,6 +64,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **A code review of this repository now defers a gate gap without asking when a count from readable transcripts shows agents have neither used the command shape the gate misses nor been told to.** This does not cover a regression, or a shape that an affected gate's header claims to deny. Nor does it cover gates that list `untrusted-input` in their tier line. `claude-hook-review` 2.7.3 (patch) adds worktree folders, former checkout paths, and Cursor and Grok Build sessions to the count. The plugin must update to 2.7.3 to carry the change.
+
 - **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
 
 - **`transcript-analysis.py cost-ledger --record` now records closed ISO weeks, not the current week.** `docs/cost-ledger.md` has the rules.
