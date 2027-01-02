@@ -21,6 +21,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import corpus, pricing, review_rounds, review_trace, routing_guard
 
+from ._git_worktree_helpers import _commit, _init_repo
 from ._path_spy_helpers import _install_path_spies
 from ._pr_cost_helpers import _enable_pr_cost
 from ._review_round_helpers import _SONNET
@@ -50,9 +51,7 @@ from ._routing_guard_helpers import (
 )
 from .conftest import (
     _agent_use,
-    _commit,
     _hook_deny_current,
-    _init_repo,
     _priced,
     _skill_block,
     _user_msg,

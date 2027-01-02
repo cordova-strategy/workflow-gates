@@ -26,7 +26,8 @@ from pathlib import Path
 
 from helpers import HOOKS_DIR, run_hook_context, run_hook_session_start
 
-from .conftest import _commit, _make_gh_pr_view_shim, _make_repo_with_remote
+from ._command_shim_helpers import _make_gh_pr_view_shim
+from ._git_worktree_helpers import _commit, _make_repo_with_remote
 
 _BRANCH_DIVERGENCE_STATUS = Path(__file__).parent.parent / "branch-divergence-status.sh"
 _CHECK_BRANCH_DIVERGENCE = HOOKS_DIR / "check-branch-divergence.sh"

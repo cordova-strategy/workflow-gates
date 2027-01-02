@@ -28,9 +28,7 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from .conftest import (
-    _INHERITED_GIT_VARIABLES,
-    _base_test_env,
+from ._command_shim_helpers import (
     _direnv_shim_source_exits_nonzero_with_unset_payload,
     _direnv_shim_source_reads_stdin,
     _direnv_shim_source_stalls_without_reading_stdin,
@@ -39,6 +37,7 @@ from .conftest import (
     _shimmed_env,
     require_direnv,
 )
+from ._git_worktree_helpers import _INHERITED_GIT_VARIABLES, _base_test_env
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "ci-watch.sh"

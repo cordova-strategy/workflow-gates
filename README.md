@@ -435,7 +435,7 @@ Off by default. After repeated denials, test failures or corrections, it can sug
 
 ### Cost ledger recording
 
-Off by default. `transcript-analysis.py cost-ledger --record` writes one row for each recent closed ISO week that has none yet, in a local ledger that outlives transcript cleanup. By default each row covers every project and every declared account. `--this-repo` narrows the projects. A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
+Off by default. `transcript-analysis.py cost-ledger --record` writes rows for recent closed ISO weeks to a local ledger that outlives transcript cleanup. By default each row covers every project and every declared account. `--this-repo` narrows the projects. A week not recorded before its transcripts are deleted is lost. `./install.sh` also offers it ([details](docs/cost-ledger.md)).
 
 ```bash
 ~/.claude/scripts/config-set.sh cost_ledger_recording true

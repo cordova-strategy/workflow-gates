@@ -20,14 +20,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_ids import _dead_pid
 
-from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
-from ._worktree_probe_helpers import no_git_reason
-from .conftest import (
+from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand
+from ._git_worktree_helpers import (
     _break_worktree_git_link,
-    _dead_pid,
-    _failing_tool_shims,
-    _git_shim_that_fails_on_subcommand,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,
     _lock_worktree,
@@ -37,6 +34,8 @@ from .conftest import (
     _make_worktree,
     _make_worktree_without_git_entry,
 )
+from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
+from ._worktree_probe_helpers import no_git_reason
 
 _LIB = Path(__file__).parent.parent / "_worktree-lib.sh"
 
@@ -284,7 +283,7 @@ echo "exit:$RC"
 
 class TestResolveWorktreeForBranch:
     """resolve_worktree_for_branch, sourced and called directly (no consumer
-    script), against a real repo built from the shared conftest helpers."""
+    script), against a real repo built from the shared git helpers."""
 
     def test_branch_with_worktree_resolves_path(self, tmp_path):
         local, _ = _make_repo_with_remote(tmp_path)
@@ -1006,7 +1005,7 @@ echo "second:$WORKTREE_REMOVAL_VERDICT path:[$WORKTREE_PATH]"
 
 class TestCollectAllWorktrees:
     """collect_all_worktrees, sourced and called directly (no consumer
-    script), against real repos built from the shared conftest helpers.
+    script), against real repos built from the shared git helpers.
 
     A worktree path itself is never quoted by `git worktree list
     --porcelain` (verified: even a path containing a literal `"` character

@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cost_ledger, ledger_common, pr_cost, pr_cost_ledger, scope
 
+from ._git_worktree_helpers import _clean_env
 from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _opt_in_pr_cost, _pr_cost_args, _sample_pr_cost_row
 from .conftest import (
     _COST_LEDGER_RECORD_TODAY,
-    _clean_env,
     _cost_ledger_args,
     _cost_ledger_row,
     _opt_in_cost_ledger,
@@ -27,6 +27,7 @@ from .conftest import (
 )
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
+_REPEATED_ROW_ADVICE = "count only the row under the new ID, never both"
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module
 # alone doesn't register it), so it can't shadow the real transcript_analysis package --
 # switching to the standard importlib recipe (which does register in sys.modules) would.
@@ -372,7 +373,7 @@ class TestMachineIdentity:
 
         err = capsys.readouterr().err
         assert f"{len(seeded_legacy_rows)} existing row" in err
-        assert "safe to sum" in err
+        assert _REPEATED_ROW_ADVICE in err
         assert "docs/pr-cost.md" in err
         assert "synced" in err and "dotfile" in err
 
@@ -382,7 +383,7 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-08T10:00:00.000Z"),
         ])
         cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 17))
-        assert "safe to sum" not in capsys.readouterr().err
+        assert _REPEATED_ROW_ADVICE not in capsys.readouterr().err
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert rows[-1]["week"] == "2026-W24"
 
@@ -409,7 +410,7 @@ class TestMachineIdentity:
 
         err = capsys.readouterr().err
         assert f"{len(seeded_legacy_rows)} existing row" in err
-        assert "safe to sum" in err
+        assert _REPEATED_ROW_ADVICE in err
 
         merged_prs.append({
             "number": 3, "headRefName": "feature-b", "additions": 1, "deletions": 1,
@@ -422,7 +423,7 @@ class TestMachineIdentity:
         pr_cost._pr_cost_report(
             _pr_cost_args(record=True, pr=3), datetime(2026, 8, 10, tzinfo=UTC), [fake_projects.parent],
         )
-        assert "safe to sum" not in capsys.readouterr().err
+        assert _REPEATED_ROW_ADVICE not in capsys.readouterr().err
 
     def test_no_cross_machine_notice_on_first_ever_record_against_empty_ledger(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys,
@@ -431,7 +432,9 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
-        assert "safe to sum" not in capsys.readouterr().err
+        assert _REPEATED_ROW_ADVICE not in capsys.readouterr().err
+        _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
+        assert [row["week"] for row in rows] == ["2026-W23"]
 
     def test_identity_path_independent_of_overridden_ledger_path_cost_ledger(
         self, fake_projects, tmp_path, monkeypatch,

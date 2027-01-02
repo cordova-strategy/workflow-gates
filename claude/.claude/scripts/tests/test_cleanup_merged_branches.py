@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 from helpers import assert_cap_engaged, scaled_shim_sleep, write_prewarmed_stub, write_scaled_timeout_shim
+from process_ids import _dead_pid
 
 from ._branch_records_helpers import (
     FIND_FAILS_AFTER_LISTING_BODY,
@@ -49,12 +50,8 @@ from ._branch_records_helpers import (
     session_opening_in_worktree_during_copy,
     worktree_holding_reviews,
 )
-from .conftest import (
-    _base_test_env,
-    _break_worktree_git_link,
-    _commit,
+from ._command_shim_helpers import (
     _curated_path_without_direnv,
-    _dead_pid,
     _direnv_shim_source_exits_nonzero_with_unset_payload,
     _direnv_shim_source_reads_stdin,
     _direnv_shim_source_static_export,
@@ -62,6 +59,13 @@ from .conftest import (
     _failing_tool_shims,
     _git_shim_that_fails_on_subcommand,
     _git_shim_that_fails_on_worktree_subcommand,
+    _shim_match_count,
+    _shimmed_env,
+)
+from ._git_worktree_helpers import (
+    _base_test_env,
+    _break_worktree_git_link,
+    _commit,
     _init_repo,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,
@@ -72,8 +76,6 @@ from .conftest import (
     _make_submodule_worktree,
     _make_worktree,
     _make_worktree_without_git_entry,
-    _shim_match_count,
-    _shimmed_env,
     _worktree_lock_states,
 )
 
@@ -298,9 +300,9 @@ def fake_gh(tmp_path):
 
 
 class TestShimmedEnvScrubsCredentials:
-    """The shared shim-env helper (fake_gh and every hand-rolled site route
-    through it) must strip DIRENV_* and gh-credential vars inherited from
-    the contributor's real shell. Left in place, a real `direnv export
+    """The shared shim-env helper must strip DIRENV_* and
+    gh-credential vars inherited from the contributor's real
+    shell. Left in place, a real `direnv export
     bash` run from a test's tmp_path would emit the *revert* half of the
     contributor's own DIRENV_* diff, restoring a PATH without the test's
     shim dir — the script's next `gh` call would be the contributor's real

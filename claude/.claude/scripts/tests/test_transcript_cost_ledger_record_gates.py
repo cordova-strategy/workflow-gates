@@ -1,9 +1,3 @@
-"""Tests for transcript_analysis/cost_ledger.py's --record refusal gates:
-TestCostLedgerPublishSafety and TestCostLedgerSentinelGate -- every path
-where --record must refuse and write nothing, plus each gate's boundary
-success cases. See test_transcript_cost_ledger.py for the rest of
-cost_ledger.py's tests.
-"""
 import os
 import subprocess
 

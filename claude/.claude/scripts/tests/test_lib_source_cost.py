@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from helpers import REPO_ROOT, installed_locale_where
 
-from .conftest import _clean_env, _commit, _git, _init_repo
+from ._git_worktree_helpers import _clean_env, _commit, _git, _init_repo
 
 _SCRIPT = REPO_ROOT / "scripts" / "dev" / "lib-source-cost.sh"
 _REAL_CLUSTER_FILE = REPO_ROOT / "scripts" / "dev" / "lib-source-cost-clusters.psv"

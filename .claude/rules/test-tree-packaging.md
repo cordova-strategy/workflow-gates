@@ -26,3 +26,15 @@ deliberately. `helpers.py` is already importable as a top-level module through
 
 - `TestConftestModuleNamesAreUnique` fails CI on a missing marker.
 - `TestNoBareSameDirectorySiblingImports` fails CI on a bare sibling import.
+
+## Where test helpers go
+
+Add no new helper to `claude/.claude/tests/helpers.py`. Every change to its
+line count edits its row in `code-file-size-exceptions.toml`, so parallel
+branches can conflict there.
+
+- A helper used by one test tree goes in that tree's local module.
+- A helper shared across trees goes in a module beside `helpers.py`, named for
+  its subject, such as `repo_paths.py`. That module may import from `helpers`,
+  but `helpers.py` must not import it.
+- Editing an existing helper in place is fine.

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from helpers import CLAUDE_DIR
 
+from ._command_shim_helpers import require_zsh
 from ._cursor_shim_helpers import (
     CANDIDATE_SHELLS,
     SHELL_PROBE_TIMEOUT_SECONDS,
@@ -26,7 +27,6 @@ from ._cursor_shim_helpers import (
     _walkless_env,
     _workspace,
 )
-from .conftest import require_zsh
 
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import (  # noqa: E402 (the import needs the sys.path entry above)

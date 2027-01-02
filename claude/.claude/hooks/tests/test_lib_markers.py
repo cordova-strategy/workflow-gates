@@ -21,6 +21,7 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     _LIB_SH,
@@ -35,7 +36,7 @@ from ._lib_sh_helpers import (
     active_bypass_marker_activate_command,
     write_dead_pid_active_bypass_marker,
 )
-from .conftest import _build_path_without_cap_binaries, _dead_pid
+from .conftest import _build_path_without_cap_binaries
 
 # --- _lib_marker_value_present -------------------------------------------
 #

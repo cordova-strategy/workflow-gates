@@ -7,8 +7,8 @@ The invariants:
 
 - both jobs' keys equal one expected literal, apart from `test-slice`'s steps and the aggregate step's `run:` body;
 - each pytest step's `if:` is the install step's condition plus its own leg test, because
-  helpers.py's require_real_binary (which conftest.py's require_direnv() wraps) hard-fails a pytest step that runs
-  without the install step;
+  helpers.py's require_real_binary (which _command_shim_helpers.py's require_direnv() wraps) hard-fails a pytest
+  step that runs without the install step;
 - the five work steps equal one expected literal, so a changed command, `shell:` or `env:` cannot turn a
   failed pass green. Keys: the install step by name, the jq presence step by its `jq` command, a pytest step
   by its `-m` marker expression, Lint by `ruff check`;

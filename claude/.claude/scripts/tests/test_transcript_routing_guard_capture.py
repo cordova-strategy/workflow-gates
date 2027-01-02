@@ -28,6 +28,7 @@ from transcript_analysis import ledger_common, pricing, routing_guard, scope, se
 
 from ._ancestor_session_helpers import with_cwd
 from ._gate_deny_helpers import _routing_deny_record
+from ._git_worktree_helpers import _commit, _init_repo
 from ._path_spy_helpers import _install_path_spies
 from ._pr_cost_helpers import _enable_pr_cost, _revoke_pr_cost_opt_in
 from ._review_round_corpus_helpers import (
@@ -88,11 +89,9 @@ from .conftest import (
     _agent_use,
     _asst,
     _bash_use,
-    _commit,
     _compact_boundary_rec,
     _declared_deny_gate_label,
     _hook_deny,
-    _init_repo,
     _priced,
     _skill_block,
     _slash_user,

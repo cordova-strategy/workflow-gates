@@ -8,6 +8,11 @@ import pytest
 from transcript_analysis import redaction, scope, skill_reinjection
 
 from ._compaction_context_helpers import attachment_record, automatic_compaction_records, manual_compaction_records
+from ._git_worktree_helpers import (
+    OTHER_REPOSITORY_CANARY_SKILL,
+    first_skill_directory_on_disk,
+    init_repository_tracking_canary_skill,
+)
 from ._publication_scope_helpers import (
     labelled_counts,
     refusal_with_several_roots,
@@ -33,13 +38,10 @@ from ._skill_reinjection_helpers import (
 )
 from .conftest import (
     _PROJECT_SLUG,
-    OTHER_REPOSITORY_CANARY_SKILL,
     _non_boundary_system_rec,
     _this_repo_args,
     _write_jsonl,
     _write_subagent_jsonl,
-    first_skill_directory_on_disk,
-    init_repository_tracking_canary_skill,
 )
 
 _NO_GAPS = {

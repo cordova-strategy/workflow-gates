@@ -1,7 +1,7 @@
 """Tests for branch-divergence-status.sh.
 
 The script's external dependencies are git, run against a local bare-remote
-fixture built by conftest.py's helpers, and `gh pr view` for the no-key read of
+fixture built by _git_worktree_helpers.py, and `gh pr view` for the no-key read of
 an open PR's base. Every run but the gh-absent one puts a `gh` shim first on
 PATH. The shim records its calls, prints the reply the test configures, and by
 default exits 1 with empty output. A run with a key set asserts the shim was
@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from gh_stubs import _OPEN_PR_BASE_QUERY_ARGUMENTS
 from helpers import (
     assert_cap_engaged,
     path_with_failing_tool_shim,
@@ -24,17 +25,19 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from .conftest import (
-    _STACKED_BRANCH,
-    _commit,
+from ._command_shim_helpers import (
     _curated_path_without_direnv,
-    _init_repo,
-    _make_feature_branch,
     _make_gh_pr_view_shim,
-    _make_repo_with_remote,
-    _make_stacked_repo,
     _read_logged_calls,
     _shim_call_logging_command,
+)
+from ._git_worktree_helpers import (
+    _STACKED_BRANCH,
+    _commit,
+    _init_repo,
+    _make_feature_branch,
+    _make_repo_with_remote,
+    _make_stacked_repo,
 )
 
 # Path to the script under test (resolved relative to this file)
@@ -63,7 +66,7 @@ def _run_script(
     gh_stderr_line: str | None = None,
     gh_installed: bool = True,
 ) -> subprocess.CompletedProcess:
-    """Run the script with a gh shim first on PATH (see conftest's
+    """Run the script with a gh shim first on PATH (see
     _make_gh_pr_view_shim) that records each call, prints gh_reply, writes
     gh_stderr_line to stderr when given, and exits gh_exit_status (default:
     exit 1, no output). With gh_installed False no shim is installed, so gh is
@@ -549,9 +552,6 @@ def _make_stacked_repo_without_key(tmp_path: Path) -> tuple[Path, Path]:
     return local, bare
 
 
-_PR_VIEW_ARGUMENTS = ["pr", "view", "--json", "state,baseRefName", "--jq", ".state, .baseRefName"]
-
-
 _GH_PR_VIEW_CAP_SECONDS = 10
 
 
@@ -603,7 +603,7 @@ class TestNoKeyReadsAnOpenPrsBase:
         assert "Default branch:" not in result.stdout
         assert "In sync with origin/stack." in result.stdout
         assert result.stderr == ""
-        assert _gh_calls(local) == [_PR_VIEW_ARGUMENTS]
+        assert _gh_calls(local) == [_OPEN_PR_BASE_QUERY_ARGUMENTS]
         key_read = subprocess.run(
             ["git", "config", "--get", f"branch.{_STACKED_BRANCH}.gh-merge-base"], cwd=local, check=False
         )
@@ -795,7 +795,7 @@ class TestNoKeyReadsAnOpenPrsBase:
         assert result.returncode == 0, result.stderr
         assert "Base branch: stack" in result.stdout
         capped_gh_calls = [call for call in _read_logged_calls(timeout_calls_log) if "gh" in call]
-        assert capped_gh_calls == [["-k", "2", str(_GH_PR_VIEW_CAP_SECONDS), "gh", *_PR_VIEW_ARGUMENTS]]
+        assert capped_gh_calls == [["-k", "2", str(_GH_PR_VIEW_CAP_SECONDS), "gh", *_OPEN_PR_BASE_QUERY_ARGUMENTS]]
 
     def test_hung_gh_is_killed_at_the_cap_and_measures_the_default_branch_with_one_notice(self, tmp_path):
         local, _bare = _make_stacked_repo_without_key(tmp_path)
@@ -835,7 +835,7 @@ class TestNoKeyReadsAnOpenPrsBase:
 
         _run_script(local, gh_reply="OPEN\nstack\n", gh_exit_status=0)
 
-        assert _gh_calls(local) == [_PR_VIEW_ARGUMENTS]
+        assert _gh_calls(local) == [_OPEN_PR_BASE_QUERY_ARGUMENTS]
 
     def test_base_git_rejects_as_a_ref_name_exits_1_with_the_open_prs_base_fetch_line(self, tmp_path):
         """`a..b` passes the shape check, so the fetch's own refspec validation is what stops it."""

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from helpers import init_git_repo
 
+from ._git_worktree_helpers import _break_worktree_git_link
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _BASH,
@@ -36,7 +37,6 @@ from ._relocate_helpers import (
     _run_sourced,
     _SourcedRun,
 )
-from .conftest import _break_worktree_git_link
 
 _WORKTREES = Path(".claude") / "worktrees"
 _BROKEN_GIT_LINK = "gitdir: /nonexistent/gitdir\n"

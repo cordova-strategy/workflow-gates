@@ -23,7 +23,7 @@ import pytest
 from config_rows import append_config_rows
 from helpers import SKILLS_DIR
 
-from .conftest import _base_test_env, _make_repo_with_remote
+from ._git_worktree_helpers import _base_test_env, _make_repo_with_remote
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "pr-cost-section.sh"

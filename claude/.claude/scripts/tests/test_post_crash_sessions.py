@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from helpers import transcript_line
+from process_ids import _dead_pid
 
 from ._post_crash_helpers import (
     _DEFAULT_BRANCH,
@@ -40,7 +41,6 @@ from ._post_crash_helpers import (
     _write_dated_transcript,
     _write_transcript,
 )
-from .conftest import _dead_pid
 
 _SCRIPT = Path(__file__).parent.parent / "post-crash-sessions.py"
 _spec = importlib.util.spec_from_file_location("post_crash_sessions", _SCRIPT)

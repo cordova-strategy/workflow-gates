@@ -919,16 +919,17 @@ def _add_cost_ledger_subparser(subparsers: argparse._SubParsersAction) -> None:
     p_cost_ledger.add_argument(
         "--record", action="store_true",
         help=(
-            "Write a row for each closed ISO week (UTC) that has none for this machine and can still be"
-            " recorded whole. Never writes the current week. Requires the cost_ledger_recording config key"
-            " to resolve true (set via ./install.sh or claude-config.toml)."
+            "Write rows for closed ISO weeks (UTC); docs/cost-ledger.md says which weeks get a row. Never"
+            " writes the current week. Requires the cost_ledger_recording config key to resolve true (set"
+            " via ./install.sh or claude-config.toml)."
         ),
     )
     p_cost_ledger.add_argument(
         "--force", metavar="WEEK",
         help=(
             "With --record, compute the one named closed week (YYYY-Www) again and replace this machine's"
-            " row for it, or add one. Writes the row even when data is missing, and says what is."
+            " row for it, or add one. Can write a row with data missing;"
+            " docs/cost-ledger.md says what it refuses."
         ),
     )
     p_cost_ledger.set_defaults(func=cmd_cost_ledger)

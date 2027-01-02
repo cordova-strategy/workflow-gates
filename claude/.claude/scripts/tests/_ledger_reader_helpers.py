@@ -7,8 +7,8 @@ import pytest
 from helpers import init_git_repo_with_commit
 from hooks.tests.conftest import _seed_session
 
+from ._git_worktree_helpers import _clean_env
 from ._review_ledger_append_argv import review_ledger_append_argv
-from .conftest import _clean_env
 
 # Only has to exceed an append's normal latency under the parallel pass; no external document specifies it.
 _APPEND_TIMEOUT_SECONDS = 60

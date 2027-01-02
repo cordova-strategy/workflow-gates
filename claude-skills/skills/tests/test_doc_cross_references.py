@@ -190,7 +190,7 @@ def test_unguarded_pointers_resolve_to_real_headings(
 # The `hooks-doc-regression-rule` entry pins the regression-judging block in its single home.
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
 # The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
-# The code-review-layer bullet pin holds the DEFER ban and the ask on a gap a cooperative agent can hit.
+# The `hook-review-usage-count` entry pins the counting method the code-review layer cites.
 # The layer entries pin that a regression stays blocking at every tier.
 # The layer entries pin that a finding that is unclear, or of no listed kind, stays under the base rules.
 _TIER_DISPOSITION_SECTIONS = [
@@ -200,11 +200,42 @@ _TIER_DISPOSITION_SECTIONS = [
         [
             "**Regression:** an enforcement-invariant finding at every tier, whatever "
             "records it.",
-            "**Any other gap a cooperative agent can hit:** never DEFER it. Fix it, or ask "
-            "the engineer, saying a keep with no limit makes it permanent existing debt.",
+            "**Any other gap a cooperative agent can hit:** count how often agents have "
+            "used the missed shape, as "
+            "`plugins/claude-hook-review/skills/claude-hook-review/SKILL.md` "
+            '§ "9. Review checklist" says. '
+            "- **A count from readable transcripts shows agents have neither used the "
+            "command shape nor been told to, and no affected gate lists "
+            "`untrusted-input` or claims in its header to deny it:** not an "
+            "enforcement-invariant finding. DEFER under criterion 5. Record it nowhere "
+            "in the repo. "
+            "- **Otherwise:** never DEFER it. Fix it, or ask the engineer, giving the "
+            "count and saying a keep with no limit makes it permanent existing debt. "
+            "Handle the ask and the keep as the base contradiction-route rule does, "
+            "then add a `--carry-forward` keep to the gate's one Known-gaps line.",
             "**Anything else, or unclear:** the base rules.",
         ],
         id="code-review-layer",
+    ),
+    pytest.param(
+        "plugins/claude-hook-review/skills/claude-hook-review/SKILL.md",
+        "## 9. Review checklist",
+        [
+            "Count the Bash tool calls matching that shape in this repository's session "
+            "transcripts: `<config-dir>/projects/<project>/<session>.jsonl`, plus each "
+            "session's `<session>/subagents/` directory, where `<config-dir>` is "
+            "`$CLAUDE_CONFIG_DIR` when set, else `~/.claude`. "
+            "Count Cursor and Grok Build `Shell` calls the same way, in the "
+            "`agent-transcripts/` folder of `~/.cursor/projects/<project>/` and "
+            "`~/.grok/agent-host-daemon/projects/<project>/`. "
+            "Every worktree, even a removed one, and every former checkout path has its "
+            "own `<project>` folder, so search those too. "
+            "Open no other project's folders. "
+            "Keep counts only, no content. "
+            "Decide from the counts, and ask the user only when the counts cannot settle "
+            "it, including when no transcripts are readable.",
+        ],
+        id="hook-review-usage-count",
     ),
     pytest.param(
         ".claude/skills/plan-review-claude-config/SKILL.md",

@@ -15,13 +15,14 @@ from helpers import (
     plant_traversal_canary,
     real_binary_shim_env,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
     _active_bypass_marker_content,
     _write_active_bypass_marker_file,
 )
-from .conftest import _dead_pid, _seed_session
+from .conftest import _seed_session
 
 CAPTURE_SESSION_ID_HOOK = HOOKS_DIR / "capture-session-id.sh"
 

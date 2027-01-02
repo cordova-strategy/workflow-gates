@@ -30,6 +30,7 @@ from helpers import (
     review_ledger_non_agent_lanes,
     reviewer_persona_agents,
 )
+from process_ids import _dead_pid
 from transcript_analysis import author_outcome as ao
 
 from ._review_ledger_helpers import (
@@ -57,7 +58,7 @@ from ._review_ledger_helpers import (
     _without_source,
     words_listed_after_pass_one_of,
 )
-from .conftest import _dead_pid, _seed_session, requires_jq
+from .conftest import _seed_session, requires_jq
 
 
 def _utf8_locale() -> str:

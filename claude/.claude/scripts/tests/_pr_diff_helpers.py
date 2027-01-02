@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from helpers import DIFF_FILE_LINE_PREFIX, isolated_git_env
 
-from .conftest import _clean_env, _git
+from ._git_worktree_helpers import _clean_env, _git
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "pr-diff-against-base.sh"

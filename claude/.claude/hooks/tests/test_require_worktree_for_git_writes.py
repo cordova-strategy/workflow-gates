@@ -24,6 +24,7 @@ from helpers import (
     run_hook_reason,
     which_tool,
 )
+from process_ids import _dead_pid
 
 from ._shell_parse_expectations import (
     FILE_WORKAROUND,
@@ -70,7 +71,6 @@ from .conftest import (
     _WORKTREE_CREATE_CALL_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
-    _dead_pid,
     _guard_lock_file_bytes,
     _held_by_live_process_deny_text,
     _live_claude_session_deny_text,

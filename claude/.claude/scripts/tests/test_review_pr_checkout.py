@@ -28,6 +28,14 @@ from helpers import (
     write_review_pr_provenance,
 )
 
+from ._command_shim_helpers import (
+    _SYNTHETIC_GIT_FAILURE_TEXT,
+    _git_shim_that_fails_on_subcommand,
+    _git_shim_that_fails_on_worktree_subcommand,
+    _shim_match_count,
+    _shimmed_env,
+)
+from ._git_worktree_helpers import _git_commit_is_present
 from ._review_pr_helpers import (
     _BASE_FROM_ORIGIN_MAIN,
     GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
@@ -57,14 +65,7 @@ from ._review_pr_stack_helpers import (
     pr_list_item,
     stack_replies,
 )
-from .conftest import (
-    _git_commit_is_present,
-    _git_shim_that_fails_on_subcommand,
-    _git_shim_that_fails_on_worktree_subcommand,
-    _seed_session,
-    _shim_match_count,
-    _shimmed_env,
-)
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-checkout.sh"
 OWNER_REPO = "foo/bar"
@@ -2354,10 +2355,10 @@ class TestReviewDiffStepFailure:
             assert "consistent with the" not in result.stderr
             assert expected_message in result.stderr
         if step == "diff" and expect_cap_note:
-            assert "synthetic git failure" not in result.stderr, "a cap kill must not rerun git for its diagnostic"
+            assert _SYNTHETIC_GIT_FAILURE_TEXT not in result.stderr, "a cap kill must not rerun git for its diagnostic"
             assert _shim_match_count(shim_dir) == 1
         else:
-            assert "synthetic git failure" in result.stderr, "git's own diagnostic must reach the message"
+            assert _SYNTHETIC_GIT_FAILURE_TEXT in result.stderr, "git's own diagnostic must reach the message"
             assert _shim_match_count(shim_dir) == (2 if step == "diff" else 1), (
                 "a failed diff reruns once for its diagnostic; a failed base fetch is not rerun"
             )
@@ -2382,7 +2383,7 @@ class TestReviewDiffStepFailure:
         assert result.returncode == 2, result.stderr
         assert "could not compute the diff" in result.stderr
         assert "git printed no diagnostic" in result.stderr
-        assert "synthetic git failure" not in result.stderr, "the rerun's stderr is what the message carries"
+        assert _SYNTHETIC_GIT_FAILURE_TEXT not in result.stderr, "the rerun's stderr is what the message carries"
         assert _shim_match_count(shim_dir) == 2
 
     @pytest.mark.parametrize("step", _TRACE_FAILURE_STEPS)

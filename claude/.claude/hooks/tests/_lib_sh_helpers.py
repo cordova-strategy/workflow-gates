@@ -153,7 +153,6 @@ def _write_active_bypass_marker_file(
 def write_dead_pid_active_bypass_marker(home: Path, marker_dir_name: str, session_id: str) -> Path:
     """Seed `<home>/.claude/<marker_dir_name>/<session_id>` with a dead PID, which the liveness check evicts."""
     # Above Linux's and macOS's PID ceilings, so no live process can hold it.
-    # A literal rather than conftest's _dead_pid, so scripts tests that import this module do not also load the hooks conftest.
     return _write_active_bypass_marker_file(home / ".claude", marker_dir_name, session_id, "99999999")
 
 

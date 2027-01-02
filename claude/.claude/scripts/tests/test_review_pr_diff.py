@@ -22,6 +22,13 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR, write_review_pr_provenance
 
+from ._command_shim_helpers import (
+    _SYNTHETIC_GIT_FAILURE_TEXT,
+    _git_shim_that_fails_on_subcommand,
+    _shim_match_count,
+    _shimmed_env,
+)
+from ._git_worktree_helpers import _git_commit_is_present
 from ._review_pr_helpers import (
     _BASE_FROM_ORIGIN_MAIN,
     GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
@@ -51,13 +58,7 @@ from ._review_pr_stack_helpers import (
     pr_list_item,
     stack_replies,
 )
-from .conftest import (
-    _git_commit_is_present,
-    _git_shim_that_fails_on_subcommand,
-    _seed_session,
-    _shim_match_count,
-    _shimmed_env,
-)
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-diff.sh"
 OWNER_REPO = "foo/bar"
@@ -1002,7 +1003,7 @@ class TestBaseCommitFetch:
         assert f"BASE_UNAVAILABLE {expected_cause}" in result.stderr
         other_cause = "fetch-timed-out" if expected_cause == "fetch-failed" else "fetch-failed"
         assert other_cause not in result.stderr
-        assert "synthetic git failure" not in result.stderr, "git's own output must never reach stderr"
+        assert _SYNTHETIC_GIT_FAILURE_TEXT not in result.stderr, "git's own output must never reach stderr"
         assert len(result.stdout.splitlines()) == 1
         _assert_diff_and_provenance_written(isolated_home, result, pr_sha)
 

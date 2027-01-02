@@ -18,8 +18,8 @@ from config_rows import append_config_rows
 from helpers import HOOKS_DIR, SCRIPTS_DIR, init_git_repo_with_commit
 from transcript_analysis import cli
 
+from ._git_worktree_helpers import _INHERITED_GIT_VARIABLES, _clean_env, _git, _init_repo
 from ._pr_cost_helpers import _opt_in_pr_cost, _revoke_pr_cost_opt_in
-from .conftest import _INHERITED_GIT_VARIABLES, _clean_env, _git, _init_repo
 
 # Writes to both streams without flushing, so their order survives only in an unbuffered process.
 _STUB_TRANSCRIPT_ANALYSIS = """\

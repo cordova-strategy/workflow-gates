@@ -8,10 +8,10 @@ import os
 import re
 import shutil
 import subprocess
-import textwrap
 import time
 
 import pytest
+from gh_stubs import _gh_base_ref_shim_source
 from helpers import (
     CANARY_CONTENT,
     CUMULATIVE_REVIEW_DIFF_DIR_NAME,
@@ -66,6 +66,7 @@ from helpers import (
     write_scaled_timeout_shim,
     write_skill_review_marker,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,
@@ -80,7 +81,7 @@ from ._lib_sh_helpers import (
     write_fake_gh_pr_exists,
 )
 from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
-from .conftest import _dead_pid, _seed_session, _write_repo_optout, move_git_dir
+from .conftest import _seed_session, _write_repo_optout, move_git_dir
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -296,29 +297,6 @@ def _write_diff_artifact(
     )
 
 
-def _gh_shim_source(base_ref: str | None) -> str:
-    """Return source for a gh shim answering `gh pr view --json baseRefName
-    --jq .baseRefName`, duplicated from
-    scripts/tests/test_pr_diff_against_base.py's helper of the same name
-    rather than cross-imported -- conftest.py's _dead_pid documents the same
-    neither-test-tree-imports-the-other convention.
-
-    base_ref=None models `gh pr view` failing (no PR open, or gh not
-    authenticated), exercising pr-diff-against-base.sh's fallback to a
-    repo's own refs/remotes/origin/HEAD symref.
-    """
-    body = "sys.exit(1)" if base_ref is None else f"print({base_ref!r})"
-    return textwrap.dedent(f"""\
-        #!/usr/bin/env python3
-        import sys
-        args = sys.argv[1:]
-        if args[:2] == ["pr", "view"] and "--json" in args and "baseRefName" in args:
-            {body}
-        else:
-            sys.exit(1)
-    """)
-
-
 def _env_with_gh_shim(tmp_path, base_ref: str | None) -> dict:
     """Build a PATH-prepending env dict with a gh shim reporting base_ref --
     guarantees marker.sh's `cumulative-review` arm never makes a real gh
@@ -326,7 +304,7 @@ def _env_with_gh_shim(tmp_path, base_ref: str | None) -> dict:
     shim_dir = tmp_path / "gh_shim"
     shim_dir.mkdir()
     gh_shim = shim_dir / "gh"
-    gh_shim.write_text(_gh_shim_source(base_ref))
+    gh_shim.write_text(_gh_base_ref_shim_source(base_ref))
     gh_shim.chmod(0o755)
     return {"PATH": f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
