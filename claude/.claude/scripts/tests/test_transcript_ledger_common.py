@@ -13,11 +13,11 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cost_ledger, ledger_common, pr_cost, pr_cost_ledger, scope
 
-from ._cost_ledger_helpers import _COST_LEDGER_RECORD_TODAY, _cost_ledger_row
+from ._cost_ledger_helpers import _COST_LEDGER_RECORD_TODAY, _cost_ledger_row, _seed
 from ._git_worktree_helpers import _clean_env
 from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _opt_in_pr_cost, _pr_cost_args, _sample_pr_cost_row
 from ._report_args_helpers import _cost_ledger_args
-from .conftest import _opt_in_cost_ledger, _priced, _seed, _two_declared_roots, _write_jsonl
+from .conftest import _opt_in_cost_ledger, _priced, _two_declared_roots, _write_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 _REPEATED_ROW_ADVICE = "count only the row under the new ID, never both"
