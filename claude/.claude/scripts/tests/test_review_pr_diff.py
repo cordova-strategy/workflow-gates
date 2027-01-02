@@ -22,6 +22,26 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR, write_review_pr_provenance
 
+from ._review_pr_helpers import (
+    _BASE_FROM_ORIGIN_MAIN,
+    GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
+    _assert_finish_and_clear_stale_each_empty_the_active_directory,
+    _assert_gh_calls_are_read_only,
+    _build_repo_with_pr_ref,
+    _fetch_argument_lines,
+    _fetch_askpass_values,
+    _fetch_terminal_prompt_values,
+    _git_shim_that_logs_terminal_prompt_on_fetch,
+    _install_audit_script,
+    _install_audit_script_that_runs,
+    _install_reference_transaction_sentinel_hooks,
+    _origin_main_sha,
+    _provenance_fields,
+    _push_new_base_commit,
+    _pythonpath_env_that_forges_a_clean_audit,
+    _review_pr_lib_integer,
+    _skip_unless_a_hooks_enabled_fetch_by_object_name_fires_reference_transaction,
+)
 from ._review_pr_stack_helpers import (
     STACK_LOWER_PR_NUMBER,
     STACK_UPPER_PR_NUMBER,
@@ -32,29 +52,11 @@ from ._review_pr_stack_helpers import (
     stack_replies,
 )
 from .conftest import (
-    _BASE_FROM_ORIGIN_MAIN,
-    GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
-    _assert_finish_and_clear_stale_each_empty_the_active_directory,
-    _assert_gh_calls_are_read_only,
-    _build_repo_with_pr_ref,
-    _fetch_argument_lines,
-    _fetch_askpass_values,
-    _fetch_terminal_prompt_values,
     _git_commit_is_present,
     _git_shim_that_fails_on_subcommand,
-    _git_shim_that_logs_terminal_prompt_on_fetch,
-    _install_audit_script,
-    _install_audit_script_that_runs,
-    _install_reference_transaction_sentinel_hooks,
-    _origin_main_sha,
-    _provenance_fields,
-    _push_new_base_commit,
-    _pythonpath_env_that_forges_a_clean_audit,
-    _review_pr_lib_integer,
     _seed_session,
     _shim_match_count,
     _shimmed_env,
-    _skip_unless_a_hooks_enabled_fetch_by_object_name_fires_reference_transaction,
 )
 
 SCRIPT = SCRIPTS_DIR / "review-pr-diff.sh"
@@ -152,7 +154,7 @@ def _gh_shim_source(
     real `gh --jq` does for a
     string result: raw UTF-8, with a control character rendered in caret
     notation, as gh 2.100.0 is modeled to do (see the shim constant in
-    conftest.py). The listing call must carry `--paginate` and
+    _review_pr_helpers.py). The listing call must carry `--paginate` and
     `per_page=100`; the shim exits 97 otherwise, so a script dropping either
     fails the run. `fail_files` exits
     `files_failure_exit_status` on the listing call. `head_ref_oid_third`
