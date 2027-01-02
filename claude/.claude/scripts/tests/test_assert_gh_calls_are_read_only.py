@@ -1,4 +1,4 @@
-"""Unit tests for conftest.py's `_assert_gh_calls_are_read_only`, the one
+"""Unit tests for `_assert_gh_calls_are_read_only`, the one
 write-guard the review-pr acquire, checkout and diff suites share. None of
 those scripts makes a write call today, so only a test of the guard itself
 shows it would reject one.
@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from .conftest import _assert_gh_calls_are_read_only
+from ._review_pr_helpers import _assert_gh_calls_are_read_only
 
 _KNOWN_API_ENDPOINT = re.compile(r"repos/[a-z]+/[a-z]+/pulls/[0-9]+(/files\?per_page=100)?")
 
