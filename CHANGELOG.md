@@ -64,6 +64,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
+
 - **`/repo-relocation` asks less.**
 
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:

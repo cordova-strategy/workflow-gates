@@ -94,6 +94,8 @@ If you already have a `~/.claude/settings.json`:
 
 ### Updating after git pull
 
+Before pulling, run `git fetch`, then `git diff HEAD...origin/main -- CHANGELOG.md`, and read the new entries for steps to take before or after the pull.
+
 Edits to existing files and new files inside already-linked directories are on disk after `git pull`. A running session may need a restart.
 
 To move from a symlinked `settings.json` to the generated one, pull and run `./install.sh` once. [`CHANGELOG.md`](CHANGELOG.md)'s `[Unreleased]` entry on `settings.json` says what carries over and what to do when git refuses the pull.
