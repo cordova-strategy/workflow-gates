@@ -13,7 +13,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
   - Every generated path lies under the bare `$HOME/.claude`, whatever `DIR` is, so `./install.sh` must have stowed the checkout there.
   - `--acceptance-only` adds a warning, until you re-run `install` without it, that marker-gated gates can deny.
   - It merges into your own `~/.cursor/hooks.json`, keeps every entry that is not the adapter's and saves the original bytes first.
-  - It does not test `~/.claude/settings.json` or `DIR/settings.json` against `settings.base.json`, so `check` can report one after a clean `install`. For the first, run `./install.sh`. For another `DIR`, run `render-settings.sh` with `CLAUDE_CONFIG_DIR` set to it.
+  - It does not test `~/.claude/settings.json` or `DIR/settings.json` against `settings.base.json`, so `check` can report one after a clean `install`.
   - To find the config dir an install used, read `routed_config_dir` in `~/.cursor/cursor-adapter/install.json`. Every fix that says to re-run `install` needs the same `--config-dir`.
   - Run one `install` or `uninstall` at a time, because the adapter takes no lock.
   - After each `install` and the relaunch, run check 10 under "Cursor-update regression checklist".
@@ -26,7 +26,7 @@ Quit Cursor and end every Cursor CLI session before `install` and `uninstall`, a
 
 After a `git pull`, run `check` and follow each finding's fix.
 
-Run `uninstall` before you move the checkout to an older version, or before you re-link or re-stow `hooks.json`. An older version can read the installed entries as foreign and keep them. A re-stow drops them, and `stow --adopt` commits `$HOME` paths into the dotfiles repo. `hooks.json` has to be a real file during `install` and `uninstall`.
+Run `uninstall` before you move the checkout to an older version, or before you re-link or re-stow `hooks.json`. An older version can read the installed entries as foreign and keep them. A re-stow drops them, and `stow --adopt` moves the file, with its `$HOME` paths, into the dotfiles repo. `hooks.json` has to be a real file during `install` and `uninstall`.
 
 ## What changes in Cursor
 
@@ -77,13 +77,13 @@ The scripts below and `gate-settings-permissions.sh` ("Settings permissions") ru
   - the user-level hooks directory at `~/.claude/hooks/`, with `_lib.sh` and `_config.sh`, which every adapter gate sources;
   - a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` at any depth, which Cursor loads with no Shell call.
 
-  The gate also refuses a Delete of an ancestor of a protected path. It matches existing path parts by file identity, so a link or a case or Unicode spelling the volume treats as one file matches. When the state directory or a stowed path in this list is missing from disk, it denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
+  When the state directory or a stowed path in this list is missing from disk, the gate denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
 
   Its residuals:
   - A Shell command can remove or rewrite any protected path, and no hook prompts for it. Cursor's run mode, under the run-mode precondition, is the only layer in front of a Shell route, as Claude Code's permission prompts are for the harness's own root. Under Auto-Review (with Sandbox) that layer is Auto-review's own approval and its sandbox, not a prompt. The vendor calls its allowlist and auto-run settings "Not a security boundary".
   - In a workspace `.cursor` directory that holds no `hooks.json`, `mcp.json` or `sandbox.json` yet, a Write that creates one under a non-ASCII spelling the volume folds onto that name passes, because the name compare ignores ASCII case only.
   - A Delete of a directory that holds a workspace `hooks.json`, `mcp.json` or `sandbox.json`, such as `.cursor` or a folder above it, is not refused.
-  - A hard link, which only a Shell call can make, from another directory to an unlisted file inside a protected directory, or to a workspace `hooks.json`, `mcp.json` or `sandbox.json`, matches only the file it links to.
+  - A Write through a hard link, which only a Shell call can make, from another directory to an unlisted file inside a protected directory, or to a workspace `hooks.json`, `mcp.json` or `sandbox.json`, is not refused.
   - A Write or Delete of any file by checkout path, `hooks/tests/` included, takes the ask-in-chat deny when a stow link at `~/.claude/hooks`, `~/.claude/scripts` or `~/.claude/scripts/cursor-adapter` makes `~/.claude/hooks` or `~/.claude/scripts/cursor-adapter` the checkout's own directory. Make the change from a linked worktree, which passes.
   - Under Auto-Review (with Sandbox), a Shell call that plants a hard link or symlink to a protected file in a directory the sandbox leaves writable and then writes through it. Whether the sandbox stops that write is untested.
   - The store that holds Cursor's run mode, which nobody has located, so a write tool may change the mode or the import toggle for a later session with no deny.
@@ -466,7 +466,7 @@ The way out depends on the deny's class. Each way out that needs the CLI to run 
     - The `activate ready-for-review` refusal checks liveness inside the agent's Shell call, so it can report a lapse that never happened, and it can remove the live marker.
 - **Cursor CLI beside the adapter:** these residuals follow from the rule in "Cursor CLI beside the adapter".
   - A CLI run that a Claude Code session starts takes that session's identity, markers and locks. Its calls carry no `agent_id`, so one that a Claude Code subagent starts sits outside the agent-keyed bars.
-  - Any process named exactly `agent` or `cursor-agent` can become the host.
+  - Any process named exactly `agent` or `cursor-agent` among the hook's ancestors can become the host.
   - A `cursor-agent` worker that outlives the app anchors a hook it runs on itself, and a lock it holds outlives the quit. Whether such a worker runs hooks is pending an unrecorded probe.
   - A lock holder's liveness is a bare `kill -0`, so a reused process id can cause a rare deny that clears once the id is free.
   - With the import's copies of the hooks on, an adapter entry denied the first Write once in each of three observed `agent -p` runs, two of them as a worktree lock "already clear again". The cause is not established.
@@ -476,7 +476,7 @@ The way out depends on the deny's class. Each way out that needs the CLI to run 
     - The tool limits and the reviewer tree-mutation deny.
     - A plan-writer's Write or MultiEdit, and its Edit of anything but an existing plan file, wherever the other write gates allow, code that later runs included.
     - Releasing a marker-gated gate by `marker.sh write` or `activate`, by a direct Write or Edit under `*-markers/*` or `.*-active.d/*`, or by a Bash redirect or write utility there. Such a path can name another session's id. A completion marker opens its gate for identical state in every session that reads that config dir, Claude Code sessions included.
-    - `review-ledger.sh append`, `--engineer-quote` included, and a direct write under `review-narrative-ledger/`, which can change any repo's rows and publish words the engineer never said under their name.
+    - `review-ledger.sh append`, `--engineer-quote` included, and a direct write under `review-narrative-ledger/`, which can change any repo's rows. Either can carry words the engineer never said into an engineer row, whose quote a PR body can then publish under the engineer's name.
     - The bare `diff-size-ack.sh`, which latches the diff-size gate for the branch. The ask-in-chat deny of `permissions-deny` still meets it, except possibly under `agent -p --force`.
   - The `Bash` ask entries of `settings.json` reach Cursor as the ask-in-chat deny, and the gap spellings under "Settings permissions" pass it. A `config-set.sh <key> false` that still runs switches off an enforcement gate for every session that uses the config dir it writes, Claude Code sessions included, and persists after the run.
     - To restore it, run `CLAUDE_CONFIG_DIR=<dir> ~/.claude/scripts/config-set.sh <key> true`, where `<dir>` is the config dir the setter's notice names.
