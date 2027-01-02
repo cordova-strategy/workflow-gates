@@ -40,13 +40,14 @@
 #     undecidable at this level. A command name quoted directly in $COMMAND
 #     (`'mv' src dst`) IS caught — $COMMAND is quote-stripped before
 #     splitting into fragments.
-#   - `mv`/`rsync` flags that consume the following word as a value (e.g.
-#     `-t DIR`) are not specially recognized, so a flag's value word could be
-#     misjudged as a source. This can only over-deny, never miss a real
-#     relocation, so it is left unhandled.
+#   - `mv -t DIR` and `mv --target-directory=DIR` (GNU mv) are not recognized.
 #   - COMMAND_UNQUOTED's sed/tr strip failure fails closed: its exit status
 #     is checked and denies with an explicit message rather than falling
 #     through to this hook's normal "no relocation matched" allow path.
+#   - Every relocation is allowed when `readlink -f` is missing or fails on
+#     this hook's own path, because the protected repo root is then unknown.
+#   - A glob or brace source (`mv <parent>/* <dest>`) is allowed.
+#   - A `~user`, `~+` or `~-` source is not expanded, so it is allowed.
 
 set -uo pipefail
 
@@ -157,14 +158,18 @@ _relocation_positional_sources() {
 # print nothing (unresolved) on failure — the caller treats an unresolved
 # source as fail-open, per this hook's documented "Known gaps" above. Skips
 # candidates carrying unexpanded shell syntax ($VAR, $(...), backticks)
-# rather than resolving them literally as filenames. readlink -f runs first
-# (works on both BSD and GNU readlink); the cd+pwd -P fallback only covers
-# readlink being entirely absent from PATH, not readlink -f failing on a
-# particular candidate.
+# rather than resolving them literally as filenames.
 _relocation_resolve_source() {
   local cwd="$1" candidate="$2" resolved
   case "$candidate" in
     *'$'*|*'`'*) return 1 ;;
+  esac
+  # The shell expands `~` before mv/rsync runs, but $COMMAND holds the unexpanded text.
+  case "$candidate" in
+    \~|\~/*)
+      [ -n "${HOME:-}" ] || return 1
+      candidate="${HOME}${candidate:1}"
+      ;;
   esac
   if command -v readlink >/dev/null 2>&1; then
     resolved=$(cd -- "$cwd" 2>/dev/null && readlink -f -- "$candidate" 2>/dev/null) || return 1
@@ -201,7 +206,7 @@ while IFS= read -r fragment; do
     [ -z "$resolved" ] && continue
 
     if [ "$resolved" = "$REPO_ROOT" ] || [ "${REPO_ROOT#"$resolved"/}" != "$REPO_ROOT" ]; then
-      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. Use 'relocate-claude-config <new-path>' instead — it unstows, moves, and re-stows this checkout safely, and also repairs an already-broken ~/.claude via 'relocate-claude-config --repair <new-path>'."
+      emit_deny "this '$tool_label' command's source '$candidate' resolves to the claude-config checkout (or an ancestor of it) at '$resolved', and moving or renaming this checkout outside a supported path would break every stow symlink under ~/.claude/ and ~/.local/bin/ at once. To move only the checkout, the user, not the agent, runs 'env -u CLAUDE_CONFIG_DIR ~/.local/bin/relocate-claude-config <new-path>' from a plain terminal with every agent session quit. It unstows, moves, and re-stows this checkout safely, and with '--repair <new-path>' it also repairs an already-broken ~/.claude. For a walk-through, the user starts /repo-relocation."
       exit 0
     fi
   done <<< "$(_relocation_positional_sources "$fragment")"

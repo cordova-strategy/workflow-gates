@@ -2,8 +2,9 @@
 
 Tests drive the REAL `stow`/`stow -D` binary (not a stub): stow's own symlink-adopt semantics are exactly
 what the script's correctness depends on, and a fake stow would let a wrong working directory or -t/-d
-targeting pass silently. This module shims only the `claude` CLI on PATH, matching
-test_update_claude_config_plugins.py's precedent.
+targeting pass silently. This module shims the `claude` CLI on PATH, matching
+test_update_claude_config_plugins.py's precedent. `_run_script` also shims `pgrep`, so that a session open
+on the machine does not make a primary-form run refuse.
 
 `_run_sourced` sources the script and calls its functions in one shell. It keeps the caller's PATH with no
 `claude` shim, so a sourced call that can reach `claude` passes a `path=` that leads with a shim dir.
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from helpers import init_git_repo, isolated_git_env
+from helpers import init_git_repo, isolated_git_env, link_bash_into, write_prewarmed_stub
 
 from .conftest import _clean_env
 
@@ -115,6 +116,21 @@ def _stow(repo: Path, home: Path, *, with_claude_skills: bool = False) -> subpro
 _CLAUDE_PACKAGE = Path("claude") / ".claude"
 _UNTRACKED_LISTING_WARNING_FRAGMENT = "could not list the untracked claude/.claude/ entries"
 
+# Text the script prints that the test modules look for.
+_UNSTOWING_FRAGMENT = "unstowing"
+_MOVING_FRAGMENT = "moving"
+_MV_FAILED_FRAGMENT = "mv failed"
+_STOWING_AT_FRAGMENT = "stowing at"
+_COULD_NOT_MOVE_FRAGMENT = "could not move"
+_REAL_DIRECTORY_FRAGMENT = "is a real directory"
+_CHECKOUT_MOVED_FRAGMENT = "The checkout moved to"
+_DONE_FRAGMENT = "Done."
+_RELINK_FAILED_FOR_FRAGMENT = "re-linking failed for:"
+_NO_PRIMARY_RERUN_FRAGMENT = "The primary form must not be re-run."
+_MARKETPLACE_ADD_FAILED_FRAGMENT = "marketplace registration failed adding"
+_REMINDERS_FRAGMENT = "Reminders:"
+_NOT_DONE_BY_COMMAND_FRAGMENT = "Not done by this command:"
+
 
 def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
     """Returns (home, checkout), the checkout stowed into home with these untracked entries planted afterwards:
@@ -148,6 +164,15 @@ def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
     (home / ".claude" / "projects" / "mine.json").write_text("my project state\n")
     (home / ".claude" / "plans").symlink_to(os.path.relpath(package / "plans", home / ".claude"))
     return home, checkout
+
+
+def _installed_git_checkout(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A home with a git checkout stowed into it, plus the claude shim dir. Returns (home, old_repo, bin_dir)."""
+    home = tmp_path / "home"
+    old_repo = _make_git_checkout(tmp_path)
+    _stow(old_repo, home)
+    bin_dir, _, _ = _claude_shim(tmp_path)
+    return home, old_repo, bin_dir
 
 
 def _stow_tree_folded(repo: Path, home: Path) -> subprocess.CompletedProcess:
@@ -227,6 +252,35 @@ def _script_env(home: Path, *path_dirs: Path) -> dict[str, str]:
     return env
 
 
+def _write_shim(shim_dir: Path, name: str, body: str) -> Path:
+    shim_dir.mkdir(exist_ok=True)
+    write_prewarmed_stub(shim_dir / name, f"#!/bin/sh\n{body}")
+    return shim_dir
+
+
+# pgrep's status for "no process matched".
+_PGREP_FINDS_NOTHING = "exit 1\n"
+
+
+def _script_run_env(
+    home: Path,
+    *,
+    bin_dir: Path | None = None,
+    leading_path_dirs: Sequence[Path] = (),
+    pgrep_body: str | None = _PGREP_FINDS_NOTHING,
+    base_path: str | None = None,
+) -> dict[str, str]:
+    """The environment for a run of the whole script."""
+    path_dirs = [*leading_path_dirs, *([bin_dir] if bin_dir is not None else [])]
+    if pgrep_body is not None:
+        path_dirs.insert(0, _write_shim(home.parent / "pgrep-stub", "pgrep", pgrep_body))
+    env = _script_env(home)
+    if base_path is not None:
+        env["PATH"] = base_path
+    env["PATH"] = ":".join([*(str(path_dir) for path_dir in path_dirs), env["PATH"]])
+    return env
+
+
 def _run_script(
     *args: str,
     home: Path,
@@ -234,10 +288,14 @@ def _run_script(
     leading_path_dirs: Sequence[Path] = (),
     timeout: float | None = None,
     cwd: Path | None = None,
+    pgrep_body: str | None = _PGREP_FINDS_NOTHING,
+    base_path: str | None = None,
 ) -> subprocess.CompletedProcess:
-    """Run the whole script against the fake `home`. `leading_path_dirs` (a shim dir, say) precede `bin_dir`
-    on PATH, `timeout` ends a hung run as a failure, and `cwd` is the directory the script starts in."""
-    env = _script_env(home, *leading_path_dirs, *([bin_dir] if bin_dir is not None else []))
+    """Run the whole script against the fake `home`. `timeout` ends a hung
+    run as a failure, and `cwd` is the directory the script starts in."""
+    env = _script_run_env(
+        home, bin_dir=bin_dir, leading_path_dirs=leading_path_dirs, pgrep_body=pgrep_body, base_path=base_path
+    )
     return subprocess.run(
         [str(_SCRIPT), *args],
         cwd=cwd,
@@ -295,18 +353,125 @@ def _plant_unusable_backup_dir(
 _AWKWARD_DESTINATION_NAME = "new repo's $x`"
 
 
+def _words_bash_reads_from(line: str) -> list[str]:
+    result = subprocess.run(
+        ["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", line],
+        capture_output=True, text=True, check=True,
+    )
+    return result.stdout.split("\0")[:-1]
+
+
+def _installed_copy_path(home: Path) -> Path:
+    return home / ".local" / "bin" / "relocate-claude-config"
+
+
+def _plant_installed_copy(home: Path, source: Path = _SCRIPT) -> None:
+    """Install `source` as ./install.sh installs the script: a real-file copy at mode 755."""
+    installed_copy = _installed_copy_path(home)
+    installed_copy.parent.mkdir(parents=True, exist_ok=True)
+    installed_copy.unlink(missing_ok=True)
+    shutil.copy2(source, installed_copy)
+    installed_copy.chmod(0o755)
+
+
+def _repair_command_prefix(home: Path) -> list[str]:
+    return ["env", "-u", "CLAUDE_CONFIG_DIR", str(_installed_copy_path(home)), "--repair"]
+
+
+def _assert_ends_with_repair_command(output: str, home: Path) -> None:
+    prefix = _repair_command_prefix(home)
+    assert _words_bash_reads_from(_last_nonempty_line(output))[: len(prefix)] == prefix
+
+
+def _assert_hooks_link_into(home: Path, checkout: Path) -> None:
+    assert (home / ".claude" / "hooks").resolve() == (checkout / _CLAUDE_PACKAGE / "hooks").resolve()
+
+
 def _run_printed_retry_line(
     first_run_stderr: str, home: Path, bin_dir: Path, timeout: float | None = None
 ) -> subprocess.CompletedProcess:
-    """Run the line a failed run's stderr ends with, as a user would: bash
-    resolves its command through PATH, so a missing installed copy fails here
-    instead of falling through to a real copy elsewhere on PATH."""
-    installed_copy = home / ".local" / "bin" / "relocate-claude-config"
+    """The asserts keep a printed command from reaching a real installed copy."""
+    installed_copy = _installed_copy_path(home)
     assert installed_copy.is_file() and not installed_copy.is_symlink(), f"no regular-file installed copy at {installed_copy}"
+    printed_line = _last_nonempty_line(first_run_stderr)
+    assert str(installed_copy) in _words_bash_reads_from(printed_line), f"not the fake home's copy: {printed_line}"
     return subprocess.run(
-        ["bash", "-c", _last_nonempty_line(first_run_stderr)],
+        ["bash", "-c", printed_line],
         capture_output=True, text=True, check=False,
         env=_script_env(home, home / ".local" / "bin", bin_dir), timeout=timeout,
+    )
+
+
+_LOG_NAME = ".claude-config-relocate.log"
+_MANIFEST_NAME = ".claude-config-source"
+
+
+def _log_lines(home: Path) -> list[str]:
+    """Split on the newline only, so a control character inside a record stays visible."""
+    return (home / _LOG_NAME).read_text().split("\n")[:-1]
+
+
+def _make_basic_tools_dir(tmp_path: Path) -> Path:
+    """A dir holding only bash and the external tools a run needs to finish, so a PATH naming it alone
+    makes `command -v` fail for claude, git, pgrep, python3 and env."""
+    min_bin = tmp_path / "min_bin"
+    min_bin.mkdir()
+    for tool in ("readlink", "dirname", "basename", "mv", "mkdir", "stow", "install", "cat", "head", "tr"):
+        tool_path = shutil.which(tool)
+        if tool_path:
+            (min_bin / tool).symlink_to(tool_path)
+    link_bash_into(min_bin)
+    return min_bin
+
+
+@dataclass
+class _RealSkillsDirScenario:
+    home: Path
+    bin_dir: Path
+    args: list[str]
+    resolved_destination: Path
+    expects_allow_flag: bool
+
+
+def _build_real_skills_dir_failure(
+    tmp_path: Path, mode: str, *, inside_home: bool = True, typed: str = "canonical"
+) -> _RealSkillsDirScenario:
+    """A checkout whose `~/.claude/skills` is a real directory holding user
+    content, so the claude-skills re-link refuses it. `typed` is how the
+    destination is spelled on the command line: canonical, with a `..`
+    segment, or through a symlinked parent. The latter two resolve to the
+    canonical form."""
+    home = tmp_path / "home"
+    old_repo = _make_repo(tmp_path, "old-repo")
+    _stow(old_repo, home)
+    user_skill_dir = home / ".claude" / "skills" / "mine"
+    user_skill_dir.mkdir(parents=True)
+    (user_skill_dir / "SKILL.md").write_text("# my own skill\n")
+    bin_dir, _, _ = _claude_shim(tmp_path)
+
+    resolved_destination = (home if inside_home else tmp_path) / _AWKWARD_DESTINATION_NAME
+    typed_destination = str(resolved_destination)
+    if typed == "dotdot":
+        (home / "sub").mkdir()
+        typed_destination = f"{home}/sub/../{_AWKWARD_DESTINATION_NAME}"
+    elif typed == "symlinked-parent":
+        (home / "real-parent").mkdir()
+        (home / "link-parent").symlink_to(home / "real-parent")
+        resolved_destination = home / "real-parent" / _AWKWARD_DESTINATION_NAME
+        typed_destination = str(home / "link-parent" / _AWKWARD_DESTINATION_NAME)
+
+    allow_flags = [] if inside_home else ["--allow-outside-home"]
+    if mode == "repair":
+        old_repo.rename(resolved_destination)
+        args = ["--repair", *allow_flags, typed_destination]
+    else:
+        args = [*allow_flags, typed_destination]
+    return _RealSkillsDirScenario(
+        home=home,
+        bin_dir=bin_dir,
+        args=args,
+        resolved_destination=resolved_destination,
+        expects_allow_flag=not inside_home,
     )
 
 

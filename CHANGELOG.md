@@ -68,6 +68,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Update Claude Code before installing or pulling.
 - **Reviews of hook gates no longer ask to block or record a gap reached only by a spelling no cooperative agent writes, or by first making a call just to set up the bypass.** `docs/hooks.md` § "Threat-model tiers" has the rule and its limits. `claude-hook-review` 2.7.2 (patch) lets a hook's Known-gaps list leave out any gap the repo's threat-model rules exempt from listing. The plugin must update to 2.7.2 to carry the change.
 - **`/code-review` now defers a test-only finding that only a real use supported, when a test or check already covers that use.** A wrong detail or an unwanted extra effect on a covered use can therefore regress with CI green, outside the rule's exceptions, such as a security exposure.
+- **`relocate-claude-config` now records each run, says what to do next when one does not finish, and refuses to move the checkout while a `claude` process of yours is running.** `/repo-relocation` now hands over its shell commands as a file to `source`.
+  - **Migration:** run `./install.sh` after pulling and before the next relocation.
+  - `deny-repo-relocation.sh` now also denies a `~` or `~/...` source that resolves to the checkout or a folder above it.
 - **The worktree gate and the `code-writer` self-review check now parse commands with shfmt.**
   - Without shfmt, no git command runs, reads included, in a main-tree session or in a linked-worktree session that does not hold its worktree's lock, where worktree enforcement is on. Before pulling, install shfmt 3.14.0 exactly, by a route `README.md` § "Requirements" names.
   - The gate now reads a newline as a command separator, so `git status` with `git commit` on the next line denies in the main tree.

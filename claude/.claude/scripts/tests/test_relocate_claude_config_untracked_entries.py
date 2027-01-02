@@ -14,7 +14,10 @@ from shadow_module import plant_shadow_module
 
 from ._relocate_helpers import (
     _CLAUDE_PACKAGE,
+    _MOVING_FRAGMENT,
+    _UNSTOWING_FRAGMENT,
     _UNTRACKED_LISTING_WARNING_FRAGMENT,
+    _assert_hooks_link_into,
     _checkout_with_untracked_entries,
     _claude_shim,
     _make_repo,
@@ -60,7 +63,7 @@ def test_untracked_entries_are_left_unlinked_and_untouched(tmp_path: Path, mode:
     assert not os.path.lexists(user_projects_dir / "session.json")
     assert (home / ".local" / "bin" / "projects").resolve() == new_repo.resolve() / "claude" / ".local" / "bin" / "projects"
     assert (home / ".claude" / "axb").resolve() == (package / "axb").resolve()
-    assert (home / ".claude" / "hooks").resolve() == (package / "hooks").resolve()
+    _assert_hooks_link_into(home, new_repo)
     assert _skip_notice_lines(result.stdout) == sorted(
         _SKIP_NOTICE.format(path=package / name) for name in ("a.b", "plans", "projects")
     )
@@ -79,7 +82,7 @@ def test_untracked_entry_list_failure_warns_and_still_links_the_tracked_entries(
 
     assert result.returncode == 0, result.stderr
     assert _UNTRACKED_LISTING_WARNING_FRAGMENT in result.stderr
-    assert (home / ".claude" / "hooks").resolve() == (checkout.resolve() / _CLAUDE_PACKAGE / "hooks")
+    _assert_hooks_link_into(home, checkout)
 
 
 def test_unstow_ignores_only_untracked_entries_that_are_real_files(tmp_path: Path) -> None:
@@ -115,8 +118,8 @@ def test_failed_unstow_stops_before_the_move(tmp_path: Path) -> None:
     result = _run_script(*args, home=home, bin_dir=bin_dir, leading_path_dirs=[stow_spy_dir])
 
     assert result.returncode == 2, result.stderr
-    assert "unstowing" in result.stdout
-    assert "moving" not in result.stdout
+    assert _UNSTOWING_FRAGMENT in result.stdout
+    assert _MOVING_FRAGMENT not in result.stdout
     assert old_repo.is_dir() and not new_repo.exists()
 
 
