@@ -33,7 +33,9 @@ from .conftest import _git_shim_that_fails_on_subcommand, _shim_match_count
 _LIB = SCRIPTS_DIR / "_review-reuse-lib.sh"
 _DIFF_TREE_OPTIONS = ("-r", "-p")
 
-_ADDED_WORK = "work was added to the branch after the reviewed commit"
+_ADDED_WORK = (
+    "the branch's files changed after the reviewed commit while the branch's merge-base with the current base stayed the same"
+)
 _DIFFERS = "the reviewed change re-applied to the current base differs from the branch"
 _NOT_PLAIN_TEXT = "re-applying the reviewed change hit a conflict that is not plain text"
 _SECOND_COMPARISON_HEADING = "Second comparison: from the same re-apply with every conflict resolved to the current base."
@@ -322,7 +324,7 @@ def _split_directory(repo: Path) -> _Reviewed:
     return reviewed
 
 
-# --- settings that would otherwise hide a conflict ---
+# --- settings that would otherwise change the verdict ---
 
 
 def _union_merged_rebase(repo: Path) -> _Reviewed:
@@ -393,7 +395,7 @@ def _file_renamed_differently_on_each_side(repo: Path) -> _Reviewed:
     _git_output(repo, "mv", "other.txt", "main-name.txt")
     _commit_files(repo, "rename on main", {})
     _git_output(repo, "checkout", "-q", "feat")
-    # Only git 2.50.0 or later can detect removal of the merge.renames pin, which older merge-ort ignores.
+    # Only git 2.50.0 or later can detect removal of the merge.renames pin, which older merge-ort ignores (unverified).
     _git_output(repo, "config", "merge.renames", "false")
     # The sync is built by hand, because a rebase hits a rename conflict where git ignores merge.renames.
     _git_output(repo, "checkout", "main", "--", "main-name.txt")

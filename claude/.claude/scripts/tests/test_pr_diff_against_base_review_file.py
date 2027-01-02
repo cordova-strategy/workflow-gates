@@ -236,6 +236,23 @@ class TestNothingToReview:
 
         _assert_none(_pass(repo), reviewed)
 
+    def test_a_rebase_onto_a_moved_stack_parent_gives_none(self, tmp_path):
+        """Added work is judged against the stack parent, not the default branch."""
+        repo = _make_seeded_repo(tmp_path)
+        _stack_on_parent(repo)
+        _git_output(repo, "push", "-q", "origin", "parent")
+        _commit_files(repo, "branch change", {"app.txt": _BRANCH_LINES})
+        _git_output(repo, "config", "branch.feat.gh-merge-base", "parent")
+        reviewed = _record_clean_review(repo)
+
+        _git_output(repo, "checkout", "-q", "parent")
+        _commit_files(repo, "move the parent", {"app.txt": _BASE_EDIT_IN_CONTEXT})
+        _git_output(repo, "push", "-q", "origin", "parent")
+        _git_output(repo, "checkout", "-q", "feat")
+        _git_output(repo, "rebase", "-q", "origin/parent")
+
+        _assert_none(_pass(repo), reviewed)
+
 
 class TestDifferenceFile:
     def test_a_conflicted_rebase_reviews_only_the_resolution(self, tmp_path, monkeypatch):

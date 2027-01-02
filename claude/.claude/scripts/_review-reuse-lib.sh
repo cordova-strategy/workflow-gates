@@ -18,9 +18,9 @@ _review_reuse_unchecked() {
 }
 
 # _review_reuse_added_work BRANCH BASE_REF REVIEWED_COMMIT CURRENT_COMMIT
-# Returns 0 and prints nothing when BRANCH's reflog shows no work added since REVIEWED_COMMIT.
+# Returns 0 and prints nothing when BRANCH's reflog since REVIEWED_COMMIT passes the check below.
 # Returns 1 and prints why the whole diff needs review otherwise, a failed git call included.
-# A sync moves the merge-base with BASE_REF and a commit or amend keeps it,
+# A sync with BASE_REF moves its merge-base with BRANCH and a commit or amend keeps it,
 # so the files must match at both ends of every run of reflog entries that share one merge-base.
 _review_reuse_added_work() {
   local branch="$1" base_ref="$2" reviewed_commit="$3" current_commit="$4"
@@ -64,7 +64,7 @@ _review_reuse_added_work() {
     run_oldest_tree=$entry_tree
   done
   if [[ $run_newest_tree != "$run_oldest_tree" ]]; then
-    printf 'work was added to the branch after the reviewed commit\n'
+    printf "the branch's files changed after the reviewed commit while the branch's merge-base with the current base stayed the same\n"
     return 1
   fi
 }

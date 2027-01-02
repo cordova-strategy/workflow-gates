@@ -743,7 +743,7 @@ No code, skill, hook, or test change ships from this investigation.
 
 **2026-10-23 follow-up:** the narrowed-pass row's question of where findings sit relative to a fix is re-read with exact line overlap in the `fix-delta-churn-measure.md` section below, which states whether that reading points the same way. The narrowed-pass row's verdict stands.
 
-**2027-01-01 follow-up:** `ready-for-review`'s cumulative pass now narrows for a conflicted sync only, per [`design-decisions/cumulative-review-survives-base-moves.md`](design-decisions/cumulative-review-survives-base-moves.md). The narrowed-pass row's verdict stands for a pass after a fix, except a fix folded into a conflicted sync after a clean pass.
+**2027-01-01 follow-up:** `ready-for-review`'s cumulative pass now narrows only when re-applying the reviewed change hits a text conflict, per [`design-decisions/cumulative-review-survives-base-moves.md`](design-decisions/cumulative-review-survives-base-moves.md). The narrowed-pass row's verdict stands for a pass after a fix, except a fix folded into a conflicted sync after a clean pass.
 
 ## From `fix-delta-churn-measure.md` — "Measure whether cumulative-pass findings land on lines the previous fix wrote"
 
