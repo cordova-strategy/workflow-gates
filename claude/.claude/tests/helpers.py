@@ -1543,6 +1543,16 @@ MARKER_REFUSAL_EXIT_STATUS = 3
 READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
 # Starts the stderr line on which `pr-diff-against-base.sh --diff-file` prints the diff file's path.
 DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
+# The config-dir subdirectories holding the cumulative-review marker, its recorded subject and its diff file.
+CUMULATIVE_REVIEW_MARKER_DIR_NAME = "cumulative-review-markers"
+CUMULATIVE_REVIEW_SUBJECT_DIR_NAME = "cumulative-review-subject-markers"
+CUMULATIVE_REVIEW_DIFF_DIR_NAME = "cumulative-review-diff-markers"
+# Starts the `marker.sh status` line for the cumulative-review marker, after that line's indent.
+CUMULATIVE_REVIEW_STATUS_LABEL = "cumulative-review: "
+# Starts the stderr line on which `--record --diff-file` names the file step 3 reviews, or `none`.
+REVIEW_FILE_LINE_PREFIX = "REVIEW_FILE:"
+# Starts the stderr line that says why REVIEW_FILE: names what it does.
+REVIEW_SCOPE_LINE_PREFIX = "pr-diff-against-base.sh: review scope:"
 # Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
 DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 # The installed path merge-watch.sh's ending lines and the ready-for-review, handoff and post-merge SKILL.md files give.

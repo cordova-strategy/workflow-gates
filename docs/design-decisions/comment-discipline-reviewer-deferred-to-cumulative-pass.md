@@ -2,6 +2,8 @@
 
 *2026-09-15.*
 
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** not every pushed HEAD gets an unnarrowed cumulative pass. After the base moved, step 3 can run no review, or review only a difference file, where the deferred row is enumerated over that file.
+
 `code-review/SKILL.md`'s Step 0.6 governs the Change-type table's comment/durable-doc-prose row. A fix round's own diff is disproportionately comments, so a feature branch's iterative fix loop re-spawned the row every round against prose the previous round's fix had just rewritten — spending tokens and review cycles to produce the same merged-state verdict N times instead of once.
 
 Step 0.6 defers that row instead of narrowing it: whenever the staged-diff-only boundary applies (the diff under review is exactly `git diff --cached` and `HEAD` is not the default branch), the row does not spawn at all, whatever prose the diff carries. Its exhaustive pass runs from `ready-for-review/SKILL.md`'s step 3 cumulative review instead, which already reviews the full PR-vs-base diff unnarrowed. This is not exactly once per branch: a fix round that reopens step 3 re-spawns the row again against the new cumulative diff. The cumulative-review marker is content-addressed on the reviewed subject, so it misses — and stops suppressing the re-spawn — once HEAD moves. The row's own charter, tools, and effort level are untouched — only when it is dispatched changes.

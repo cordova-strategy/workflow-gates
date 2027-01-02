@@ -2,6 +2,8 @@
 
 *2026-09-17.*
 
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** `ready-for-review`'s step text no longer guarantees every pushed HEAD a full cumulative review.
+
 **Superseded in part by [ready-for-review-state-machine.md](ready-for-review-state-machine.md) (2026-12-24):** the clause "so a skill-procedural-fidelity finding's own fix does not trigger a second step-4 pass" holds only when `findings` was reported to `ready-for-review-run.py` before the fix commit.
 
 **Superseded in part by [settled-site-findings-take-the-contradiction-consult.md](settled-site-findings-take-the-contradiction-consult.md) (2026-11-29):** a finding at a settled or twice-rewritten site now takes the contradiction consult before the human. The last sentence of the first paragraph of "The contradiction route", the first contradiction-route bullet under "How often the new stops interrupt a run", and that section's sentences from "The site stop has no non-convergence precondition" through "still stops at that site" no longer hold.
