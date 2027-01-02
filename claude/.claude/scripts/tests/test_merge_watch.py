@@ -17,7 +17,7 @@ from typing import NamedTuple
 import pytest
 from helpers import MERGE_WATCH_INSTALLED_PATH, REPO_ROOT, write_prewarmed_stub
 
-from .conftest import _read_logged_calls, _shim_call_logging_command, _shimmed_env
+from ._command_shim_helpers import _read_logged_calls, _shim_call_logging_command, _shimmed_env
 
 _SCRIPT = Path(__file__).parent.parent / "merge-watch.sh"
 

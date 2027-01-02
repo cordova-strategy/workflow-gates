@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import _base_test_env
+from ._git_worktree_helpers import _base_test_env
 
 _LIB = Path(__file__).parent.parent / "_respond-pr-lib.sh"
 

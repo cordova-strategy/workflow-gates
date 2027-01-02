@@ -21,7 +21,8 @@ from unittest import mock
 
 import pytest
 
-from .conftest import _commit, _curated_path_without_direnv, _make_repo_with_remote, _shimmed_env
+from ._command_shim_helpers import _curated_path_without_direnv, _shimmed_env
+from ._git_worktree_helpers import _commit, _make_repo_with_remote
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "plan-push-preflight.py"
 

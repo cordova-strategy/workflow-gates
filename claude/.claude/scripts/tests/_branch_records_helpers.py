@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 from helpers import HOOKS_DIR, SCRIPTS_DIR, ignore_agent_reviews, project_slug, real_binary_shim_env, write_prewarmed_stub
 
-from .conftest import (
+from ._git_worktree_helpers import (
     _INHERITED_GIT_VARIABLES,
     _clean_env,
     _commit,
@@ -194,7 +194,7 @@ def build_archive_env(
 def isolate_test_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keeps a stray relative path and every setup git call inside the case's own `tmp_path`.
 
-    The conftest's `_init_repo`, `_commit` and `_make_worktree` start git with the process
+    The `_init_repo`, `_commit` and `_make_worktree` builders start git with the process
     environment, so an exported repository-selection variable would send them into the caller's repository.
     """
     monkeypatch.chdir(tmp_path)

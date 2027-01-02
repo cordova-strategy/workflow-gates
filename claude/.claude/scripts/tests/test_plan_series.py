@@ -15,9 +15,9 @@ import pytest
 from helpers import SKILLS_DIR, write_prewarmed_stub
 from plan_series import parse_series
 
+from ._command_shim_helpers import _read_logged_calls, _shim_call_logging_command, _shimmed_env
 from ._gh_lookup_helpers import _COLOR_FORCING_ENVIRONMENT
 from ._series_list_helpers import OLD_FORMAT_SERIES, series_item, series_list, series_text
-from .conftest import _read_logged_calls, _shim_call_logging_command, _shimmed_env
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "plan_series.py"
 

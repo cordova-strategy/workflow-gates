@@ -58,8 +58,8 @@ from hooks.tests.test_review_ledger_script import (  # noqa: E402
     _utf8_locale,
 )
 
+from ._git_worktree_helpers import _clean_env
 from ._review_ledger_lib_helpers import _bash, _call, _write_ledger
-from .conftest import _clean_env
 
 _DELIM_START = "<!-- code-review:deferred:start -->"
 _DELIM_END = "<!-- code-review:deferred:end -->"

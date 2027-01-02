@@ -14,9 +14,9 @@ Fixture defaults, applied by `_make_fixture`:
 - `<main>/.venv/bin/python3` is a symlink to a stub that prints `$0`, its
   working directory and each argument, one per line.
 
-Isolation: conftest's `_clean_env` removes the four repository-selection variables
+Isolation: `_clean_env` removes the four repository-selection variables
 (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`) and the DIRENV
-and gh-credential variables. Every git call in this file goes through conftest's `_git`,
+and gh-credential variables. Every git call in this file goes through `_git`,
 which applies it.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ from typing import NamedTuple
 
 import pytest
 
-from .conftest import _clean_env, _git
+from ._git_worktree_helpers import _clean_env, _git
 
 _SCRIPT = Path(__file__).resolve().parents[4] / "scripts" / "venv-run.sh"
 

@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 from helpers import init_git_repo, isolated_git_env, link_bash_into, write_prewarmed_stub
 
-from .conftest import _clean_env
+from ._git_worktree_helpers import _clean_env
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "relocate-claude-config.sh"
 # The hang guard for the subprocess calls that pass it as `timeout`: a loop that never ends fails the test instead of stalling CI.

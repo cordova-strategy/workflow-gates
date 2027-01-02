@@ -22,7 +22,7 @@ from helpers import (
     write_review_pr_provenance,
 )
 
-from .conftest import _dead_pid
+from ._git_worktree_helpers import _dead_pid
 
 SCRIPT_PATH = SCRIPTS_DIR / "marker-clear-stale.py"
 

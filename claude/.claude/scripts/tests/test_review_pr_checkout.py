@@ -28,6 +28,13 @@ from helpers import (
     write_review_pr_provenance,
 )
 
+from ._command_shim_helpers import (
+    _git_shim_that_fails_on_subcommand,
+    _git_shim_that_fails_on_worktree_subcommand,
+    _shim_match_count,
+    _shimmed_env,
+)
+from ._git_worktree_helpers import _git_commit_is_present
 from ._review_pr_helpers import (
     _BASE_FROM_ORIGIN_MAIN,
     GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
@@ -57,14 +64,7 @@ from ._review_pr_stack_helpers import (
     pr_list_item,
     stack_replies,
 )
-from .conftest import (
-    _git_commit_is_present,
-    _git_shim_that_fails_on_subcommand,
-    _git_shim_that_fails_on_worktree_subcommand,
-    _seed_session,
-    _shim_match_count,
-    _shimmed_env,
-)
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-checkout.sh"
 OWNER_REPO = "foo/bar"

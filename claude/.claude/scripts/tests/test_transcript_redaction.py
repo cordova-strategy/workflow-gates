@@ -10,18 +10,20 @@ import pytest
 from helpers import write_prewarmed_stub
 from transcript_analysis import redaction, scope, session_scan
 
+from ._git_worktree_helpers import (
+    OTHER_REPOSITORY_CANARY_SKILL,
+    first_skill_directory_on_disk,
+    init_repository_tracking,
+    init_repository_tracking_canary_skill,
+)
 from ._transcript_archive_helpers import build_archive_home, link_projects_to, write_archive_file
 from .conftest import (
     _PROJ_LABEL_PREFIX,
-    OTHER_REPOSITORY_CANARY_SKILL,
     _asst,
     _priced,
     _user_msg,
     _write_jsonl,
     _write_subagent_jsonl,
-    first_skill_directory_on_disk,
-    init_repository_tracking,
-    init_repository_tracking_canary_skill,
 )
 
 

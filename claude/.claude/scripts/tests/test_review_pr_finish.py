@@ -25,7 +25,8 @@ from helpers import (
     write_review_pr_provenance,
 )
 
-from .conftest import _git_shim_that_fails_on_worktree_subcommand, _seed_session
+from ._command_shim_helpers import _git_shim_that_fails_on_worktree_subcommand
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-finish.sh"
 PR_IDENTITY = "foo/bar#42"

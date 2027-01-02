@@ -4,7 +4,7 @@ gh is replaced in every test by a PATH shim answering `gh pr view --json
 baseRefName --jq .baseRefName` -- a different, narrower shape than
 test_cleanup_merged_branches.py's `_gh_shim_source` (which simulates
 `gh pr list --head`), so this file writes its own. Real git operations run
-against temporary repos built via conftest.py's shared scaffolding.
+against temporary repos built via _git_worktree_helpers.py.
 """
 from __future__ import annotations
 
@@ -33,14 +33,7 @@ from helpers import (
     set_gitlink,
 )
 
-from ._pr_diff_helpers import (
-    _SCRIPT,
-    _diff_file_announced_path,
-    _make_mv_shim,
-    _repo_hash,
-    _run_script,
-)
-from .conftest import (
+from ._git_worktree_helpers import (
     _STACKED_BRANCH,
     _commit,
     _commit_new_file,
@@ -48,6 +41,13 @@ from .conftest import (
     _make_feature_branch,
     _make_repo_with_remote,
     _make_stacked_repo,
+)
+from ._pr_diff_helpers import (
+    _SCRIPT,
+    _diff_file_announced_path,
+    _make_mv_shim,
+    _repo_hash,
+    _run_script,
 )
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
@@ -182,9 +182,7 @@ def _seed_session(config_dir: Path, session_id: str, pid: int | None = None) -> 
     _lib_resolve_session_id uses. Targets CONFIG_DIR directly rather than
     $HOME/.claude, since this file pins CLAUDE_CONFIG_DIR to an isolated tmp
     dir rather than isolating $HOME. Duplicated from
-    hooks/tests/conftest.py's helper of the same shape rather than
-    cross-imported, per that file's own neither-test-tree-imports-the-other
-    convention.
+    hooks/tests/conftest.py's helper of the same shape.
 
     pid defaults to this test process's own pid: the walk reaches the
     pytest process itself, since pr-diff-against-base.sh runs as its direct

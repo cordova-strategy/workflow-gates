@@ -2460,8 +2460,7 @@ LIB_SH = HOOKS_DIR / "_lib.sh"
 
 
 def _active_plan_files(repo, env_overrides: dict | None = None) -> subprocess.CompletedProcess:
-    """Local copy of test_marker_lib.py's helper of the same name (DAMP
-    test code, per the neither-test-tree-imports-the-other convention):
+    """Local copy of test_marker_lib.py's helper of the same name:
     shell out to the real _lib_active_plan_files against `repo`, resolving
     _lib_gate_diff_base first so a mid-merge/rebase/cherry-pick/revert
     fixture exercises the same base require-plan-review.sh/marker.sh would."""

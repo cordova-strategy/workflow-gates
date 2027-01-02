@@ -5,7 +5,7 @@ The gh CLI is replaced in every test by a PATH shim that models the bulk
 --head argument, an array of every open PR row for the repo — rather than
 test_cleanup_merged_branches.py's per-branch keyed-lookup shim. Real git
 operations run against temporary repos created per-test using the shared
-scaffolding helpers in conftest.py.
+scaffolding helpers in _git_worktree_helpers.py.
 """
 from __future__ import annotations
 
@@ -47,7 +47,8 @@ from ._branch_records_helpers import (
     session_opening_in_worktree_during_copy,
     worktree_holding_reviews,
 )
-from .conftest import (
+from ._command_shim_helpers import _shimmed_env
+from ._git_worktree_helpers import (
     _commit,
     _git,
     _live_process_in,
@@ -55,7 +56,6 @@ from .conftest import (
     _make_repo_with_remote,
     _make_runner_worktree_with_main_on,
     _make_worktree,
-    _shimmed_env,
 )
 
 # Path to the script under test (resolved relative to this file)
@@ -773,7 +773,7 @@ class TestGhFailureModes:
     but are distinguished in their error text."""
 
     def test_no_upstream_remote_is_a_usage_error(self, tmp_path, fake_gh):
-        from .conftest import _init_repo
+        from ._git_worktree_helpers import _init_repo
 
         repo = tmp_path / "no-origin-repo"
         _init_repo(repo)

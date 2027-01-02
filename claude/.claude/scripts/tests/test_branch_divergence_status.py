@@ -1,7 +1,7 @@
 """Tests for branch-divergence-status.sh.
 
 The script's external dependencies are git, run against a local bare-remote
-fixture built by conftest.py's helpers, and `gh pr view` for the no-key read of
+fixture built by _git_worktree_helpers.py, and `gh pr view` for the no-key read of
 an open PR's base. Every run but the gh-absent one puts a `gh` shim first on
 PATH. The shim records its calls, prints the reply the test configures, and by
 default exits 1 with empty output. A run with a key set asserts the shim was
@@ -24,17 +24,19 @@ from helpers import (
     write_scaled_timeout_shim,
 )
 
-from .conftest import (
-    _STACKED_BRANCH,
-    _commit,
+from ._command_shim_helpers import (
     _curated_path_without_direnv,
-    _init_repo,
-    _make_feature_branch,
     _make_gh_pr_view_shim,
-    _make_repo_with_remote,
-    _make_stacked_repo,
     _read_logged_calls,
     _shim_call_logging_command,
+)
+from ._git_worktree_helpers import (
+    _STACKED_BRANCH,
+    _commit,
+    _init_repo,
+    _make_feature_branch,
+    _make_repo_with_remote,
+    _make_stacked_repo,
 )
 
 # Path to the script under test (resolved relative to this file)
@@ -63,7 +65,7 @@ def _run_script(
     gh_stderr_line: str | None = None,
     gh_installed: bool = True,
 ) -> subprocess.CompletedProcess:
-    """Run the script with a gh shim first on PATH (see conftest's
+    """Run the script with a gh shim first on PATH (see
     _make_gh_pr_view_shim) that records each call, prints gh_reply, writes
     gh_stderr_line to stderr when given, and exits gh_exit_status (default:
     exit 1, no output). With gh_installed False no shim is installed, so gh is

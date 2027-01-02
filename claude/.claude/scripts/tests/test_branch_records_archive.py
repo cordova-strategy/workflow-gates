@@ -50,8 +50,9 @@ from ._branch_records_helpers import (
     write_shim,
     write_tree,
 )
+from ._git_worktree_helpers import _clean_env, _commit, _git, _init_repo
 from ._review_ledger_append_argv import review_ledger_append_argv
-from .conftest import _clean_env, _commit, _git, _init_repo, _seed_session
+from .conftest import _seed_session
 
 # The fixtures live once in the helper module. An import would trip F811 on every test parameter that names one.
 reason = records_helpers.reason

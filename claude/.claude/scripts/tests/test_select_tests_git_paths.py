@@ -1,6 +1,6 @@
 """Tests for the git lookups behind select-tests.py's changed set and repo file list.
 
-compute_changed_paths and list_repo_files are tested against throwaway git repos (via conftest's
+compute_changed_paths and list_repo_files are tested against throwaway git repos (via
 _init_repo/_commit/_make_repo_with_remote), since the real git plumbing can't be faked without losing
 the thing under test.
 """
@@ -10,9 +10,9 @@ import subprocess
 
 import pytest
 
+from ._git_worktree_helpers import _commit, _init_repo, _make_repo_with_remote
 from ._select_tests_helpers import _CHECKS, _FakeCompletedProcess, _mod, _run_with_outcome
 from ._tree_helpers import _write_tree
-from .conftest import _commit, _init_repo, _make_repo_with_remote
 
 
 class TestComputeChangedPathsGitSmoke:

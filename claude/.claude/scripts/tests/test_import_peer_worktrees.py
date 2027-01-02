@@ -24,20 +24,11 @@ import pytest
 from helpers import bare_remote_with_default_branch, isolated_git_env
 
 from ._branch_records_helpers import capture_source_state, requires_non_root, shim_path_env, write_cp_shim
+from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand, _shim_match_count
 from ._fsmonitor_hook_helpers import fsmonitor_marker_hook
+from ._git_worktree_helpers import _clean_env, _commit_new_file, _git, _git_commit_is_present, _lock_worktree, _make_worktree
 from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
 from ._worktree_probe_helpers import no_git_reason
-from .conftest import (
-    _clean_env,
-    _commit_new_file,
-    _failing_tool_shims,
-    _git,
-    _git_commit_is_present,
-    _git_shim_that_fails_on_subcommand,
-    _lock_worktree,
-    _make_worktree,
-    _shim_match_count,
-)
 
 _SCRIPT = Path(__file__).parent.parent / "import-peer-worktrees.sh"
 _USERINFO_URL = "https://user:placeholder@example.invalid/repo"

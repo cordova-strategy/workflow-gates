@@ -26,6 +26,12 @@ from helpers import (
     symlink_hooks_lib_chain,
 )
 
+from ._command_shim_helpers import (
+    _git_shim_that_fails_on_subcommand,
+    _make_gh_pr_view_shim,
+    _shim_match_count,
+)
+from ._git_worktree_helpers import _make_repo_with_remote
 from ._pr_diff_helpers import (
     _SCRIPT,
     _commit_files,
@@ -44,13 +50,7 @@ from ._pr_diff_helpers import (
     _stack_on_parent,
     _start_conflicted_sync,
 )
-from .conftest import (
-    _git_shim_that_fails_on_subcommand,
-    _make_gh_pr_view_shim,
-    _make_repo_with_remote,
-    _seed_session,
-    _shim_match_count,
-)
+from .conftest import _seed_session
 
 _MARKER_SH = SCRIPTS_DIR / "marker.sh"
 _SESSION_ID = "test-session-review-file"

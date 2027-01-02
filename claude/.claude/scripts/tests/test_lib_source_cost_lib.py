@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from helpers import REPO_ROOT, installed_locale_where, locale_that_widens_ascii_ranges
 
-from .conftest import _clean_env
+from ._git_worktree_helpers import _clean_env
 
 _LIB_UNDER_TEST = REPO_ROOT / "scripts" / "dev" / "_lib-source-cost-lib.sh"
 

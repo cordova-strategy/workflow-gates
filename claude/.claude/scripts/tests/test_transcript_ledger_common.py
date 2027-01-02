@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 from transcript_analysis import cost_ledger, ledger_common, pr_cost, pr_cost_ledger, scope
 
+from ._git_worktree_helpers import _clean_env
 from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _opt_in_pr_cost, _pr_cost_args, _sample_pr_cost_row
 from .conftest import (
     _COST_LEDGER_RECORD_TODAY,
-    _clean_env,
     _cost_ledger_args,
     _cost_ledger_row,
     _opt_in_cost_ledger,
