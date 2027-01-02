@@ -1238,7 +1238,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
-- **`require-worktree-for-git-writes.sh` and `marker.sh` now keep the leading and trailing whitespace of the git paths they read.** In a repository whose git directory name ends in a space, the hook now allows a write into a linked worktree, which it denied before. It now denies a write between two repositories whose git directories differ only by that space. Before, a session in the repository with the space could write into a linked worktree of the other one. `marker.sh` decides as before.
+- **`require-worktree-for-git-writes.sh` now keeps the leading and trailing whitespace of the git paths it reads.** In a repository whose git directory name ends in a space, the hook now allows a write into a linked worktree, which it denied before. It now denies a write between two repositories whose git directories differ only by that space. Before, a session in the repository with the space could write into a linked worktree of the other one.
   - `marker.sh` and `statusline-command.sh` now set `pipefail`, and `claude-auto.sh` now sets `-euo pipefail`. None of the three behaves differently.
   - Live on `git pull`.
 - **`ci-watch.sh` now takes `CI_CHECKS_GH_TOKEN` and `GH_HOST` from direnv even when direnv sets or unsets a variable called `name`.** Live on `git pull`.

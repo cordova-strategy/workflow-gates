@@ -1274,8 +1274,6 @@ class TestOutsideRepositoryDeny:
 
 
 class TestGitDirEndingInASpace:
-    """A space that ends a git directory's name is part of the path the hook compares."""
-
     @pytest.mark.parametrize(
         ("session_git_dir_name", "target_git_dir_name"),
         [("store", "store "), ("store ", "store")],

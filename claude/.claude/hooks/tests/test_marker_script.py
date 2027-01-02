@@ -8014,7 +8014,7 @@ class TestMarkerScriptReviewPr:
             {
                 "review-pr-check-audit-paths.sh": (
                     "#!/usr/bin/env bash\n"
-                    f"printf 'rewritten during the audit-path check\\n' >> {str(findings_body)!r}\n"
+                    f"cat >> {str(findings_body)!r}\n"
                 )
             },
             real_siblings=("review-pr-check-attribution.sh", "review-pr-scan-findings-body.sh"),

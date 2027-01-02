@@ -210,9 +210,10 @@ _refuse_main_tree_under_enforcement() {
   # One rev-parse call, one line per query flag, in the order given. For the
   # main working tree both paths are identical; for a linked worktree
   # --absolute-git-dir points at <common>/worktrees/<name>.
+  # These reads trim on purpose: with `IFS=`, some git directory names holding a newline pass as a linked worktree.
   {
-    IFS= read -r session_git_dir
-    IFS= read -r common_git_dir
+    read -r session_git_dir
+    read -r common_git_dir
   } < <(_lib_capped git -C "$root" rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
   if [ -z "${session_git_dir:-}" ] || [ -z "${common_git_dir:-}" ]; then
     printf 'marker.sh: could not determine git state for %s. Refusing to write a marker under worktree enforcement.\n' "$root" >&2
