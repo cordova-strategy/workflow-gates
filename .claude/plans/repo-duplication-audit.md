@@ -432,6 +432,7 @@ A read-only scan, re-checked this session, found each one broken at the sites th
 
     `${!1}` reads the right variable in both cases, because the export does not change `$1`. [verified: those lines; `resolve_ci_checks_gh_token` and `resolve_gh_host` in `ci-watch.sh`, which hold the probe's three call sites; runs of the function's logic this session with `name` holding a set and an unset variable's name, `1`, `@`, `a[0]`, `my-project` and an empty value] anchors: row19
 134. Each of row132's four slices looks for the closing `}` line that ends its function. At `6abf7b0b`, the search PR 10's Verification gives prints those four lookups and nothing else. Four regexes match a function's definition line and cut nothing, so a check on definition lines could never come back empty: `test_shell_lib_function_liveness.py:65`, `test_ticket_reference_discipline.py:93`, `test_bash_floor.py:146` and `_review_ledger_helpers.py:235`. The search matches none of them. The product, SDET and backend reviews' searches for header lookups found no other slice. [verified: that search at `6abf7b0b`; those lines; the three reviews' findings files this round] anchors: row132
+135. [engineer-verified: "Keep it (Recommended)"] `claude/.claude/scripts/tests/_row_script_helpers.py` joins this plan's Critical files, under PR 12. This answered the session's question, which named this file. anchors: root
 
 **Mechanisms.**
 - M1. PR 1 takes the `replay_bench` copy as a second commit. It is the fact PR 1 defines once, and the separate commit keeps the hint change reviewable on its own. `checks.py` makes its own guarded insert rather than relying on `runner`'s, and `measure_plan_architect_cells.py` makes its own rather than relying on `checks.py`'s. Set aside: keeping `WRITE_TOOL_NAMES` in `checks.py` as an alias of `corpus.CODE_WRITE_TOOLS` for that eval. The engineer chose to edit the eval (row107), and an alias kept for that one reader is the narrowly-scoped label that `claude/.claude/CLAUDE.md` § "Engineering Judgment" pushes up to the canonical name. anchors: row7, row8, row9, row60, row107, row108.
@@ -599,6 +600,7 @@ Verification commands V1 to V6 are defined under Verification.
 - `claude/.claude/scripts/tests/test_cleanup_merged_branches.py`, `claude/.claude/scripts/tests/test_cleanup_idle_open_pr_worktrees.py`.
 - `claude/.claude/scripts/_named_tests.py`: an entry for each new module.
 - `code-file-size-exceptions.toml`: the row for `cleanup-merged-branches.sh`, and any listed test file whose length changes.
+- `claude/.claude/scripts/tests/_row_script_helpers.py` (row135).
 
 **PR 13.** Guidance, dispatch and verification as PR 12.
 - `claude/.claude/scripts/update-claude-config-plugins.sh`.

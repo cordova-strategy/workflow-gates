@@ -809,8 +809,8 @@ class TestGhFailureModes:
         assert result.returncode != 0
         assert "could not be parsed as JSON" in result.stderr
         assert wt_path.exists(), (
-            "malformed output must never be read as an empty PR list — that would "
-            "wrongly treat every branch as a removal candidate"
+            "malformed output must remove nothing, and must "
+            "never be read as an empty PR list"
         )
 
 

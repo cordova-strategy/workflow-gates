@@ -216,39 +216,8 @@ fi
 
 # Fail closed on unparseable output: a malformed body on a 0 exit (a
 # truncated response, a stray banner mixed into stdout) must never be read
-# as "no open PRs" — that would treat every branch with an actual open PR
-# as a removal candidate instead of skipping it.
-#
-# The python source below is a double-quoted shell string, so the shell
-# expands it before python ever sees it: no backticks, no dollar signs, and
-# no unescaped double quotes may appear in it, comments included.
-if ! PR_LINES=$(printf '%s' "$PR_JSON" | python3 -I -c "
-import json, sys
-
-try:
-    rows = json.load(sys.stdin)
-except json.JSONDecodeError:
-    sys.exit(1)
-
-# Tie-break for multiple rows sharing one headRefName (e.g. two PRs from
-# the same head against different base branches): keep the row with the
-# lowest PR number — the original PR opened against that head. Every
-# classification field (draft, updatedAt) comes from that one winning row,
-# never merged across rows.
-best = {}
-for row in rows:
-    name = row.get('headRefName')
-    number = row.get('number')
-    if name is None or number is None:
-        continue
-    if name not in best or number < best[name]['number']:
-        best[name] = row
-
-for name, row in best.items():
-    is_draft = '1' if row.get('isDraft') else '0'
-    updated_at = row.get('updatedAt') or ''
-    print(f\"{name}\t{row['number']}\t{is_draft}\t{updated_at}\")
-"); then
+# as "no open PRs".
+if ! PR_LINES=$(printf '%s' "$PR_JSON" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/pick-open-pr-per-branch.py"); then
   echo "ERROR: 'gh pr list' returned output that could not be parsed as JSON." >&2
   exit 1
 fi

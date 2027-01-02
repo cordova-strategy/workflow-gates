@@ -199,7 +199,17 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SKILLS_TESTS}/test_skill_citation_grammar.py",
         f"{_SKILLS_TESTS}/test_skill_url_placement.py",
     ),
+    # cleanup-merged-branches.sh runs it by path, and its name leads to none of that script's tests.
+    "claude/.claude/scripts/classify-branch-prs.py": (
+        f"{_SCRIPTS_TESTS}/test_classify_branch_prs.py",
+        f"{_SCRIPTS_TESTS}/test_cleanup_merged_branches*.py",
+    ),
     "claude/.claude/scripts/ensure-settings-render.sh": (f"{_HOOKS_TESTS}/test_install_sh_ensure_settings_render_rc.py",),
+    # cleanup-idle-open-pr-worktrees.sh runs it by path, and its name leads to none of that script's tests.
+    "claude/.claude/scripts/pick-open-pr-per-branch.py": (
+        f"{_SCRIPTS_TESTS}/test_pick_open_pr_per_branch.py",
+        f"{_SCRIPTS_TESTS}/test_cleanup_idle_open_pr_worktrees*.py",
+    ),
     # plan-shape.py imports it, and no import is followed from one script to another.
     "claude/.claude/scripts/plan_series.py": (
         f"{_SCRIPTS_TESTS}/test_plan_series.py",
