@@ -12,6 +12,7 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     TRAVERSAL_SESSION_ID,
+    _dead_pid,
     plant_traversal_canary,
     real_binary_shim_env,
 )
@@ -21,7 +22,7 @@ from ._lib_sh_helpers import (
     _active_bypass_marker_content,
     _write_active_bypass_marker_file,
 )
-from .conftest import _dead_pid, _seed_session
+from .conftest import _seed_session
 
 CAPTURE_SESSION_ID_HOOK = HOOKS_DIR / "capture-session-id.sh"
 

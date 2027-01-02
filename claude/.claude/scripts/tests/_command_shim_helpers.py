@@ -13,21 +13,17 @@ from helpers import CI_INSTALL_STOW_STEP_NAME, CI_ZSH_INSTALL_STEP, require_real
 
 from ._git_worktree_helpers import _base_test_env
 
-# Tools the scripts under test (cleanup-merged-branches.sh, ci-watch.sh) and
-# _worktree-lib.sh need on a normal (non-lsof, non-usage-error) run.
-# mktemp and rm are ci-watch.sh's own additions.
-# Both are unconditional on every run, backing its STDERR_FILE capture and
-# matching EXIT trap. Symlinking only these into a curated directory keeps the
-# absent-direnv PATH free of a real direnv without also losing any other
-# tool that happens to share direnv's install directory (e.g. git, via the
-# same package-manager prefix).
+# Tools the scripts under test and _worktree-lib.sh need on a normal (non-lsof,
+# non-usage-error) run. Symlinking only these into a curated directory keeps the
+# absent-direnv PATH free of a real direnv without also losing any other tool
+# that happens to share direnv's install directory (e.g. git, via the same
+# package-manager prefix).
 _TOOLS_NEEDED_WITHOUT_DIRENV = (
     "git", "python3", "bash", "grep", "awk", "sed", "dirname", "mktemp", "rm",
 )
 
 
 def require_direnv() -> None:
-    """Guard for a test that needs a real direnv binary, not a shim."""
     require_real_binary("direnv", CI_INSTALL_STOW_STEP_NAME)
 
 
@@ -92,9 +88,7 @@ def _shimmed_env(
 
 
 def _direnv_shim_source_static_export(name: str, value: str) -> str:
-    """direnv shim that unconditionally exports one NAME=VALUE on `export
-    bash`, regardless of cwd — for tests that only need one export to
-    reach (or be safely rejected by) the calling shell."""
+    """For tests that only need one export to reach (or be safely rejected by) the calling shell."""
     quoted_value = shlex.quote(value)
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
@@ -107,9 +101,7 @@ def _direnv_shim_source_static_export(name: str, value: str) -> str:
 
 
 def _direnv_shim_source_unconditional_unset(name: str) -> str:
-    """direnv shim that unconditionally emits `unset NAME` on `export
-    bash`, regardless of cwd — models direnv leaving a container's
-    identity behind when the current directory has no matching .envrc."""
+    """Models direnv leaving a container's identity behind when the current directory has no matching .envrc."""
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
         import sys
@@ -145,8 +137,7 @@ def _direnv_shim_source_reads_stdin() -> str:
 
 
 def _direnv_shim_source_stalls_without_reading_stdin(seconds: int) -> str:
-    """direnv shim that sleeps `seconds` on `export bash` without reading
-    stdin. Unlike _direnv_shim_source_reads_stdin above, this proves
+    """Unlike _direnv_shim_source_reads_stdin above, this proves
     direnv_export_bash's wall-clock timeout cap fires on its own, not
     merely as a side effect of the `</dev/null` stdin guard."""
     return textwrap.dedent(f"""\
@@ -271,9 +262,7 @@ def _make_gh_pr_view_shim(
 
 
 def _failing_tool_shims(tmp_path: Path, dir_name: str, *tools: str) -> Path:
-    """Return a new PATH-prepend directory under tmp_path, named from `dir_name` plus a
-    unique suffix, whose shim for each of `tools` exits 1 with no output, as if the
-    tool were present but broken."""
+    """Return a new PATH-prepend directory whose shims make each of `tools` look present but broken."""
     shim_dir = tmp_path / f"{dir_name}_{uuid.uuid4().hex}"
     shim_dir.mkdir()
     for tool in tools:

@@ -15,6 +15,7 @@ from helpers import (
     CLAUDE_DIR,
     CONSULT_CLASSIFICATION_TABLE,
     HOOKS_DIR,
+    _dead_pid,
     agent_input,
     architect_consult_latch_path,
     bash_input,
@@ -28,7 +29,6 @@ from helpers import (
 )
 
 from ._lib_sh_helpers import write_dead_pid_active_bypass_marker
-from .conftest import _dead_pid
 
 LOG_REVIEWER_ROUND_HOOK = HOOKS_DIR / "log-reviewer-round.sh"
 REQUIRE_ARCHITECT_CONSULT_HOOK = HOOKS_DIR / "require-architect-consult.sh"

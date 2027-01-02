@@ -30,6 +30,7 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
+    _dead_pid,
     assert_cap_engaged,
     init_git_repo_with_commit,
     live_process,
@@ -69,7 +70,6 @@ from .conftest import (
     _NO_SESSION_IDENTITY_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
-    _dead_pid,
     _evicted_lock_claim_name,
     _held_by_live_process_deny_text,
     _locked_file_bytes,

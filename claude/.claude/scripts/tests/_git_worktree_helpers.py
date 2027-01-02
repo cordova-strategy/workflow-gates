@@ -205,8 +205,7 @@ def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
 
 
 def _break_worktree_git_link(wt_path: Path) -> None:
-    """Point wt_path's `.git` file at a git dir that does not exist, so every git
-    command run inside the worktree fails."""
+    """Make every git command run inside wt_path fail."""
     (wt_path / ".git").write_text("gitdir: /nonexistent/gitdir\n")
 
 
@@ -234,8 +233,7 @@ def _worktree_lock_states(repo: Path) -> dict[Path, bool]:
 
 
 def _leave_modules_directory_in_worktree_git_dir(wt_path: Path) -> None:
-    """Create an empty `modules` directory in the linked worktree's own git dir,
-    the leftover that makes `git worktree remove` refuse the worktree."""
+    """Leave the leftover that makes `git worktree remove` refuse the worktree."""
     worktree_git_dir = subprocess.run(
         ["git", "rev-parse", "--absolute-git-dir"], cwd=wt_path, capture_output=True, text=True, check=True,
     ).stdout.strip()
@@ -262,17 +260,10 @@ def _make_worktree_without_git_entry(tmp_path: Path, *, locked: bool = False) ->
 
 @contextlib.contextmanager
 def _live_process_in(cwd: Path) -> Iterator[subprocess.Popen]:
-    """Run a sleeping process with working directory `cwd`, so the worktree-in-use
-    check sees a live process there; terminate and reap it on exit."""
+    """Make the worktree-in-use check see a live process in `cwd`."""
     holder = subprocess.Popen(["sleep", "120"], cwd=str(cwd))
     try:
         yield holder
     finally:
         holder.terminate()
         holder.wait()
-
-
-def _dead_pid() -> int:
-    proc = subprocess.Popen(["true"])
-    proc.wait()
-    return proc.pid

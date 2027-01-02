@@ -123,16 +123,6 @@ def _seed_session(
     (sessions_dir / str(target_pid)).write_text(f"{session_id}\n{start_time}\n")
 
 
-def _dead_pid() -> int:
-    """Mirrors scripts/tests/_git_worktree_helpers.py's helper of the same name;
-    each test tree keeps its own copy. Spawns and reaps a real process so the
-    returned pid is a genuine, just-exited one rather than a guessed high number
-    that might collide with something still alive."""
-    proc = subprocess.Popen(["true"])
-    proc.wait()
-    return proc.pid
-
-
 def _run_sourced_library_function(library: Path, function_name: str, argument: str) -> subprocess.CompletedProcess:
     """Sources the library without _lib.sh, so one that depends on _lib.sh fails here."""
     return subprocess.run(

@@ -11,6 +11,7 @@ import sys
 import pytest
 from helpers import (
     HOOKS_DIR,
+    _dead_pid,
     absolute_git_dir,
     add_linked_worktree,
     bash_input,
@@ -70,7 +71,6 @@ from .conftest import (
     _WORKTREE_CREATE_CALL_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
-    _dead_pid,
     _guard_lock_file_bytes,
     _held_by_live_process_deny_text,
     _live_claude_session_deny_text,

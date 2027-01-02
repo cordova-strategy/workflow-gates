@@ -14,12 +14,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from helpers import _dead_pid
+
 from ._branch_records_helpers import shim_path_env
 from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand
 from ._git_worktree_helpers import (
     _break_worktree_git_link,
     _commit,
-    _dead_pid,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,
     _lock_worktree,

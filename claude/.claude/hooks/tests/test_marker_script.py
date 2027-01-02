@@ -29,6 +29,7 @@ from helpers import (
     READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
+    _dead_pid,
     _sourced_value,
     absolute_git_dir,
     add_linked_worktree,
@@ -80,7 +81,7 @@ from ._lib_sh_helpers import (
     write_fake_gh_pr_exists,
 )
 from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
-from .conftest import _dead_pid, _seed_session, _write_repo_optout, move_git_dir
+from .conftest import _seed_session, _write_repo_optout, move_git_dir
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"

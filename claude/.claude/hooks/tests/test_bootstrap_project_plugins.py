@@ -39,6 +39,7 @@ from helpers import (
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     _build_subprocess_env,
+    _dead_pid,
     _sourced_value,
     ambient_umask,
     file_mode,
@@ -1516,10 +1517,8 @@ class TestAuditLog:
         (sandbox.config_dir / ".claude.json").unlink()
         sandbox.audit_log.parent.mkdir(parents=True)
         sandbox.audit_log.write_text("x" * (SIZE_CAP_BYTES + 1) + "\n")
-        finished = subprocess.Popen(["true"])
-        finished.wait()
         lock_file = sandbox.audit_log.parent / "audit.log.lock"
-        lock_file.write_text(f"{finished.pid}\n")
+        lock_file.write_text(f"{_dead_pid()}\n")
 
         sandbox.run()
 

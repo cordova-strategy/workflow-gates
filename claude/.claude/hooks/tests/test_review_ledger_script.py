@@ -18,6 +18,7 @@ from helpers import (
     CLAUDE_DIR,
     SKILLS_DIR,
     TRAVERSAL_SESSION_ID,
+    _dead_pid,
     _make_git_recording_argv,
     ambient_umask,
     file_mode,
@@ -57,7 +58,7 @@ from ._review_ledger_helpers import (
     _without_source,
     words_listed_after_pass_one_of,
 )
-from .conftest import _dead_pid, _seed_session, requires_jq
+from .conftest import _seed_session, requires_jq
 
 
 def _utf8_locale() -> str:

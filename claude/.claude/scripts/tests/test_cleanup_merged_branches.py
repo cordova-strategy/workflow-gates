@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
-from helpers import assert_cap_engaged, scaled_shim_sleep, write_prewarmed_stub, write_scaled_timeout_shim
+from helpers import _dead_pid, assert_cap_engaged, scaled_shim_sleep, write_prewarmed_stub, write_scaled_timeout_shim
 
 from ._branch_records_helpers import (
     FIND_FAILS_AFTER_LISTING_BODY,
@@ -65,7 +65,6 @@ from ._git_worktree_helpers import (
     _base_test_env,
     _break_worktree_git_link,
     _commit,
-    _dead_pid,
     _init_repo,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,

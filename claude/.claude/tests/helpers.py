@@ -4402,6 +4402,13 @@ def live_process():
         proc.wait()
 
 
+def _dead_pid() -> int:
+    """The pid of a process that just exited and was reaped, because a live process might hold a guessed number."""
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
+
+
 # ---------------------------------------------------------------------------
 # Plugin-bootstrap scaffolding shared by the reconciler's and the hook's tests
 # ---------------------------------------------------------------------------
