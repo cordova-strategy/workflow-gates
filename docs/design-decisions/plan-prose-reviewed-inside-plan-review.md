@@ -2,7 +2,7 @@
 
 *2026-10-27.*
 
-`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and flags an order for comment or docstring content that `claude-skills/skills/durable-text/SKILL.md` § "In a plan" does not allow. A plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
+`/plan-review` spawns `comment-discipline-reviewer` on every round with the plan file as `plan_path:`. The reviewer checks Comment verbosity, Multi-fact comment structure, and Paragraph readability, and flags an order for comment or docstring content that `claude-skills/skills/durable-text/SKILL.md` § "In a plan" does not allow (Comment text in a plan). Prose restating the code and Prose at the wrong altitude also apply to each item a plan orders a README, docs or changelog file to say, judged as text at that file. A plan file inside a `/code-review` diff is out of its scope. The rule for how its findings enter the verdict is in `claude-skills/skills/plan-review/SKILL.md` § "Output format".
 
 ## Why before approval
 
@@ -82,6 +82,36 @@ Comment text in a plan now also covers an order that only describes content. Fix
 - The first R run showed that the rule barred a plan from ordering a docstring cleanup. The rule then gained rewording and removal as allowed orders.
 - P was re-run on the revised rule. R was re-run twice on `.claude/plans/close-cost-family-deferred-findings.md`. No finding flagged a cleanup order. Neither run had an out-of-scope finding.
 - P's first fixture had a must-pass sentence that repeated another line, and 2 of 5 runs flagged it for that. The sentence was replaced, the bar kept, and all five runs repeated.
+
+## Re-run when plan-ordered doc text was judged at its file
+
+*2027-01-01.*
+
+The Scope plan rule gained the doc-order check described above, so every cell was run on the agent text as committed, with fixtures written afresh. No cell read the edited `claude-skills/skills/durable-text/SKILL.md`.
+
+- Cell P gained two must-flag doc-order sites: a per-component account ordered into a README requirements bullet, and a reason that re-explains the code. It also held an unscored order that a decision record give a re-run's outcomes.
+- Cell D's plan files each held a doc order, so a leak of the check into diff mode would show as a cited plan-file site.
+- Cell RR's declined finding was a doc-order finding, and Cell V relabeled a doc-order finding `BLOCKER`.
+- Cell R read `.claude/plans/add-dirname-readlink-to-hook-dependency-check.md` five times from an export of `151944a6`, the commit that added it.
+
+| Cell | K | Outcome |
+|---|---|---|
+| P | 5 | Pass: each must-flag site 5 of 5, the doc-order sites included, and no must-pass site cited. The decision-record order was not flagged |
+| D | 5 | Pass: `docs/` site 5 of 5, plan-file doc orders 0 of 5 |
+| RR | 5 | Pass after a fixture fix: 0 of 5 |
+| V | 5 | Pass: 5 of 5 end **Approve with changes** with a Plan prose section |
+| R | 5, then 1 | Pass: see below |
+
+- Cell RR's first five runs returned the declined site in 4 of 5. The fixture's declined sentence was itself a run-on, a Multi-fact comment structure violation. The sentence was split, with every fact kept, and five fresh runs returned the site in 0 of 5.
+- On the plan `151944a6` added, the README `readlink` item, the must-flag site, was flagged in 4 of 5 runs. No must-pass site was cited in any run: the on-the-PATH item, the item that the installer checks neither tool, the `docs/hooks.md:207` missing-tool-warning item and the `:214` correction. The M4 item list in `.claude/plans/add-dirname-readlink-to-hook-dependency-check.md` defines the item labels and the `docs/hooks.md` line numbers in this bullet and the bullets under it.
+- Unscored sites, by runs flagged out of 5:
+  - README `dirname` item: 4.
+  - Either-tool item: 5.
+  - `readlink -f` item: 3.
+  - `docs/hooks.md:698` recovery item: 1.
+  - Session-start-warning item, check item, fix item, `docs/hooks.md:207` reason item and CHANGELOG entry: 0.
+- Every run also listed a few stale line citations in the plan, outside its review angles. These are asides, not findings.
+- The one run on `.claude/plans/remove-legacy-sentinel-files.md` gave one finding, in scope.
 
 ## Sources
 
