@@ -172,7 +172,9 @@ def _assert_finish_and_clear_stale_each_empty_the_active_directory(home: Path, r
         ["bash", str(SCRIPTS_DIR / "marker.sh"), "clear-stale"],
         cwd=repo, env=env, capture_output=True, text=True, timeout=60,
     )
-    assert clear_stale.returncode == 0, f"marker.sh clear-stale exited {clear_stale.returncode}: {clear_stale.stderr}"
+    assert clear_stale.returncode == 0, (
+        f"marker.sh clear-stale exited {clear_stale.returncode}: {clear_stale.stdout}{clear_stale.stderr}"
+    )
     assert list(active_dir.iterdir()) == [], f"marker.sh clear-stale left entries: {list(active_dir.iterdir())}"
 
 
