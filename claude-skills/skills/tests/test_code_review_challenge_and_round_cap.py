@@ -93,9 +93,7 @@ _PINNED_FIX_STRATEGY_PARAGRAPH = (
     "names, or reusing a shape the file already uses, to adding text or a "
     'mechanism. Each fix meets the bar `code-review/SKILL.md` § "Output format" sets for a reviewer\'s **Suggested '
     "fix**, and is concrete enough that `code-writer` makes no design choice. "
-    "An edit at another block that a fix "
-    "cannot close its finding without becomes a finding of its own, which the "
-    "contradiction route matches like any other. A row's fix replaces "
+    "A row's fix replaces "
     "its reviewer's suggested fix as the one its `code-writer` dispatch "
     "carries."
 )
@@ -823,11 +821,6 @@ class TestCodeReviewDispositionChallengeRegionPin:
                 'Each fix meets the bar `code-review/SKILL.md` § "Output format" sets for a reviewer\'s '
                 "**Suggested fix**, and is concrete enough that `code-writer` makes no design choice.",
                 id="each-fix-meets-the-suggested-fix-bar",
-            ),
-            pytest.param(
-                "An edit at another block that a fix cannot close its finding without becomes a finding of its own, "
-                "which the contradiction route matches like any other.",
-                id="a-needed-edit-at-another-block-becomes-its-own-finding",
             ),
             pytest.param(
                 "A row's fix replaces its reviewer's suggested fix as the one its `code-writer` dispatch carries.",

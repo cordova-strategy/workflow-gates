@@ -34,6 +34,7 @@ A plan states what prose in a file must say and leaves the wording to whoever ed
   - an agent that follows the text as instructions, such as a skill or agent body, an instruction file or a hook message. This case never covers a comment or docstring.
 - A quote of text the change replaces or removes is not text written out for a file.
 - The plan's Verification compares file text with plan text only in the first two cases.
+- A plan's order for what a doc file (a README, a file under `docs/`, or a changelog) says names only what the design needs that file to tell its reader. What it orders there meets this skill's rules as text at that file, "Where to put it" and "Don't restate the code" included.
 
 #### When to write it and what to include
 

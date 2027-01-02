@@ -641,6 +641,7 @@ _SCOPE_CITED_ANGLE_NAMES = (
     "PR-defined terminology",
     "Paragraph readability",
     "Prose at the wrong altitude",
+    "Prose restating the code",
     "Restated canonical rule",
 )
 
