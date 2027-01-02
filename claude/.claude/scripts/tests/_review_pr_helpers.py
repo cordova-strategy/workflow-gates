@@ -251,10 +251,10 @@ def _fetch_argument_lines(shim_dir: Path) -> list[str]:
     return argv_log.read_text().splitlines() if argv_log.exists() else []
 
 
-# Sentinel default for a `base_ref_oid` argument: "the commit origin/main points
-# at in the repo under test" -- the base commit the PR branched from -- so a test
-# that does not care about the base still reaches a successful base fetch. None
-# omits baseRefOid from the shimmed gh reply.
+# Sentinel default for `base_ref_oid` in the review-pr checkout and diff-only
+# tests' `_run`. It stands for the commit origin/main points at in the repo
+# under test, so a test that does not care about the base still reaches a
+# successful base fetch. None omits baseRefOid from the shimmed gh reply.
 _BASE_FROM_ORIGIN_MAIN = "__BASE_FROM_ORIGIN_MAIN__"
 
 
