@@ -70,7 +70,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `--note` is gone. Type a note into the ledger file instead.
   - `--force` now takes the week to record, as in `--force 2026-W23`.
   - An existing row for a week no longer exits 1.
-  - Unread transcripts or directories, tokens on a model with no price, malformed usage, an unreadable reviewer transcript or an unusable subagent sidecar now keep a week from getting a row, and the run exits 1.
+  - Without `--force`, unread transcripts or directories, tokens on a model with no price, malformed usage, an unreadable reviewer transcript or an unusable subagent sidecar now keep a week from getting a row, and the run exits 1.
   - A lost week, as `docs/cost-ledger.md` § "Exit status" defines it, now makes a run without `--force` exit 1.
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.

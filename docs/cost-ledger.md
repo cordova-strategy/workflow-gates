@@ -231,7 +231,7 @@ these cases:
 - So is an unreadable subagent transcript that the reviewer figures do not
   score, and a `subagents/` directory that cannot be listed. An unreadable
   reviewer transcript that runs into the week after its dispatch can leave that
-  week short, and no message names that week.
+  week short, and no message says so.
 - With several accounts, the active account's live transcripts can be left out
   with no warning when its `projects/` directory cannot be reached, unless the
   declared-roots file also lists that account.
