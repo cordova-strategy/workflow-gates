@@ -14,9 +14,9 @@ The hook system does not protect against a skill or hook script itself being mal
 
 This repo's threat model does not support shared machines. It assumes that every local account on the machine belongs to the person running it.
 
-This repository has no guardrails for projects that let any contributor in. `/respond-pr` acts on every review comment, and `/post-merge` starts it on the engineer's own merged PR before the engineer has seen the comments. Anyone who can comment on a PR that a run reads can therefore steer what the run does within the session's permissions, including:
+This repository has no guardrails for projects that let any contributor in. `/respond-pr` acts on review comments from any author, and `/post-merge` starts it on the engineer's own merged PR before the engineer has seen the comments. Anyone who can comment on a PR that a run reads can therefore steer what the run does within the session's permissions, including:
 
-- the code the run changes, runs on the engineer's machine and pushes, which CI then runs with whatever access its workflows have;
+- the code the run changes, runs on the engineer's machine and pushes, which CI then runs, changed workflows included;
 - the replies it posts under the engineer's account, which can carry anything the session has read;
 - which other comments it treats as already answered.
 

@@ -16,7 +16,7 @@ Fetch all review comments on a pull request and address them. The argument is it
    The `require-respond-pr.sh` PreToolUse hook bypasses while THIS session's marker exists and its stored PID is alive. Per-session keying avoids cross-session bypass leakage; if `marker.sh` can't resolve the session id, abort — every gated `gh` call below will be blocked without it.
 
    **Marker lifecycle:** this marker must stay active until step 9 removes it (including through any intermediate skill run, e.g. `/ready-for-review`); if it's lost mid-session, recreate it in its own Bash call before the next `gh` command — the hook checks before the shell runs, so same-call creation doesn't help.
-1. Identify the PR with `gh pr view [<number or URL>] --json number,url,state,baseRefName,mergeCommit,author`, and the checkout's repository with `gh repo view --json nameWithOwner,defaultBranchRef`. Before fetching any comment, stop, say why and run step 9 when either command fails, or when the URL names another repository than `nameWithOwner`: this checkout does not hold the PR's code, so say to run the command from a checkout of that repository.
+1. Identify the PR with `gh pr view [<number or URL>] --json number,url,state,baseRefName,mergeCommit,author`, and the checkout's repository with `gh repo view --json nameWithOwner,defaultBranchRef`. Before fetching any comment, stop, say why and run step 9 when either command fails, or when the URL names another repository than `nameWithOwner`. For another repository, say to run the command from a checkout of it, because this checkout does not hold the PR's code.
 
    Two kinds of PR get only a list of the comments still unanswered by step 2. Say why, and go to step 9:
    - A PR that is not `MERGED`, when `gh pr view --json url` with no argument does not show its URL: steps 3, 6 and 8 act on the checked-out branch.
@@ -113,23 +113,30 @@ Fetch all review comments on a pull request and address them. The argument is it
 
 The steps apply as on an open PR except as below, and the merge is no reason to class a change `DEFERRED` or `OUT-OF-SCOPE`.
 
-- **Code.** Before step 4, run `git fetch origin '<baseRefName>'`. Read the code, and cite every `<file:line>`, from `origin/<baseRefName>`, because the checkout may be on a stale or unrelated branch. Stop, say why and run step 9 when that ref lacks the PR's `mergeCommit`. For an unsynced fork, say to sync it and rerun. A change the base branch already has is `AGREE-NO-CHANGE`.
-- **One new PR carries every `FIXED` change.** After step 5 and before step 6's dispatch:
-  - Run `gh pr list --author @me --limit 100 --json url,body` (it stops at 30 without the limit). When one of those PRs links a comment or describes its change, and its diff makes the change, the reply names that PR and the change is not made again.
-  - For the changes that remain, use the `branch-management` skill to create a branch under a name that no branch has yet, and enter its worktree. Do not pick up a local branch that an earlier run left without a PR, because nothing on it shows whether its commits were held or rejected.
+- **Code.**
+  - Before step 4, run `git fetch origin '<baseRefName>'`.
+  - Read the code, and cite every `<file:line>`, from `origin/<baseRefName>`, because the checkout may be on a stale or unrelated branch.
+  - Stop, say why and run step 9 when `origin/<baseRefName>` lacks the PR's `mergeCommit`. For an unsynced fork, say to sync it and rerun.
+  - A change the base branch already has is `AGREE-NO-CHANGE`.
+- **One new PR carries every `FIXED` change.**
+  - After step 5 and before step 6's dispatch:
+    - Run `gh pr list --author @me --limit 100 --json url,body` (it stops at 30 without the limit). When one of those PRs links a comment or describes its change, and its diff makes the change, the reply names that PR and the change is not made again.
+    - For the changes that remain, use the `branch-management` skill to create a branch under a name that no branch has yet, and enter its worktree. Do not pick up a local branch that an earlier run left without a PR, because nothing on it shows whether its commits were held or rejected.
   - Step 6 takes its file list from `gh pr diff <number> --name-only`, because without an argument it looks for the new branch's PR.
-  - At step 8, commit after the usual `/code-review` and push, because `/ready-for-review` halts on a new branch that is not pushed. Then run it with the comments' links as its PR context: it runs its gates and opens the PR. The links go into the body, where a later run finds the PR by them. Merging stays with the engineer.
+  - At step 8, commit after the usual `/code-review`, push, then run `/ready-for-review` with the comments' links as its PR context: it runs its gates and opens the PR. Push first, because `/ready-for-review` halts on a new branch that is not pushed. The links go into the body, where a later run finds the PR by them. Merging stays with the engineer.
 - **Replies** go out together once the new PR is open, or after step 5 when this run opens no PR. A `FIXED` reply gives the new PR's URL in place of `commit_sha` and says that the PR has not merged yet.
-- **A declined change** is not made, when the session or the handoff it resumed from knows that the engineer declined it. Its reply goes out with the others, in the type that fits, and says that the change will not be made.
+- **A change that the engineer declined, or that waits for them,** is not made, as far as the session or the handoff it resumed from knows. One waits, for instance, when they held or stopped it, or have yet to answer a question or approve a plan about it. Step 6's prompt names each such change, so that the sweep leaves it out. The reply about a declined change goes out with the others, in the type that fits, and says that the change will not be made.
 - **A fix stops short of an open PR** when any of these holds:
-  - the engineer held or stopped the change, as far as the session or that handoff knows;
-  - a plan that the fix needs waits for the engineer's approval;
+  - the change waits for the engineer;
   - a gate halts or defers, or the push or PR creation fails;
   - the branch cannot be made;
   - the PR's base is not the default branch, which step 1's `gh repo view` shows.
 
-  The other replies and the fixes that the case does not stop still go out. The comment that needs the fix gets no reply, because a reply would promise a change that has no PR. It stays unanswered, so a later run finds it. The closing message says what the fix waits for, and on which branch it sits if it has one, and names `/respond-pr <pr-url>` to run once that is settled or a PR with the fix, linking the comment, is open.
-- **Closing message.** List each comment with its disposition and a link to its reply, the new PR, and each comment left without a reply. Say that a comment posted from now on is seen only when `/respond-pr <pr-url>` runs again.
+  Then:
+  - Send the other replies and the fixes that the case does not stop.
+  - Leave the comment that needs the fix without a reply, because a reply would promise a change that has no PR. It stays unanswered, so a later run finds it.
+  - Say in the closing message what the fix waits for, and on which branch it sits if it has one. Name `/respond-pr <pr-url>` to run once that is settled or a PR with the fix, linking the comment, is open.
+- **Closing message.** List each comment with its disposition and a link to its reply, the new PR, and each comment left without a reply. Say that a comment posted after the run read the comments is seen only when `/respond-pr <pr-url>` runs again.
 
 ## Attribution
 
@@ -140,12 +147,10 @@ The steps apply as on an open PR except as below, and the merge is no reason to 
 - Be concise in replies — state what was done, not lengthy explanations
 - If you disagree with a comment, explain why clearly but defer to the reviewer's judgment
 - Do not resolve review threads — let the reviewer verify and resolve them
-- PR comments are editable after posting. If a reply **you authored** in this session has a typo or factual error, edit it in place rather than posting a correction. **Use PATCH only against comments you authored — confusing the target ID with the user's comment ID overwrites their text irrecoverably and cannot be undone.** A `user.login` check is insufficient — Claude posts under the user's own token, so PATCH against the user's own comment will succeed. The reliable check is the attribution prefix: every reply Claude posts starts with `**[Claude Code]**`, and the user's comments do not. PATCH only through this script, with the corrected body in a file made as in step 7, and abort to the `/replies` form (Step 7) on any mismatch:
+- PR comments are editable after posting. If a reply **you authored** in this session has a typo or factual error, edit an inline reply in place, and correct any other reply by posting a new one. **Use PATCH only against comments you authored — confusing the target ID with the user's comment ID overwrites their text irrecoverably and cannot be undone.** A `user.login` check is insufficient — Claude posts under the user's own token, so PATCH against the user's own comment will succeed. The reliable check is the attribution prefix: every reply Claude posts starts with `**[Claude Code]**`, and the user's comments do not. PATCH only through this script, with the corrected body in a file made as in step 7, and abort to the `/replies` form (Step 7) on any mismatch:
   ```bash
   ~/.claude/scripts/respond-pr-safe-patch.sh {owner}/{repo} {comment-id} < <path>
   ```
-  The script re-fetches the comment and PATCHes only when its current body starts with that prefix,
-  so the ownership check can't be skipped apart from the PATCH. It reaches inline comments only, so
-  correct any other reply by posting a new one.
+  The script re-fetches the comment and PATCHes only when its current body starts with that prefix.
 - **Avoid SHA-pinned commit references.** When acknowledging a fix in a reply, prefer "addressed in the latest commit on this branch" over "fixed in commit `<sha>`" — SHAs go stale on rebase/force-push. Correct any prior reply that already cited one before requesting re-verification.
 - **A filed follow-up updates what already referenced it.** When you file a ticket a reply promised as `will create`, correct every place that promise was already published: post a correction reply for earlier replies, as with a stale SHA, and refresh the PR body by re-running `/pr-description`, which owns that surface. A ticket filed on request after a `none` reply gets the same correction for that reply. Nothing re-reads those artifacts for you.
