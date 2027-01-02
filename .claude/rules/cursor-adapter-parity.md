@@ -2,7 +2,7 @@
 paths:
   - "claude/.claude/scripts/cursor-adapter/**"
   - "docs/cursor-adapter.md"
-  - ".claude/plans/cursor-adapter.md"
+  - ".claude/plans/cursor-adapter*.md"
 ---
 
 ## Cursor adapter parity
@@ -18,5 +18,5 @@ Do not add or widen a Cursor adapter gate against an agent's own edits to hook, 
 
 ## Cursor test sittings
 
-- Plan no verification step or acceptance run for `agent -p --force` or the IDE's Run Everything.
+- Do not plan or run a verification step or acceptance run under `agent -p --force` or the IDE's Run Everything, even one an existing plan lists.
 - Give the engineer the working folder, which conversation to use and each full prompt. Read that conversation's results from disk yourself, starting from `docs/cursor-adapter.md` § "Conversation transcripts". Ask only for what is not on disk, such as approval cards.

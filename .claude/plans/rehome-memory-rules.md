@@ -35,9 +35,9 @@ An agent follows each rule text below as instructions, so the plan writes it out
 
 ### Cursor adapter rule file
 
-(anchors: row9, row10, row22, row24)
+(anchors: row9, row10, row22, row24, row34, row35)
 
-`.claude/rules/cursor-adapter-parity.md` loads with the adapter's code, its doc or its plan, which is where adapter gates and sittings are designed.
+`.claude/rules/cursor-adapter-parity.md` loads with the adapter's code, its doc or a plan whose name starts with `cursor-adapter`, which is where adapter gates and sittings are designed. Its `paths:` entry `.claude/plans/cursor-adapter.md` becomes `.claude/plans/cursor-adapter*.md` (row 35).
 
 In § "Cursor adapter parity", after the sentence that ends "before it ships.":
 
@@ -49,10 +49,10 @@ At the end of § "Cursor adapter threat model":
 
 A new last section headed "Cursor test sittings":
 
-> - Plan no verification step or acceptance run for `agent -p --force` or the IDE's Run Everything.
+> - Do not plan or run a verification step or acceptance run under `agent -p --force` or the IDE's Run Everything, even one an existing plan lists.
 > - Give the engineer the working folder, which conversation to use and each full prompt. Read that conversation's results from disk yourself, starting from `docs/cursor-adapter.md` § "Conversation transcripts". Ask only for what is not on disk, such as approval cards.
 
-The first bullet names two modes, not every mode that gives no prompt, because `docs/cursor-adapter.md` still expects sittings under Auto-Review (with Sandbox).
+The first bullet names two modes, not every mode that gives no prompt, because `docs/cursor-adapter.md` still expects sittings under Auto-Review (with Sandbox). The plans that list a cancelled run keep their text, and what that run would have shown stays unknown.
 
 ### Cooperative agents
 
@@ -161,7 +161,7 @@ Givens:
 22. Measure before guarding, proportionate reviewer fixes and the gate prototype findings get no new text, the Cursor verification bullet names only `agent -p --force` and Run Everything, and a gate that cannot reach parity under Cursor goes to the engineer as an open decision. [engineer-verified: "Yes that all sounds good"] anchors: root
 23. Dropped form of the cooperative-agent gate rule (plan-review round 1): a separate bullet in `.claude/rules/plan-files.md` that barred any new layer against a forged marker. It set no limit by tier, so it contradicted the tier rules, under which an `untrusted-input` gate also defends against steered input. `require-ready-for-review.sh` and `enforce-marker-script-shape.sh` both carry that tier. Applying the tier sections at design time carries the rule with their limits. [verified: `docs/hooks.md:14`, `:90`, `:97`; `.claude/rules/hook-conventions.md` § "Hook threat model"; `.claude/rules/plan-files.md:12`] anchors: row6 — superseded by row27: applying the tier sections at design time as what carries the rule — superseded by row33: row 27's marker on this row, because the bullet now sends a gate's designer to those sections
 24. The shipped self-protection gate checks only calls named `Write` and `Delete`. A file-writing tool that Cursor adds or renames would pass it once classified, so the sentence lets the gate cover that tool. That exception is this plan's, not the engineer's. "Widen" stays, because the gate's header lists Shell and MCP writes as open gaps, and closing those is the work row 9 calls unneeded. [verified: `claude/.claude/scripts/cursor-adapter/gate-self-protection.sh:10` and its "Known gaps"; `claude/.claude/scripts/cursor-adapter/cursor_adapter/hooks_json.py:348`; `docs/cursor-adapter.md` § "An unclassified-tool deny"] anchors: row9
-25. The texts for shared machines, Cursor gate strictness, Cursor gate edits, Cursor test modes, Cursor sittings and the shelved hook record stay as this plan words them. [engineer-verified: "Approve (Recommended)"] anchors: root
+25. The texts for shared machines, Cursor gate strictness, Cursor gate edits, Cursor test modes, Cursor sittings and the shelved hook record stay as this plan words them. [engineer-verified: "Approve (Recommended)"] anchors: root — superseded by row34: the Cursor test modes text
 26. The `.claude/rules/plan-files.md` edits and the `.claude/rules/instruction-changes.md` section leave this plan's scope. [engineer-verified: "I agree but is there potentially a pre-existing altitude problem or conflicting prose?"] anchors: root
 27. Root `CLAUDE.md` gains one bullet on cooperative agents, and a separate second PR lets a review defer a gap without asking when its counted use is zero and its gate guards only against honest mistakes. [engineer-verified: "Yes"] anchors: root
 28. #1704 moved the cooperative-agent statement out of root `CLAUDE.md` into `.claude/rules/hook-conventions.md`, which loads only once a hook file is read. [verified: #1704's diff; the `paths:` list of `.claude/rules/hook-conventions.md`] anchors: row27
@@ -170,6 +170,9 @@ Givens:
 31. The test in row 29 reads only `claude/.claude/settings.json`, and checks only that each gate registered there has an arm or an exception. It covers neither a plugin's gate nor a later change to a gate that already has an arm. This plan adds no text for those two cases, because the planning text left its scope (row 26). [verified: `claude/.claude/hooks/tests/_cursor_payloads.py:73-80`; `claude/.claude/hooks/tests/test_cursor_adapter_gate_matrix_arms.py:441-452`] anchors: row26
 32. Dropped form of the cooperative-agents bullet (code-review round 2): a sentence telling the reader to design and review a gate "to catch a step an agent forgets or skips, not evasion or a forged marker". It set no limit by tier, although `enforce-marker-script-shape.sh`, an `untrusted-input` gate, denies marker writes from agents that cannot have run the review. It also left out gates that stop a wrong action, such as an accidental read of a secret. [verified: `claude/.claude/hooks/enforce-marker-script-shape.sh:3-8`; `docs/hooks.md:80`, `:90`; `.claude/rules/hook-conventions.md` § "Hook threat model"] anchors: row27
 33. The cooperative-agents bullet states the default and sends the reader to `.claude/rules/hook-conventions.md` § "Hook threat model". It does not name a forged marker, and those words come back if agents raise marker forging again. [engineer-verified: "Use the shorter text (Recommended)"] anchors: root
+34. The Cursor test modes bullet also cancels the runs that existing plans already list under `agent -p --force` or the IDE's Run Everything, in the wording this plan now gives. [engineer-verified: "Cancel them all (Recommended)"] anchors: root
+35. `.claude/plans/cursor-adapter-phase5a-4.md` lists one check under each cancelled mode, and a `paths:` entry for `.claude/plans/cursor-adapter.md` alone does not load the rule with it. The wider entry is this plan's choice, not the engineer's. [verified: `.claude/plans/cursor-adapter-phase5a-4.md:812`, `:816`] anchors: row34
+36. The wider `paths:` entry in `.claude/rules/cursor-adapter-parity.md` stays in this plan's scope. [engineer-verified: "Keep the wider path (Recommended)"] anchors: root
 
 One PR carries every edit in this plan. The edits are small, share one kind of review and depend on nothing unmerged.
 
@@ -177,7 +180,7 @@ One PR carries every edit in this plan. The edits are small, share one kind of r
 
 One `code-writer` dispatch makes every edit. The verification command is the first one under Verification.
 
-- `.claude/rules/cursor-adapter-parity.md`: two sentences and a new section.
+- `.claude/rules/cursor-adapter-parity.md`: two sentences, a new section and one wider `paths:` entry.
 - `CLAUDE.md`: two bullets.
 - `SECURITY.md`: one paragraph.
 - `claude/.claude/CLAUDE.md`: two bullets reworded, three sentences cut. Keep the new sentences on the same line as "NEVER route around a denial." `claude/.claude/hooks/tests/test_global_claude_md_groups.py` pins that sentence to one Agent Core line, so the test then needs no edit.
