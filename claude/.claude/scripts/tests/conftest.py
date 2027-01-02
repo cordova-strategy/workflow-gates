@@ -21,7 +21,6 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
-from config_rows import append_config_rows
 from helpers import (
     ARCHIVE_FREE_HOME,
     CLAUDE_DIR,
@@ -41,7 +40,7 @@ sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import clear_adapter_environment  # noqa: E402
 
 from ._ancestor_session_helpers import PARENT_SLUG, WORKTREE_PATH  # noqa: E402
-from ._cost_ledger_helpers import _COST_LEDGER_MACHINE  # noqa: E402
+from ._cost_ledger_helpers import _COST_LEDGER_MACHINE, _opt_in_cost_ledger  # noqa: E402
 from ._second_account_helpers import _declare_second_account  # noqa: E402
 
 
@@ -713,10 +712,6 @@ def cost_ledger_file(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(cost_ledger, "_cost_ledger_path", lambda: ledger_path)
     return ledger_path
-
-
-def _opt_in_cost_ledger(config_dir: Path) -> None:
-    append_config_rows(config_dir, "cost_ledger_recording = true\n")
 
 
 @pytest.fixture()

@@ -25,6 +25,7 @@ from ._cost_ledger_helpers import (
     _COST_LEDGER_MACHINE,
     _COST_LEDGER_RECORD_TODAY,
     _cost_ledger_row,
+    _opt_in_cost_ledger,
     _seed,
 )
 from ._report_args_helpers import _cost_ledger_args
@@ -44,7 +45,6 @@ from .conftest import (
     _asst,
     _edit_use,
     _hook_deny,
-    _opt_in_cost_ledger,
     _opus,
     _priced,
     _priced_opus,
