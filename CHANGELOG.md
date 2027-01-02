@@ -68,7 +68,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - To update, pull and run `./install.sh` once. Plugins, marketplaces, `model`, `theme` and `tui` carry over from your `settings.json`. When you have no `settings.overlay.json`, the first render seeds one with the values from your file that the overlay accepts.
   - That first render drops these from your own file:
     - Every `permissions` entry that `settings.base.json` does not hold, `additionalDirectories` and a `disableBypassPermissionsMode` lock-out included. Put the lock-out, and any `deny` or `ask` entry that must apply in every project, in managed settings (`docs/security-hardening.md` § "Enterprise rollout: managed settings"). Put the rest in a project's `.claude/settings.local.json`, which covers that project only.
-    - A `permissions.defaultMode` other than `default` or `plan`. [`docs/auto-mode.md`](docs/auto-mode.md#activating) gives the routes that remain.
+    - A `permissions.defaultMode` other than `default` or `plan`. Unless another settings file sets a mode, sessions then start in Claude Code's built-in mode, which can be looser than a dropped `dontAsk` or `acceptEdits`. [`docs/auto-mode.md`](docs/auto-mode.md#activating) gives the routes that remain.
     - Your edits under `hooks`, `statusLine` and `skillOverrides`, and a changed value of a key `settings.base.json` defines.
   - If git refuses the pull over local changes and `git status` shows `claude/.claude/settings.json` modified:
     1. Run `git stash push -m settings-upgrade -- claude/.claude/settings.json`, then pull.

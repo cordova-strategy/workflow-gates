@@ -439,11 +439,11 @@ Outcome: `deny` on the `permissions-deny` entry, with the text "could not check 
 
 `~/.claude/settings.json` is the file `render-settings.sh` writes, and the gate reads it on every Shell call. The causes are a file that is absent, unreadable, empty, whitespace-only or not valid JSON, a file that holds more than one JSON value, a top-level value that is not an object, a `permissions` that is not an object, a `deny` or `ask` that is not a list of strings, or a `$HOME` that is unset or empty.
 
-The way out, in your own terminal:
+The way out, in a terminal that is already open, because a new shell renders `settings.json`:
 
 1. Run `jq -e -s 'length == 1 and (.[0] | type == "object" and ((.permissions // {}) | type == "object" and all((.deny // []), (.ask // []); type == "array" and all(type == "string"))))' ~/.claude/settings.json`. It exits non-zero on every file the gate faults on.
-2. Run `./install.sh` from the checkout, which renders the file again. If it stops, fix the error it names and run it again. Then run the command in step 1 until it exits 0.
-   - Copy out any key you want to keep first, because the render carries nothing forward from a file it cannot read as one JSON object.
+2. Copy out any key you want to keep. The render carries nothing forward from a file it cannot read as one JSON object.
+3. Run `./install.sh` from the checkout, which renders the file again. If it stops, fix the error it names and run it again. Then run the command in step 1 until it exits 0.
 
 - `jq empty` alone passes an empty file and a wrong-shaped `permissions`, so it does not settle the fault.
 - When the command exits 0 and the fault persists, report the Cursor version.

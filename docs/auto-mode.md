@@ -81,7 +81,7 @@ live `settings.json` is not carried forward.
   - `acceptEdits` and `bypassPermissions`: use per-session
     `claude --permission-mode <mode>` or project-scope `.claude/settings.local.json`.
     `docs/security-hardening.md` § "WebFetch domain allowlisting — considered and rejected" records how a `PreToolUse` hook's `ask` renders under `acceptEdits`, `bypassPermissions`, and `auto`.
-  - `dontAsk`: no route is documented.
+  - `dontAsk`: use per-session `claude --permission-mode dontAsk`.
 
 ```json
 {

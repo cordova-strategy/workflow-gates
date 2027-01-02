@@ -711,8 +711,7 @@ class TestDefaultModeNestedException:
     def test_refusal_names_accepted_set_and_points_at_activating_section_without_claiming_a_route(
         self, tmp_path: Path, refused_mode: str
     ) -> None:
-        """docs/auto-mode.md documents no route for dontAsk, so the hint must
-        not promise a flag or file that works for every refused value."""
+        """One hint serves every refused value, so it names no route's flag or file."""
         config_dir = tmp_path / "cfg"
         config_dir.mkdir()
         _write_json(config_dir / "settings.base.json", {"otherKey": "base-value"})
