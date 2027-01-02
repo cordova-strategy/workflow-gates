@@ -619,7 +619,7 @@ def test_a_reflog_that_dropped_the_reviewed_commit_gives_its_own_reason(tmp_path
         ),
         pytest.param(
             "*merge-tree *", 1, _clean_rebase,
-            "git could not check: git merge-tree printed no tree id", id="merge-tree-exits-1-and-prints-nothing",
+            "git could not check: git merge-tree failed", id="merge-tree-exits-1-and-prints-nothing",
         ),
         pytest.param(
             "*merge-tree *-X ours *", 128, _conflicted_merge_resolved,

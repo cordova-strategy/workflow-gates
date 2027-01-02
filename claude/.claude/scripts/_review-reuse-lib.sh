@@ -120,7 +120,7 @@ _review_reuse_compare() {
   unset 'fields[-1]'
   merged_tree=${fields[0]-}
   if [[ ! $merged_tree =~ $REVIEW_REUSE_OBJECT_ID_PATTERN ]]; then
-    _review_reuse_unchecked "git merge-tree printed no tree id"
+    _review_reuse_unchecked "git merge-tree failed"
     return 0
   fi
 

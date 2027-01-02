@@ -45,7 +45,7 @@ Step 3 reviews too little, and step 7 then releases the push and the PR. Human r
 
 ## Limits
 
-- Step 3 reviewers do not see a base change that lands beside a PR hunk, or how base changes interact with the PR, a switch to another base branch included. Nor do they see the re-apply follow a base rename, which git's default rename detection does even where the user's git config has it off. Step 2 and CI read the merged tree only where they run, so after `none` human review can be the only check left.
+- Step 3 reviewers do not see a base change that lands beside a PR hunk, or how base changes interact with the PR, a switch to another base branch included. Nor do they see the re-apply follow a base rename, which it does even where the user's git config has rename detection off. Step 2 and CI read the merged tree only where they run, so after `none` human review can be the only check left.
 - Work added during a conflicted sync is reviewed only through the difference file's two comparisons, not as part of the whole diff. That covers a fix typed into the resolution, and commits from another clone that arrive in the same fetch as the sync.
 - Where a merge attribute merged a file its own way, step 3 may review a difference that nobody resolved by hand.
 - After `none`, `marker.sh status` still reads `historical`, and a lapsed run restarts instead of resuming.
