@@ -14,6 +14,14 @@ The hook system does not protect against a skill or hook script itself being mal
 
 This repo's threat model does not support shared machines. It assumes that every local account on the machine belongs to the person running it.
 
+This repository has no guardrails for projects that let any contributor in. `/respond-pr` acts on every review comment, and `/post-merge` starts it on the engineer's own merged PR before the engineer has seen the comments. Anyone who can comment on a PR that a run reads can therefore steer what the run does within the session's permissions, including:
+
+- the code the run changes, runs on the engineer's machine and pushes, which CI then runs with whatever access its workflows have;
+- the replies it posts under the engineer's account, which can carry anything the session has read;
+- which other comments it treats as already answered.
+
+The control is to restrict who can contribute, comments included. Where you cannot do that, as on a public repository that accepts comments from any account or on a PR merged into a repository you do not administer, nothing limits whose comments the run acts on.
+
 ## Reporting a vulnerability
 
 To report a security vulnerability privately: [open a GitHub security advisory](https://github.com/cordova-strategy/workflow-gates/security/advisories/new).

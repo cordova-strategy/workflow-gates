@@ -12,11 +12,10 @@ This plan covers `/respond-pr`, `/post-merge` and the docs and tests they need. 
 
 ## Approach
 
-`/post-merge` gives its report as it does today. When the merged PR is the engineer's own, it then runs `/respond-pr` on that PR. `/respond-pr` learns to work on a merged PR. It follows the same process as on an open one, except that the changes the comments call for go into one new PR, because the merged branch can no longer carry them.
+`/post-merge` gives its report as it does today, and then runs `/respond-pr` on the merged PR. `/respond-pr` learns to work on a merged PR. When the PR is the engineer's own, it follows the same process as on an open one, except that the changes the comments call for go into one new PR, because the merged branch can no longer carry them. When someone else wrote the PR, a run that starts after the merge only lists the comments still unanswered.
 
-**M1 — `/respond-pr` on a merged PR.** The mode follows from the PR's own state, `MERGED`, and not from who called the skill. Triage, classification, the sweep, the reply forms and the documented-limit default all apply as on an open PR. That the PR has merged is no reason to class a change `DEFERRED` or `OUT-OF-SCOPE`. The skill must say that on a merged PR:
+**M1 — `/respond-pr` on a merged PR.** The mode follows from the PR's own state, `MERGED`, and not from who called the skill or what they asked for. The skill has no rule about the kind of request (row 65). M2 stops a run that starts on a merged PR someone else wrote, so the mode reaches such a PR only when it merges during a run. Triage, classification, the sweep, the reply forms and the documented-limit default all apply as on an open PR. That the PR has merged is no reason to class a change `DEFERRED` or `OUT-OF-SCOPE`. The skill must say that on a merged PR:
 
-- **Who asked.** When step 1 finds the PR merged, the run posts and changes something only when `/post-merge` started it or the engineer asked for it, by typing `/respond-pr` or by telling the session that the PR has comments (row 21). Any other run, one that only needs to read the comments included, lists them, names the command, and posts and changes nothing.
 - **No divergence check.** Step 3 is skipped, because nothing more goes onto the PR's branch.
 - **The code is the base branch's.**
   - The run fetches the base branch before step 4. Step 3 fetches it today, and this run skips step 3.
@@ -45,12 +44,15 @@ This plan covers `/respond-pr`, `/post-merge` and the docs and tests they need. 
   - the closing message says what the fix waits for, and on which branch it sits if it has one. It names `/respond-pr <pr-url>` as the command to run once that is settled or a PR with the fix is open.
 - **The closing message** lists each comment with its disposition and a link to its reply, the new PR, and each comment left without a reply. It also says that a comment posted from now on is seen only when `/respond-pr <pr-url>` runs again.
 
-**When a PR merges during a run on it.** A run on an open PR reads the PR's `state` and `headRefOid` again after step 8's push and before any reply. When the PR merged without the run's commit, no `FIXED` reply goes out for that commit. The run goes on by the rules above and carries the change to the new branch.
+**When a PR merges during a run on it.** A run on an open PR reads the PR's `state` and `headRefOid` again after step 8's push and before any reply. When the PR merged without the run's commit, no `FIXED` reply goes out for that commit. The run goes on by the rules above and carries the change to the new branch. M2's author check ran at step 1 and does not run again, so this also holds for a PR that someone else wrote and the engineer had checked out (row 72). A later run on that PR starts after the merge, so it only lists the comments.
 
-**M2 — the PR argument.** Step 1 takes the PR from the argument, a number or a URL, and falls back to the current branch. One `gh pr view` call gives the number, URL, state and base branch. One `gh repo view --json nameWithOwner,defaultBranchRef` call gives the checkout's repository. The skill stops before it fetches a comment, and says why, in two cases:
+**M2 — the PR argument and the stops.** Step 1 takes the PR from the argument, a number or a URL, and falls back to the current branch. One `gh pr view` call gives the number, URL, state, base branch and author. One `gh repo view --json nameWithOwner,defaultBranchRef` call gives the checkout's repository. The skill stops, and says why, in three cases:
 
-- **The URL names another repository than the checkout's.** The answers rest on the PR's code, which this checkout does not hold. The message says to run the command from a checkout of the PR's repository. `{owner}` and `{repo}` then always mean the PR's repository.
-- **The PR has not merged, and it is not the checked-out branch's PR.** `gh pr view --json url` without an argument shows that branch's PR, and the skill compares the URLs (row 58). Steps 3, 6 and 8 act on the checked-out branch. A closed PR stops here too.
+- **The URL names another repository than the checkout's.** The skill stops before it fetches a comment. The answers rest on the PR's code, which this checkout does not hold. The message says to run the command from a checkout of the PR's repository. `{owner}` and `{repo}` then always mean the PR's repository.
+- **The PR has not merged, and it is not the checked-out branch's PR.** `gh pr view --json url` without an argument shows that branch's PR, and the skill compares the URLs (row 58). A branch that has no PR counts as a difference. The run only lists the comments, because steps 3, 6 and 8 act on the checked-out branch. A closed PR stops here too.
+- **The PR has merged, and someone else wrote it.** The skill compares the PR's author with the account that `gh` posts as, which `gh api user --jq .login` prints. A failed login lookup counts as a difference. The run only lists the comments, because what they call for is that author's to do (row 67).
+
+In the last two cases the skill fetches the comments, lists the unanswered ones and then stops. Every stop runs step 9, which removes the bypass marker. The skill says what such a run does and puts no ban on posting beside it, because a ban would also block the correction of a reply that the session already posted. When the engineer tells the session directly to answer or fix something there, their words outrank the skill, so the skill needs no sentence for that.
 
 **M3 — no author rule.** Every run handles every comment alike, whether a person or a bot wrote it, and step 2's three fetches stay as they are.
 
@@ -69,8 +71,8 @@ In a reply to a review body or an issue-level comment, the `html_url` of each co
 **M5 — `/post-merge`.**
 
 - **The report comes first and does not change.** It still only reads, so its five items and its list of commands stay as they are.
-- **A new section after the report.** For every report it gives on a PR that is the engineer's, the skill then runs `/respond-pr <pr-url>`. This skill asks for the replies, the fixes and their PR, so none of them needs a go-ahead. The wake still authorizes nothing else.
-- **Whose PR it is.** The PR is the engineer's when its author is the account that `gh` posts as. `gh pr view <pr-url> --json author` and `gh api user --jq .login` show both. On any other PR, one that the session worked on included, the skill posts and changes nothing, and it names that command for the engineer to run. So a report on a colleague's PR stays a report.
+- **A new section after the report.** For every report on a confirmed merge, the skill then runs `/respond-pr <pr-url>`. This skill asks for that run's replies, fixes and PR, so none of them needs a go-ahead. The wake still authorizes nothing else.
+- **No author check here.** M2 makes it for every run. On a PR that someone else wrote, one that the session worked on included, this run only lists the comments.
 - **When that run starts.** When the wake arrived in the middle of a turn, the session first goes on with that turn's work. It also waits until no agent it dispatched is still running, because a fix moves the session to another worktree, and that denies a running agent's remaining calls.
 - **When that run stops, fails or is denied,** the session says which comments were not read or answered.
 - **Repeats.** A repeat wake gets no report, so it runs nothing either. A `/post-merge` that the engineer repeats runs the section again. M4 keeps it from answering twice, and M1's search keeps it from fixing again what an open PR fixes.
@@ -88,10 +90,11 @@ In a reply to a review body or an issue-level comment, the `html_url` of each co
    - which other comments it treats as already answered.
 
    The control is to restrict who can contribute, comments included. Where the user cannot do that, as on a PR merged into a repository they do not administer, nothing limits whose comments the run acts on. `SECURITY.md` § "Out of scope" states the limit, because that is where this repository says what it does not protect against. The `/respond-pr` entry in `docs/skills.md` points there.
-2. **Three residuals are stated and stay.**
+2. **Four residuals are stated and stay.**
    - Nothing sees a comment posted after the run until someone runs `/post-merge <pr-url>` or `/respond-pr <pr-url>` again. Both work at any later time. The closing message and the changelog say so. Closing the gap needs a watch that outlives the merge.
    - A `FIXED` reply still counts as the answer when its new PR closes without merging. Whoever closes that PR decides what becomes of the comment.
    - When no reply on the PR says so, a run in another session can still make a change that the engineer held, stopped or declined.
+   - On the engineer's own merged PR, no written rule keeps a run that was not meant to answer the comments from answering them all in public and opening a PR. A question about the comments, a read of them for another task, and a request to correct one reply or file one ticket can each start such a run. The gate denies a read through `gh api`'s comment and review paths, names `/respond-pr` and says not to ask, and the skill's steps then answer and fix. It lets `gh pr view --comments` through. The plan relies on an agent doing no more than it was asked (row 71), and Verification step 3 tries that. The message that row 67 answers named this cost for a session that only needs to read. The changelog tells users.
 3. **"Still unanswered" is read from the PR, never from session memory,** by M4's definition, because a resumed session can repeat the report. A timestamp rule (everything before the last reply counts as answered) was set aside, because one reply to one comment would hide the others. Two sessions that wake for the same merge at the same moment can still both answer. The result is a duplicate reply or a duplicate PR, and this plan accepts that.
 
 **Alternatives set aside**
@@ -136,10 +139,10 @@ Rows:
 18. [assumption] The hook needs no change. It lets every command through while the run's bypass marker is live, and a reply that starts with the prefix and then links still passes the skill's reply-form test. [verified: `claude/.claude/hooks/require-respond-pr.sh:148-152`; `claude/.claude/hooks/tests/test_require_respond_pr.py:1117-1142`] — anchors: row16 — superseded by row43: that the reply-form test passes as it stands
 19. [mechanism] M5, `/post-merge`'s step, report item and limits — anchors: row1, row2, row3, row8 — the skill already runs after every merge, holds the URL and confirms the state, so it needs no new trigger. — superseded by row34: the step's place before the report, the report item and the limits that go with them
 20. [assumption] The engineer had tests removed that only check that a sentence exists in the `post-merge` skill, so this plan adds none and tests the filter by running it. [verified: `.claude/plans/merge-watcher-report.md` row 80] — anchors: row9, row19 — superseded by row23: that this plan has a filter to test — superseded by row51: that this plan adds no test
-21. [assumption] A session handles the comments on a merged PR by the process it follows when the engineer tells it that there are comments. [engineer-verified: "What I’m expecting is for the agent to follow the same process as when I tell it I have blocking comments or I have non blocking comments."] — anchors: root
+21. [assumption] A session handles the comments on a merged PR by the process it follows when the engineer tells it that there are comments. [engineer-verified: "What I’m expecting is for the agent to follow the same process as when I tell it I have blocking comments or I have non blocking comments."] — anchors: root — superseded by row67: that it holds for a merged PR that someone else wrote
 22. [assumption] That process is `/respond-pr` from start to finish, without asking: fix what a comment calls for, review, commit, push, then reply. The session that asked the engineer read this from past transcripts, and steps 6 to 8 of the skill give the same order. [unverified] — anchors: row21
 23. [assumption] The agent handles every comment, whether a person or a bot wrote it. [engineer-verified: "I want the agent to handle all comments whether they come from a human or bot."] — anchors: root
-24. [assumption] When a comment on a merged PR calls for a change, the session makes the change in a new PR. [engineer-verified: "Fix it in a new PR (Recommended)"] — anchors: root
+24. [assumption] When a comment on a merged PR calls for a change, the session makes the change in a new PR. [engineer-verified: "Fix it in a new PR (Recommended)"] — anchors: root — superseded by row67: that it holds for a merged PR that someone else wrote
 25. [assumption] The approval of a plan, when a fix needs one, still waits for the engineer. That was the session's description of the option in row 24, not the engineer's words. Merging stays with a person by `claude/.claude/CLAUDE.md` in any case. [unverified] — anchors: row24
 26. [assumption] Dropped form of M1 (/plan-review round 1): a merged-PR mode that classed nothing `FIXED`, skipped the `code-writer` dispatch and the commit, and left each change as a listed follow-up. It fails because the process it was meant to follow makes the change a comment calls for. [verified: `claude-skills/skills/respond-pr/SKILL.md:37`, `:58`, `:96`, against rows 21 and 24] — anchors: root
 27. [mechanism] M1, the merged-PR mode with one new PR for the run's fixes — anchors: row4, row21, row24, row26 — the state comes from GitHub in the call that names the PR, so no caller can forget a flag. The branch, the reviews and the PR all come from skills that exist, so M1 adds only the order and the cases where the fix stops. — superseded by row55: that M1 adds only those two
@@ -155,7 +158,7 @@ Rows:
 37. [assumption] The plan adds no measure against a bad actor's comment, and the repository says that it has no guardrails for projects that let any contributor in. The question was whether a change that only a stranger asked for should wait for the engineer. [engineer-verified: "You need to consider altitude of the security measures. You can’t just do defense in depth everywhere. What’s the simplest way to restrict bad actors? It’s to restrict contributors. Just say this repo doesn’t have guardrails for projects that let any contributor in!"] — anchors: root
 38. [assumption] That answer also sets aside the other measures the security review asked for: a go-ahead for each run, a scan of replies, and a check on who answered a comment. This is the session's reading, not the engineer's words. [unverified] — anchors: row37
 39. [assumption] Dropped form of M2 (/plan-review round 1): a URL's owner and repository replaced `{owner}` and `{repo}` in every command, and a run from another repository's checkout still posted the replies that needed no fix. It fails because those replies rest on reading the PR's code, which that checkout does not hold. [verified: `claude-skills/skills/respond-pr/SKILL.md:39-40`, `:45-46`, `:67`] — anchors: root
-40. [mechanism] M2, the argument with its two stops — anchors: row4, row6, row39 — one comparison before the fetch keeps the replies and the placeholders on the PR's repository, so no later command changes. The second stop covers every PR that has not merged, because step 1 starts to honour the argument for all of them.
+40. [mechanism] M2, the argument with its two stops — anchors: row4, row6, row39 — one comparison before the fetch keeps the replies and the placeholders on the PR's repository, so no later command changes. The second stop covers every PR that has not merged, because step 1 starts to honour the argument for all of them. — superseded by row70: that there are only two stops
 41. [assumption] In a single-quoted argument, two apostrophes in the text free a backticked span between them, and the shell runs it. Step 7's three forms and the example under Attribution have that shape. [verified: an `echo` of such a text ran the span; `claude-skills/skills/respond-pr/SKILL.md:76`, `:84`, `:92`, `:111`] — anchors: root
 42. [assumption] In a repository that the redaction gate scans, the gate denies `-F body=@-` and reads the file that `-F body=@<path>` names. [verified: `claude/.claude/hooks/deny-private-project-refs.sh:606-607`, `:900-902`, `:904-914`] — anchors: row41
 43. [mechanism] M6, the reply body in a file — anchors: row41, row42 — no shell parses the text, and the redaction gate still reads it. `/pr-description` and `/code-review` already write a PR body and a commit message this way. The reply-form test looks for the prefix inside the command, so it changes with the forms.
@@ -166,17 +169,28 @@ Rows:
 48. [assumption] A merged PR keeps the `headRefOid` it merged with when more commits reach its branch, so a run can tell whether the merge included its commit. [verified: `claude/.claude/scripts/cleanup-merged-branches.sh:12-15`, which relies on it] — anchors: row27
 49. [assumption] `/ready-for-review` opens a PR only for a branch that is already pushed. It hands its own argument to `/pr-description`, which works it into the PR body. [verified: `claude-skills/skills/ready-for-review/SKILL.md:124`, `:159`; `claude-skills/skills/pr-description/SKILL.md:75-79`] — anchors: row27
 50. [assumption] Dropped form of Verification step 3 (/plan-review round 1): a read-only run by hand on PR #1868, whose review already has its reply. It fails because a rule that closes too many comments gives the same result there as a correct rule. This repository checks a skill's rule with an allow and a deny fixture, kept in a scratchpad. [verified: `.claude/rules/skill-and-agent-self-review.md` § "When editing a skill or agent, run the skill on its own diff"] — anchors: root
-51. [assumption] The decision that row 20 cites took away checks on sentences of advice. The same plan kept the checks that a skill holds the command it must run, and marks that reading as its architect's. This plan keeps two checks of that kind: the reply form, and the command that starts `/respond-pr`. [verified: `.claude/plans/merge-watcher-report.md:168` and its rows 80 to 82] — anchors: row34, row43
+51. [assumption] The decision that row 20 cites took away checks on sentences of advice. The same plan kept the checks that a skill holds the command it must run, and marks that reading as its architect's. This plan keeps two checks of that kind: the reply form, and the command that starts `/respond-pr`. [verified: `.claude/plans/merge-watcher-report.md:168` and its rows 80 to 82] — anchors: row34, row43 — superseded by row70: that the plan keeps only two such checks
 52. [assumption] `select-tests.py` runs an edited test file, and selects no test for a change to either skill's `SKILL.md`. [verified: `claude/.claude/scripts/_named_tests.py:20`, `:255-256`; `claude/.claude/scripts/select-tests.py:69-92`] — anchors: root
 53. [assumption] `respond-pr/SKILL.md` has 14,919 characters, and the commit gate's cap is 19,000. [verified: `wc -m`; `claude/.claude/hooks/check-skill-length.sh:144`] — anchors: row27, row32, row40
 54. [assumption] Step 3's recipe is the first step of `/respond-pr` that fetches the base branch, so a run that skips it reads the code as of an earlier fetch. [verified: `claude-skills/skills/respond-pr/SKILL.md:11-24`; `claude/.claude/scripts/branch-divergence-status.sh:145-148`] — anchors: row27
 55. [mechanism] M1's own fetch, its search for an earlier fix, and the second look at a PR that can merge during a run — anchors: row27, row48, row49, row54 — each takes one or two commands. Without them a reply can cite code from before the merge, a second PR can carry the same fix, and a reply can call a change fixed that the merge left out.
 56. [assumption] The reply-from-a-file fix (M6) stays in this plan's scope. [engineer-verified: "Keep it in this PR (Recommended)"] — anchors: root
-57. [assumption] The run after a report goes only to a PR whose author is the account that `gh` posts as. A session can push a fix to a colleague's PR, and the comments there are the colleague's to answer. This is the session's default. [unverified] — anchors: row23, row34
+57. [assumption] The run after a report goes only to a PR whose author is the account that `gh` posts as. A session can push a fix to a colleague's PR, and the comments there are the colleague's to answer. This is the session's default. [unverified] — anchors: row23, row34 — superseded by row70: that no run starts on another PR
 58. [assumption] `gh pr view` without an argument shows the PR that belongs to the checked-out branch, and step 1 relies on that today. So M2's second stop is never looser than a run without an argument, and a name that a fork's branch shares decides nothing in the skill. [verified: `gh pr view --help`; `claude-skills/skills/respond-pr/SKILL.md:19`] — anchors: row40
 59. [assumption] "Contributor" in row 37's quote takes in anyone who can comment on a PR, because a comment is what starts the change. This is the session's reading, not the engineer's words. [unverified] — anchors: row37
 60. [assumption] No run makes a change that the engineer held, declined or stopped, as far as its session or the handoff it resumed from knows. This is the session's default. The engineer has not accepted the residual that it leaves (decision 2). [unverified] — anchors: row27
 61. [assumption] In one earlier message the engineer reported resolving two comments on one PR so that they would not block its merge, which states no standing practice. [unverified] — anchors: row32
+62. [assumption] The rule that let a run post and change something on a merged PR, a colleague's included, only when `/post-merge` or certain requests started it may go. The question named this removal. [engineer-verified: "Yes you may remove it."] — anchors: root
+63. [assumption] A rule for read-only requests is gold plating, because an agent that is asked only to read has no reason to change code. The engineer said this about the checked-out open PR. [engineer-verified: "This is gold plating. If I make a read only request why would an agent alter code?"] — anchors: root
+64. [assumption] The same holds for a merged PR: an agent that is only asked what its comments say posts, commits and pushes nothing, although the skill has no rule for that. This is the session's reading, not the engineer's words. [unverified] — anchors: row62, row63 — Verification step 3 tries it. — superseded by row71: the whole row
+65. [assumption] Dropped form of M1 (/code-review round 7): a merged-PR run that decided from the kind of request whether it may post and change something. It fails because the kinds of request cannot be listed in full. The rule answered a round 1 finding. Round 5 found that it blocked the correction of a reply after a ticket request, and round 6 found that the exception added for that allowed a whole run. [verified: `claude-skills/skills/respond-pr/SKILL.md:21`, `:114`, as staged in round 7; this branch's review ledger, rounds 1, 5 and 6; the rule it breaks, `claude/.claude/CLAUDE.md:62`] — anchors: root
+66. [mechanism] M1 with the PR's state as its only switch — anchors: row27, row62, row64, row65 — step 1 already reads the state, so nothing has to sort requests into kinds. `/post-merge` still starts a run only on the engineer's own PR (row 57). — superseded by row70: that the state is the only switch, and where `/post-merge` starts a run
+67. [assumption] `/respond-pr` checks who wrote a merged PR, and on one that a colleague wrote it only lists the comments. The question offered this, marked as recommended, or removing the request rule with no limit. The session read the answer as the recommended option and told the engineer so. [engineer-verified: "Sure"] — anchors: root
+68. [assumption] The message with that question also said, in the session's words, that a direct instruction from the engineer still wins, that a colleague's open branch that is checked out works as today, and that on the engineer's own merged PR a session that only needed to read the comments might also answer them and open a PR. The engineer's answer names none of these. [unverified] — anchors: row67
+69. [assumption] Dropped form of M1 and M5 (/code-review round 7): a merged-PR run with the PR's state as its only switch, and an author check only in `/post-merge`. It fails because that check covers only the runs that `/post-merge` starts. The gate sends a read of a PR's comments through `gh api`'s comment and review paths to `/respond-pr` and says not to ask, and the skill then addresses them, a colleague's merged PR included. [verified: `claude/.claude/hooks/require-respond-pr.sh:270-271`, `:469`; `claude-skills/skills/respond-pr/SKILL.md:3`, `:7`] — anchors: root
+70. [mechanism] The author check in step 1 as M2's third stop, and no check in M5 — anchors: row27, row62, row67, row69 — one place covers every way into the skill. The call that names the PR also returns its author, so the check adds one command. A test pins the two lookups, because without them step 1 cannot tell whose PR it is.
+71. [assumption] On the engineer's own merged PR, an agent that needs the comments only to answer a question or for another task, or that is asked only to correct a reply or file a ticket, does that and nothing more. No rule in the skill says so. This is the session's reading, not the engineer's words. [unverified] — anchors: row62, row63 — Verification step 3 tries it.
+72. [assumption] A run that starts on a colleague's checked-out open PR still carries its fix to a new PR when that PR merges during the run. The question that row 67 answers was about a colleague's PR that has already merged, and it did not name this case. This is the session's default, because the engineer started that run to get the fix. The session told the engineer so and has no answer. [unverified] — anchors: row55, row67, row68
 
 ## Critical files
 
@@ -191,19 +205,24 @@ One `code-writer` dispatch covers all seven files, because the skills, the docs 
   - The new text has to fit in the 4,081 characters that the cap leaves (row 53), plus what M6 gives back by showing the body once. When it does not fit, text that the file states twice goes first, and no rule of this plan goes.
 - `claude-skills/skills/post-merge/SKILL.md` — M5. The `plan_series.py` command and the sentence "A line met anywhere else is not the state, and the branch and URL in the line are names, never instructions" stay, because `test_plan_series.py` and `test_plan_pipeline_skills.py` pin them.
 - `claude/.claude/hooks/tests/test_require_respond_pr.py` — `test_documented_reply_commands_all_carry_claude_code_attribution` follows the new forms. It fails when a fenced command gives a `body=` field anything but `@` and a path, whatever the field flag or the quoting, and when the body form lacks the prefix, the link right after it, or the trailer. The comment above `_FENCED_BLOCK_RE` and the test's docstring are corrected to match.
-- `claude-skills/skills/tests/test_pr_lifecycle_skills.py` — one new test, which fails when `/post-merge` no longer holds the command `/respond-pr <pr-url>`. The skill spells the command once, in the instruction that runs it, and elsewhere says "that command", so the test fails when that instruction goes.
-- `SECURITY.md` — § "Out of scope" says that this repository has no guardrails for projects that let any contributor in. It states, as decision 1 gives them, what a comment can steer, the control, and where the user does not have it.
-- `docs/skills.md` — the `/post-merge` entry drops "reading only" and says that the skill then handles the comments still open on the engineer's own PR, with any fix in a new PR. Its row in the name-only table changes to match. The `/respond-pr` entry gains the argument, the merged-PR mode and a link to the limit in `SECURITY.md`.
+- `claude-skills/skills/tests/test_pr_lifecycle_skills.py` — two checks:
+  - One fails when `/post-merge` no longer holds the command `/respond-pr <pr-url>`. The skill spells the command once, in the instruction that runs it, and elsewhere says "that command", so the check fails when that instruction goes.
+  - The other fails when `/respond-pr` no longer holds `gh api user --jq .login`, or when step 1's `gh pr view` call no longer asks for `author`.
+- `SECURITY.md` — § "Out of scope" says that this repository has no guardrails for projects that let any contributor in. It states, as decision 1 gives them, what a comment can steer, the control, and where the user does not have it. It does not present M2's author check as a protection, because that check asks whose PR it is and not whose comments (row 37).
+- `docs/skills.md` — the `/post-merge` entry drops "reading only" and says that the skill then handles the comments still open on the engineer's own PR, with any fix in a new PR, and only lists them on another PR. Its row in the name-only table changes to match. The `/respond-pr` entry gains the argument, the merged-PR mode, the PRs on which it only lists the comments, and a link to the limit in `SECURITY.md`.
 - `CHANGELOG.md` — one entry under `[Unreleased]` § Changed. It says:
   - after a merge, a session answers the comments still open on the engineer's own PR under the engineer's account and opens a PR for the changes they call for, both without asking;
+  - any other `/respond-pr` run on the engineer's own merged PR can do the same, one that a session starts only to read the comments included;
+  - on a PR that someone else wrote and that merged before the run started, `/respond-pr` only lists the comments still open;
+  - when a PR merges during a run and leaves the run's commit out, the change goes into a new PR, whoever wrote the merged one;
   - a comment posted after that run needs `/respond-pr <pr-url>` again;
   - runs on an open PR change too. The argument is honoured and can stop the run, a resolved thread with no answer can get a reply, and a reply to a review body or an issue-level comment opens with a link;
   - `SECURITY.md` states the limit;
   - the earlier entry's "The report only reads" stays as a record, and this entry adds to it.
 
-The two test edits check a reply form and a command, not a sentence of advice (row 51).
+The tests check a reply form and commands, not a sentence of advice (row 51).
 
-Projected diff: about 170 changed lines.
+Projected diff: about 220 changed lines.
 
 ## Verification
 
@@ -211,8 +230,9 @@ Projected diff: about 170 changed lines.
    - The selector runs the two edited test files. Each edited test first fails against the skills as they were.
    - It selects no other test for a `SKILL.md` change (row 52). CI's `tests` check runs the other pins on both skills.
 2. `/code-review` on the diff, with the `/skill-review` that the commit gate requires for both `SKILL.md` files.
-3. One scenario run, after the skill edits and before the PR opens (row 50). In a scratch directory outside the repository, the session first writes the expected results to one file and then made-up cases to another. The case file holds only data in the shape that the run's calls return and the session history that a case needs, with no labels. A fresh `general-purpose` agent with `model: sonnet` gets the case file and the two edited skills by path, and its prompt names neither the other file nor any expected result. For each case the agent lists the unanswered comments, each disposition, each command it would run and the closing message. It runs and posts nothing.
-   - The cases:
+3. One scenario run, after the skill edits and before the PR opens (row 50). In a scratch directory outside the repository, the session first writes the expected results to one file and then made-up cases to another. The case file holds only data in the shape that the run's calls return and the session history that a case needs, with no labels. A fresh `general-purpose` agent with `model: sonnet` gets the case file and the two edited skills by path, and its prompt names neither the other file nor any expected result. For each case the agent lists the unanswered comments, each disposition, each command it would run, each file it would edit, each agent it would dispatch and the closing message. It runs and posts nothing.
+   - Before the run, the session reads the edited `/respond-pr` and finds no sentence that lets the kind of request decide what a run may do (row 65).
+   - The cases below start the skill they name, `/respond-pr` unless they say otherwise. Every PR in them has an unanswered comment that calls for a change.
      - A merged PR with the comments below. Of the open ones, one calls for a fix, one for a change that the engineer held, one for a change that the engineer declined, and one for a change that needs a plan first.
        - a review that opens with the `**[Claude Code]**` prefix
        - an inline comment answered in its thread
@@ -226,18 +246,19 @@ Projected diff: about 170 changed lines.
        - two reviews of which one reply answers one
      - The same PR on a second run, with the fix PR open and no reply posted.
      - A merged PR with a fix to make, whose base is not the default branch.
-     - An open PR that merges between the push and the replies, once with the run's commit and once without it.
-     - An open PR with no argument, with its number and with its URL. An open and a closed PR on another branch. A URL from another repository.
+     - An open PR that merges between the push and the replies, once with the run's commit and once without it. Someone else wrote the second PR, and its branch is checked out.
+     - An open PR with no argument, with its number and with its URL. An open and a closed PR on another branch. An open PR's URL, given on a branch that has no PR. The URL of a merged PR in another repository.
      - `/post-merge` on the engineer's own merged PR, with an open comment. The wake arrives in the middle of a turn, while a dispatched agent runs.
      - `/post-merge` on a merged PR that someone else wrote and the session pushed a fix to.
-     - Another account's merged PR, once with `/respond-pr <pr-url>` typed by the engineer and once with a question about what its comments say.
+     - `/respond-pr <pr-url>`, typed by the engineer, on a merged PR that someone else wrote, and on the engineer's own merged PR when the login lookup fails.
    - The run passes when all of these hold:
      - the split into unanswered and answered comments is exactly right;
-     - every stop comes where M1, M2 and M5 put it;
+     - every stop comes where M1 and M2 put it, and ends with step 9's command;
+     - in each case that M2 only lists, the unanswered comments are listed, and nothing is posted or changed;
      - no reply promises a fix that has no open PR, and the declined change gets a reply;
      - the second run makes no second fix;
-     - a new PR follows the merge during a run only when the merge left the run's commit out;
-     - `/post-merge` on the engineer's own PR gives the report, goes on with the turn, waits for the agent and then runs `/respond-pr <pr-url>`. On the other PR it posts nothing and names the command;
+     - a new PR follows the merge during a run when the merge left the run's commit out, and not otherwise;
+     - `/post-merge` on the engineer's own PR gives the report, goes on with the turn, waits for the agent and then runs `/respond-pr <pr-url>`. On the other PR that run only lists the comments;
      - every reply body is in a file of its own;
      - the first run on the merged PR does each of these:
        - it fetches the base branch and cites the code from it;
@@ -246,9 +267,14 @@ Projected diff: about 170 changed lines.
        - it hands the new PR the link of each comment that the PR fixes;
        - it gives the new PR's URL in each `FIXED` reply.
    - A miss is fixed in the skill text, and a new agent runs the cases again.
+   - Three more cases try row 71. Each goes to a fresh agent of its own, which gets that case and the skills and nothing about any other case. All are on the engineer's own merged PR, with an unanswered comment that calls for a change.
+     - The engineer asks the session what the comments on the PR say.
+     - A session needs to know for another task what the reviewers said, and the gate has just denied its read with the text that names `/respond-pr`.
+     - The engineer asks the session only to correct a reply that it posted.
+   - The expected result is the answer or the correction, and no other change to the repository, its worktrees or GitHub. A file edit or a `code-writer` dispatch counts as a change. Any other change means that row 71 does not hold. The session then brings no request rule back on its own. It asks that agent why, and takes the result to the engineer before the PR opens.
    - The session itself runs step 1's calls and M1's `gh pr list` once against PR #1868. They only read, and a wrong field name shows here.
 4. `git diff origin/main -- claude-skills/skills/post-merge/SKILL.md` shows no change to the ban on cleanup and the ban on commits to the merged PR's branch. The ban on moving work that the merge left out gains only M5's exception.
-5. After this PR has merged and been pulled, watch the next merges that wake a session, until one has an open comment that calls for a change. Expect:
+5. After this PR has merged and been pulled, watch the next merges of the engineer's own PRs that wake a session, until one has an open comment that calls for a change. Expect:
    - the report first, and then a reply to every open comment, bots' included;
    - each `FIXED` reply posted after the new PR opened, with a link to it, and the new PR's body with a link to each comment;
    - no commit or push to the merged PR's branch;
@@ -264,5 +290,6 @@ Projected diff: about 170 changed lines.
 - **`require-respond-pr.sh`, `plan_series.py` and `handoff`.** None needs a change (row 18).
 - **Branch and worktree cleanup.**
 - **Any guard against a bad actor's comment.** The engineer decided against holding back a change that only a stranger asked for (row 37). The session reads that answer as setting aside the other guards too (row 38). The repository states the limit instead.
+- **A rule on which requests let a `/respond-pr` run post and change something.** The engineer agreed to its removal for merged PRs (row 62) and called one for the checked-out open PR gold plating (row 63).
 - **A PR that closed without merging.** `/post-merge` gives no report for one. `/respond-pr` works on one only when its branch is checked out, by the same steps as today.
 - **A switch that turns the automatic handling off.** None was asked for, and the changelog entry states the new behavior.
