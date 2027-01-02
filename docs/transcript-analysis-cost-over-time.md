@@ -40,7 +40,7 @@ A turn whose model ID has no pricing-table entry is excluded from every week's t
 
 **Flags.**
 - `--projects GLOB` / `--this-repo` — project directory scope (see `docs/transcript-analysis.md` § "Scoping to this repo: `--this-repo`")
-- `--record` — write a row for each closed ISO week that has none for this machine and can still be recorded whole, instead of reading. The current week is never written. Requires the `cost_ledger_recording` config key (`config-get.sh cost_ledger_recording` exits 0 — see [`docs/config-file.md`](config-file.md)).
+- `--record` — write rows for closed ISO weeks instead of reading. The current week is never written. Requires the `cost_ledger_recording` config key (`config-get.sh cost_ledger_recording` exits 0 — see [`docs/config-file.md`](config-file.md)).
 - `--force WEEK` — with `--record`, compute the one named closed week again and replace this machine's row for it, or add one.
 
 **Default (read) output.** Every row currently in the ledger file, followed by any ISO week present in the scanned transcripts, archived ones included (see `docs/transcript-analysis.md` § "Archived transcripts"), that no row (for any machine) has captured yet.

@@ -98,7 +98,8 @@ paths.
 ## What keeps a week from getting a row
 
 A transcript, project directory or account `projects/` directory that cannot be
-read has no known week, so the run writes nothing.
+read has no known week, so a run without `--force` writes nothing. "What a run
+does not catch" lists the exceptions.
 
 These keep back only their own week, and the other weeks are written:
 
@@ -133,15 +134,15 @@ It exits 2 when several accounts would be written into a git-tracked path (see
 run cannot use has its own statuses
 (`docs/transcript-analysis.md` § "Archived transcripts").
 
-A **lost** week has turns and no row, is too old to record, and is newer than
-this machine's newest row was before the run. The rule has three limits, so
+A **lost** week is not quiet, has no row, is too old to record, and is newer
+than this machine's newest row was before the run. The rule has three limits, so
 neither exit 0 nor a failure that stops proves that no week was lost:
 
 - A week whose transcripts are all deleted looks quiet, and is not reported.
 - A week held back until it is too old is not reported once a later week has a
   row, or while this machine has no row.
-- A lost week fails every run that still reads its turns, until a later week
-  gets a row.
+- A lost week fails every run without `--force` that still reads its turns,
+  until a later week gets a row.
 
 ## Fixing what holds a week back
 
@@ -179,10 +180,12 @@ Replace its content with `{}`.
 **A model with no price.** It needs its base input rate in
 `_MODEL_BASE_INPUT_RATES`
 (`claude/.claude/scripts/transcript_analysis/pricing.py`), from an update of
-this repo or added by hand.
+this repo or added by hand. Add one by hand only for a vendor-published model
+ID.
 
 **A cause that cannot be fixed**, such as malformed usage, a turn that names no
 model, or a sidecar that cannot be used: record the week with `--force WEEK`.
+A week with no priced turn cannot be recorded.
 
 **A clock-skew refusal.** Correct this machine's clock. If the clock is right, a
 transcript holds a turn dated ahead. Find it with this command, for each scanned
@@ -226,7 +229,12 @@ these cases:
   (inferred, not reproduced).
 - A damaged line inside a readable transcript is skipped.
 - So is an unreadable subagent transcript that the reviewer figures do not
-  score, and a `subagents/` directory that cannot be listed.
+  score, and a `subagents/` directory that cannot be listed. An unreadable
+  reviewer transcript that runs into the week after its dispatch can leave that
+  week short, and no message says so.
+- With several accounts, the active account's live transcripts can be left out
+  with no warning when its `projects/` directory cannot be reached, unless the
+  declared-roots file also lists that account.
 - A clock set ahead can write the current week as a closed one.
 - A turn with no usable timestamp belongs to no week.
 - A shorter `cleanupPeriodDays` at another settings level (managed, project,
