@@ -255,6 +255,7 @@ SELF_CHECK_FIX_SENTENCE = (
 STOW_FIX_SENTENCE = (
     "Run `./install.sh` from the claude-config checkout, which stows it under the bare ~/.claude, or restore the file."
 )
+RENDER_FIX_SENTENCE = "Run `./install.sh` from the claude-config checkout, which renders it."
 PATH_FIX_SENTENCE = (
     "Remove that entry from PATH, or put the tool's directory, absolute and without `..`, first on PATH, then re-run `install`."
 )
@@ -373,8 +374,9 @@ def checkout_claude_directory():
     return os.path.dirname(os.path.dirname(adapter_directory()))
 
 
-def settings_json_path():
-    return os.path.join(checkout_claude_directory(), "settings.json")
+def settings_base_json_path():
+    """`<config-dir>/settings.json` is rendered from this file."""
+    return os.path.join(checkout_claude_directory(), "settings.base.json")
 
 
 def stow_shim_path():

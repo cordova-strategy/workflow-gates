@@ -4,7 +4,7 @@ Sections:
 
 - the block run alone after sourcing `_config.sh`, with an executable stub named `timeout` or `gtimeout` as the only
   cap binary on PATH;
-- the whole script, which must exit before its first mutation of `$HOME`.
+- the whole script, which must exit leaving an empty `$HOME` empty.
 
 The block is extracted by its INSTALL_TEST_FIXTURE markers. A trailing sentinel line shows whether the run got past it.
 """

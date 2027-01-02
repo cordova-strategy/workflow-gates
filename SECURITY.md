@@ -12,6 +12,8 @@ The hook system in `claude-config` protects against three failure modes:
 
 The hook system does not protect against a skill or hook script itself being malicious — if an attacker can write to `claude/.claude/`, they can ship a hook that exfiltrates secrets before denying the command. It does not protect against an attacker with write access to `<config-dir>` (`<config-dir>` means `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`): the marker directory, session files, and hook scripts all live there, and tampering with any of them can bypass or forge gate checks. It does not protect against a model that quotes sensitive tool output back to the user in chat — the hooks gate tool calls, not what the model says; if Claude reads a secret from an allowed path and repeats it in conversation, no hook fires.
 
+This repo's threat model does not support shared machines. It assumes that every local account on the machine belongs to the person running it.
+
 ## Reporting a vulnerability
 
 To report a security vulnerability privately: [open a GitHub security advisory](https://github.com/cordova-strategy/workflow-gates/security/advisories/new).

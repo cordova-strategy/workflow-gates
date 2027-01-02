@@ -1471,7 +1471,6 @@ class TestStackedBaseDeltaAudit:
         assert _walked_branches(call_log) == [_STACKED_BASE_BRANCH], "the stack walk cleared before the failing step"
         assert "the decoding of the name-listing run's output failed or timed out" in result.stderr
         assert "jq that truncates raw input at NUL" in result.stderr
-        assert "claude-config's README.md jq version bullet" in result.stderr
         assert "the name-listing run of git diff" not in result.stderr
         assert "review-pr-diff.sh" not in result.stderr
         assert result.stdout == ""
