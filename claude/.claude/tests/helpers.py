@@ -63,7 +63,7 @@ _CI_MACOS_GATE_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "macos-gate
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
 
-# The payload paths `_lib_parse_tool_input_or_deny` reads, without jq's leading dot.
+# The payload paths `_lib_parse_tool_input_or_deny` reads.
 LIB_PARSE_FUNCTION_PATHS = frozenset(
     {
         "tool_name",
@@ -162,7 +162,6 @@ def _sourced_value(var_name: str) -> str:
 
 
 def _declared_function_body(lib_path: Path, function_name: str) -> str:
-    """The library's load stdout is discarded, so it cannot become part of the returned `declare -f` text."""
     what = f"{function_name}'s definition in {lib_path} (declare -f exits 1 silently for an undefined function)"
     definition = _read_shell_output(
         '. "$1" >/dev/null; declare -f "$2"', what, str(lib_path), function_name

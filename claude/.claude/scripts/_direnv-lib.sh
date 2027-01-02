@@ -12,8 +12,7 @@
 #                         with that output (eval it in its own scope, eval
 #                         it inside a subshell to contain the exports,
 #                         etc.) — this function only resolves the payload.
-#   direnv_probe       — report whether that payload leaves one variable set,
-#                         and its value.
+#   direnv_probe
 
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
