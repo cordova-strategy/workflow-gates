@@ -28,7 +28,7 @@ _PINNED_CI_LAND_THE_FIX_CLAUSE = (
     "`require-ready-for-review.sh` denies a push without one, so re-run "
     "step 0's `marker.sh activate` command, then treat the fix as a "
     "step-2 failure's fix under the Overview's fix-loop rule, which "
-    "carries it through step 9."
+    "carries it through step 9. If it stops early, run step 9."
 )
 
 

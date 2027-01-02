@@ -194,17 +194,17 @@ Signal the branch ready for human review only if `record` is `written`. First, s
 | Any other `CI_RESULT` line | Report its reason for PR `<n>`, then stop. |
 
 **On resolve:**
-1. **Staleness.** In the worktree of the PR's branch, if `gh pr view --json headRefOid,state` no longer shows the `LAUNCH_SHA`, report "superseded by a newer push" and stop. Fix only if `state` is `OPEN`; recheck before pushing. A halt before push runs step 9. If a call fails, report "couldn't determine CI status for PR `<n>` — re-launch the CI watch" and stop.
+1. **Staleness.** In the worktree of the PR's branch, if `gh pr view --json headRefOid,state` no longer shows the `LAUNCH_SHA`, report "superseded by a newer push" and stop. Fix only if `state` is `OPEN`; recheck before pushing. If a call fails, report "couldn't determine CI status for PR `<n>` — re-launch the CI watch" and stop.
 2. **Buckets.** First row matching any check in the snapshot wins:
 
    | Bucket present | Report |
    |---|---|
    | `fail` | Diagnose below, naming only the failing checks. |
-   | `pending` | "Still pending, re-check" — a check registered after the watch saw a terminal state. |
+   | `pending` | Re-launch the CI watch: a check registered after it saw a terminal state. |
    | `pass` | One-line success confirmation. Done. |
    | `skipping` / `cancel` only | Nothing ran: report neutrally — no diagnosis, no "passed" claim. Done. |
    | *(none — empty array)* | All checks were removed or reconfigured mid-watch: report "no CI checks remain configured for this PR" — not a failure. Done. |
 
 3. **Diagnose.** Dispatch `general-purpose` (`model: sonnet`) to run `/root-cause-analysis` on the failing checks, told to check first whether the failing test ran and passed in step 2's local run — a local-pass/CI-fail split is its Stage C asymmetry signal — to obey step 2's "Test-to-fit is forbidden," and to say which of item 4's exceptions each failure meets. If the dispatch fails or never returns, report that and name the failing checks; no retry.
 4. **Fix without asking.** Report the diagnosis, then dispatch `code-writer` (`model: sonnet`) to fix every failure except one that this PR did not cause (pre-existing, flaky, infrastructure, credentials), that has no cause found, that a commit on this branch already tried to fix, or that would pass only by loosening the check. It carries step 2's "Test-to-fit is forbidden". Before landing the fix, act on its **Still uncertain** entries per `subagent-delegation/SKILL.md` § "Implementation work → `code-writer`".
-5. **Land the fix.** Step 9 removed this session's active marker and `require-ready-for-review.sh` denies a push without one, so re-run step 0's `marker.sh activate` command, then treat the fix as a step-2 failure's fix under the Overview's fix-loop rule, which carries it through step 9.
+5. **Land the fix.** Step 9 removed this session's active marker and `require-ready-for-review.sh` denies a push without one, so re-run step 0's `marker.sh activate` command, then treat the fix as a step-2 failure's fix under the Overview's fix-loop rule, which carries it through step 9. If it stops early, run step 9.

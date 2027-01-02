@@ -428,7 +428,7 @@ Full descriptions for utility scripts in `claude/.claude/scripts/` (stowed to `~
 
   - Review feedback sends the session to `/respond-pr`. With `--after`, only feedback later than that time ends the watch. A new watch, started without it, wakes once on feedback that is already there.
   - Feedback ends the watch only on a PR opened by the account that `gh` runs as in the session.
-  - On such a PR, a comment from any account makes the session answer, and possibly push, under your account and unasked. With auto-merge on, such a push can merge before anyone reads it.
+  - On such a PR, a comment from any account, other than the session's own marked replies, makes the session answer, and possibly push, under your account and unasked. With auto-merge on, such a push can merge before anyone reads it.
   - Such a comment can steer the session into running commands and into posting what it can read in a public reply. No hook checks who wrote a comment, and nothing limits how many runs comments start.
   - This repository has no guardrails for projects that let any contributor in, and an account that is not a contributor may be able to comment too.
   - The watch can miss a comment posted less than one poll before the merge.
