@@ -159,11 +159,11 @@ line by line, and applying only a correction the parent's own read of the diff d
 disposition decided instead. Root-causing a failure the returned diff does not explain is not parent work:
 dispatch it as a **Debug-investigation probe** (above) and apply the fix the returned diagnosis specifies.
 
-**A doc entry gets its own dispatch.** When a change, other than a fix for review feedback, affects an existing
+**A doc entry gets its own dispatch.** When a change affects an existing
 docs-page or README entry, the implementation dispatch says to leave that entry alone and lists no facts for it.
-After the code is written, dispatch `code-writer` again with only this request: "The code change is already made (see the uncommitted change to `<source file>`).
+After the code is written, dispatch `code-writer` again with this request: "The code change is already made (see the uncommitted change to `<source file>`).
 Rewrite the `<file>` entry for `<thing>` so that it is correct for this change and as short as its reader needs."
-Give that dispatch no plan, design or list of behaviors.
+Give that dispatch no plan, design or list of behaviors. None of this applies to a fix for review feedback.
 
 **The fix that follows `code-review`, `ready-for-review`, or `respond-pr` feedback is also delegated by
 default.** A reviewer's disposition already names the finding, `file:line`, and a concrete suggested fix, so
