@@ -70,7 +70,7 @@ The commit message and the PR body say that M4 reverses a recorded decision (row
 
 - a time for a review body, an inline-only review and an issue-level comment, the last two also when the session's account wrote them without the prefix;
 - `none` for the session's own inline and issue-level replies, an approval with no text, an unsent review, and a PR that the account did not open;
-- a time for a review body that starts with the prefix, and for a comment that only quotes it;
+- a time for a review body that starts with the prefix, and for a comment that only quotes the prefix after its start, both written by the session's account;
 - a time for another account's inline-only review and issue-level comment that start with the prefix;
 - the newest time when that item is not the last in its list and a session reply is newer;
 - the newer time when a review and an issue-level comment both count, whichever of the two lists holds it;
@@ -133,6 +133,7 @@ Rows:
 73. [assumption] A comment from any account still starts a run, this plan adds no guard, and the docs say that the repository has no guardrails for projects that let any contributor in. The question was which comments should start a run. It said that `/respond-pr` makes the change a comment asks for without checking who wrote it, that no hook stops it, and that on a public repository a stranger's comment could get commands run on the installer's machine and have what the session can read posted in a public reply. The answer points to an earlier one, which the engineer typed on 2027-01-01 in the session that plans `/respond-pr` and `/post-merge`, when asked whether a change that only a stranger asked for should wait for them: "DUDE. You need to consider altitude of the security measures. You can’t just do defense in depth everywhere. What’s the simplest way to restrict bad actors? It’s to restrict contributors. Just say this repo doesn’t have guardrails for projects that let any contributor in!" [engineer-verified: "I think I’m repeating myself. I already answered this concern by talking about altitude and defense in depth. Find my response in transcripts please."] — anchors: root
 74. [assumption] The automatic CI fix also runs on a PR that another account opened. The question said that output from that account's failing check then leads to a fix and a push without asking. [engineer-verified: "Keep it (Recommended)"] — anchors: root
 75. [assumption] Nothing limits how many runs comments can start. The question said that a bot that answers every reply keeps the exchange going until the engineer stops it. [engineer-verified: "No limit (Recommended)"] — anchors: root
+76. [assumption] `code-file-size-exceptions.toml` joins this plan's Critical files. The question said that the shared test constant adds two lines to `claude/.claude/tests/helpers.py`, which is already at its limit of 4899 lines on main, and that the fix is to raise that limit to 4901. [engineer-verified: "Raise it by 2 (Recommended)"] — anchors: root
 
 ## Critical files
 
@@ -148,6 +149,7 @@ One `code-writer` dispatch covers every file, because the script, its tests, the
 - `claude/.claude/scripts/tests/test_merge_watch_lib.py` — new. M5's direct cases.
 - `claude/.claude/scripts/tests/test_merge_watch.py` — M5's cases through the script. The lookup list must leave out the `jq` calls, which also pass through the `timeout` stub.
 - `claude/.claude/tests/helpers.py`, `claude/.claude/hooks/tests/conftest.py` and `claude/.claude/scripts/tests/test_respond_pr_lib.py` — the `**[Claude Code]**` prefix is spelled out once, in `helpers.py`. The other two and the new test file import it.
+- `code-file-size-exceptions.toml` — the ceiling for `claude/.claude/tests/helpers.py` goes from 4899 to 4901 (row 76).
 - `claude-skills/skills/ready-for-review/SKILL.md` — M4.
 - `claude-skills/skills/subagent-delegation/REFERENCES.md` — the bullet at line 46 gives "offer-don't-act" as a reason for the separate diagnosis. Correct it to say that the parent passes the diagnosis on to a `code-writer` dispatch.
 - `docs/scripts.md` — the `merge-watch.sh` entry. It must say:
@@ -156,13 +158,16 @@ One `code-writer` dispatch covers every file, because the script, its tests, the
   - that on such a PR a comment from any account makes the session answer, and possibly push, under your account and unasked, and that with auto-merge on such a push can merge before anyone reads it;
   - that such a comment can steer the session into running commands and into posting what it can read in a public reply, that no hook guards this, and that nothing limits how many runs comments start;
   - in one sentence, that this repository has no guardrails for projects that let any contributor in, and that an account that is not a contributor may be able to comment too. The other session's plan states this limit in full in `SECURITY.md`;
+  - that the watch can miss a comment posted less than one poll before the merge;
   - that a new watch wakes once on feedback that is already there;
+  - in its line that says "A wake costs one turn", which is false for a feedback wake, that such a wake can run a whole fix round;
   - that a session resumed from a handoff may ask before it posts a reply, because the handoff file tells it to;
   - in its line on the old session after a handoff, that both sessions can answer a comment.
 - `CHANGELOG.md` — one entry under `[Unreleased]` § "Changed". Its lead says that a `cli` session now answers review feedback on an open PR, and that a session fixes CI failures, both without asking. Its sub-bullets say:
   - whose comments start a run, on whose PRs, and under which account the session answers;
   - that the CI fix has no own-PR limit, so it also runs on a PR that another account opened;
   - that a comment from any account can steer the session, that no hook guards this, and that this repository has no guardrails for projects that let any contributor in, and that an account that is not a contributor may be able to comment too;
+  - that the watch can miss a comment posted less than one poll before the merge;
   - that a new watch also acts on comments that are already there, and that a session resumed from a handoff may ask before it posts a reply;
   - when a CI failure is only reported, that a handoff starts no CI watch, and that a session may have lost the CI rule after a compaction;
   - that with auto-merge on, a CI fix or a change that a comment asked for can merge before anyone reads it.
@@ -185,7 +190,7 @@ Projected diff: about 300 changed lines, about 190 of them in tests.
 ## Out of scope
 
 - **The text of `/respond-pr` and `/post-merge`, and feedback that arrives with the merge or after it.** The other session owns both skills. Until its branch lands, two limits stand:
-  - This change misses a review that arrives within one poll before the merge. PR #1868 is such a case: its checks ended at 22:10:52Z, the review came at 22:28:35Z, and the merge at 22:28:41Z. The PR body says so.
+  - This change can miss a review that arrives within one poll before the merge. PR #1868 is such a case: its checks ended at 22:10:52Z, the review came at 22:28:35Z, and the merge at 22:28:41Z. The PR body says so.
   - A wake on settled feedback can post a repeat reply, because today's `/respond-pr` does not say which comments are already answered.
 - **More stops and checks:** for a security-related fix, for auto-merge, or for two sessions on one PR. The engineer chose the plan without them (row 68). Two more are left out by the engineer's choice:
   - a condition that limits the CI fix to the account's own PRs (row 74);

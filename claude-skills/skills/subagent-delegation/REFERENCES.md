@@ -43,8 +43,8 @@ preconditions hold there:
   carve-out for a failure or diff reasoned over line by line does not apply.
 - Its context is already spent surveying the whole branch rather than one
   command's failure.
-- Its own step 4 is offer-don't-act, so the parent relays the returned
-  diagnosis rather than reasoning over it directly.
+- Its own step 4 passes the returned diagnosis on to a `code-writer` dispatch,
+  so the parent does not reason over it directly.
 
 The two behaviors are deliberately not unified into one dispatch shape.
 

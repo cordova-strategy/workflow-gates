@@ -1547,6 +1547,8 @@ DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
 DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 # The installed path merge-watch.sh's ending lines and the ready-for-review, handoff and post-merge SKILL.md files give.
 MERGE_WATCH_INSTALLED_PATH = "~/.claude/scripts/merge-watch.sh"
+# The prefix marking a comment or review body that Claude Code posted.
+ATTRIBUTION_PREFIX = "**[Claude Code]**"
 
 
 def ready_for_review_run_record_name(session_id: str) -> str:

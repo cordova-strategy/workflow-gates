@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 from config_rows import append_config_rows
+from helpers import ATTRIBUTION_PREFIX as ATTRIBUTION_PREFIX  # re-export
 from helpers import (
     HOOKS_DIR,
     WORKTREE_OPTOUT_RELPATH,
@@ -752,8 +753,7 @@ def non_repo_dir(tmp_path):
 
 
 RESPOND_PR_HOOK = HOOKS_DIR / "require-respond-pr.sh"
-# The prefix and trailer that review-pr-check-attribution.sh requires of a posted body.
-ATTRIBUTION_PREFIX = "**[Claude Code]**"
+# review-pr-check-attribution.sh requires ATTRIBUTION_PREFIX and this trailer of a posted body.
 ATTRIBUTION_TRAILER = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 
 

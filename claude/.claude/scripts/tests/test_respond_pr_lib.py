@@ -13,12 +13,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import ATTRIBUTION_PREFIX as _MARKER
 
 from .conftest import _base_test_env
 
 _LIB = Path(__file__).parent.parent / "_respond-pr-lib.sh"
-
-_MARKER = "**[Claude Code]**"
 
 
 def _en_us_utf8_widens_digit_bracket_matching() -> bool:

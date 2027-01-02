@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# _respond-pr-lib.sh — shared pure checks for respond-pr-safe-patch.sh.
+# _respond-pr-lib.sh — pure checks on PR comment targets and bodies.
 #
-# Sourced by respond-pr-safe-patch.sh; not executable on its own.
+# Sourced by respond-pr-safe-patch.sh and _merge-watch-lib.sh; not executable
+# on its own.
 #
 # Provides:
 #   RESPOND_PR_OWNERSHIP_MARKER          — prefix marking a Claude-authored comment
