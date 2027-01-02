@@ -83,9 +83,7 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "via the ledger's `--source` field or the "
     "fix commit's own diff hunk, read generously enough to include an "
     "adjacent or wrapped continuation of the same clause and any "
-    "duplicate expression of the same defect elsewhere in the block — "
-    "a finding is not a different site merely because its cited "
-    "location sits just outside the literal edited or cited range. A "
+    "duplicate expression of the same defect elsewhere in the block. A "
     "finding against a site an earlier verdict already settled, or "
     "whose site count below is two or more, also takes this consult "
     "unless it carries as below. For such a finding, the consult prompt "
@@ -108,8 +106,7 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "path is the key, because a row's range gives its own round's lines "
     "and later fixes shift them, so the range is a hint, never a test. A "
     "row the recorded text cannot place in or out of this block counts "
-    "its round toward the site count, so that error over-fires: toward "
-    "the consult at two, and toward the human at three. "
+    "its round toward the site count. "
     "The count sees only where findings pointed, so a "
     "fix that landed at another path is not counted, an accepted miss. "
     "`unchanged` writes no file. "
@@ -216,10 +213,6 @@ class TestCodeReviewContradictionRouteRegionPin:
     - the consult prompt's bar on invoking `review-ledger.sh` or `marker.sh`;
     - the prompt naming this region and its three verdicts in the orchestrator's own words;
     - the standard giving no weight to what a plan orders a doc file to say, except an engineer-quoted order.
-
-    It also checks the referents and the ordering the region cites. The heavier-mechanism rule must
-    still state its disagreement stop-and-ask, the region must sit after that rule, and the
-    DEFER part must hold the DEFER criteria heading and the defer-invariant region.
     """
 
     def test_contradiction_route_region_matches_live_text(self) -> None:

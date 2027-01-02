@@ -87,7 +87,7 @@ Comment text in a plan now also covers an order that only describes content. Fix
 
 *2027-01-01.*
 
-Prose restating the code and Prose at the wrong altitude now also apply to each item a plan orders a doc file to say. That edit changed the Scope plan rule, so every cell was run on the agent text as committed, with fixtures written afresh. No cell read the edited `claude-skills/skills/durable-text/SKILL.md`.
+The Scope plan rule gained the doc-order check described above, so every cell was run on the agent text as committed, with fixtures written afresh. No cell read the edited `claude-skills/skills/durable-text/SKILL.md`.
 
 - Cell P gained two must-flag doc-order sites: a per-component account ordered into a README requirements bullet, and a reason that re-explains the code. It also held an unscored order that a decision record give a re-run's outcomes.
 - Cell D's plan files each held a doc order, so a leak of the check into diff mode would show as a cited plan-file site.
@@ -103,7 +103,7 @@ Prose restating the code and Prose at the wrong altitude now also apply to each 
 | R | 5, then 1 | Pass: see below |
 
 - Cell RR's first five runs returned the declined site in 4 of 5. The fixture's declined sentence was itself a run-on, a Multi-fact comment structure violation. The sentence was split, with every fact kept, and five fresh runs returned the site in 0 of 5.
-- On the plan `151944a6` added, the README `readlink` item, the must-flag site, was flagged in 4 of 5 runs. No must-pass site was cited in any run: the on-the-PATH item, the item that the installer checks neither tool, the `docs/hooks.md:207` missing-tool-warning item and the `:214` correction.
+- On the plan `151944a6` added, the README `readlink` item, the must-flag site, was flagged in 4 of 5 runs. No must-pass site was cited in any run: the on-the-PATH item, the item that the installer checks neither tool, the `docs/hooks.md:207` missing-tool-warning item and the `:214` correction. The M4 item list in `.claude/plans/add-dirname-readlink-to-hook-dependency-check.md` defines the item labels and the `docs/hooks.md` line numbers in this bullet and the bullets under it.
 - Unscored sites, by runs flagged out of 5:
   - README `dirname` item: 4.
   - Either-tool item: 5.
