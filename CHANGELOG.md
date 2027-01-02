@@ -71,7 +71,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `--force` now takes the week to record, as in `--force 2026-W23`.
   - An existing row for a week no longer exits 1.
   - Unread transcripts or directories, tokens on a model with no price, malformed usage, an unreadable reviewer transcript or an unusable subagent sidecar now keep a week from getting a row, and the run exits 1.
-  - A lost week, as `docs/cost-ledger.md` § "Exit status" defines it, now makes the run exit 1.
+  - A lost week, as `docs/cost-ledger.md` § "Exit status" defines it, now makes a run without `--force` exit 1.
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
   - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
