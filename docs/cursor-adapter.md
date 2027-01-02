@@ -19,7 +19,7 @@ Every command is `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py SUB
   - After each `install` and the relaunch, run check 10 under "Cursor-update regression checklist".
 - `uninstall` removes the adapter's entries and restores the saved bytes when nothing else changed. It then removes the runtime state, the install record, the saved pre-install file and the manifest, in that order, and the record directory last. It keeps a foreign entry, one that holds an adapter path without being the adapter's own, and names it. Delete that entry by hand, because Cursor can still run the adapter through it.
 - `check` re-tests the tool prerequisites except `git`, `ps` and `gh`, self-tests the shim and compares what is installed with what `generate` emits now. It exits nonzero on any `finding:` line. It also removes active-set entries whose host process has exited. A `note:` line never changes the exit status.
-- `status` summarizes the shim's log and makes the same comparison. Its `flag:` lines are never findings.
+- `status` summarizes the shim's log. Its `flag:` lines are never findings.
 - `generate` prints the `hooks.json` it would emit and writes nothing.
 
 Quit Cursor and end every Cursor CLI session before `install` and `uninstall`, and relaunch afterwards, because a change to `hooks.json` while Cursor runs is untested. Once Cursor has quit, end any `cursor-agent` worker still running, because such workers have outlived the app.
@@ -46,10 +46,10 @@ Run `uninstall` before you move the checkout to an older version, or before you 
 
 ## Subagent attribution
 
-Cursor's tool calls carry no agent type, so the adapter keeps an active set per conversation: a subagentStart adds the subagent's id and type to its parent's set, and its subagentStop removes them. That both happen in time is pending unrecorded probes. A call that carries `parent_agent_id` is a subagent's, and the adapter checks it as each subagent type in its parent's set:
+Cursor's tool calls carry no agent type, so the adapter keeps an active set per conversation: a subagentStart adds the subagent's id and type to its parent's set, and its subagentStop removes them. Both steps are pending unrecorded probes. A call that carries `parent_agent_id` is a subagent's, and the adapter checks it as each subagent type in its parent's set:
 
 - The allowlist table runs as `gate-agent-tools.sh` once per call.
-  - `install` records the table from the `tools:` line of each file in `claude/.claude/agents/`, so re-run it after a pull or an edit changes one. Until you do, an added agent meets no limit, a narrowed line keeps its wider list, and an agent renamed only in letter case loses its agent-keyed bars.
+  - `install` records the table from the `tools:` line of each file in `claude/.claude/agents/`, so re-run it after a pull or an edit changes one. Until you do, an added or renamed agent can miss its tool limits or agent-keyed bars, and a narrowed line keeps its wider list.
   - An agent with no `tools:` line gets every tool.
   - A type matches a table name, or `Plan`, with letter case ignored. A type that matches no name meets no limit.
   - Except for Agent and Task, a call is denied only when every type in the set is denied the tool. An Agent or Task call is denied when any type in the set is denied it. That a restricted subagent's MCP, WebFetch and WebSearch calls are denied at all is pending an unrecorded probe.
@@ -77,7 +77,7 @@ The scripts below and `gate-settings-permissions.sh` ("Settings permissions") ru
   - the user-level hooks directory at `~/.claude/hooks/`, with `_lib.sh` and `_config.sh`, which every adapter gate sources;
   - a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` at any depth, which Cursor loads with no Shell call.
 
-  The gate also refuses a Delete of an ancestor of a protected path, and matches by file identity, so a link or a case or Unicode spelling the volume treats as one file matches. When the state directory or a stowed path in this list is missing from disk, it denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
+  The gate also refuses a Delete of an ancestor of a protected path. It matches by file identity, so a link or a case or Unicode spelling the volume treats as one file matches. When the state directory or a stowed path in this list is missing from disk, it denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
 
   Its residuals:
   - A Shell command can remove or rewrite any protected path, and no hook prompts for it. Cursor's run mode, under the run-mode precondition, is the only layer in front of a Shell route, as Claude Code's permission prompts are for the harness's own root. Under Auto-Review (with Sandbox) that layer is Auto-review's own approval and its sandbox, not a prompt. The vendor calls its allowlist and auto-run settings "Not a security boundary".
@@ -91,7 +91,7 @@ The scripts below and `gate-settings-permissions.sh` ("Settings permissions") ru
   - An MCP tool that writes files. No `Write|Delete` matcher selects it, and the same route passes every `Edit` ask entry. `beforeMCPExecution` honors `ask`, but no adapter entry registers on it.
 - **Credential exposure** (`gate-credential-exposure.sh`, before the call, fail-closed), in three entries, each named by its log label:
   - `credential-read` refuses a read whose `content` holds a credential-shaped value, from the built-in shapes or from `credential-value-patterns.md` ("A credential-read deny" under Recovery). Cursor denies the whole read where Claude Code redacts the output. For a PDF or an image, the hook receives an empty `content`, so the text or image the model receives is not checked (read from Cursor IDE 3.36.4's code, not run).
-  - `credential-shell` refuses a command that prints the environment or a stored credential, from a fixed list, such as `env` with no argument or `gh auth token`.
+  - `credential-shell` refuses a command that prints the environment or a stored credential, from the fixed list in the script's header.
   - `credential-grep` refuses a search that targets a credential path, a `.ssh`, `.aws`, `.docker`, `.kube` or `.config/gh` directory, or `$HOME`, an ancestor of it or `$HOME/.config`.
 - **Credential output** (`gate-credential-output.sh`, after the call, informational), in two entries named the same way: `credential-mcp` redacts credential-shaped values from an MCP tool's output, and `credential-output` tells the agent not to repeat a value a Shell or Grep output still holds. That is detection, not a control.
 
@@ -179,6 +179,8 @@ A write that newly takes a worktree lock prints no "run `git worktree unlock`" n
 
 After a `/handoff` or `/brief` write, the announce can name the shell route under Cursor where Claude Code names `/resume-context`. The Cursor bullet under Known gaps in the `announce-resume-command.sh` header states when.
 
+Under Cursor, `ask-new-dependency-disclosure.sh` denies instead of asking, so you edit the manifest yourself.
+
 In a multi-root workspace under Cursor, the `gh issue comment` form that `require-respond-pr.sh` releases can post only to the first root's `origin`, because the form refuses `cd`.
 
 `parity-exceptions.json` lists the Stop hook `advance-past-commit-stall.sh` and the compact hook `restore-authorization-boundary-on-compact.sh` as not yet carried. Whether Cursor loads `~/.claude/CLAUDE.md` is not established in this repo.
@@ -198,9 +200,9 @@ The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track
 
 - **Python:** `install` records the first `python3` on `PATH`, resolved from `~/.cursor/` (or `$HOME`), and refuses a virtual environment's interpreter.
 - **The hooks' `PATH`:** it holds each recorded tool's directory, python3's first, then `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. A tool in python3's directory therefore shadows the recorded one. A user-writable directory on that `PATH`, such as the one `go install` writes to, is a trust decision, because the hooks run whichever copy of a tool comes first on it.
-- **GNU coreutils `timeout` or `gtimeout`:** stricter than the README's `timeout` bullet, because BusyBox returns a TERM-trapping hook's own status, and a timed-out hook could then read as an allow. On macOS, `brew install coreutils` provides `gtimeout`.
+- **GNU coreutils `timeout` or `gtimeout`:** `install` refuses BusyBox's, which the README accepts. On macOS, `brew install coreutils` provides `gtimeout`.
 - **Also required on `PATH`:** bash, `jq`, `git`, `ps`, `sha256sum`, `shfmt`, and `gh` when present.
-- **Shells:** a Cursor host delivers the payload on the entry command's stdin, or as a here-document appended to the command text. The adapter relies on that here-document having a quoted delimiter, which stops the shell expanding the payload, and a one-line JSON payload, which cannot end it early. The delimiter was observed on Cursor IDE 3.36.4, and the one-line form was read from the code of cursor-agent CLI build 2026.12.15-99da7c2. On that IDE, delivery is unmeasured for `subagentStart` and `subagentStop`, and check 10 tests a Shell call's delivery only.
+- **Shells:** a Cursor host delivers the payload on the entry command's stdin, or as a here-document appended to the command text. The adapter relies on that here-document having a quoted delimiter, which stops the shell expanding the payload, and a one-line JSON payload, which cannot end it early. The delimiter was observed on Cursor IDE 3.36.4, and the one-line form was read from the code of cursor-agent CLI build 2026.12.15-99da7c2. On that IDE, delivery is unmeasured for `subagentStart` and `subagentStop`. Check 10 tests only a Shell call's delivery.
 - **Run mode:** no source gives the adapter Cursor's run mode, so every report says the run-mode precondition is unchecked. The precondition is your own attestation: Allowlist mode with the sandbox off and an empty allowlist, so that every Shell call prompts. A non-empty allowlist is unobserved. Cursor's permissions reference calls its allowlist and auto-run settings "Not a security boundary".
 
 ## Where the state lives
@@ -209,7 +211,7 @@ The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track
 - `~/.cursor/cursor-adapter/`: `install.json` (the routed config dir, recorded tool paths, contract version, tool map and allowlist table), the manifest and the saved pre-install files.
 - `<routed config dir>/cursor-adapter-state/`: the shim's log `shim.log` and `active-set/`.
 - `~/.cursor/sandbox.json`: the sandbox grant, which lists directories of the routed config dir under `additionalReadwritePaths`, so a sandboxed Shell call can write them.
-  - `install` writes it on every run, whether or not you use a sandboxed mode. It stays in force until `uninstall`. `uninstall` removes only the paths `install` added.
+  - `install` writes it whether or not you use a sandboxed mode. It stays in force until `uninstall`. `uninstall` removes only the paths `install` added.
   - `SANDBOX_WRITABLE_DIRECTORIES` in `cursor_adapter/core.py` lists the directories. They include `review-narrative-ledger`, where a direct write can fill an engineer row with words the engineer never said.
   - The grant is user-level, so it reaches every sandboxed workspace on the machine. That a sandboxed Shell call writes those directories is inferred and unexercised.
   - The first residual of "Marker-gated gates" under Limitations says what the grant lets an agent do.
@@ -434,7 +436,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 ## Limitations
 
 - **Locale:** under a C locale, a hook the adapter runs may see a UTF-8 `LC_CTYPE` that the import's copy of it does not. The sessionStart report says whether Cursor's hook environment carries `LANG` or an `LC_` variable, which tells you whether the case applies.
-- **The sessionStart report:** it stands in for `check-hook-dependencies`'s registration, which the adapter declines. It runs once per new conversation, not on resume. It reaches you only if the agent repeats it, and a native sessionStart value reached the agent in 2 of 3 observed attempts. A launch-guard fault or a timeout loses the whole report. So run `check` in a terminal too:
+- **The sessionStart report:** also run `check` in a terminal, because this report can be lost. It stands in for `check-hook-dependencies`'s registration, which the adapter declines. It runs once per new conversation, not on resume. It reaches you only if the agent repeats it, and a native sessionStart value reached the agent in 2 of 3 observed attempts. A launch-guard fault or a timeout loses the whole report. The two have these limits:
   - `check` judges only the `hooks`, `permissions.deny` and `permissions.ask` of `settings.json`, and the report does not judge that file.
   - `check` does not print the report's host-walk and Cursor-version lines.
   - Both probe from `~/.cursor/` or `$HOME`, not the workspace, so a version manager that picks `python3` or shfmt by directory can pass them and give a hook another build.
@@ -442,7 +444,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
 - **A payload in the command text:** the Cursor IDE's observed here-document host passes the command, payload included, to `bash -c` as one argument. Neither limit below was run on the IDE.
   - Linux caps one argument at 131,072 bytes (`MAX_ARG_STRLEN`, execve(2)), and macOS caps arguments and environment together at 1,048,576 bytes (`getconf ARG_MAX`). Both are below the shim's 8 MiB cap.
   - Past the limit no shell starts, so the shim logs nothing. A fail-closed entry's call is denied, and an informational entry, such as MCP redaction or attribution, is skipped silently (read from code, not run).
-- **The payload on the shell's command line:** the whole payload, including file content that `credential-read` is about to refuse, is visible to process listings while the hook runs, and exec auditing can record it for longer. Other local users can see it on macOS, and on Linux unless `/proc` is mounted with `hidepid`. Claude Code passes it on stdin.
+- **The payload on the shell's command line:** the whole payload, including file content that `credential-read` is about to refuse, is visible to process listings while the hook runs, and exec auditing can record it for longer. Claude Code passes it on stdin.
 - **A here-document the shell cannot set up:** the shell can then skip the whole `{ ...; }` group, as macOS's `/bin/sh`, `/bin/bash` and `/bin/zsh` each did with a stand-in group whose redirect failed. The shim then does not run, and neither a deny document nor `{}` is printed.
   - A fail-closed entry then relies on `failClosed`, which denies its call (read from code, not run; see Recovery's "A deny with none of the adapter's text"). The adapter plan records observed `failClosed` blocks for exits 126 and 127, a timeout and empty output.
   - An informational entry's call proceeds with no log line.
@@ -452,13 +454,13 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - `deny-pii-in-commits` and `deny-escaped-backticks-in-pr-body` may pass the deadline on a large command, though neither was timed on one. The way out is your own terminal.
   - The informational `announce-resume-command` can lose its announcement. The written file's own §7/§7.5 `resume-context` command still applies.
 - **Faults that leave no log line:** a missing or unparseable shim, an unusable python3, a signal death or an unwritable state dir. `check` is the first step for those.
-- **The hook run:** a child the hook leaves behind gets no signal, and an outside SIGKILL or a lasting stop of the `timeout` wrapper leaves the hook unbounded.
+- **The hook run:** an outside SIGKILL or a lasting stop of the `timeout` wrapper leaves the hook unbounded.
 - **Your own hooks:** a hook you add after install shows in reports only as a per-event count of non-owned entries. Note the count in `status` after adding one, because a planted entry under the same event differs from yours only by that count.
 - **Marker-gated gates:** three residuals:
   - A direct `marker.sh write` releases a completion gate with no review in a mode that gives no prompt: `agent -p --force`, the IDE's Run Everything (Unsandboxed) and, once the sandbox grant is written, Auto-Review (with Sandbox). No adapter entry denies it. For the main agent that matches Claude Code in a mode with no prompt. Under Auto-Review (with Sandbox), any Shell call is expected to be able to write the granted directories with no prompt, where a Claude Code mode that prompts would prompt for a command `permissions.allow` does not hold. That is unobserved. An IDE subagent meets the marker bars Claude Code sets for its type while its own entry is in the set ("Subagent attribution"), which is pending an unrecorded probe. A CLI subagent stays outside them, and in a CLI launched `--sandbox enabled` the grant removes the one barrier it met.
   - Under Auto-Review (with Sandbox), a `marker.sh` write fails where the grant is not in force ("A marker write that the sandbox denies" under Recovery).
     - The run file of `ready-for-review-run.py` needs the same grant, and no one has run the script inside Cursor. To check it, after a fresh `install`, run `start`, `report preconditions passed` and `next` under Auto-Review (with Sandbox) in a clean scratch repository that has a commit. No call should prompt, and the last should print `STATE: verify`.
-  - Under Auto-Review (with Sandbox), a Shell call cannot signal a `Cursor` main-process host (on the one IDE version and platform observed, `os.kill(pid, 0)` raised EPERM), and a `grok-agents` host is unmeasured. `marker.sh status` therefore probes with `marker-clear-stale.py --pid-alive` before it removes an active-bypass file, and the gates do not. The probe has not been run inside the sandbox. The consequences, none exercised under the sandbox:
+  - Under Auto-Review (with Sandbox), a Shell call cannot signal a `Cursor` main-process host (on the one IDE version and platform observed, `os.kill(pid, 0)` raised EPERM), and a `grok-agents` host is unmeasured. `marker.sh status` runs a probe for this case that the gates do not (`docs/hooks.md` § "Gate deadlock recovery"). The probe has not been run inside the sandbox. The consequences, none exercised under the sandbox:
     - A gate, or `status` where the probe cannot run or prints `dead` for a live process, can remove the conversation's own live marker. For a plan-review marker, `require-routing-read.sh` then stops enforcing until the next `activate`.
     - Where a gate's `rm` fails, the memory-skill, respond-pr and ready-for-review gates repeat their expired-marker note.
     - The `activate ready-for-review` refusal checks liveness inside the agent's Shell call, so it can report a lapse that never happened, and it can remove the live marker.
@@ -473,14 +475,14 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - A CLI subagent's Write and Shell calls carry no `parent_agent_id` and fire no `subagentStart`, so the adapter treats them as the main agent's (observed on one CLI version, under `agent -p` and interactively). It has its own conversation id, so it and its parent cannot both write in one worktree. What is left unbarred for it, all of which Claude Code bars for a subagent of the matching type:
     - The tool limits and the reviewer tree-mutation deny.
     - A plan-writer's Write, Edit or MultiEdit anywhere the other write gates allow, code that later runs included.
-    - Releasing a marker-gated gate by `marker.sh write` or `activate`, by a direct Write or Edit under `*-markers/*` or `.*-active.d/*`, or by a Bash redirect or write utility there. Such a path names any session id, and a completion marker opens its gate for identical state in every session that reads that config dir, Claude Code sessions included.
+    - Releasing a marker-gated gate by `marker.sh write` or `activate`, by a direct Write or Edit under `*-markers/*` or `.*-active.d/*`, or by a Bash redirect or write utility there. Such a path names any session id. A completion marker opens its gate for identical state in every session that reads that config dir, Claude Code sessions included.
     - `review-ledger.sh append`, `--engineer-quote` included, and a direct write under `review-narrative-ledger/`, which can change any repo's rows and publish words the engineer never said under their name.
     - The bare `diff-size-ack.sh`, which latches the diff-size gate for the branch. The ask-in-chat deny of `permissions-deny` still meets it, except possibly under `agent -p --force`.
   - The `Bash` ask entries of `settings.json` reach Cursor as that ask-in-chat deny, and the gap spellings under "Settings permissions" pass it. A `config-set.sh <key> false` that still runs switches off an enforcement gate for every session that uses that config dir, Claude Code sessions included, and persists after the run.
     - To restore it, run `CLAUDE_CONFIG_DIR=<dir> ~/.claude/scripts/config-set.sh <key> true`, where `<dir>` is the config dir the setter's notice names.
     - Without the prefix it acts on your shell's own config dir.
-    - Without the notice, look for the `<key>` row `config-set.sh` wrote in `claude-config.toml` in the routed config dir and in `$HOME/.claude` or the CLI's `CLAUDE_CONFIG_DIR`.
-  - The CLI's sandbox was shown to engage only when launched `--sandbox enabled` without `--force`, not after an in-session switch.
+    - Without the notice, check the four keys (`docs/config-file.md` § "The four enforcement-critical keys") in `claude-config.toml` in the routed config dir and in `$HOME/.claude` or the CLI's `CLAUDE_CONFIG_DIR`.
+  - On the one CLI version observed, the sandbox was shown to engage only when launched `--sandbox enabled` without `--force`, not after an in-session switch.
   - The CLI's `-p` runs ran the import's copies of `~/.claude/settings.json`'s hooks, on the one version observed. The CLI's file-tool target forms, which the main-checkout deny's repo resolution rests on, are pending an unrecorded probe. On Linux the process names of the CLI (possibly `node`), the IDE and its daemon are unrecorded or untested, so a host may fail to resolve.
 - **Subagent attribution:** these follow from "Subagent attribution".
   - A restricted IDE subagent's own entry can be missing:
@@ -493,7 +495,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
     Beside a sibling it then takes the sibling types' verdicts, so a permissive sibling such as `general-purpose` lifts its type's limits and bars, marker release included. Only the bars keyed on any `agent_id` still hold: the `--engineer-quote` append and the direct write under `review-narrative-ledger/`.
   - With no sibling entry, such a subagent gets only Read and Grep. So does every subagent of a conversation whose set holds an unreadable entry.
   - A running sibling widens a restricted IDE subagent's tools: it may use any tool outside the Agent class that a sibling's type permits, and all of them beside a sibling with no `tools:` line or an unknown type.
-  - A running sibling also restricts it: it meets the agent-keyed bars of every type under its parent, and its Task call is denied while a sibling without Agent runs. The way out is in "A stale active-set entry" under Recovery. A deny from `gate-agent-tools.sh` of a tool outside the Agent class that the subagent's own type permits passes on a retry once a late start has published, though its text does not say to retry.
+  - A running sibling also restricts it: it meets the agent-keyed bars of every type under its parent, and its Task call is denied while a sibling without Agent runs. The way out is in "A stale active-set entry" under Recovery. After a `gate-agent-tools.sh` deny of a tool outside the Agent class that the subagent's own type permits, a retry you ask for passes once a late start has published.
   - A stale entry widens and restricts later subagents under the same parent the same way, until `check` removes it after its host exits, or for the parent's life where it names no host. A reused host process id keeps it too, and the way out is a new conversation. If a subagentStop does not remove its entry, every finished subagent's entry stays this way. The tools it lends raise no deny or finding. `status`'s entry count and `check`'s kept-entry note show the entry.
   - The entries are plain files that no adapter entry guards from Cursor's Shell tool.
   - `install.json` is unguarded the same way, and the shim reads it on every call. Besides the allowlist table it holds `tool_map`, which can make registrations skip, and `tool_paths`, which names the wrapper every hook launches through. `check`, `status` and the sessionStart report show a changed table or map as drift. A changed tool path other than python3's shows as no drift.
@@ -501,7 +503,7 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - The adapter checks a subagent by its type name and reads no agent file in a workspace. A repo's or Cursor built-in agent whose name equals one in `claude/.claude/agents/`, or `Plan`, meets that agent's limits. A repo agent with any other name meets no tool limit.
   - The tool limits and agent-keyed bars rest on subagentStart carrying the name of the agent Cursor ran, which is pending an unrecorded probe. Cursor sent `explore` for `Explore`, so letter case is ignored for them.
   - The Task call's `subagent_type` and the subagentStart `agent_type` reach their hooks as sent, so a reviewer persona dispatched under a case variant counts no review round and meets no consult gate, though its subagent's calls meet the persona's bars.
-  - An agent whose `tools:` line lists Edit and not Write can create a file, and one that lists Write and not Edit, as each `staff-*` agent's does, can edit one, because `gate-agent-tools.sh` treats Write, Edit and MultiEdit as one tool. Other gates still confine `plan-architect` and the review-only agents.
+  - `gate-agent-tools.sh` treats Write, Edit and MultiEdit as one tool.
   - A plan Cursor's Plan mode writes is not a plan-review gated file.
 - **An active-bypass marker whose host has ended:** Cursor can replace the `grok-agents` daemon while the conversation stays open, or the host can exit before you resume the conversation. Whether a Cursor resume keeps the session id is untested, and the sources conflict on whether a Claude Code resume does.
   - With no resume, or a Cursor resume that keeps the id, the next gate check evicts the marker. For a plan-review marker, `require-routing-read.sh` then stops enforcing until the next `activate`.
@@ -549,4 +551,4 @@ A CLI session meets the adapter's gates as an IDE conversation does (see "Cursor
   - A non-ASCII case variant of a credential store's directory or file name, such as `.awſ` with U+017F, passes the Grep arm's store-directory test on a volume that resolves the spelling and where `realpath` keeps it as given. A variant that names a file, such as `.awſ/credentials`, passes the path regex only where the host's `grep -i` does not fold the character. Claude Code's Read gate, `deny-credential-file-reads.sh`, which the adapter also runs on Cursor's Read, shares the regex.
 - **The size bound:** a large enough read or command can take a deny in place of a fail-closed gate's verdict. No size is named, because no run checks it.
 - **Protections that do not run:** whatever `parity-exceptions.json` lists as `pending-phase`, `unsupported` or `declined` is not carried. The `cursor-adapter/` entry in `docs/scripts.md` names the shim's own limits.
-- **What the reports cannot see:** `status` cannot tell a Cursor that stopped loading `hooks.json` from one you did not use, and removing `hooks.json` or the sessionStart entry silences the sessionStart check.
+- **What the reports cannot see:** `status` cannot tell a Cursor that stopped loading `hooks.json` from one you did not use. Removing `hooks.json` or the sessionStart entry silences the sessionStart check.
