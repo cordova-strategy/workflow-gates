@@ -369,7 +369,7 @@ verdict = "split pending"
 seam = "Test-class families by acquired datum: failure handling (`TestUsageErrors`, `TestGhFailureAborts`, `TestGhFailureNeverBypassesTheScrub`), status-check rollup (`TestStatusCheckRollupPassThrough`, `TestStatusCheckRollupUnavailable`, `TestStatusCheckRollupTokenContainment`), list reconciliation (`TestFilesReconciliation`, `TestCommitsReconciliation`), base stack (`TestBaseStack`)"
 
 ["claude/.claude/scripts/tests/test_review_pr_checkout.py"]
-ceiling = 3998
+ceiling = 3997
 verdict = "split pending"
 seam = "Test-class families by checkout stage: identity checks (`TestOwnerRepoOriginMismatch`, `TestOwnerRepoCaseInsensitiveMatch`), trust and stacked-base audit (`TestTrustClassificationRefuses`, `TestStackedBaseDeltaAudit`, `TestStackedBaseGate`), diff file and provenance (`TestReviewDiffFile`, `TestProvenanceWrite`), fetch hardening (`TestCheckoutRunsNoGitHooks`, `TestFetchesNeverPromptForCredentials`), failure paths (`TestWorktreeAddFailure`, `TestSessionArtifactWriteFailure`)"
 
