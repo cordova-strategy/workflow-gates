@@ -47,7 +47,7 @@ SESSION_ID = "0b6b0f5e-3c58-4a3d-9f2e-7d4a1c8e5b21"
 # A POSIX zone string with a non-whole-hour offset needs no tz database.
 # A hook that formatted local time instead of UTC would fail the logged_at window.
 TZ_NON_WHOLE_HOUR = "<+0530>-05:30"
-# Same bound run_reconciler (helpers.py) gives its subprocess, so a hook that blocks fails its case.
+# Same bound run_reconciler (plugin_bootstrap_helpers.py) gives its subprocess, so a hook that blocks fails its case.
 HOOK_TIMEOUT_SECONDS = 30
 # A row under this size goes out in one write(2) on a local filesystem, so concurrent appends cannot interleave inside a line.
 ROW_SIZE_BOUND_BYTES = 2048

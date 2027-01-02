@@ -76,7 +76,7 @@ verdict = "split pending"
 seam = "Test-class families by manifest format (`TestComputeNewDependencyNamesRequirementsTxt`, `TestComputeNewDependencyNamesGoMod`, `TestComputeNewDependencyNamesCargoToml`) apart from the hook-level classes (`TestCliWrapperIO`, `TestHookFilterSteps`, `TestHookEnvelopeIntegrity`)"
 
 ["claude/.claude/hooks/tests/test_bootstrap_project_plugins.py"]
-ceiling = 1656
+ceiling = 1658
 verdict = "split pending"
 seam = "Test-class families `TestLaunchContract`, `TestMissingIdDecision`, `TestPayloadResolution`, `TestTrustLayerOne`, `TestMachineLevelSwitch` and `TestAuditLog`"
 
@@ -349,7 +349,7 @@ verdict = "split pending"
 seam = "Test-class families by mode and flag: base resolution and fallback (`TestNormalPathAgainstMain`, `TestGhPrViewFailureFallback`, `TestStackBaseKeyPath`), record flag (`TestRecordFlag`, `TestRecordFlagWithoutASession`), diff-file flag (`TestDiffFileFlag`, `TestDiffFileFlagWithoutASession`), staged mode (`TestStagedMode`, `TestStagedModeWithoutASession`)"
 
 ["claude/.claude/scripts/tests/test_reconcile_project_plugins.py"]
-ceiling = 2390
+ceiling = 2392
 verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
@@ -499,9 +499,9 @@ verdict = "split pending"
 seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_load_capture_file`), session config-keys log reading (`_read_session_config_keys_log`), deny reconciliation (`_reconcile_denies`), compute (`_run_compute`, `_bootstrap_net`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 5010
-verdict = "structural exception"
-reason = "Add no new helper here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows. #1015 tracks decomposition."
+ceiling = 4693
+verdict = "split pending"
+seam = "Helper families by subject: hook runners (`run_hook`, `run_hook_payload`, `run_hook_until_marker_exists`), hook payload builders (`bash_input`, `write_input`), conflicted-git-state builders (`build_conflicted_merge`, `build_conflicted_rebase`), CI workflow and step-script runners (`ci_tests_workflow`, `run_ci_detect_step`), scaled timeout-shim helpers (`write_scaled_timeout_shim`, `assert_cap_engaged`), skill and agent body readers (`skill_runtime_text`) and cumulative-review helpers (`cumulative_review_value`, `reference_normalized_text`)"
 
 ["evals/measure_explore_recall.py"]
 ceiling = 1403
