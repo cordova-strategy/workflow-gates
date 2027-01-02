@@ -18,10 +18,10 @@ from helpers import (
     PID_ALIVE_PROBE_DEAD,
     PID_ALIVE_PROBE_FLAG,
     SCRIPTS_DIR,
-    _dead_pid,
     skip_unless_pid_one_signal_raises_eperm,
     write_review_pr_provenance,
 )
+from process_ids import _dead_pid
 
 SCRIPT_PATH = SCRIPTS_DIR / "marker-clear-stale.py"
 

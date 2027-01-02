@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    _dead_pid,
     _sourced_value,
     assert_cap_engaged,
     exec_past_stub_dir,
@@ -22,6 +21,7 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     _LIB_SH,

@@ -10,7 +10,8 @@ import uuid
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, SCRIPTS_DIR, SKILLS_DIR, _dead_pid, head_sha
+from helpers import HOOKS_DIR, SCRIPTS_DIR, SKILLS_DIR, head_sha
+from process_ids import _dead_pid
 
 
 def _provenance_fields(path: Path) -> dict:

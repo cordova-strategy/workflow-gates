@@ -158,7 +158,7 @@ verdict = "split pending"
 seam = "Test-class families `TestAdapterIdentity`, `TestSessionKeyedLockRule`, `TestSessionKeyedGuard`, `TestCopyAllowSuppressed` and `TestCursorPayloadDecline`"
 
 ["claude/.claude/hooks/tests/test_lib_worktree_collision_guard.py"]
-ceiling = 2682
+ceiling = 2683
 verdict = "split pending"
 seam = "Test-class families `TestConcurrentLockRace`, `TestCollisionGuardBranches`, `TestDeadLockReclaim`, `TestWorktreeLockPid`, `TestResolveClaudePid` and `TestRegisteredLiveSid`, plus the controls for the conftest helper `_names_unlock_outside_the_deferral` in `TestNamesUnlockOutsideTheDeferral`"
 
@@ -304,7 +304,7 @@ verdict = "split pending"
 seam = "Test-class families by behavior: idle boundary and candidate selection (`TestIdleHoursBoundary`, `TestStaleOpenPrRemoved`, `TestMultiRowBulkResponse`), safety skips (`TestWorktreeInUseSkipped`, `TestSelfWorktreeNeverRemoved`, `TestDirtyCandidateMidBatchDoesNotAbort`), gh failure and argument handling (`TestGhFailureModes`, `TestGhMissing`, `TestInvalidArgs`), archive (`TestBranchRecordsArchive`)"
 
 ["claude/.claude/scripts/tests/test_cleanup_merged_branches.py"]
-ceiling = 4966
+ceiling = 4967
 verdict = "split pending"
 seam = "Test-class families by subcommand and signal: Tier-B and ancestor classification (`TestTierBReachableNoMergedPR`, `TestAncestorOfMergedHeadCleaned`, `TestDescendantOfMergedHeadPromptsAsTierB`), worktree locks (`TestLockedWorktreeUnlockedAndRemoved`, `TestWorktreeInUseGuard`), direnv credentials (`TestDirenvAbsentBehaviorUnchanged`, `TestEnvrcRedirectionGuard`), all-projects sweep (`TestAllProjectsRootsFileParsing`, `TestAllProjectsDedupOverlappingRoots`), list-removable (`TestListRemovable`, `TestListRemovableFailsClosed`), archive (`TestBranchRecordsArchive`)"
 
@@ -339,7 +339,7 @@ verdict = "split pending"
 seam = "Test-class families by checker stage: corpus (`TestCorpus`), fence scan (`TestFenceScan`), path and file type (`TestPath`, `TestFileType`, `TestLargeFile`), prepare and errors (`TestPrepare`, `TestInternalError`), series list (`TestSeriesList`), contracts (`TestContract`, `TestSkillContract`)"
 
 ["claude/.claude/scripts/tests/test_post_crash_sessions.py"]
-ceiling = 5189
+ceiling = 5190
 verdict = "split pending"
 seam = "Function groups by section: boot-time probes (`test_boot_time_darwin_parses_sysctl_kern_boottime_output`), registry and lock readers (`test_read_registry_unicode_digit_filename_stem_does_not_raise`, `test_read_lock_malformed_json_returns_none`), lookup readers (`test_read_lookup_entries_excludes_file_outside_window`), session-end records (`test_read_session_end_records_missing_dir_reports_not_found`), classification (`test_classify_registry_dead_before_boot_with_transcript_is_resumable`), report rendering (`test_render_report_possible_crash_section_lists_rows_sorted_by_recency`), CLI wiring (`test_main_rejects_nonexistent_config_dir`), `--details` fields and restart history (`test_boot_history_dates_a_line_by_its_weekday`)"
 
@@ -499,7 +499,7 @@ verdict = "split pending"
 seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_load_capture_file`), session config-keys log reading (`_read_session_config_keys_log`), deny reconciliation (`_reconcile_denies`), compute (`_run_compute`, `_bootstrap_net`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 5043
+ceiling = 5010
 verdict = "structural exception"
 reason = "Add no new helper here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows. #1015 tracks decomposition."
 

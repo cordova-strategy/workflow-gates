@@ -9,8 +9,8 @@ import textwrap
 import uuid
 from pathlib import Path
 
+from gh_stubs import _OPEN_PR_BASE_QUERY_ARGUMENTS
 from helpers import (
-    _OPEN_PR_BASE_QUERY_ARGUMENTS,
     CI_INSTALL_STOW_STEP_NAME,
     CI_ZSH_INSTALL_STEP,
     require_real_binary,

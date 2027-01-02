@@ -30,7 +30,6 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     SCRIPTS_DIR,
-    _dead_pid,
     assert_cap_engaged,
     init_git_repo_with_commit,
     live_process,
@@ -38,6 +37,7 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+from process_ids import _dead_pid
 
 from ._cursor_identity_fixtures import (
     CLI_INVOKED_PATH,

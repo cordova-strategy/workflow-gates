@@ -39,7 +39,6 @@ from helpers import (
     SCRIPTS_DIR,
     SETTINGS_BASE_JSON,
     _build_subprocess_env,
-    _dead_pid,
     _sourced_value,
     ambient_umask,
     file_mode,
@@ -56,6 +55,7 @@ from helpers import (
     v2_registry_entry,
     write_plugin_registry,
 )
+from process_ids import _dead_pid
 
 BOOTSTRAP_HOOK = HOOKS_DIR / "bootstrap-project-plugins.sh"
 

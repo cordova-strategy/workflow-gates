@@ -21,7 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from helpers import _dead_pid, transcript_line
+from helpers import transcript_line
+from process_ids import _dead_pid
 
 from ._post_crash_helpers import (
     _DEFAULT_BRANCH,

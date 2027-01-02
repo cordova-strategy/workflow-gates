@@ -14,6 +14,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from gh_stubs import _gh_base_ref_shim_source
 from helpers import (
     CUMULATIVE_REVIEW_DIFF_DIR_NAME,
     CUMULATIVE_REVIEW_SUBJECT_DIR_NAME,
@@ -23,7 +24,6 @@ from helpers import (
     GITLINK_BEFORE,
     HOOKS_DIR,
     SKILLS_DIR,
-    _gh_base_ref_shim_source,
     cumulative_review_value,
     isolated_git_diff,
     isolated_git_env,

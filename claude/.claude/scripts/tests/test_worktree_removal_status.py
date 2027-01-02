@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from helpers import _dead_pid
+from process_ids import _dead_pid
 
 from ._branch_records_helpers import shim_path_env
 from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand

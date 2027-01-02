@@ -11,7 +11,6 @@ import sys
 import pytest
 from helpers import (
     HOOKS_DIR,
-    _dead_pid,
     absolute_git_dir,
     add_linked_worktree,
     bash_input,
@@ -25,6 +24,7 @@ from helpers import (
     run_hook_reason,
     which_tool,
 )
+from process_ids import _dead_pid
 
 from ._shell_parse_expectations import (
     FILE_WORKAROUND,

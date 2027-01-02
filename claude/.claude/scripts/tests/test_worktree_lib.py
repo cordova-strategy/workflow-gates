@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import _dead_pid
+from process_ids import _dead_pid
 
 from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand
 from ._git_worktree_helpers import (

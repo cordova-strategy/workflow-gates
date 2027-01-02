@@ -18,7 +18,6 @@ from helpers import (
     CLAUDE_DIR,
     SKILLS_DIR,
     TRAVERSAL_SESSION_ID,
-    _dead_pid,
     _make_git_recording_argv,
     ambient_umask,
     file_mode,
@@ -31,6 +30,7 @@ from helpers import (
     review_ledger_non_agent_lanes,
     reviewer_persona_agents,
 )
+from process_ids import _dead_pid
 from transcript_analysis import author_outcome as ao
 
 from ._review_ledger_helpers import (

@@ -14,7 +14,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, _dead_pid, exec_past_stub_dir, init_git_repo_with_commit, isolated_git_env
+from helpers import HOOKS_DIR, exec_past_stub_dir, init_git_repo_with_commit, isolated_git_env
+from process_ids import _dead_pid
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,

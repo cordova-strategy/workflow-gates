@@ -16,8 +16,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from gh_stubs import _OPEN_PR_BASE_QUERY_ARGUMENTS
 from helpers import (
-    _OPEN_PR_BASE_QUERY_ARGUMENTS,
     assert_cap_engaged,
     path_with_failing_tool_shim,
     scaled_shim_sleep,

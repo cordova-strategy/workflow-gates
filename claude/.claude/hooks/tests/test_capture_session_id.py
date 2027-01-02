@@ -12,10 +12,10 @@ import pytest
 from helpers import (
     HOOKS_DIR,
     TRAVERSAL_SESSION_ID,
-    _dead_pid,
     plant_traversal_canary,
     real_binary_shim_env,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,

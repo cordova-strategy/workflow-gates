@@ -8,7 +8,6 @@ import subprocess
 import pytest
 from helpers import (
     HOOKS_DIR,
-    _dead_pid,
     bash_input,
     edit_input,
     multiedit_input,
@@ -18,6 +17,7 @@ from helpers import (
     run_hook_reason,
     write_input,
 )
+from process_ids import _dead_pid
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,

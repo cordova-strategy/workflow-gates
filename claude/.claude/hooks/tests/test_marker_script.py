@@ -11,6 +11,7 @@ import subprocess
 import time
 
 import pytest
+from gh_stubs import _gh_base_ref_shim_source
 from helpers import (
     CANARY_CONTENT,
     CUMULATIVE_REVIEW_DIFF_DIR_NAME,
@@ -28,8 +29,6 @@ from helpers import (
     READY_FOR_REVIEW_RESUME_COMMAND,
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
-    _dead_pid,
-    _gh_base_ref_shim_source,
     _sourced_value,
     absolute_git_dir,
     add_linked_worktree,
@@ -67,6 +66,7 @@ from helpers import (
     write_scaled_timeout_shim,
     write_skill_review_marker,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import (
     ACTIVE_BYPASS_MARKER_IDLE_MINUTES,

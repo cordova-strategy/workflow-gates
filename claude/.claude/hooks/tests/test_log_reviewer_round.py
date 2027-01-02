@@ -15,7 +15,6 @@ from helpers import (
     CLAUDE_DIR,
     CONSULT_CLASSIFICATION_TABLE,
     HOOKS_DIR,
-    _dead_pid,
     agent_input,
     architect_consult_latch_path,
     bash_input,
@@ -27,6 +26,7 @@ from helpers import (
     write_architect_consult_latch,
     write_reviewer_round_state,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import write_dead_pid_active_bypass_marker
 
