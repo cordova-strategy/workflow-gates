@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from transcript_analysis import scope
+from transcript_analysis import scope, session_scan
 
 from ._ancestor_session_helpers import (
     FOREIGN_PATH,
@@ -16,6 +16,7 @@ from ._ancestor_session_helpers import (
     _texts,
     _turn,
 )
+from ._branch_records_helpers import requires_non_root
 from ._transcript_archive_helpers import (
     _ARCHIVE_ONLY_SLUG,
     _LIVE_SLUG,
@@ -41,12 +42,33 @@ def _zero_match_refusal_prefix() -> str:
 
 
 class TestScanGapCounter:
-    def test_resolve_project_scope_single_root_glob_branch_raises_on_scan_gaps(self, tmp_path):
+    @requires_non_root
+    def test_resolve_project_scope_single_root_glob_branch_counts_an_unreadable_transcript(self, tmp_path):
+        config_dir = tmp_path / "acct-a"
+        root = config_dir / "projects"
+        write_live_session(config_dir, "-home-user-testrepo", "read", _marked("read"))
+        write_live_session(config_dir, "-home-user-testrepo", "unread", _marked("unread")).chmod(0)
+        args = argparse.Namespace(this_repo=False, projects="*")
+        scan_gaps: Counter[str] = Counter()
+
+        sessions, _label = scope._resolve_project_scope(args, "buckets", roots=[root], scan_gaps=scan_gaps)
+        session_names = [jsonl.name for jsonl, _records in sessions]
+
+        assert session_names == ["read.jsonl"]
+        assert scan_gaps == Counter({session_scan._SCAN_GAP_SESSION_FILE: 1})
+
+    def test_resolve_project_scope_single_root_scan_gap_counter_refuses_a_nested_projects_glob(
+        self, tmp_path, capsys,
+    ):
         root = tmp_path / "acct-a" / "projects"
         root.mkdir(parents=True)
-        args = argparse.Namespace(this_repo=False, projects="*")
-        with pytest.raises(ValueError):
+        args = argparse.Namespace(this_repo=False, projects="nested/*")
+
+        with pytest.raises(SystemExit) as exit_info:
             scope._resolve_project_scope(args, "buckets", roots=[root], scan_gaps=Counter())
+
+        assert exit_info.value.code == 2
+        assert "--projects" in capsys.readouterr().err
 
 
 class TestScopeBranches:

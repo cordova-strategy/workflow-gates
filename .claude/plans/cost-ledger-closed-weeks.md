@@ -153,6 +153,9 @@ Rows:
 35. Holding a week back for a skipped declared account or an unreadable declared-roots file is left to the `cost-ledger-runner` PR, so this PR can write a week without such an account. `[engineer-verified: "Leave to runner PR"]` anchors: row29, row31
 36. A damaged line inside a readable transcript, and an unreadable subagent file other than a reviewer transcript, do not hold a week back, and the docs say so. `[engineer-verified: "Accept and document (Recommended)"]` anchors: row31
 37. Dropped form of the reviewer-file check (/plan-review round 2): keeping a week back for every reviewer transcript that failed to read. That count includes an absent file, and nothing can repair such a week. A reviewer saw a forked session that held its parent's dispatch record and sidecar without the transcript. For main transcripts an absent file is already not a gap. The sidecar count covers every agent type, for the whole session. `[verified: corpus.py _index_subagent_dispatches; reviewer_yield.py _scan_reviewer_transcript, compute_reviewer_yield_data; session_scan.py _failed_transcript_read_is_gap; live transcripts, where such sidecars exist]` anchors: row30, row31
+38. `claude/.claude/scripts/transcript_analysis/session_scan.py` joins this plan's Critical files. `[engineer-verified: "Fix both and add (Recommended)"]` anchors: root
+39. `claude/.claude/scripts/tests/test_transcript_scope.py` joins this plan's Critical files. `[engineer-verified: "Fix both and add (Recommended)"]` anchors: root
+40. `claude/.claude/scripts/tests/test_transcript_session_scan.py` joins this plan's Critical files. `[engineer-verified: "Fix it and add (Recommended)"]` anchors: root
 
 ## Critical files
 
@@ -171,6 +174,7 @@ Code, under `claude/.claude/scripts/transcript_analysis/`:
   - The existing count and what `reviewer-yield` prints stay as they are.
   - The docstring of `_scan_reviewer_transcripts` loses its passage about `cost-ledger --record` scanning the full corpus, which is no longer true. The file has 997 lines, so that cut also makes room for the count.
 - `scope.py`: a gap counter on the single-account glob branch, with the one-level pattern check applied whenever a counter is passed.
+- `session_scan.py`: the docstring of `_iter_glob_scoped_sessions`.
 - `author_outcome.py`: a comment that names `review-ledger.sh clear-stale` as the only production reader of `cleanupPeriodDays` is no longer true.
 
 Shell:
@@ -188,6 +192,8 @@ Tests, under `claude/.claude/scripts/tests/`:
 - `test_transcript_cost_ledger_record_gates.py`: the later "today". The four `--note` refusal tests go, and the parser keeps its own tests for the same content.
 - `test_transcript_ledger_common.py`: the later "today" in its record calls. A test that records twice also checks that the second run wrote a row.
 - `test_transcript_scope_project_scope.py`: `TestScanGapCounter` pins the refusal that goes, so it pins the count instead.
+- `test_transcript_scope.py`: the docstring of `TestSingleLevelProjectsGlob`.
+- `test_transcript_session_scan.py`: the docstring of `TestGlobScopedSessionsSelection`.
 - `test_transcript_cost.py`: the counts land on their own week. Its ceiling is exact.
 - `conftest.py`: `_cost_ledger_args` loses `note` and takes a week for `force`. The shared "today" for record tests is defined once here. Its ceiling is exact.
 - `test_transcript_package_module_prefixes.py`: the new test file in `TEST_FILES`.

@@ -1,12 +1,13 @@
 """Local per-week cost/efficiency ledger read/append. See docs/cost-ledger.md
-for the schema and .claude/plans/cost-trend-ledger.md for the design
-rationale (why each column exists, what got dropped, and the error-path
-contracts implemented below).
+for the schema and for what --record writes, and
+.claude/plans/cost-trend-ledger.md for why each column exists and what got
+dropped.
 
-Imports cost, ledger_common, pricing, render, review_trace, reviewer_yield,
-and scope by module (attribute access, not by name) -- see scope.py's own
-top-of-file comment for why. config_dir is bound by name from _config_dir,
-the same way pr_cost_ledger.py binds it.
+Imports archived_sessions, cost, cost_ledger_closed_weeks, ledger_common,
+pricing, render, review_trace, reviewer_yield, scope, and session_scan by
+module (attribute access, not by name) -- see scope.py's own top-of-file
+comment for why. config_dir is bound by name from _config_dir, the same way
+pr_cost_ledger.py binds it.
 """
 from __future__ import annotations
 
@@ -21,13 +22,25 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Collection, Iterator, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import _config
 from _config_dir import config_dir
-from transcript_analysis import cost, ledger_common, pricing, render, review_trace, reviewer_yield, scope
+from transcript_analysis import (
+    archived_sessions,
+    cost,
+    cost_ledger_closed_weeks,
+    ledger_common,
+    pricing,
+    render,
+    review_trace,
+    reviewer_yield,
+    scope,
+    session_scan,
+)
 
 _COST_LEDGER_COLUMNS = (
     "week", "machine", "rates", "usd", "context_pct", "opus_pct",
@@ -40,9 +53,9 @@ _COST_LEDGER_SEPARATOR_LINE = "|" + "|".join(["---"] * len(_COST_LEDGER_COLUMNS)
 _COST_LEDGER_ISO_WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$")
 
 
-# A note is a rendered markdown table cell (docs/cost-ledger.md, viewed on
-# GitHub) and a terminal string (cost-ledger's own read mode) -- printable
-# ASCII only blocks both raw control/escape bytes and non-ASCII lookalikes.
+# A note is a markdown table cell and a terminal string (cost-ledger's own read
+# mode) -- printable ASCII only blocks both raw control/escape bytes and
+# non-ASCII lookalikes.
 _COST_LEDGER_NOTE_MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\([^)]*\)")
 
 
@@ -97,14 +110,12 @@ def _parse_cost_ledger_pct_cell(label: str, cell: str) -> float:
 
 def _cost_ledger_note_violation(note: str) -> str | None:
     """Return a human-readable reason `note` is rejected, or None if it's
-    valid. Shared between --record-time validation and the canonical row
-    parser, so a hand-edited or PR-introduced row is held to the same
-    contract as one written by --record: a raw '|' or newline would corrupt
-    the table's row format, a non-printable-ASCII byte (e.g. an ANSI/OSC
-    terminal escape sequence) would be interpolated unescaped into
-    cost-ledger's terminal read-mode output, and markdown link/image syntax
-    would beacon an external server on every GitHub render of
-    docs/cost-ledger.md.
+    valid. The canonical row parser holds a hand-typed or PR-introduced note
+    to this: a raw '|' or newline would corrupt the table's row format, a
+    non-printable-ASCII byte (e.g. an ANSI/OSC terminal escape sequence)
+    would be interpolated unescaped into cost-ledger's terminal read-mode
+    output, and markdown link/image syntax could reach an external server
+    wherever the file is rendered.
     """
     if "|" in note or "\n" in note or "\r" in note:
         return "must not contain '|' or a newline -- either would corrupt the table's row format"
@@ -254,23 +265,14 @@ def _format_cost_ledger_row(row: dict) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def _upsert_cost_ledger_row(existing_rows: list[dict], new_row: dict, force: bool) -> list[dict]:
-    """Insert new_row into existing_rows, keyed by (week, machine).
+def _upsert_cost_ledger_row(existing_rows: list[dict], new_row: dict) -> list[dict]:
+    """Replace the row that has new_row's (week, machine) key in place, or append new_row when none has it.
 
-    Refuses (raises ValueError) when a row for that key already exists and
-    force is False -- a week's numbers change as the week fills, and
-    silently rewriting history is how a ledger stops being one. With force,
-    replaces that row in place; every other row's order and content is
-    untouched.
+    Every other row's order and content is untouched.
     """
     key = (new_row["week"], new_row["machine"])
     for i, row in enumerate(existing_rows):
         if (row["week"], row["machine"]) == key:
-            if not force:
-                raise ValueError(
-                    f"a row for week={new_row['week']} machine={new_row['machine']} already exists"
-                    " -- pass --force to overwrite it"
-                )
             return [*existing_rows[:i], new_row, *existing_rows[i + 1:]]
     return [*existing_rows, new_row]
 
@@ -371,8 +373,7 @@ def _format_cost_ledger_read_row(row: dict) -> str:
 
 def _print_cost_ledger_read(existing_rows: list[dict], args: argparse.Namespace, roots: Sequence[Path]) -> None:
     """Read-mode output: every existing ledger row, then any ISO week present
-    in the scanned transcripts that no row (for any machine) has captured yet -- the
-    gap between "recorded" and "still recoverable" this ledger exists to close.
+    in the scanned transcripts that no row (for any machine) has captured yet.
     """
     session_iter, scope_label = scope._resolve_project_scope(args, "cost-ledger", include_subagents=True, roots=roots)
     scope.print_resolved_scope("cost-ledger", scope_label, roots)
@@ -386,7 +387,7 @@ def _print_cost_ledger_read(existing_rows: list[dict], args: argparse.Namespace,
         for row in existing_rows:
             print(_format_cost_ledger_read_row(row))
 
-    cost_weeks, _unpriced_turns, _unpriced_tokens = cost.compute_cost_trend_data(session_iter)
+    cost_weeks, _shortfall_weeks = cost.compute_cost_trend_data(session_iter)
     recorded_weeks = {row["week"] for row in existing_rows}
     missing_weeks = sorted(w for w in cost_weeks if w not in recorded_weeks)
     if missing_weeks:
@@ -449,27 +450,374 @@ def _default_cost_ledger_preamble() -> str:
     return "\n".join(lines) + "\n"
 
 
-def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | None = None) -> None:
-    """Read (default) or append (--record) one row of the cost ledger at
-    _cost_ledger_path().
+def _read_ledger_or_exit(ledger_path: Path) -> tuple[str, list[dict], str]:
+    """(preamble, rows, text) of the ledger. A ledger not yet created reads as
+    an empty one; a malformed one exits 1."""
+    try:
+        text = ledger_path.read_text()
+        preamble, rows = _parse_cost_ledger_file_text(text)
+    except FileNotFoundError:
+        # Treated uniformly as "never recorded here" -- doesn't distinguish a
+        # dangling symlink or an externally-removed directory from a genuinely
+        # fresh path; both are edge cases requiring external tampering, not a
+        # normal --record flow.
+        return _default_cost_ledger_preamble(), [], ""
+    except _CostLedgerParseError as exc:
+        print(f"cost-ledger: {exc}", file=sys.stderr)
+        sys.exit(1)
+    return preamble, rows, text
 
-    --record's row reuses cost.compute_cost_trend_data for usd/context_pct/
-    opus_pct/ge200k_pct, and windows review_trace.compute_deny_summary_data/
-    reviewer_yield.compute_reviewer_yield_data to the current ISO week's Monday-through-
-    next-Monday UTC boundary for denials/reviewer_gap_pp — see
-    docs/cost-ledger.md for why those two are per-week rather than
-    corpus-lifetime figures. The corpus scan that computes the row runs
-    unlocked; only the final read-check-write step (re-read the ledger,
-    check for an existing (week, machine) row, write) holds an exclusive
-    lock on a sibling .lock file (never the ledger file itself, so lock
-    identity survives the atomic replace in _write_cost_ledger_file), so two
-    racing recorders can't both pass the duplicate-row check.
-    _acquire_cost_ledger_lock bounds the wait rather than blocking
-    indefinitely on a wedged concurrent recorder.
+
+def _write_ledger_or_exit(ledger_path: Path, preamble: str, rows: list[dict]) -> None:
+    try:
+        _write_cost_ledger_file(ledger_path, preamble, rows)
+    except _CostLedgerParseError as exc:
+        print(f"cost-ledger: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+@contextlib.contextmanager
+def _locked_ledger(ledger_path: Path) -> Iterator[None]:
+    """Hold the exclusive lock that serializes the read-check-write of the ledger.
+
+    The lock is on a sibling .lock file, never the ledger file itself, so lock
+    identity survives the atomic replace in _write_cost_ledger_file.
+    """
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger_path.with_name(ledger_path.name + ".lock"), "w") as lock_f:
+        _acquire_cost_ledger_lock(lock_f)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_f, fcntl.LOCK_UN)
+
+
+def _open_sessions(args: argparse.Namespace, roots: Sequence[Path], scan_gaps: Counter[str]):
+    """A fresh (session iterator, scope label) whose unread paths count into scan_gaps."""
+    return scope._resolve_project_scope(
+        args, "cost-ledger", include_subagents=True, roots=roots, scan_gaps=scan_gaps
+    )
+
+
+def _sessions_as_of_week_end(session_iter, start_ts: float, end_ts: float):
+    """The sessions with a record inside [start_ts, end_ts), each without its
+    records from end_ts on, so an edit made after the week does not count toward
+    it."""
+    for jsonl, records in session_iter:
+        if any(reviewer_yield._in_dispatch_window(rec, start_ts, end_ts) for rec in records):
+            yield jsonl, [rec for rec in records if not reviewer_yield._is_at_or_after(rec, end_ts)]
+
+
+def _scan_week(
+    args: argparse.Namespace, roots: Sequence[Path], scan_gaps: Counter[str], week_str: str
+) -> tuple[int, dict]:
+    """(denial count, reviewer-yield data) for one week."""
+    start_ts, end_ts = cost_ledger_closed_weeks._week_bounds(week_str)
+    deny_sessions, _label = _open_sessions(args, roots, scan_gaps)
+    deny_data = review_trace.compute_deny_summary_data(deny_sessions, since_ts=start_ts, until_ts=end_ts)
+    reviewer_sessions, _label = _open_sessions(args, roots, scan_gaps)
+    reviewer_data = reviewer_yield.compute_reviewer_yield_data(
+        _sessions_as_of_week_end(reviewer_sessions, start_ts, end_ts), since_ts=start_ts, until_ts=end_ts
+    )
+    return sum(deny_data["hook_counts"].values()), reviewer_data
+
+
+def _print_reviewer_lines(week_str: str, reviewer_data: dict) -> None:
+    """The week's reviewer share and coverage lines, which keep no week from being written."""
+    for population_line in (
+        reviewer_yield._orchestrated_active_share_line(reviewer_data),
+        reviewer_yield._orchestrator_coverage_line(reviewer_data),
+    ):
+        if population_line:
+            print(f"cost-ledger: {week_str}: {population_line}", file=sys.stderr)
+    absent = reviewer_data["transcript_read_errors"] - reviewer_data["transcript_read_errors_file_present"]
+    if absent:
+        print(
+            f"cost-ledger: {week_str}: {absent:,} reviewer transcripts not found; there is nothing to repair",
+            file=sys.stderr,
+        )
+
+
+_PRINTED_MODEL_ID_MAX_CHARS = 100
+
+
+def _cost_shortfall_reasons(shortfall: dict | None) -> list[str]:
+    """What the dollar figures of one week leave out. A turn on an unpriced
+    model that carries no tokens leaves no spend out."""
+    if shortfall is None:
+        return []
+    reasons = []
+    unpriced = {model: tokens for model, tokens in shortfall["unpriced_tokens"].items() if tokens}
+    if unpriced:
+        # A model ID is transcript content, so only printable ASCII is printed, up to a fixed length.
+        printable_ids = ("".join(char for char in model if " " <= char <= "~") for model in unpriced)
+        models = ", ".join(
+            sorted(model_id[:_PRINTED_MODEL_ID_MAX_CHARS] or "(no model field)" for model_id in printable_ids)
+        )
+        reasons.append(f"{sum(unpriced.values()):,} tokens on models with no price ({models})")
+    if shortfall["invalid_usage_turns"]:
+        reasons.append(f"{shortfall['invalid_usage_turns']:,} turns with malformed usage")
+    return reasons
+
+
+def _reviewer_shortfall_reasons(reviewer_data: dict) -> list[str]:
+    reasons = []
+    if reviewer_data["transcript_read_errors_file_present"]:
+        reasons.append(
+            f"{reviewer_data['transcript_read_errors_file_present']:,} reviewer transcripts that cannot be read"
+        )
+    if reviewer_data["meta_read_errors"]:
+        reasons.append(f"{reviewer_data['meta_read_errors']:,} subagent sidecars that cannot be used")
+    return reasons
+
+
+def _unread_description(scan_gaps: Counter[str]) -> str:
+    """The kinds of path a scan could not read. No counts: every scan of a run
+    adds to the one counter, so its totals count one path more than once."""
+    kinds = {
+        session_scan._SCAN_GAP_ROOT: "a projects/ directory",
+        session_scan._SCAN_GAP_PROJECT_DIR: "a project directory",
+        session_scan._SCAN_GAP_SESSION_FILE: "a transcript",
+    }
+    return " and ".join(text for tag, text in kinds.items() if scan_gaps[tag]) + " could not be read"
+
+
+def _exit_if_unread(scan_gaps: Counter[str], oldest_target_week: str, window_days: int) -> None:
+    """An unread path has no known week, so it keeps back every week."""
+    if not scan_gaps:
+        return
+    print(
+        f"cost-ledger: nothing recorded: {_unread_description(scan_gaps)}. The oldest week to record,"
+        f" {oldest_target_week}, can be recorded until"
+        f" {cost_ledger_closed_weeks._last_recordable_day(oldest_target_week, window_days)} (UTC)."
+        f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}. {archived_sessions.ARCHIVE_GAP_NOTE}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def _exit_if_no_turns_or_clock_behind(activity_weeks: Collection[str], current_week: str) -> None:
+    if not activity_weeks:
+        print(
+            f"cost-ledger: no turns found in scope; nothing recorded. See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    newest_week = max(activity_weeks)
+    if newest_week > current_week:
+        print(
+            f"cost-ledger: clock skew detected -- the corpus's most recent activity is dated {newest_week},"
+            f" but this machine's clock resolves the current week as {current_week}; nothing recorded."
+            f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def _new_cost_ledger_row(week_str: str, machine: str, week_data: dict, denials: int, reviewer_data: dict) -> dict:
+    # Two distinct metrics: context_pct is the context-class (cache_read +
+    # both cache_write tiers) dollar share of the week's total, GH-554 F1's
+    # "context is ~88% of the bill" thesis; ge200k_pct is cost-trend's own
+    # existing >=200k-context-bucket dollar share (_context_bucket) -- a
+    # different corpus slice, not a second name for the same number.
+    return {
+        "week": week_str,
+        "machine": machine,
+        "rates": pricing._PRICING_FETCH_DATE.isoformat(),
+        "usd": week_data["total"],
+        "context_pct": render._pct_value(week_data["context_class_dollars"], week_data["total"]),
+        "opus_pct": render._pct_value(week_data["opus"], week_data["total"]),
+        "ge200k_pct": render._pct_value(week_data["context_over"], week_data["total"]),
+        "denials": denials,
+        "reviewer_gap_pp": _reviewer_gap_pp(reviewer_data["agg2"]),
+        "note": "",
+    }
+
+
+def _record_closed_weeks(
+    args: argparse.Namespace, today: date, roots: Sequence[Path], ledger_path: Path, machine: str, window_days: int
+) -> None:
+    """Write a row for each week in the window that has none for this machine
+    and of which nothing is missing. Exits 1 when a week was kept back by
+    something missing, or was lost: too old to record, with turns, and newer
+    than this machine's newest row was before the run.
+
+    The scans run unlocked; only the final re-read and write hold the lock, and
+    the re-read drops a week that a racing run wrote meanwhile.
+    """
+    current_week = cost_ledger_closed_weeks._week_label(today)
+    window_weeks = cost_ledger_closed_weeks._window_weeks(today, window_days)
+    _preamble, existing_rows, _text = _read_ledger_or_exit(ledger_path)
+    recorded_weeks = {row["week"] for row in existing_rows if row["machine"] == machine}
+    after_close = (
+        f"the current week ({current_week}) already has a row; once it closes, redo it with --record --force"
+        f" {current_week}"
+        if current_week in recorded_weeks
+        else f"the current week ({current_week}) is recorded after it closes"
+    )
+    target_weeks = [week for week in window_weeks if week not in recorded_weeks]
+    if not target_weeks:
+        print(f"cost-ledger: every closed week in the window has a row; {after_close}")
+        return
+
+    scan_gaps: Counter[str] = Counter()
+    cost_sessions, scope_label = _open_sessions(args, roots, scan_gaps)
+    scope.print_resolved_scope("cost-ledger", scope_label, roots)
+    dollar_weeks, shortfall_weeks = cost.compute_cost_trend_data(cost_sessions)
+    _exit_if_unread(scan_gaps, target_weeks[0], window_days)
+    _exit_if_no_turns_or_clock_behind(dollar_weeks.keys() | shortfall_weeks.keys(), current_week)
+
+    new_rows: list[dict] = []
+    kept_back = False
+    subagent_spawns = 0
+    sidechain_turns = 0
+    for week_str in target_weeks:
+        reasons = _cost_shortfall_reasons(shortfall_weeks.get(week_str))
+        if week_str in dollar_weeks and not reasons:
+            denials, reviewer_data = _scan_week(args, roots, scan_gaps, week_str)
+            subagent_spawns += reviewer_data["subagent_spawns"]
+            sidechain_turns += reviewer_data["sidechain_turns"]
+            _print_reviewer_lines(week_str, reviewer_data)
+            reasons = _reviewer_shortfall_reasons(reviewer_data)
+            if not reasons:
+                new_rows.append(
+                    _new_cost_ledger_row(week_str, machine, dollar_weeks[week_str], denials, reviewer_data)
+                )
+        if reasons:
+            kept_back = True
+            print(
+                f"cost-ledger: {week_str}: not recorded: {'; '.join(reasons)}. It can be recorded until"
+                f" {cost_ledger_closed_weeks._last_recordable_day(week_str, window_days)} (UTC)."
+                f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+                file=sys.stderr,
+            )
+    pricing._warn_if_subagent_format_drift(subagent_spawns, sidechain_turns)
+    _exit_if_unread(scan_gaps, target_weeks[0], window_days)
+
+    if new_rows:
+        with _locked_ledger(ledger_path):
+            preamble, existing_rows, _text = _read_ledger_or_exit(ledger_path)
+            ledger_common._warn_machine_identity_absent_from_ledger("cost-ledger", machine, existing_rows)
+            taken_weeks = {row["week"] for row in existing_rows if row["machine"] == machine}
+            new_rows = [row for row in new_rows if row["week"] not in taken_weeks]
+            if new_rows:
+                _write_ledger_or_exit(ledger_path, preamble, [*existing_rows, *new_rows])
+        for row in new_rows:
+            print(f"cost-ledger: recorded {row['week']} / {machine}")
+
+    turn_weeks = set(dollar_weeks) | {
+        week for week, shortfall in shortfall_weeks.items() if _cost_shortfall_reasons(shortfall)
+    }
+    newest_row_week = max(recorded_weeks, default=None)
+    lost_weeks = (
+        [] if newest_row_week is None
+        else sorted(week for week in turn_weeks if newest_row_week < week < window_weeks[0])
+    )
+    for week_str in lost_weeks:
+        print(
+            f"cost-ledger: {week_str}: lost: it has turns and no row, and is too old to record."
+            f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+            file=sys.stderr,
+        )
+    if kept_back or lost_weeks:
+        sys.exit(1)
+    print(f"cost-ledger: {after_close}")
+
+
+def _exit_unless_recordable_week(week_str: str, today: date, window_days: int) -> None:
+    """Exit 1 unless week_str is a closed ISO week inside the window."""
+    try:
+        _parse_cost_ledger_iso_week(week_str)
+    except _CostLedgerParseError as exc:
+        print(f"cost-ledger: --force: {exc}", file=sys.stderr)
+        sys.exit(1)
+    if week_str >= cost_ledger_closed_weeks._week_label(today):
+        refusal = "is not closed yet"
+    elif week_str < cost_ledger_closed_weeks._window_weeks(today, window_days)[0]:
+        refusal = "is too old to record"
+    else:
+        return
+    print(
+        f"cost-ledger: --force: {week_str} {refusal}; nothing changed."
+        f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def _rerecord_week(
+    args: argparse.Namespace, today: date, roots: Sequence[Path], ledger_path: Path, machine: str, window_days: int,
+    week_str: str,
+) -> None:
+    """Compute one named week again and replace this machine's row for it, or
+    add one. Naming the week accepts what is missing from it, so the row is
+    written and the gap printed. A note typed into the old row is kept.
+    """
+    _exit_unless_recordable_week(week_str, today, window_days)
+    # A malformed ledger refuses before any transcript is read.
+    _read_ledger_or_exit(ledger_path)
+
+    scan_gaps: Counter[str] = Counter()
+    cost_sessions, scope_label = _open_sessions(args, roots, scan_gaps)
+    scope.print_resolved_scope("cost-ledger", scope_label, roots)
+    dollar_weeks, shortfall_weeks = cost.compute_cost_trend_data(cost_sessions)
+    activity_weeks = dollar_weeks.keys() | shortfall_weeks.keys()
+    # With nothing read at all, the refusal below names what could not be read; "no turns" would hide it.
+    if activity_weeks or not scan_gaps:
+        _exit_if_no_turns_or_clock_behind(activity_weeks, cost_ledger_closed_weeks._week_label(today))
+    if week_str not in dollar_weeks:
+        unread = f" in what was read, and {_unread_description(scan_gaps)}" if scan_gaps else ""
+        print(
+            f"cost-ledger: --force: {week_str} has no priced turns{unread}; nothing changed."
+            f" See {cost_ledger_closed_weeks._COST_LEDGER_DOC}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    denials, reviewer_data = _scan_week(args, roots, scan_gaps, week_str)
+    pricing._warn_if_subagent_format_drift(reviewer_data["subagent_spawns"], reviewer_data["sidechain_turns"])
+    _print_reviewer_lines(week_str, reviewer_data)
+    missing = _cost_shortfall_reasons(shortfall_weeks.get(week_str)) + _reviewer_shortfall_reasons(reviewer_data)
+    if scan_gaps:
+        missing.append(_unread_description(scan_gaps))
+    new_row = _new_cost_ledger_row(week_str, machine, dollar_weeks[week_str], denials, reviewer_data)
+
+    with _locked_ledger(ledger_path):
+        preamble, existing_rows, text = _read_ledger_or_exit(ledger_path)
+        ledger_common._warn_machine_identity_absent_from_ledger("cost-ledger", machine, existing_rows)
+        for row, line in zip(existing_rows, _ledger_data_lines(preamble, text), strict=True):
+            if (row["week"], row["machine"]) == (week_str, machine):
+                print(f"cost-ledger: replacing this row:\n{line}")
+                new_row["note"] = row["note"]
+                break
+        _write_ledger_or_exit(ledger_path, preamble, _upsert_cost_ledger_row(existing_rows, new_row))
+    print(f"cost-ledger: recorded {week_str} / {machine}")
+    if missing:
+        print(f"cost-ledger: {week_str}: recorded with data missing: {'; '.join(missing)}", file=sys.stderr)
+
+
+def _ledger_data_lines(preamble: str, text: str) -> list[str]:
+    """The data rows of a parsed ledger's text as they stand, one per parsed row and in the same order."""
+    return [line for line in text.splitlines()[len(preamble.splitlines()):] if line.strip()]
+
+
+def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | None = None) -> None:
+    """Read (default) or write (--record) the cost ledger at _cost_ledger_path().
+
+    --record writes a row for each closed ISO week that it can still record
+    whole (_record_closed_weeks), and --force WEEK computes one named week
+    again (_rerecord_week). usd/context_pct/opus_pct/ge200k_pct reuse
+    cost.compute_cost_trend_data; denials and reviewer_gap_pp come from
+    review_trace.compute_deny_summary_data and
+    reviewer_yield.compute_reviewer_yield_data, windowed to the row's week --
+    see docs/cost-ledger.md for why those two are per-week rather than
+    corpus-lifetime figures.
     """
     record: bool = bool(getattr(args, "record", False))
-    force: bool = bool(getattr(args, "force", False))
-    note: str = getattr(args, "note", None) or ""
+    force_week: str | None = getattr(args, "force", None)
+    if force_week is not None and not record:
+        print("cost-ledger: --force needs --record", file=sys.stderr)
+        sys.exit(1)
 
     try:
         ledger_path = _cost_ledger_path()
@@ -491,8 +839,7 @@ def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[P
             # always-sensitive (command output here routinely gets pasted
             # into public issues).
             print(
-                "cost-ledger: no ledger recorded here yet -- --record has never"
-                " run against this path (or COST_LEDGER_PATH/CLAUDE_CONFIG_DIR"
+                "cost-ledger: no ledger recorded here yet (or COST_LEDGER_PATH/CLAUDE_CONFIG_DIR"
                 " resolves somewhere unexpected); see docs/cost-ledger.md",
                 file=sys.stderr,
             )
@@ -592,124 +939,11 @@ def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[P
     # See pr-cost's equivalent call for the same ordering.
     machine = ledger_common._resolve_machine_identity("cost-ledger")
 
-    note_violation = _cost_ledger_note_violation(note)
-    if note_violation is not None:
-        print(f"cost-ledger: --note {note_violation}", file=sys.stderr)
-        sys.exit(1)
-
-    iso = today.isocalendar()
-    week_str = f"{iso.year}-W{iso.week:02d}"
-    monday = date.fromisocalendar(iso.year, iso.week, 1)
-    week_start_ts = datetime(monday.year, monday.month, monday.day, tzinfo=UTC).timestamp()
-    week_end_ts = week_start_ts + 7 * 86400
-
-    cost_session_iter, scope_label = scope._resolve_project_scope(args, "cost-ledger", include_subagents=True, roots=roots)
-    # All three iterators below deliberately duplicate the identical full-corpus
-    # include_subagents=True scan rather than sharing one materialized pass —
-    # doing so would require restructuring cost.compute_cost_trend_data,
-    # review_trace.compute_deny_summary_data, and reviewer_yield.compute_reviewer_yield_data's calling
-    # convention. Other commands also use that same calling convention.
-    # deny_session_iter widens to match its siblings so its denials column and
-    # review-trace --deny-summary (also include_subagents=True) can never
-    # disagree over the same scope.
-    deny_session_iter, _scope_label2 = scope._resolve_project_scope(args, "cost-ledger", include_subagents=True, roots=roots)
-    reviewer_session_iter, _scope_label3 = scope._resolve_project_scope(
-        args, "cost-ledger", include_subagents=True, roots=roots
-    )
-    scope.print_resolved_scope("cost-ledger", scope_label, roots)
-
-    cost_weeks, _unpriced_turns, _unpriced_tokens = cost.compute_cost_trend_data(cost_session_iter)
-
-    if week_str not in cost_weeks:
-        print(
-            f"cost-ledger: no priced turns found for the current week ({week_str});"
-            " refusing to record a blank/zero row",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    max_observed_week = max(cost_weeks)
-    if max_observed_week != week_str:
-        print(
-            f"cost-ledger: clock skew detected -- the corpus's most recent activity is dated"
-            f" {max_observed_week}, but this machine's clock resolves the current week as"
-            f" {week_str}; refusing to record under a possibly-wrong week label",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    week_data = cost_weeks[week_str]
-    # Two distinct metrics: context_pct is the context-class (cache_read +
-    # both cache_write tiers) dollar share of the week's total, GH-554 F1's
-    # "context is ~88% of the bill" thesis; ge200k_pct is cost-trend's own
-    # existing >=200k-context-bucket dollar share (_context_bucket) -- a
-    # different corpus slice, not a second name for the same number.
-    context_share = render._pct_value(week_data["context_class_dollars"], week_data["total"])
-    ge200k_share = render._pct_value(week_data["context_over"], week_data["total"])
-    opus_share = render._pct_value(week_data["opus"], week_data["total"])
-
-    deny_data = review_trace.compute_deny_summary_data(deny_session_iter, since_ts=week_start_ts, until_ts=week_end_ts)
-    denials = sum(deny_data["hook_counts"].values())
-
-    reviewer_data = reviewer_yield.compute_reviewer_yield_data(
-        reviewer_session_iter, since_ts=week_start_ts, until_ts=week_end_ts
-    )
-    reviewer_gap_pp = _reviewer_gap_pp(reviewer_data["agg2"])
-    pricing._warn_if_subagent_format_drift(reviewer_data["subagent_spawns"], reviewer_data["sidechain_turns"])
-    for population_line in (
-        reviewer_yield._orchestrated_active_share_line(reviewer_data),
-        reviewer_yield._orchestrator_coverage_line(reviewer_data),
-    ):
-        if population_line:
-            print(f"cost-ledger: {population_line}", file=sys.stderr)
-
-    new_row = {
-        "week": week_str,
-        "machine": machine,
-        "rates": pricing._PRICING_FETCH_DATE.isoformat(),
-        "usd": week_data["total"],
-        "context_pct": context_share,
-        "opus_pct": opus_share,
-        "ge200k_pct": ge200k_share,
-        "denials": denials,
-        "reviewer_gap_pp": reviewer_gap_pp,
-        "note": note,
-    }
-
-    ledger_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = ledger_path.with_name(ledger_path.name + ".lock")
-    with open(lock_path, "w") as lock_f:
-        _acquire_cost_ledger_lock(lock_f)
-        try:
-            try:
-                preamble, existing_rows = _parse_cost_ledger_file_text(ledger_path.read_text())
-            except FileNotFoundError:
-                # Treated uniformly as "never recorded here" -- doesn't
-                # distinguish a dangling symlink or an externally-removed
-                # directory from a genuinely fresh path; both are edge cases
-                # requiring external tampering, not a normal --record flow.
-                preamble, existing_rows = _default_cost_ledger_preamble(), []
-            except _CostLedgerParseError as exc:
-                print(f"cost-ledger: {exc}", file=sys.stderr)
-                sys.exit(1)
-
-            ledger_common._warn_machine_identity_absent_from_ledger("cost-ledger", machine, existing_rows)
-
-            try:
-                new_rows = _upsert_cost_ledger_row(existing_rows, new_row, force)
-            except ValueError as exc:
-                print(f"cost-ledger: {exc}", file=sys.stderr)
-                sys.exit(1)
-
-            try:
-                _write_cost_ledger_file(ledger_path, preamble, new_rows)
-            except _CostLedgerParseError as exc:
-                print(f"cost-ledger: {exc}", file=sys.stderr)
-                sys.exit(1)
-        finally:
-            fcntl.flock(lock_f, fcntl.LOCK_UN)
-
-    print(f"cost-ledger: recorded {week_str} / {machine}")
+    window_days = cost_ledger_closed_weeks._retention_window_days(roots)
+    if force_week is None:
+        _record_closed_weeks(args, today, roots, ledger_path, machine, window_days)
+    else:
+        _rerecord_week(args, today, roots, ledger_path, machine, window_days, force_week)
 
 
 def _add_cost_ledger_subparser(subparsers: argparse._SubParsersAction) -> None:
@@ -724,16 +958,16 @@ def _add_cost_ledger_subparser(subparsers: argparse._SubParsersAction) -> None:
     p_cost_ledger.add_argument(
         "--record", action="store_true",
         help=(
-            "Append the current ISO week's row. Requires the cost_ledger_recording config key"
+            "Write a row for each closed ISO week (UTC) that has none for this machine and can still be"
+            " recorded whole. Never writes the current week. Requires the cost_ledger_recording config key"
             " to resolve true (set via ./install.sh or claude-config.toml)."
         ),
     )
     p_cost_ledger.add_argument(
-        "--force", action="store_true",
-        help="With --record, overwrite an existing row for the same (week, machine) instead of refusing.",
-    )
-    p_cost_ledger.add_argument(
-        "--note", metavar="TEXT", default="",
-        help="Free-text note for --record's row: what changed in the workflow this week.",
+        "--force", metavar="WEEK",
+        help=(
+            "With --record, compute the one named closed week (YYYY-Www) again and replace this machine's"
+            " row for it, or add one. Writes the row even when data is missing, and says what is."
+        ),
     )
     p_cost_ledger.set_defaults(func=cmd_cost_ledger)

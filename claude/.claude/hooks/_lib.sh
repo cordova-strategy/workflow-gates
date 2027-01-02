@@ -6402,8 +6402,6 @@ _lib_append_json_line_locked() {
 
 # Floor for _ledger_sweep_window_days below: the ledger must never sweep
 # more aggressively than the transcript retention it depends on (GH-973).
-# review-ledger.sh's own clear-stale subcommand, via _ledger_sweep_window_days
-# below, is the only production reader of cleanupPeriodDays.
 # author_outcome.py's _LEDGER_SWEEP_FLOOR_DAYS duplicates this floor
 # constant, with no corresponding helper function on the Python side to
 # cross-reference.

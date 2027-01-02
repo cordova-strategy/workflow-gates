@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -1248,25 +1248,34 @@ def cmd_cost_trend(args: argparse.Namespace) -> None:
     _cost_trend_report(args, datetime.now(UTC).date())
 
 
-def compute_cost_trend_data(session_iter) -> tuple[dict[str, dict[str, float]], int, int]:
+def compute_cost_trend_data(session_iter) -> tuple[dict[str, dict[str, float]], dict[str, dict]]:
     """Per-ISO-week $/opus-share/>=200k-context-share accumulation behind
     both cost-trend's own report and cost-ledger's per-week row, extracted
     so the two share one scan instead of two implementations kept in sync
-    by hand. Returns (week_str -> {"total": $, "opus": $, "context_over": $,
-    "context_class_dollars": $}, unpriced_turns, unpriced_tokens); a week
-    with zero priced turns is simply absent as a key, not present with
-    zeros — cost-ledger's own "no row for this week yet" gap detection
-    relies on that absence. context_over is bucket-based dollar share
-    (_context_bucket); context_class_dollars is the dollar share from
-    context-class token pricing (cache_read + cache_write tiers) regardless
-    of bucket — cost-ledger's only consumer of the latter. A turn whose usage fails session_pricing._usage_is_invalid is
-    excluded before pricing, uncounted, the same treatment an undated turn gets below.
+    by hand.
+
+    Returns (dollar_weeks, shortfall_weeks), both keyed by week label.
+    dollar_weeks holds {"total": $, "opus": $, "context_over": $,
+    "context_class_dollars": $}; a week with zero priced turns is simply
+    absent as a key, not present with zeros — cost-ledger's own "no row for
+    this week yet" gap detection relies on that absence. context_over is
+    bucket-based dollar share (_context_bucket); context_class_dollars is the
+    dollar share from context-class token pricing (cache_read + cache_write
+    tiers) regardless of bucket — cost-ledger's only consumer of the latter.
+
+    shortfall_weeks holds the turns the dollar figures leave out:
+    {"unpriced_turns": n, "unpriced_tokens": {model: tokens},
+    "invalid_usage_turns": n}. A turn whose usage fails
+    session_pricing._usage_is_invalid counts as invalid and is not priced. A
+    turn with no parseable timestamp belongs to no week and is counted in
+    neither result.
     """
     data: dict[str, dict[str, float]] = defaultdict(
         lambda: {"total": 0.0, "opus": 0.0, "context_over": 0.0, "context_class_dollars": 0.0}
     )
-    unpriced_turns = 0
-    unpriced_tokens = 0
+    shortfalls: dict[str, dict] = defaultdict(
+        lambda: {"unpriced_turns": 0, "unpriced_tokens": Counter(), "invalid_usage_turns": 0}
+    )
 
     for _jsonl, records in session_iter:
         records = pricing.dedup_turns_by_request_id(records)
@@ -1277,22 +1286,21 @@ def compute_cost_trend_data(session_iter) -> tuple[dict[str, dict[str, float]], 
             usage = msg.get("usage")
             if not usage:
                 continue
-            if session_pricing._usage_is_invalid(usage):
-                # Mirrors the undated-turn skip below: no counter at this call site. The record's
-                # own fields aren't trustworthy enough to attribute to a week.
-                continue
             rec_ts = corpus._parse_ts(rec.get("timestamp"))
             if rec_ts is None:
+                continue
+            iso = datetime.fromtimestamp(rec_ts, tz=UTC).isocalendar()
+            week_str = f"{iso.year}-W{iso.week:02d}"
+            if session_pricing._usage_is_invalid(usage):
+                shortfalls[week_str]["invalid_usage_turns"] += 1
                 continue
             model = msg.get("model", "")
             dollars_by_class, context_at_turn, turn_unpriced_tokens = pricing._price_turn(model, usage)
             if dollars_by_class is None:
-                unpriced_turns += 1
-                unpriced_tokens += turn_unpriced_tokens
+                shortfalls[week_str]["unpriced_turns"] += 1
+                shortfalls[week_str]["unpriced_tokens"][str(model or "")] += turn_unpriced_tokens
                 continue
             turn_total = sum(dollars_by_class.values())
-            iso = datetime.fromtimestamp(rec_ts, tz=UTC).isocalendar()
-            week_str = f"{iso.year}-W{iso.week:02d}"
             d = data[week_str]
             d["total"] += turn_total
             if render._fam(model) == "opus":
@@ -1303,7 +1311,7 @@ def compute_cost_trend_data(session_iter) -> tuple[dict[str, dict[str, float]], 
                 dollars_by_class["cache_read"] + dollars_by_class["cache_write_1h"] + dollars_by_class["cache_write_5m"]
             )
 
-    return dict(data), unpriced_turns, unpriced_tokens
+    return dict(data), dict(shortfalls)
 
 
 def _cost_trend_report(args: argparse.Namespace, today: date) -> None:
@@ -1348,7 +1356,9 @@ def _cost_trend_report(args: argparse.Namespace, today: date) -> None:
 
     scope.print_resolved_scope("cost-trend", scope_label, roots)
 
-    data, unpriced_turns, unpriced_tokens = compute_cost_trend_data(session_iter)
+    data, shortfalls = compute_cost_trend_data(session_iter)
+    unpriced_turns = sum(week["unpriced_turns"] for week in shortfalls.values())
+    unpriced_tokens = sum(sum(week["unpriced_tokens"].values()) for week in shortfalls.values())
 
     if not data:
         print("No priced turns found.")
