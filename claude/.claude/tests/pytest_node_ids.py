@@ -7,6 +7,10 @@ import sys
 
 from helpers import REPO_ROOT
 
+SHELL_LINT_TEST_NODE_ID = (
+    "claude/.claude/hooks/tests/test_shellcheck.py::TestRepoIsClean::test_all_discovered_files_pass_shellcheck"
+)
+
 # Bounds a hung collection; no vendor value applies.
 _COLLECTION_TIMEOUT_SECONDS = 120
 

@@ -20,7 +20,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from ci_test_step_names import CI_TIMING_TEST_STEP_NAME
 from helpers import (
+    ci_step_with_name,
     ci_test_slice_job,
     execute_ci_detect_step,
     extract_ci_detect_step_run_block,
@@ -29,7 +31,7 @@ from helpers import (
     path_with_failing_tool_shim,
     run_ci_detect_step,
 )
-from pytest_node_ids import collected_node_ids
+from pytest_node_ids import SHELL_LINT_TEST_NODE_ID, collected_node_ids
 from repo_paths import CI_SKIPPED_PATHS, tracked_paths
 
 
@@ -259,10 +261,7 @@ def _matching_pytest_line(step: dict, *required_phrases: str) -> str | None:
     lines starting with `pytest` (not the whole `run:` block) and anchored
     with non-whitespace boundaries, so a comment/echo elsewhere in the step
     or a future marker sharing a prefix (e.g. `timingslow` containing
-    `timing`) can't false-match. Matches on the -m/-n flags that define the
-    timing/not-timing split, not on the collected paths (e.g. `claude/.claude/`
-    vs `claude/.claude/ plugins/`) — the path list is a separate concern this
-    test doesn't own."""
+    `timing`) can't false-match."""
     pytest_lines = [line for line in step.get("run", "").splitlines() if line.strip().startswith("pytest")]
     for line in pytest_lines:
         if all(re.search(rf"(?<!\S){re.escape(phrase)}(?!\S)", line) for phrase in required_phrases):
@@ -270,69 +269,38 @@ def _matching_pytest_line(step: dict, *required_phrases: str) -> str | None:
     return None
 
 
-def _pytest_step_matching(steps: list[dict], *required_phrases: str) -> dict | None:
-    """Returns the first step with a line `_matching_pytest_line` accepts."""
-    return next((step for step in steps if _matching_pytest_line(step, *required_phrases) is not None), None)
-
-
-class TestPytestTwoPassSplit:
-    """The parallel/timing marker split must survive an unrelated workflow
-    edit. Parses the workflow with yaml.safe_load rather than regex, checking
-    real YAML structure (the `test-slice` job's step list). Asserts
-    on full step dicts, not just `run:` substrings, so the two invocations
-    are pinned to distinct steps — a substring-only check would pass even if
-    both invocations were concatenated into a single step's `run:` body."""
-
-    def test_parallel_and_timing_passes_are_distinct_steps(self):
-        steps = ci_test_slice_job()["steps"]
-        parallel_step = _pytest_step_matching(steps, '-m "not timing"')
-        timing_step = _pytest_step_matching(steps, "-m timing", "-n0")
-
-        assert parallel_step is not None, f"no step runs the parallel (not timing) pass; steps: {steps}"
-        assert timing_step is not None, f"no step runs the serial (timing, -n0) pass; steps: {steps}"
-        assert parallel_step is not timing_step, (
-            "the parallel and timing passes must run as separate steps so that each runs "
-            f"in its own matrix leg; steps: {steps}"
-        )
-
-
-def _parallel_pytest_argv() -> list[str]:
-    steps = ci_test_slice_job()["steps"]
-    pytest_line = next(
-        (line for step in steps if (line := _matching_pytest_line(step, '-m "not timing"')) is not None),
-        None,
-    )
+def _timing_step_pytest_argv() -> list[str]:
+    step = ci_step_with_name(ci_test_slice_job(), CI_TIMING_TEST_STEP_NAME)
+    pytest_line = _matching_pytest_line(step, "-m timing", "-n0")
     assert pytest_line is not None, (
-        "the probe needs the parallel invocation on one line that starts with `pytest` "
-        f'and carries -m "not timing"; steps: {steps}'
+        "the probe needs the invocation on one line that starts with `pytest` "
+        f"and carries -m timing and -n0; step: {step}"
     )
     try:
         return shlex.split(pytest_line)
     except ValueError as error:
-        raise AssertionError(f"cannot shell-split the workflow's parallel pytest line {pytest_line!r}: {error}") from error
+        raise AssertionError(f"cannot shell-split the workflow's pytest line {pytest_line!r}: {error}") from error
 
 
-class TestParallelPassCollectsTheLint:
+class TestTimingStepCollectsTheLint:
     """`test_shellcheck.py::TestRepoIsClean` is the repo shell lint's only CI home, so collecting
-    the workflow's parallel pytest invocation and checking the lint is among the items judges every
-    selection route: options, PYTEST_ADDOPTS, addopts, ini files and conftest hooks. The step's
-    existence and collected roots are pinned by `TestPytestTwoPassSplit` and `test_select_tests.py`.
+    the workflow's timing-step pytest invocation and checking the lint is among the items judges every
+    selection route: options, PYTEST_ADDOPTS, addopts, ini files and conftest hooks.
+    `test_ci_workflow_gates.py` pins the step's command and `if:`.
 
     Gaps:
     - A skip marker on the lint test itself is not caught, since skipped items still collect.
-    - A PYTEST_ADDOPTS set in the workflow's `env:` blocks is judged only when this test runs in
-      CI, since the probe inherits its own process env rather than reading those blocks.
+    - A PYTEST_ADDOPTS set in the workflow's or job's `env:` block is judged only when this test
+      runs in CI, since the probe inherits its own process env rather than reading those blocks.
+      One set in the timing step's own `env:` is not judged.
     - A collection hook added to a conftest.py is judged only by CI's full suite, since
       select-tests.py selects no test for that edit.
     """
 
-    def test_parallel_invocation_collects_the_repo_lint(self):
-        lint_node_id = (
-            "claude/.claude/hooks/tests/test_shellcheck.py::TestRepoIsClean::test_all_discovered_files_pass_shellcheck"
-        )
-        node_ids = collected_node_ids(_parallel_pytest_argv()[1:])
+    def test_timing_step_invocation_collects_the_repo_lint(self):
+        node_ids = collected_node_ids(_timing_step_pytest_argv()[1:])
 
-        assert lint_node_id in node_ids, (
-            f"the parallel pytest invocation no longer collects {lint_node_id}, the repo shell lint's only CI home; "
-            f"{len(node_ids)} node ids collected"
+        assert SHELL_LINT_TEST_NODE_ID in node_ids, (
+            f"the timing-step pytest invocation no longer collects {SHELL_LINT_TEST_NODE_ID}, "
+            f"the repo shell lint's only CI home; {len(node_ids)} node ids collected"
         )

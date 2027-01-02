@@ -27,18 +27,11 @@ jobs:
   test-slice:
     runs-on: ubuntu-24.04
     strategy:
-      # A failing leg must not cancel the other, so both passes report.
+      # A failing leg must not cancel the others, so every leg reports.
       fail-fast: false
       matrix:
-        slice: [parallel, timing]
-    # Each leg runs one pytest pass (see the "Run tests" steps below): the
-    # parallel leg runs a pass under -n auto covering everything not marked
-    # `timing`, and the timing leg runs a serial (-n0) pass covering only the
-    # `timing` tests. The parallel leg dominates. It includes the
-    # repo-wide lint in claude/.claude/hooks/tests/test_shellcheck.py, which
-    # runs one shellcheck process over every discovered file, so more xdist
-    # workers cannot shorten it. Re-derive this cap whenever the parallel
-    # pass grows.
+        slice: [parallel-hooks, parallel-rest, timing]
+    # Re-derive this cap whenever a leg's pass grows, from several CI runs of that leg.
     timeout-minutes: 30
     env:
       # Dial CI parallelism from the repo Variables settings page (e.g.
@@ -177,10 +170,10 @@ jobs:
       # A release-pocket pin takes no later security build.
       # To bump, take the build from the apt-cache policy table a failing run prints. packages.ubuntu.com can list a build the runner's mirror does not carry yet.
       # require_zsh() fails CI only where no zsh is on the runner, so it does not show whether this step ran.
-      # The step runs in the parallel leg only, because the timing leg runs no row that needs zsh.
+      # The step runs in the parallel legs only, because the timing leg runs no row that needs zsh.
       - name: Install the pinned zsh package
         id: pin-zsh
-        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel'
+        if: steps.detect.outputs.changed == 'true' && matrix.slice != 'timing'
         env:
           CI_ZSH_PACKAGE_VERSION: "5.9-6ubuntu2"
         run: |
@@ -205,7 +198,7 @@ jobs:
           zsh --version
 
       # The pin is the shfmt linux amd64 release asset at the version _config.sh requires, installed only after its SHA-256 matches the digest below, and checked against the digest again once installed.
-      # The step runs in both legs, unlike the zsh step, because a `timing` case that parses with shfmt must then find the pinned build, as a parallel-leg case does. The cost is one download per leg.
+      # The step runs in every leg, unlike the zsh step, because a `timing` case that parses with shfmt must then find the pinned build, as a parallel-leg case does. The cost is one download per leg.
       # scripts/ci-install-pinned-shfmt.sh does the fetch, the checks and the install, and the `pin-shfmt` step of macos-gate-tests.yml runs it too, with its own platform and digest.
       # The digest was computed locally by hashing the release's linux amd64 asset with `shasum -a 256`, and it equals the attested release digest.
       # What each source proves for v3.14.0, one per item:
@@ -261,10 +254,16 @@ jobs:
         if: steps.detect.outputs.changed == 'true'
         run: sudo locale-gen en_US.UTF-8 tr_TR.UTF-8
 
-      - name: Run tests (parallel)
+      - name: Run tests (parallel, hooks)
         # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
-        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel'
-        run: pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m "not timing"
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel-hooks'
+        run: pytest claude/.claude/hooks/ -v -m "not timing"
+
+      # `--ignore`, rather than a list of directories, lets a new test directory under the four roots land in a parallel leg without an edit here.
+      # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
+      - name: Run tests (parallel, rest)
+        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel-rest'
+        run: pytest claude/.claude/ claude-skills/ plugins/ evals/ --ignore=claude/.claude/hooks/ -v -m "not timing"
 
       # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
       - name: Run tests (timing, serial)
@@ -273,7 +272,7 @@ jobs:
 
       # Runs in the timing leg only, so it reports once.
       - name: Lint
-        if: steps.detect.outputs.changed == 'true' && matrix.slice == 'timing'
+        if: "!cancelled() && steps.detect.outputs.changed == 'true' && matrix.slice == 'timing'"
         run: ruff check claude/.claude/ claude-skills/ plugins/ evals/
 
   tests:

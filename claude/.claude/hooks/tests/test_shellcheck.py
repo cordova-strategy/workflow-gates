@@ -18,12 +18,15 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
-from helpers import REPO_ROOT
+from helpers import REPO_ROOT, write_prewarmed_stub
 
 DISCOVERY_SCRIPT = REPO_ROOT / "scripts" / "list-shell-files.sh"
 
@@ -56,6 +59,14 @@ KNOWN_EXTENSIONLESS_SHELL_FILES = frozenset(
 # written in Python's regex dialect rather than ERE, so the two cannot share a
 # bug. Anything this matches must also be discovered.
 _BROAD_SHEBANG = re.compile(r"^#!.*\b(ba|da|k|z)?sh\b")
+
+_BACKTICK_IN_DOUBLE_QUOTES_SCRIPT = (
+    '#!/usr/bin/env bash\n'
+    'python3 -c "\n'
+    "# use the `foo` helper below\n"
+    "print('hi')\n"
+    '"\n'
+)
 
 
 def _tracked_files() -> list[str]:
@@ -158,6 +169,35 @@ def _require_shellcheck() -> str:
             " other than the pinned shellcheck-py console script"
         )
     return binary
+
+
+# The `ubuntu-24.04` core count (`nproc` in tests.yml), so a machine with more cores starts no more lints at once than CI does.
+_MAX_CONCURRENT_SHELLCHECKS = 4
+
+
+def _shellcheck_worker_count() -> int:
+    return min(os.process_cpu_count() or 1, _MAX_CONCURRENT_SHELLCHECKS)
+
+
+class _LintFailure(NamedTuple):
+    path: str
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+def _shellcheck_failures(binary: str, files: list[str]) -> list[_LintFailure]:
+    def lint(path: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([binary, "-f", "gcc", path], cwd=REPO_ROOT, capture_output=True, text=True)
+
+    with ThreadPoolExecutor(max_workers=_shellcheck_worker_count()) as executor:
+        results = list(executor.map(lint, files))
+    # A killed process can print nothing, so the exit status alone decides a failure.
+    return [
+        _LintFailure(path, result.returncode, result.stdout, result.stderr)
+        for path, result in zip(files, results, strict=True)
+        if result.returncode != 0
+    ]
 
 
 def _xargs_invokes_command_on_empty_input() -> bool:
@@ -294,20 +334,73 @@ class TestDiscovery:
 class TestRepoIsClean:
     """The tracked shell corpus passes shellcheck at its default severity."""
 
+    @pytest.mark.timing
+    @pytest.mark.saturates_cpu
     def test_all_discovered_files_pass_shellcheck(self):
         binary = _require_shellcheck()
         files = sorted(_discovered_files())
         assert files, "Discovery returned nothing — the corpus cannot be empty"
-        result = subprocess.run(
-            [binary, "-f", "gcc", *files],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
+        failures = _shellcheck_failures(binary, files)
+        assert not failures, "shellcheck exited nonzero:\n" + "\n".join(
+            f"{failure.path} (exit {failure.returncode})\n{failure.stdout}{failure.stderr}" for failure in failures
         )
-        assert result.returncode == 0, (
-            "shellcheck reported findings:\n"
-            f"{result.stdout}{result.stderr}"
+
+
+class TestPerFileLint:
+    def test_the_lint_fails_naming_only_the_file_with_a_finding(self, tmp_path: Path, monkeypatch):
+        clean = tmp_path / "clean.sh"
+        clean.write_text("#!/usr/bin/env bash\necho hi\n")
+        defective = tmp_path / "backtick-regression.sh"
+        defective.write_text(_BACKTICK_IN_DOUBLE_QUOTES_SCRIPT)
+        monkeypatch.setattr(sys.modules[__name__], "_discovered_files", lambda: {str(clean), str(defective)})
+
+        with pytest.raises(AssertionError) as outcome:
+            TestRepoIsClean().test_all_discovered_files_pass_shellcheck()
+
+        message = str(outcome.value)
+        assert str(defective) in message
+        assert "SC2006" in message
+        assert str(clean) not in message
+
+    def test_returns_every_file_whose_process_exits_nonzero_with_its_status_and_output(self, tmp_path: Path):
+        stub = write_prewarmed_stub(
+            tmp_path / "shellcheck-stub",
+            "#!/usr/bin/env bash\n"
+            'case "$3" in\n'
+            "  killed.sh) kill -KILL $$ ;;\n"
+            "  silent.sh) exit 3 ;;\n"
+            "  stderr-only.sh) echo 'stub diagnostic' >&2; exit 4 ;;\n"
+            "esac\n",
         )
+        files = ["clean-a.sh", "killed.sh", "clean-b.sh", "silent.sh", "clean-c.sh", "stderr-only.sh"]
+
+        failures = _shellcheck_failures(str(stub), files)
+
+        assert failures == [
+            _LintFailure("killed.sh", -signal.SIGKILL, "", ""),
+            _LintFailure("silent.sh", 3, "", ""),
+            _LintFailure("stderr-only.sh", 4, "", "stub diagnostic\n"),
+        ]
+
+    def test_raises_when_a_shellcheck_process_cannot_start(self, tmp_path: Path):
+        with pytest.raises(OSError):
+            _shellcheck_failures(str(tmp_path / "no-such-shellcheck"), ["script.sh"])
+
+    @pytest.mark.parametrize(("usable_cpus", "expected_workers"), [(64, 4), (2, 2), (None, 1)])
+    def test_the_lint_pool_size_follows_the_usable_cpus_up_to_four(self, monkeypatch, usable_cpus, expected_workers):
+        pool_sizes = []
+
+        class RecordingPool(ThreadPoolExecutor):
+            def __init__(self, max_workers=None):
+                pool_sizes.append(max_workers)
+                super().__init__(max_workers)
+
+        monkeypatch.setattr(os, "process_cpu_count", lambda: usable_cpus)
+        monkeypatch.setattr(sys.modules[__name__], "ThreadPoolExecutor", RecordingPool)
+
+        _shellcheck_failures("unused", [])
+
+        assert pool_sizes == [expected_workers]
 
 
 class TestGateActuallyBites:
@@ -324,13 +417,7 @@ class TestGateActuallyBites:
         """
         binary = _require_shellcheck()
         script = tmp_path / "backtick-regression.sh"
-        script.write_text(
-            '#!/usr/bin/env bash\n'
-            'python3 -c "\n'
-            "# use the `foo` helper below\n"
-            "print('hi')\n"
-            '"\n'
-        )
+        script.write_text(_BACKTICK_IN_DOUBLE_QUOTES_SCRIPT)
         result = subprocess.run(
             [binary, "-f", "gcc", str(script)],
             capture_output=True,

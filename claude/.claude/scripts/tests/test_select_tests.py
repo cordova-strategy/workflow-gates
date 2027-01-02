@@ -5,6 +5,7 @@ main() runs with git and pytest replaced, so no test here starts a pytest run.
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import os
 import shlex
 import signal
@@ -21,7 +22,11 @@ from _timing_split import (
     TimingMarkScan,
     plan_passes,
 )
-from helpers import ci_test_slice_job
+from ci_test_step_names import CI_HOOKS_TEST_STEP_NAME, CI_REST_TEST_STEP_NAME
+from helpers import (
+    ci_step_with_name,
+    ci_test_slice_job,
+)
 from pytest import ExitCode
 
 from ._select_tests_helpers import (
@@ -99,7 +104,7 @@ class TestRepositoryChecks:
 
 _CI_PYTEST_COMMAND = ("pytest",)
 _CI_LINT_COMMAND = ("ruff", "check")
-_CI_PYTEST_STEP_COUNT = 2
+_CI_PYTEST_STEP_COUNT = 3
 
 
 def _leading_positional_roots(run_command: str, command_words: tuple[str, ...]) -> frozenset[str]:
@@ -113,6 +118,11 @@ def _leading_positional_roots(run_command: str, command_words: tuple[str, ...]) 
             break
         roots.append(token.rstrip("/"))
     return frozenset(roots)
+
+
+def _options_apart_from_ignore(run_command: str) -> list[str]:
+    after_roots = itertools.dropwhile(lambda token: not token.startswith("-"), shlex.split(run_command)[1:])
+    return [token for token in after_roots if not token.startswith("--ignore=")]
 
 
 def _steps_running(steps: list[dict], command_words: tuple[str, ...]) -> list[dict]:
@@ -150,14 +160,30 @@ def _steps_whose_roots_differ_from(
 
 
 class TestCiRoots:
-    def test_full_suite_targets_equal_the_roots_of_every_ci_pytest_and_lint_step(self):
+    def test_full_suite_targets_equal_the_roots_of_every_ci_pytest_and_lint_step_but_the_hooks_step(self):
         steps = ci_test_slice_job()["steps"]
         expected_roots = frozenset(root.rstrip("/") for root in _mod.FULL_SUITE_TARGETS)
-        assert _steps_whose_roots_differ_from(steps, expected_roots) == []
+        differing = _steps_whose_roots_differ_from(steps, expected_roots)
+        assert [name for name, _ in differing] == [CI_HOOKS_TEST_STEP_NAME], differing
+
+    def test_the_rest_step_ignores_exactly_the_hooks_roots_and_shares_every_other_option(self):
+        job = ci_test_slice_job()
+        hooks_run = ci_step_with_name(job, CI_HOOKS_TEST_STEP_NAME)["run"]
+        rest_run = ci_step_with_name(job, CI_REST_TEST_STEP_NAME)["run"]
+        hooks_roots = _leading_positional_roots(hooks_run, _CI_PYTEST_COMMAND)
+        ignored = {
+            token.removeprefix("--ignore=").rstrip("/")
+            for token in shlex.split(rest_run)
+            if token.startswith("--ignore=")
+        }
+        assert ignored == hooks_roots
+        assert not any(token.startswith("--ignore=") for token in shlex.split(hooks_run)), hooks_run
+        assert _options_apart_from_ignore(hooks_run) == _options_apart_from_ignore(rest_run)
 
     def test_a_ci_step_missing_a_root_is_reported_by_name(self):
         steps = [
             {"name": "Run tests (parallel)", "run": 'pytest a/ b/ -v -m "not timing"'},
+            {"name": "Run tests (parallel, more)", "run": 'pytest a/ b/ -v -m "not timing"'},
             {"name": "Run tests (timing, serial)", "run": "pytest a/ -v -m timing -n0"},
             {"name": "Lint", "run": "ruff check a/ b/"},
         ]
@@ -167,6 +193,7 @@ class TestCiRoots:
     def test_a_renamed_lint_step_is_still_found_by_its_command(self):
         steps = [
             {"name": "Run tests (parallel)", "run": "pytest a/ -v"},
+            {"name": "Run tests (parallel, more)", "run": "pytest a/ -v"},
             {"name": "Run tests (timing, serial)", "run": "pytest a/ -v -n0"},
             {"name": "Static analysis", "run": "ruff check a/ b/"},
         ]
@@ -183,6 +210,7 @@ class TestCiRoots:
             pytest.param(
                 [
                     {"name": "Run tests (parallel)", "run": "pytest a/ -v"},
+                    {"name": "Run tests (parallel, more)", "run": "pytest a/ -v"},
                     {"name": "Run tests (timing, serial)", "run": "pytest a/ -v -n0"},
                     {"name": "Format", "run": "ruff format a/"},
                 ],
@@ -191,6 +219,7 @@ class TestCiRoots:
             pytest.param(
                 [
                     {"name": "Run tests (parallel)", "run": "pytest a/ -v"},
+                    {"name": "Run tests (parallel, more)", "run": "pytest a/ -v"},
                     {"name": "Run tests (timing, serial)", "run": "pytest a/ -v -n0"},
                     {"name": "Lint", "run": "ruff check a/"},
                     {"name": "Lint again", "run": "ruff check b/"},
@@ -392,7 +421,12 @@ class TestPassOptionsMatchCiPytestSteps:
         return plan.passes
 
     def test_passes_map_one_to_one_onto_the_ci_steps_apart_from_the_cpu_exclusion(self):
-        pytest_steps = _steps_running(ci_test_slice_job()["steps"], _CI_PYTEST_COMMAND)
+        # The hooks step is the other half of the rest step's pass, not a pass of its own.
+        pytest_steps = [
+            step
+            for step in _steps_running(ci_test_slice_job()["steps"], _CI_PYTEST_COMMAND)
+            if step["name"] != CI_HOOKS_TEST_STEP_NAME
+        ]
 
         mismatches = _pass_option_mismatches(pytest_steps, self._live_passes())
 
