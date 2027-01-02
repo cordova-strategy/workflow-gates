@@ -190,7 +190,6 @@ def test_unguarded_pointers_resolve_to_real_headings(
 # The `hooks-doc-regression-rule` entry pins the regression-judging block in its single home.
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
 # The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
-# The code-review-layer pins hold the usage count, when it allows a DEFER, and otherwise the DEFER ban and ask.
 # The `hook-review-usage-count` entry pins the counting method the code-review layer cites.
 # The layer entries pin that a regression stays blocking at every tier.
 # The layer entries pin that a finding that is unclear, or of no listed kind, stays under the base rules.
