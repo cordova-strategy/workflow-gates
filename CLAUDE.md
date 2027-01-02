@@ -22,6 +22,8 @@ scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck          #
 - `claude-config` depends on no other repository: `./install.sh` and every documented workflow must work from a fresh clone of this repo alone. An optional integration must be a public, independently installable tool whose absence degrades gracefully. A private repository is never acceptable, optional or not. A repo that consumes this one's layout owns that coupling; it does not constrain changes here.
 - A request for behavior on a trigger ("from now on when X", "whenever X", "each time X", "before/after X") needs a hook in a `settings.json`, because memory and skill text cannot fire on a trigger.
 - Write skill and agent bodies, hook messages, docs and code comments so they hold under any harness: say "the agent", "the harness" or "the session" for behavior every harness has, and name Claude Code only for behavior specific to it, such as a Claude Code setting, tool name, slash command or file-loading rule. The Cursor adapter runs this repo's hooks under Cursor, with the known differences that `docs/cursor-adapter.md` § "Parity with Claude Code" documents. Apply this to text you add or edit, not as a sweep of existing prose.
+- This repo's gates default to guarding a cooperative agent that makes honest mistakes, not one attacking the gate. Before you design a gate or brief a review of one, read `.claude/rules/hook-conventions.md` § "Hook threat model".
+- Shared machines are outside this repo's threat model, for every stow consumer (`SECURITY.md` § "Out of scope"). Don't add or remove a permission, file-mode or ownership check against other local accounts, and don't raise a missing one as a finding.
 
 ## AI agents: don't merge your own PRs
 
