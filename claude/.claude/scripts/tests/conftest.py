@@ -21,7 +21,6 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
-from config_rows import append_config_rows
 from helpers import (
     ARCHIVE_FREE_HOME,
     CLAUDE_DIR,
@@ -41,6 +40,8 @@ sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._cursor_identity_fixtures import clear_adapter_environment  # noqa: E402
 
 from ._ancestor_session_helpers import PARENT_SLUG, WORKTREE_PATH  # noqa: E402
+from ._cost_ledger_helpers import _COST_LEDGER_MACHINE, _opt_in_cost_ledger  # noqa: E402
+from ._second_account_helpers import _declare_second_account  # noqa: E402
 
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
@@ -444,16 +445,6 @@ def _record_ids_in_dollars(dollars: float, model: str) -> frozenset[int]:
     return _record_ids_in(round(dollars / _dollars_per_output_token(model)))
 
 
-def _declare_second_account(tmp_path: Path, monkeypatch, name: str) -> Path:
-    """A second call replaces the first declaration rather than adding to it."""
-    account = tmp_path / name
-    (account / "projects").mkdir(parents=True)
-    roots_file = tmp_path / "roots"
-    roots_file.write_text(f"{account}\n")
-    monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
-    return account
-
-
 def _two_declared_roots(tmp_path, monkeypatch) -> list[Path]:
     """Active profile (acct-a) plus one declared root (acct-b, via
     TRANSCRIPT_CONFIG_DIRS_FILE) -- the minimal multi-root setup where a call
@@ -721,17 +712,6 @@ def cost_ledger_file(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(cost_ledger, "_cost_ledger_path", lambda: ledger_path)
     return ledger_path
-
-
-def _seed(ledger: Path, *lines: str) -> None:
-    ledger.write_text(ledger.read_text() + "".join(f"{line}\n" for line in lines))
-
-
-def _opt_in_cost_ledger(config_dir: Path) -> None:
-    append_config_rows(config_dir, "cost_ledger_recording = true\n")
-
-
-_COST_LEDGER_MACHINE = "7e57c0de"
 
 
 @pytest.fixture()
