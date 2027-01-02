@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reads the marketplace and plugin JSON and compares versions, for update-claude-config-plugins.sh."""
+"""For update-claude-config-plugins.sh."""
 from __future__ import annotations
 
 import json
@@ -43,7 +43,6 @@ def print_manifest_sources(manifest_path: str) -> None:
     for plugin in manifest.get('plugins', []):
         name = plugin.get('name', '')
         source = plugin.get('source', '')
-        # Normalize ./plugins/foo or /plugins/foo to plugins/foo
         source = re.sub(r'^\./', '', source).lstrip('/')
         if name and source:
             print(name, source)
