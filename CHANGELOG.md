@@ -66,6 +66,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
 
+- **`/repo-relocation` asks less.**
+
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:
   - To update, pull and run `./install.sh` once. Plugins, marketplaces, `model`, `theme` and `tui` carry over from your `settings.json`. When you have no `settings.overlay.json`, the first render seeds one with the values from your file that the overlay accepts.
   - That first render drops these from your own file:
