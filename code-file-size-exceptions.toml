@@ -283,13 +283,8 @@ ceiling = 1004
 verdict = "split pending"
 seam = "The `append` subcommand arm (flag parsing, validation and row construction) apart from the `show`, `render` and `clear-stale` arms and the sweep helpers (`_sweep_archive_ledger_file`, `_sweep_stale_ledger_files`)"
 
-["claude/.claude/scripts/tests/conftest.py"]
-ceiling = 1260
-verdict = "split pending"
-seam = "Transcript-record builders (`_asst`, `_priced`, `_user_msg`, `_write_jsonl`)"
-
 ["claude/.claude/scripts/tests/test_author_outcome.py"]
-ceiling = 3551
+ceiling = 3541
 verdict = "split pending"
 seam = "Test-class families by stage: round and marker detection (`TestIsCleanMarkerWrite`, `TestRoundHasMarkerWrite`, `TestClassifyRound`), ledger lookup and sweep (`TestLedgerPossiblySwept`, `TestMultiWorktreeLedgerMerge`), outcome buckets (`TestComputeAuthorOutcomesBuckets`, `TestRankMapping`), orchestrator projection (`TestOrchestratorTranscriptProjection`, `TestOrchestratorDispatchIsARoundOpen`)"
 
@@ -404,12 +399,12 @@ verdict = "split pending"
 seam = "Test-class families by migration step: backup selection (`TestNewestBackupSelection`, `TestNewestBackupNameBoundary`), unadopt run selection (`TestNewestUnadoptRunNameBoundary`, `TestNewestUnadoptRunSameNameSelection`), repair and entry (`TestRepairNestedAdoption`, `TestStowUnadoptEntry`, `TestStowUntrackedPackageEntries`), escape handling (`TestGlobEscapeAdversarial`, `TestRegexEscapeAdversarial`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cli_bootstrap.py"]
-ceiling = 1510
+ceiling = 1501
 verdict = "split pending"
 seam = "Function groups per subcommand family as plain test functions: top-level help (`test_transcript_analysis_help_exits_zero`), cost and pr-cost (`test_transcript_analysis_pr_cost_help_exits_zero`), review trace (`test_transcript_analysis_review_trace_help_exits_zero`), period cost (`test_transcript_analysis_period_cost_help_exits_zero`), routing guard (`test_transcript_analysis_routing_guard_help_exits_zero`)"
 
 ["claude/.claude/scripts/tests/test_transcript_cost.py"]
-ceiling = 4354
+ceiling = 4351
 verdict = "split pending"
 seam = "Test-class families by report facet: core and roots (`TestCost`, `TestCostResolveRoots`, `TestCostMultiRootReport`), scoping (`TestCostByProject`, `TestCostByAccount`, `TestCostBranchFilter`), pricing (`TestFablePricing`, `TestOpus55Pricing`, `TestSonnet55Pricing`), summary and banners (`TestCostSummary`, `TestExcludedSpendBanner`, `TestPricingIntegrityBanner`), trend (`TestCostTrend`, `TestCostTrendConfigDir`)"
 
@@ -429,7 +424,7 @@ verdict = "split pending"
 seam = "Test-class families matching the module's parts: windows (`TestValidatedWindow`, `TestReviewPrWindows`), pull-request lookup (`TestValidatedPrList`, `TestFetchPrLists`), group assembly (`TestAssembleGroups`, `TestPeriodStreamTotals`), rendering (`TestRenderSlackReport`, `TestGoldenSample`), notices (`TestNoticeLines`, `TestNoticesAtReportLevel`), topology and command (`TestTopologyReport`, `TestCommandBehavior`, `TestCommandWiring`)"
 
 ["claude/.claude/scripts/tests/test_transcript_pr_cost.py"]
-ceiling = 3949
+ceiling = 3948
 verdict = "split pending"
 seam = "Test-class families by ledger cell: branch totals (`TestComputePrCostBranchTotals`, `TestPrCostBranchTotalsByModel`), report and recording (`TestPrCostReportOrchestration`, `TestPrCostRecordWritesAndReportsTheBreakdown`), model-breakdown cell (`TestCheckModelBreakdownCell`, `TestSeededBreakdownSweep`), review-rounds cell (`TestReviewRoundsCellCapture`, `TestCheckReviewRoundsCell`, `TestReviewRoundsForceRefusal`)"
 
@@ -449,7 +444,7 @@ verdict = "split pending"
 seam = "Test-class families matching the module's parts: round costs (`TestComputeReviewRoundCosts`, `TestComputeReviewRoundCounts`, `TestGoldenRoundProjections`), round-open detection (`TestRoundOpenAgentSkills`, `TestSlashRoundOpenRecordClass`, `TestOrchestratorDispatchOpensCodeReviewRound`), command (`TestCmdReviewRoundCost`), bootstrap (`TestBootstrapShareIntervals`), pooled block (`TestPooledPricingTrustLines`, `TestCmdReviewRoundCostPooled`, `TestPooledShowWithheld`)"
 
 ["claude/.claude/scripts/tests/test_transcript_reviewer_yield.py"]
-ceiling = 2334
+ceiling = 2325
 verdict = "split pending"
 seam = "Test-class families: reviewer detection (`TestIsReviewerSubagentType`), core yield (`TestReviewerYield`), cited paths (`TestExtractCitedPaths`, `TestNormalizeCitedPath`, `TestReviewerYieldCitedKeys`), transcript scanning (`TestScanReviewerTranscripts`, `TestScanReviewerTranscriptHandback`), edit indexing (`TestIndexSessionEdits`)"
 

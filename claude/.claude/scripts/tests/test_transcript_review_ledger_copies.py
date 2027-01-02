@@ -25,6 +25,7 @@ from ._branch_records_helpers import (
     requires_non_root,
     run_archive_ledger,
 )
+from ._ledger_file_helpers import _ledger_row
 from ._ledger_reader_helpers import (
     HOSTILE_LINES,
     LINES_OVER_DECODER_LIMITS,
@@ -32,7 +33,6 @@ from ._ledger_reader_helpers import (
     init_repo_with_seeded_session,
 )
 from ._transcript_archive_helpers import ARCHIVE_HOME_AT_IMPORT
-from .conftest import _ledger_row
 
 # The autouse fixture applies only where the test module binds it, and an import would trip F401.
 process_isolation = records_helpers.process_isolation

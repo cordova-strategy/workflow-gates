@@ -14,12 +14,11 @@ sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._lib_sh_helpers import _run_lib_call  # noqa: E402
 from transcript_analysis import publication_scope, scope  # noqa: E402
 
+from ._branch_records_helpers import LEDGER_DIRNAME  # noqa: E402
 from ._git_worktree_helpers import _INHERITED_GIT_VARIABLES, _git  # noqa: E402
+from ._ledger_file_helpers import _write_named_ledger_file  # noqa: E402
 from ._publication_scope_helpers import refusal_with_several_roots, refusal_without_this_repo, scope_header  # noqa: E402
-from .conftest import _write_named_ledger_file  # noqa: E402
 
-# review-ledger.sh's directory under the config dir, which _write_named_ledger_file writes into.
-_LEDGER_DIR_NAME = "review-narrative-ledger"
 _FOREIGN_HASH = "f" * 64
 
 
@@ -98,7 +97,7 @@ class TestThisRepoLedgerFiles:
     _LINKED = "/work/linked-checkout"
 
     def test_keeps_a_branch_file_and_a_session_file_of_each_worktree(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         kept = [
             _write_named_ledger_file(tmp_path, publication_scope._ledger_repo_hash(worktree), slot, [])
             for worktree in (self._MAIN, self._LINKED)
@@ -110,7 +109,7 @@ class TestThisRepoLedgerFiles:
         assert files == sorted(kept)
 
     def test_drops_a_file_that_is_not_named_for_a_listed_worktree(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         _write_named_ledger_file(tmp_path, _FOREIGN_HASH, "session-1", [])
         _write_named_ledger_file(
             tmp_path, publication_scope._ledger_repo_hash("/work/removed-checkout"), "session-1", [],
@@ -120,7 +119,7 @@ class TestThisRepoLedgerFiles:
         assert publication_scope._this_repo_ledger_files(ledger_dir, [self._MAIN], Counter()) == [kept]
 
     def test_drops_a_name_with_no_dot_a_non_jsonl_name_and_a_directory(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         repo_hash = publication_scope._ledger_repo_hash(self._MAIN)
         kept = _write_named_ledger_file(tmp_path, repo_hash, "session-1", [])
         (ledger_dir / repo_hash).write_text("")
@@ -130,7 +129,7 @@ class TestThisRepoLedgerFiles:
         assert publication_scope._this_repo_ledger_files(ledger_dir, [self._MAIN], Counter()) == [kept]
 
     def test_drops_a_jsonl_name_whose_worktree_hash_is_not_the_first_segment_before_a_slot(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         main_hash = publication_scope._ledger_repo_hash(self._MAIN)
         kept = _write_named_ledger_file(tmp_path, main_hash, "session-1", [])
         ledger_dir.joinpath(f"{main_hash}.jsonl").write_text("")
@@ -140,7 +139,7 @@ class TestThisRepoLedgerFiles:
         assert publication_scope._this_repo_ledger_files(ledger_dir, [self._MAIN], Counter()) == [kept]
 
     def test_keeps_a_dangling_symlink_with_a_matching_name_so_the_open_fails(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         ledger_dir.mkdir()
         dangling = ledger_dir / f"{publication_scope._ledger_repo_hash(self._MAIN)}.session-1.jsonl"
         dangling.symlink_to(tmp_path / "absent-target")
@@ -150,7 +149,7 @@ class TestThisRepoLedgerFiles:
     def test_keeps_a_matching_entry_that_cannot_be_statted_so_the_open_counts_it_unreadable(
         self, tmp_path, monkeypatch,
     ):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         unstattable = _write_named_ledger_file(tmp_path, publication_scope._ledger_repo_hash(self._MAIN), "session-1", [])
         path_is_dir = Path.is_dir
 
@@ -168,7 +167,7 @@ class TestThisRepoLedgerFiles:
         real_worktree.mkdir()
         printed_worktree = tmp_path / "linked-path"
         printed_worktree.symlink_to(real_worktree)
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         printed_file = _write_named_ledger_file(
             tmp_path, publication_scope._ledger_repo_hash(str(printed_worktree)), "s1", [],
         )
@@ -191,7 +190,7 @@ class TestThisRepoLedgerFiles:
             publication_scope._ledger_repo_hash(_git(checkout, "rev-parse", "--show-toplevel").strip())
             for checkout in (main_checkout, linked_checkout)
         ]
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         toplevel_files = [
             _write_named_ledger_file(tmp_path, toplevel_hash, f"session-{position}", [])
             for position, toplevel_hash in enumerate(toplevel_hashes)
@@ -211,7 +210,7 @@ class TestThisRepoLedgerFiles:
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses file permission bits")
     def test_unreadable_ledger_directory_records_a_gap(self, tmp_path):
-        ledger_dir = tmp_path / _LEDGER_DIR_NAME
+        ledger_dir = tmp_path / LEDGER_DIRNAME
         ledger_dir.mkdir()
         os.chmod(ledger_dir, 0o000)
         gaps: Counter = Counter()

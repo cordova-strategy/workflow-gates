@@ -6,17 +6,8 @@ from transcript_analysis import (
     review_trace,
 )
 
-from .conftest import (
-    _agent_use,
-    _asst,
-    _bash_use,
-    _hook_deny,
-    _hook_deny_current,
-    _review_trace_args,
-    _skill_use,
-    _user_msg,
-    _write_jsonl,
-)
+from ._report_args_helpers import _review_trace_args
+from .conftest import _agent_use, _asst, _bash_use, _hook_deny, _hook_deny_current, _skill_use, _user_msg, _write_jsonl
 
 
 class TestReviewTrace:

@@ -24,19 +24,10 @@ import pytest
 from helpers import REPO_ROOT, init_git_repo_with_commit, project_slug
 
 from ._pr_cost_helpers import _opt_in_pr_cost
+from ._report_output_helpers import _table_cols
 from ._review_round_helpers import _marker_write_use
 from ._routing_guard_helpers import _CAPTURE_OUTSIDE_CHECKOUT_REFUSAL, _capture_file_text, _note_line
-from .conftest import (
-    _asst,
-    _bash_use,
-    _priced,
-    _skill_block,
-    _table_cols,
-    _tool_result,
-    _user_msg,
-    _write_jsonl,
-    archive_free_env,
-)
+from .conftest import _asst, _bash_use, _priced, _skill_block, _tool_result, _user_msg, _write_jsonl, archive_free_env
 
 SCRIPTS_DIR = REPO_ROOT / "claude" / ".claude" / "scripts"
 

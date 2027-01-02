@@ -11,6 +11,7 @@ import pytest
 from transcript_analysis import cli, scope
 
 from ._ancestor_session_helpers import with_cwd
+from ._report_output_helpers import _extract_md_grand_total
 from ._transcript_archive_helpers import (
     build_archive_home,
     spy_on_parsed_reads,
@@ -20,7 +21,6 @@ from ._transcript_archive_helpers import (
 from .conftest import (
     _agent_use,
     _asst,
-    _extract_md_grand_total,
     _priced,
     _skill_use,
     _stub_worktree_paths,

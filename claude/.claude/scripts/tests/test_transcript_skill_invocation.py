@@ -16,6 +16,7 @@ from ._account_scope_helpers import (
     seed_one_session_per_root,
     write_skill_name_session,
 )
+from ._report_output_helpers import _table_cols
 from ._skill_helpers import _skill_inv_args
 from .conftest import (
     _asst,
@@ -23,7 +24,6 @@ from .conftest import (
     _bash_use,
     _skill_use,
     _stub_one_worktree_repo,
-    _table_cols,
     _two_declared_roots,
     _user_msg,
     _write_jsonl,

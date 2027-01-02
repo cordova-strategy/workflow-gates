@@ -22,8 +22,9 @@ from ._compaction_context_helpers import (
     user_prompt,
 )
 from ._correction_candidates_helpers import VERDICT_SHAPES, text_block
+from ._report_output_helpers import _PROJ_LABEL_PREFIX
 from ._session_signal_helpers import _ui_user, _user_input_args
-from .conftest import _PROJ_LABEL_PREFIX, _asst, _write_jsonl
+from .conftest import _asst, _write_jsonl
 
 # Each row: the record, whether `compaction-context.py` admits it as a prompt, and whether `correction-candidates` types it.
 # The rows where the two differ are the documented differences in docs/transcript-analysis.md's "typed prompt" entry.

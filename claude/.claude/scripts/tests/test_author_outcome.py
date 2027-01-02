@@ -10,7 +10,9 @@ import pytest
 from transcript_analysis import author_outcome as ao
 from transcript_analysis import corpus, review_ledger
 
+from ._branch_records_helpers import LEDGER_DIRNAME
 from ._gate_deny_helpers import _routing_deny_record
+from ._ledger_file_helpers import _ledger_row, _write_branch_ledger_file, _write_ledger_file
 from ._review_round_corpus_helpers import (
     _ORCHESTRATOR_AGENT_TYPE,
     _OTHER_ROUND_AGENT_TYPE,
@@ -20,19 +22,7 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_transcript,
 )
 from ._review_round_helpers import _MARKER_WRITE_COMMAND, _marker_write_use
-from .conftest import (
-    _agent_use,
-    _asst,
-    _bash_use,
-    _ledger_row,
-    _skill_block,
-    _tool_result,
-    _user_msg,
-    _write_branch_ledger_file,
-    _write_jsonl,
-    _write_ledger_file,
-    _write_subagent_dispatch,
-)
+from .conftest import _agent_use, _asst, _bash_use, _skill_block, _tool_result, _user_msg, _write_jsonl, _write_subagent_dispatch
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 _LIB_SH = Path(__file__).parent.parent.parent / "hooks" / "_lib.sh"
@@ -1001,7 +991,7 @@ class TestComputeAuthorOutcomesLedgerFilesResolution:
         the file's stem. now= is pinned inside the sweep window of the
         fixture's hardcoded dates."""
         session_id = "notes"
-        ledger_dir = _config_dir_root(fake_projects) / "review-narrative-ledger"
+        ledger_dir = _config_dir_root(fake_projects) / LEDGER_DIRNAME
         ledger_dir.mkdir(parents=True, exist_ok=True)
         _write_jsonl(ledger_dir / "notes.jsonl", [_ledger_row(round=1, disposition="ADDRESS")])
         _one_code_review_round_transcript(session_id, fake_projects)
@@ -2123,7 +2113,7 @@ class TestLedgerPossiblySweptIntegration:
             _asst("claude-sonnet-5", branch="feat", ts="2026-08-01T10:01:00.000Z", content=[_skill_block("s1", "code-review")]),
         ])
         vanished_path = (
-            _config_dir_root(fake_projects) / "review-narrative-ledger" / ("a" * 64 + f".{session_id}.jsonl")
+            _config_dir_root(fake_projects) / LEDGER_DIRNAME / ("a" * 64 + f".{session_id}.jsonl")
         )
         monkeypatch.setattr(review_ledger, "_list_ledger_files", lambda _ledger_dir: [vanished_path])
 

@@ -5,7 +5,8 @@ ISO-week bins, and the --projects, --exclude-projects, and --branches filters.
 from transcript_analysis import commit_gate
 
 from ._commit_gate_helpers import _gate_args
-from .conftest import _asst, _bash_use, _skill_use, _table_cols, _user_msg, _write_jsonl
+from ._report_output_helpers import _table_cols
+from .conftest import _asst, _bash_use, _skill_use, _user_msg, _write_jsonl
 
 
 class TestCommitGate:

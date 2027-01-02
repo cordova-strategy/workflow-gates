@@ -25,19 +25,19 @@ from transcript_analysis import (
     user_input,
 )
 
+from ._report_args_helpers import _cost_args
+from ._report_output_helpers import _table_cols
 from ._session_signal_helpers import _SONNET, _branch_args, _ui_user, _user_input_args
 from ._skill_helpers import _judgment_pair_args, _review_asst, _skill_inv_args, _skill_pair_args, _user_reply
 from .conftest import (
     _agent_use,
     _asst,
     _attr_ts,
-    _cost_args,
     _record_ids_in,
     _record_ids_in_dollars,
     _signed_priced_turn,
     _skill_use,
     _skill_use_rec,
-    _table_cols,
     _user_msg,
     _write_jsonl,
     _write_subagent_dispatch,

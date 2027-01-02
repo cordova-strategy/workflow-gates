@@ -7,13 +7,13 @@ from transcript_analysis import (
     scope,
 )
 
+from ._report_args_helpers import _review_trace_args
 from ._transcript_archive_helpers import SECOND_MTIME_NS, SECOND_STAMP, beside_name, build_archive_home, write_archive_file
 from .conftest import (
     _agent_use,
     _asst,
     _hook_deny,
     _hook_deny_current,
-    _review_trace_args,
     _skill_use,
     _write_jsonl,
     _write_subagent_dispatch,

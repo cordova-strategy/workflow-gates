@@ -1159,13 +1159,14 @@ transcript_analysis import <module>`, and reads `<module>.<name>`. A test file t
 own copy of `transcript-analysis.py` via `spec_from_file_location` can read `build_parser` and `main`
 from that copy instead, because the script re-exports both names. Such a file imports every package module it reads directly. `tests/conftest.py` carries the
 shared fixtures that reach across the shim/package
-boundary and across every test file (`fake_projects`, `fake_config_dir_factory`, `_table_cols`,
-`cost_ledger_file`, `cost_ledger_enabled`, `_hook_deny`, `_hook_deny_current`, `_review_trace_args`,
-`_compact_boundary_rec`, `_cost_ledger_args`, `_cost_ledger_row`, `_two_declared_roots`,
+boundary and across every test file (`fake_projects`, `fake_config_dir_factory`,
+`cost_ledger_file`, `cost_ledger_enabled`, `_hook_deny`, `_hook_deny_current`,
+`_compact_boundary_rec`, `_two_declared_roots`,
 `_attr_ts`, `_exit_plan_mode`, `_priced_opus`, `_priced_sidechain_asst`, `_read_use`, `_skill_use_rec`, `_thinking_block`); see its own
 docstrings for why `fake_projects` patches four `config_dir` bindings: `scope.config_dir`, plus
 `cost_ledger.config_dir`, `ledger_common.config_dir`, and
-`pr_cost_ledger.config_dir` (each module's own by-name binding, mirroring `scope.py`'s pattern). `author_outcome.py`'s own tests
+`pr_cost_ledger.config_dir` (each module's own by-name binding, mirroring `scope.py`'s pattern).
+`author_outcome.py`'s own tests
 live in `tests/test_author_outcome.py`. Most exercise the package module directly through
 `from transcript_analysis import author_outcome as ao`. That alias is the exception to the
 unaliased rule, so the file is absent from `TEST_FILES`. A small `spec_from_file_location`-loaded
@@ -1177,7 +1178,7 @@ All three import `review_ledger` unaliased and are listed in `TEST_FILES`.
 `fake_projects`, `cost_ledger_file`, and `cost_ledger_enabled` patch the package modules directly, so a
 test file that uses them needs no `transcript-analysis.py` loader of its own.
 `tests/test_transcript_shared_fixtures.py` requests them from a file that loads no shim. It also holds
-`TestTableColsHelper`, the tests of `conftest.py`'s `_table_cols`.
+`TestTableColsHelper`, the tests of `_report_output_helpers.py`'s `_table_cols`.
 
 `tests/_move_fidelity.py` checks a code move between files: moved-node AST equality modulo a rename
 map applied to code only, what remains of each source file, byte-compared CLI captures under a pinned
@@ -1325,7 +1326,7 @@ The correction-candidates command's tests split at the extraction seam:
   file through `main()`.
 
 `tests/_correction_candidates_helpers.py` holds the shared builders. It is a plain module, not a test file. The args
-builder lives in `tests/conftest.py`; see the helper module's docstring for why.
+builder lives in `tests/_report_args_helpers.py`; see the helper module's docstring for why.
 
 The correction-labels command's tests split at the labeler-transcript seam and below it:
 

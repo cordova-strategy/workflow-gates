@@ -14,18 +14,12 @@ from transcript_analysis import (
     subagent_mix,
 )
 
+from ._report_output_helpers import _table_cols
 from ._subagent_helpers import (
     _subagent_mix_args,
     _sum_column_across_rows,
 )
-from .conftest import (
-    _agent_use,
-    _asst,
-    _skill_use,
-    _table_cols,
-    _write_jsonl,
-    _write_subagent_dispatch,
-)
+from .conftest import _agent_use, _asst, _skill_use, _write_jsonl, _write_subagent_dispatch
 
 
 def _column_values_for_matching_rows(

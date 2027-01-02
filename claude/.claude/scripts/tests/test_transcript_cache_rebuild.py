@@ -13,13 +13,8 @@ from ._cache_rebuild_helpers import (
     _extract_cache_rebuild_row,
     _extract_cache_rebuild_summary,
 )
-from .conftest import (
-    _priced,
-    _table_cols,
-    _write_cost_root,
-    _write_jsonl,
-    _write_subagent_jsonl,
-)
+from ._report_output_helpers import _table_cols
+from .conftest import _priced, _write_cost_root, _write_jsonl, _write_subagent_jsonl
 
 _SCRIPT = Path(__file__).parent.parent / "transcript-analysis.py"
 # "transcript_analysis" below never touches sys.modules (module_from_spec + exec_module

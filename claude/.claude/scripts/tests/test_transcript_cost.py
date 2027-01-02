@@ -19,30 +19,29 @@ from ._cost_report_helpers import (
     _TOP_HEADING_PREFIX,
     _by_project_section,
 )
-from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
-from ._transcript_archive_helpers import cost_earliest_turn_warning
-from .conftest import (
+from ._report_args_helpers import _audit_routing_args, _context_distribution_args, _cost_args, _cost_trend_args
+from ._report_output_helpers import (
     _EXCLUDED_SPEND_MARKER,
     _NO_TRANSCRIPTS_MARKER,
     _PRICING_INTEGRITY_MARKER,
     _PROJ_LABEL_PREFIX,
-    _SYNTHETIC_MODEL,
     _UNPRICED_TOKENS_MARKER,
-    _agent_use,
-    _asst,
-    _audit_routing_args,
-    _context_distribution_args,
-    _cost_args,
-    _cost_trend_args,
     _extract_grand_total,
     _extract_md_grand_total,
     _extract_unpriced_total,
+    _scan_counts,
+    _table_cols,
+)
+from ._root_count_helpers import ROOT_NOTE_NO_DECLARED_FILE
+from ._transcript_archive_helpers import cost_earliest_turn_warning
+from .conftest import (
+    _SYNTHETIC_MODEL,
+    _agent_use,
+    _asst,
     _opus,
     _priced,
-    _scan_counts,
     _stub_one_worktree_repo,
     _stub_worktree_paths,
-    _table_cols,
     _usage_drift_records,
     _user_msg,
     _write_cost_root,
@@ -119,9 +118,7 @@ def _extract_account_totals(out: str) -> dict[int, float]:
     totals: dict[int, float] = {}
     for block in out.split("### account-")[1:]:
         ordinal_str, _, rest = block.partition("\n")
-        match = re.search(r"^total\s+([\d,]+\.\d\d)\s*$", rest, re.MULTILINE)
-        assert match is not None, f"no total row found for account-{ordinal_str.strip()}"
-        totals[int(ordinal_str.strip())] = float(match.group(1).replace(",", ""))
+        totals[int(ordinal_str.strip())] = _extract_grand_total(rest)
     return totals
 
 

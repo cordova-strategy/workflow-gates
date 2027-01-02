@@ -15,7 +15,8 @@ from ._gh_lookup_helpers import (
     _RATE_LIMIT_KIND_TEXT,
     _force_gh_color_in_synthetic_environment,
 )
-from .conftest import _asst, _table_cols, _write_jsonl
+from ._report_output_helpers import _table_cols
+from .conftest import _asst, _write_jsonl
 
 
 class TestPrLink:

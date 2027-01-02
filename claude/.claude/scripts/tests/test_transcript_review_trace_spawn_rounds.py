@@ -11,11 +11,11 @@ from transcript_analysis import (
 )
 
 from ._gate_deny_helpers import _routing_deny_record
+from ._report_args_helpers import _review_trace_args
 from .conftest import (
     _agent_use,
     _asst,
     _bash_use,
-    _review_trace_args,
     _skill_use,
     _skill_use_rec,
     _slash_user,

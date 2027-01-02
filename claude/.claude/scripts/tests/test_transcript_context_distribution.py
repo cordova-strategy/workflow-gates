@@ -6,14 +6,8 @@ render.py helpers it reads.
 import pytest
 from transcript_analysis import context_distribution, pricing, render, scope
 
-from .conftest import (
-    _asst,
-    _context_distribution_args,
-    _priced,
-    _user_msg,
-    _write_jsonl,
-    _write_subagent_jsonl,
-)
+from ._report_args_helpers import _context_distribution_args
+from .conftest import _asst, _priced, _user_msg, _write_jsonl, _write_subagent_jsonl
 
 _CONTEXT_DISTRIBUTION_ABS_TABLE_HEADER = "## Peak absolute-token crossing thresholds"
 

@@ -6,18 +6,9 @@ import re
 
 from transcript_analysis import fail_seq, friction_count, review_trace
 
+from ._report_args_helpers import _review_trace_args
 from ._session_signal_helpers import _branch_args
-from .conftest import (
-    _agent_use,
-    _asst,
-    _bash_use,
-    _hook_deny,
-    _hook_deny_current,
-    _review_trace_args,
-    _tool_result,
-    _user_msg,
-    _write_jsonl,
-)
+from .conftest import _agent_use, _asst, _bash_use, _hook_deny, _hook_deny_current, _tool_result, _user_msg, _write_jsonl
 
 
 def _friction_count_args(

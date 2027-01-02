@@ -15,12 +15,8 @@ from ._cache_rebuild_helpers import (
     _extract_ttl_verdict_summary,
     _extract_ttl_verdict_tier_split_line,
 )
-from .conftest import (
-    _priced,
-    _table_cols,
-    _write_jsonl,
-    _write_subagent_jsonl,
-)
+from ._report_output_helpers import _table_cols
+from .conftest import _priced, _write_jsonl, _write_subagent_jsonl
 
 
 def _ttl_verdict_ts(seconds_after_start: float) -> str:

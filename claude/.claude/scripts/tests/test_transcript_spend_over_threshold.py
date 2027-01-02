@@ -12,12 +12,8 @@ from transcript_analysis import (
 )
 
 from ._handoff_nudge_helpers import _spend_over_threshold_args
-from .conftest import (
-    _asst,
-    _priced,
-    _table_cols,
-    _write_jsonl,
-)
+from ._report_output_helpers import _table_cols
+from .conftest import _asst, _priced, _write_jsonl
 
 
 class TestSpendOverThreshold:
