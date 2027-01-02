@@ -4,6 +4,7 @@ the checks that need the gate's read of the settings file, its texts or the shim
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import subprocess
@@ -11,7 +12,16 @@ import sys
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, REPO_ROOT, build_path_without, read_input, run_hook
+from helpers import (
+    CLAUDE_DIR,
+    HOOKS_DIR,
+    REPO_ROOT,
+    SETTINGS_BASE_JSON,
+    build_path_without,
+    read_input,
+    run_hook,
+    write_input,
+)
 
 from ._cursor_gate_verdicts import ALLOW, deny_reason_of, gate_denied_with, verdict_of
 from ._cursor_gates_helpers import (
@@ -63,7 +73,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402 (the import needs the s
 )
 
 DOC = REPO_ROOT / "docs" / "cursor-adapter.md"
-SHIPPED_SETTINGS = CLAUDE_DIR / "settings.json"
+SHIPPED_SETTINGS = SETTINGS_BASE_JSON
 PARITY_EXCEPTIONS = CLAUDE_DIR / "scripts" / "cursor-adapter" / "parity-exceptions.json"
 FIXTURE_SETTINGS = {"permissions": FIXTURE_PERMISSIONS}
 # Marks a case whose home holds no settings file at all.
@@ -126,7 +136,13 @@ READ_PATHS = {
     "**/credentials.json": "/work/credentials.json",
     "**/.credentials.json": "/work/.credentials.json",
 }
-EDIT_ASK_ENTRY = "Edit(//**/.claude/settings*.json)"
+# Per shipped `Edit(...)` ask entry, a path under tmp_path that it matches, which the twin of the adapter must ask on.
+EDIT_ASK_PATHS = {
+    "//**/.claude/settings*.json": "project/.claude/settings.local.json",
+    "//**/settings.overlay.json": "claude-accounts/other/settings.overlay.json",
+    "//**/settings.json": "claude-accounts/other/settings.json",
+}
+EDIT_ASK_TWIN = HOOKS_DIR / "ask-review-permissions.sh"
 READ_TWINS = (HOOKS_DIR / "deny-env-reads.sh", HOOKS_DIR / "deny-credential-file-reads.sh")
 GAP_LIST_POINTER = 'docs/cursor-adapter.md § "Settings permissions"'
 
@@ -570,14 +586,35 @@ class TestCarriers:
             "carrier to the engineer."
         )
 
-    def test_every_shipped_ask_entry_is_a_bash_entry_or_the_edit_entry_a_twin_carries(self) -> None:
-        uncarried = [
+    def test_every_shipped_ask_entry_that_is_not_a_bash_entry_has_a_spelled_out_path(self) -> None:
+        entries = {
             entry
             for entry in shipped_permissions()["ask"]
-            if not (entry.startswith("Bash(") and entry.endswith(")")) and entry != EDIT_ASK_ENTRY
-        ]
+            if not (entry.startswith("Bash(") and entry.endswith(")"))
+        }
+        spelled_out = {f"Edit({pattern})" for pattern in EDIT_ASK_PATHS}
 
-        assert not uncarried, f"No carrier covers {uncarried}. Raise a new carrier to the engineer."
+        assert spelled_out == entries, (
+            f"entries without a path: {sorted(entries - spelled_out)}; paths without an entry: "
+            f"{sorted(spelled_out - entries)}. Name a path the twin asks on in EDIT_ASK_PATHS of this file, or raise a new "
+            "carrier to the engineer."
+        )
+
+    @pytest.mark.parametrize("pattern", EDIT_ASK_PATHS)
+    def test_the_twin_asks_on_a_write_of_each_shipped_edit_entrys_path_from_another_config_dir(
+        self, tmp_path: Path, pattern: str
+    ) -> None:
+        other_account = tmp_path / "claude-accounts" / "other"
+        other_account.mkdir(parents=True)
+        (other_account / "settings.base.json").write_text("{}")
+        session_config_dir = tmp_path / "session-config-dir"
+        session_config_dir.mkdir()
+        path = str(tmp_path / EDIT_ASK_PATHS[pattern])
+        assert fnmatch.fnmatchcase(path, pattern.removeprefix("/")), f"Edit({pattern}) does not match the listed path {path!r}."
+
+        decision = run_hook(EDIT_ASK_TWIN, write_input(path), extra_env={"CLAUDE_CONFIG_DIR": str(session_config_dir)})
+
+        assert decision == "ask", f"Edit({pattern}) with the path {path!r}: the twin says {decision!r}."
 
     def test_every_shipped_read_entry_has_a_spelled_out_path(self) -> None:
         entries = {

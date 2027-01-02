@@ -24,7 +24,6 @@ jobs:
     # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
     timeout-minutes: 45
     env:
-      CLAUDE_VERSION: '2.1.295'
       # wsl.exe's own messages are UTF-16 without it, which the log shows garbled.
       WSL_UTF8: '1'
     steps:
@@ -70,4 +69,4 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force C:\ci-gate | Out-Null
           $testedSha = git rev-parse HEAD
-          wsl -d Ubuntu-24.04 --cd '~' --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" run $testedSha $env:CLAUDE_VERSION /mnt/c/ci-gate
+          wsl -d Ubuntu-24.04 --cd '~' --exec bash "$env:WSL_CHECKOUT/scripts/ci-fresh-install.sh" run $testedSha /mnt/c/ci-gate

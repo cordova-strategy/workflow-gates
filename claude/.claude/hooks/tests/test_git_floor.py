@@ -5,7 +5,7 @@ Sections:
 
 - the block over a version matrix, run under `set -e` with a stub `git` as the only command on PATH;
 - the block's diagnostics: the git that won PATH, and what an unreadable `git --version` printed;
-- the whole script, which must exit before its first mutation of `$HOME`;
+- the whole script, which must exit leaving an empty `$HOME` empty;
 - the README bullet states the constant's value as the requirement;
 - the CI pin: tests.yml's `pin-git` step names a build of the floor's git, the runner runs that build,
   and the step's `run:` body refreshes the apt index before it installs that build by name and holds it.
@@ -37,6 +37,7 @@ from helpers import (
     write_stub_shfmt,
 )
 
+from ._install_sh_blocks import PRESENCE_CHECK_TOOLS
 from ._shell_parse_expectations import path_without_shfmt
 from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror
 from .test_bash_floor import README_REQUIREMENTS, exact_output_env, readme_requirements_bullet
@@ -59,8 +60,8 @@ _STUB_USAGE_EXIT_STATUS = 64
 # Bounds a hung local bash run; no vendor value applies.
 _BASH_RUN_TIMEOUT_SECONDS = 10
 
-# Tools install.sh's presence check requires, other than the `git`, `python3` and `claude` stubs the whole-script run writes.
-_TOOLS_THAT_JUST_EXIT_ZERO = ("stow", "gh", "jq", "sha256sum")
+# The whole-script run writes its own `git` and `python3` stubs.
+_TOOLS_THAT_JUST_EXIT_ZERO = tuple(tool for tool in PRESENCE_CHECK_TOOLS if tool not in ("git", "python3"))
 
 
 def _extract_git_floor_check_block() -> str:
@@ -322,7 +323,6 @@ def run_install_sh_in_tmp_repo(
         write_prewarmed_stub(stub_dir / tool, "#!/bin/sh\nexit 0\n")
     write_prewarmed_stub(stub_dir / "uname", "#!/bin/sh\necho Darwin\n")
     write_prewarmed_stub(stub_dir / "python3", python3_stub)
-    write_prewarmed_stub(stub_dir / "claude", "#!/bin/sh\necho '2.1.295 (Claude Code)'\n")
     _write_git_stub(stub_dir, version_script=git_version_script)
     if with_shfmt:
         write_stub_shfmt(

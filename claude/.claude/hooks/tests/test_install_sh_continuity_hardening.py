@@ -10,12 +10,14 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
+from ._install_sh_blocks import (
+    CONTINUITY_HARDENING_END,
+    CONTINUITY_HARDENING_START,
+    INSTALL_SH,
+    extract_install_sh_block,
+)
+
 _BASH = shutil.which("bash") or "/bin/bash"
-
-
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: continuity-hardening — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: continuity-hardening — end"
 
 
 def _extract_hardening_block() -> str:
@@ -32,20 +34,15 @@ def _extract_hardening_block() -> str:
     reordered or a nested conditional is added — and a test that extracts
     the wrong text still passes.
     """
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
-    assert "chmod 700" in block and "chmod 600" in block, (
-        f"extracted block is missing a chmod; markers in {_INSTALL_SH} are "
+    block = extract_install_sh_block(CONTINUITY_HARDENING_START, CONTINUITY_HARDENING_END, "chmod 700")
+    assert "chmod 600" in block, (
+        f"extracted block is missing chmod 600; markers in {INSTALL_SH} are "
         f"probably misplaced. Got: {block!r}"
     )
     return block
 
 
-def _run_hardening_block(test_home: Path) -> subprocess.CompletedProcess:
+def _run_hardening_block(test_home: Path, *, repo_dir: Path | None = None) -> subprocess.CompletedProcess:
     """Run the extracted hardening block with $HOME pointed at an isolated dir.
 
     `set -e` is prepended to match install.sh's own line 2, so the block is
@@ -62,6 +59,8 @@ def _run_hardening_block(test_home: Path) -> subprocess.CompletedProcess:
     """
     env = dict(os.environ)
     env["HOME"] = str(test_home)
+    if repo_dir is not None:
+        env["REPO_DIR"] = str(repo_dir)
     return subprocess.run(
         [_BASH, "-c", "set -e\n" + _extract_hardening_block()],
         capture_output=True,
@@ -181,6 +180,30 @@ class TestInstallShContinuityHardening:
             f"a skipped chmod must warn the user; stderr={result.stderr!r}"
         )
 
+    @pytest.mark.parametrize(
+        ("link_target", "says_settings_json_is_tracked"),
+        [
+            pytest.param("checkout/claude/.claude", True, id="this-checkouts-package-directory"),
+            pytest.param("elsewhere", False, id="another-directory"),
+        ],
+    )
+    def test_symlinked_claude_dir_warning_says_when_git_tracks_its_settings_json(
+        self, tmp_path: Path, link_target: str, says_settings_json_is_tracked: bool
+    ) -> None:
+        test_home = tmp_path / "home"
+        test_home.mkdir()
+        (tmp_path / "checkout" / "claude" / ".claude").mkdir(parents=True)
+        (tmp_path / "elsewhere").mkdir()
+        (test_home / ".claude").symlink_to(tmp_path / link_target)
+
+        result = _run_hardening_block(test_home, repo_dir=tmp_path / "checkout")
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        tracked_sentence = (
+            "Git tracks the settings.json in that directory, and the file holds your own settings, so do not commit it."
+        )
+        assert (tracked_sentence in result.stderr) is says_settings_json_is_tracked, f"stderr={result.stderr!r}"
+
 
 _MIGRATION_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adoption-migration — start\n"
 _MIGRATION_FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adoption-migration — end"
@@ -191,17 +214,9 @@ def _extract_migration_block() -> str:
     install.sh — same delimited-extraction strategy as _extract_hardening_block
     above, for the same reason (avoid stubbing install.sh's other runtime
     dependencies just to reach this block)."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_MIGRATION_FIXTURE_START)
-    assert start != -1, f"{_MIGRATION_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_MIGRATION_FIXTURE_END, start)
-    assert end != -1, f"{_MIGRATION_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_MIGRATION_FIXTURE_START) : end]
-    assert "stow_migrate_adopted_dir" in block, (
-        f"extracted block is missing the migration call; markers in {_INSTALL_SH} are "
-        f"probably misplaced. Got: {block!r}"
+    return extract_install_sh_block(
+        _MIGRATION_FIXTURE_START, _MIGRATION_FIXTURE_END, 'stow_migrate_adopted_dir "$REPO_DIR"'
     )
-    return block
 
 
 def _run_migration_block(

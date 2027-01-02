@@ -24,6 +24,7 @@ acting on a `file:line` citation.
 
 | Date | Report | Subject |
 |---|---|---|
+| 2026-12-31 | [Sparse-findings sweep](2026-12-31-sparse-findings-sweep/findings.md) | Simulated false-adopt and power rates of the precision sign-flip rule in `calibrate`'s sparse-findings regime at k = 1, with the synthetic `--out` rows as evidence and the verdict floor's relation to `n_min` left open for the engineer. |
 | 2026-11-19 | [Comment-reviewer docstring study](2026-11-19-comment-docstring-study/findings.md) | `comment-discipline-reviewer` measured against the docstring rule on labelled docstrings from this repo: the reviewer outputs, the blinded adjudication behind the stage-1 result, the disputed labels and the limits. |
 | 2026-11-19 | [Code-file size offenders](2026-11-19-code-file-size-offenders/findings.md) | Every tracked `.py` and `.sh` file over the 1,000-line code-file limit, with each file's counts, 90-day churn, seams, verdict and proposed exception ceiling, for the engineer's ruling on the limit's Revisit condition. |
 | 2026-08-22 | [Discovery audit](2026-08-22-discovery-audit/findings.md) | This repo's first severity-rated, security-inclusive audit applying an external audit-methodology playbook's S/I/C/SC/D taxonomy — 8 domain-auditor passes, a baseline reconciliation of the 2026-08-10 report's 8 findings, and 4 specialist-verification passes. |

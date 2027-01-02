@@ -1,6 +1,6 @@
 # Installs claude-config in a new ubuntu:24.04 container by running README.md's install blocks, then checks the result.
 # It is not a required check.
-# The weekly run installs the latest Claude Code, so a release that breaks the install shows without a change here.
+# Every run installs the latest Claude Code, so the weekly run shows a release that breaks the install without a change here.
 # This workflow configures no alert of its own, for a red run or for a week with no run.
 
 name: Fresh install
@@ -14,6 +14,7 @@ on:
       - .claude-plugin/marketplace.json
       - .claude/settings.json
       - claude/.claude/settings.json
+      - claude/.claude/settings.base.json
       - plugins/*/.claude-plugin/plugin.json
       - claude/.claude/hooks/_*.sh
       - claude/.claude/hooks/require-code-review.sh
@@ -24,6 +25,7 @@ on:
       - claude/.claude/scripts/_stow_migration_lib.sh
       - claude/.claude/scripts/register-marketplace.sh
       - claude/.claude/scripts/relocate-claude-config.sh
+      - claude/.claude/scripts/render-settings.sh
       - claude/.claude/scripts/stow-packages.sh
       - claude/.local/bin/cleanup-merged-branches
       - scripts/_ci-fresh-install-lib.sh
@@ -33,11 +35,6 @@ on:
     # Off the hour, for the reason macos-gate-tests.yml gives on its own schedule.
     - cron: '41 6 * * 1'
   workflow_dispatch:
-    inputs:
-      latest_claude:
-        description: Install the latest Claude Code, as the weekly run does
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -51,8 +48,6 @@ jobs:
     runs-on: ubuntu-24.04
     # No vendor value applies. The cap is a hang guard; re-derive it from this job's run times.
     timeout-minutes: 30
-    env:
-      CLAUDE_VERSION: ${{ github.event_name != 'schedule' && !inputs.latest_claude && '2.1.295' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,4 +79,4 @@ jobs:
         run: |
           set -euo pipefail
           tested_sha="$(git rev-parse HEAD)"
-          docker exec fresh-install runuser --login installer -- /ci/scripts/ci-fresh-install.sh run "$tested_sha" "$CLAUDE_VERSION" /tmp
+          docker exec fresh-install runuser --login installer -- /ci/scripts/ci-fresh-install.sh run "$tested_sha" /tmp

@@ -53,6 +53,7 @@ EVALS_DIR = Path(__file__).resolve().parent
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
 PLUGINS_DIR = REPO_ROOT / "plugins"
 
+# The `noqa: E402` imports below need this `sys.path` edit: pytest's `pythonpath` setting does not cover running the CLI directly.
 sys.path.insert(0, str(REPO_ROOT / "claude" / ".claude" / "scripts"))
 from _config_dir import config_dir  # noqa: E402
 from transcript_analysis import scope  # noqa: E402

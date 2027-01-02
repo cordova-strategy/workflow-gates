@@ -16,6 +16,7 @@ import pytest
 # path, where these shared test helpers live.
 from helpers import (
     CLAUDE_DIR,
+    PLUGINS_DIR,
     REPO_ROOT,
     SKILLS_DIR,
     change_type_table_rows,
@@ -23,11 +24,12 @@ from helpers import (
     heading_section_bounds,
     heading_texts,
     normalize_heading,
+    skill_file,
     skill_runtime_paths,
 )
 
 # Plugins live at the repo root, alongside claude/ and claude-skills/: <repo>/plugins/<name>/skills/<skill>/SKILL.md
-_PLUGINS_DIR = REPO_ROOT / "plugins"
+_PLUGINS_DIR = PLUGINS_DIR
 # The stowed global instruction file, installed to ~/.claude/CLAUDE.md.
 _GLOBAL_CLAUDE_MD = CLAUDE_DIR / "CLAUDE.md"
 
@@ -46,16 +48,7 @@ def _skill_body(skill_name: str) -> str:
 
 
 def _skill_file(skill_name: str) -> Path:
-    """Locate a SKILL.md by name — stowed skills first, then plugin skills."""
-    candidate = SKILLS_DIR / skill_name / "SKILL.md"
-    if candidate.exists():
-        return candidate
-    if _PLUGINS_DIR.exists():
-        for plugin_dir in sorted(_PLUGINS_DIR.iterdir()):
-            plugin_candidate = plugin_dir / "skills" / skill_name / "SKILL.md"
-            if plugin_candidate.exists():
-                return plugin_candidate
-    return candidate  # let read_text() surface the FileNotFoundError
+    return skill_file(skill_name, SKILLS_DIR, _PLUGINS_DIR)
 
 
 _CODE_REVIEW_SKILL_PATH = _skill_file("code-review")
@@ -729,10 +722,10 @@ _IMPOSSIBLE_DATE_SKILL = "---\nname: impossible-date\nversion: 2024-02-30\n---\n
 
 
 def _write_skill_md_fixture(skills_dir: Path, skill_name: str, text: str) -> Path:
-    skill_file = skills_dir / skill_name / "SKILL.md"
-    skill_file.parent.mkdir(parents=True)
-    skill_file.write_text(text)
-    return skill_file
+    skill_md_path = skills_dir / skill_name / "SKILL.md"
+    skill_md_path.parent.mkdir(parents=True)
+    skill_md_path.write_text(text)
+    return skill_md_path
 
 
 def _write_skill_files(root: Path, files: dict[str, str]) -> None:

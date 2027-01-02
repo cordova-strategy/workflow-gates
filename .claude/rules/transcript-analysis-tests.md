@@ -24,9 +24,13 @@ oracle to agree with, is not its subject.
   top-level `--config-dir` handling: `tests/test_transcript_cli.py`.
 - **An invariant several modules share:** `tests/test_transcript_analysis_<invariant>.py`.
 - **A structural test over package source:** a file named for the property it checks.
-- **Helpers:** one family's shared helpers go in `tests/_<family>_helpers.py`. `tests/conftest.py` holds
-  only fixtures and helpers several families share, and their own tests go in
-  `tests/test_transcript_shared_fixtures.py`.
+- **Helpers:**
+  - One family's shared helpers go in `tests/_<family>_helpers.py`.
+  - `tests/conftest.py` holds pytest fixtures and the helpers already in it.
+    - Add a fixture there only when several families share it.
+    - Put a new helper several families share in a module named for its subject, such as `tests/_tree_helpers.py`,
+      never in `conftest.py`.
+    - The tests of what `conftest.py` holds go in `tests/test_transcript_shared_fixtures.py`.
 
 No test file is a catch-all named for the tool as a whole.
 `tests/test_transcript_analysis_module_test_files.py` fails when a test file is named

@@ -1,4 +1,4 @@
-"""Generating the hooks.json entries and comparing them with the live ones."""
+"""Generating the hooks.json entries, comparing them with the live ones, and checking the rendered settings.json files."""
 
 import functools
 import json
@@ -24,6 +24,7 @@ from .core import (
     PARITY_EXCEPTIONS_FILE_NAME,
     PRINT_SET_MAX_ENTRIES,
     PRINT_VALUE_MAX_CHARS,
+    RENDER_FIX_SENTENCE,
     SELF_PROTECTION_GATE_FILE_NAME,
     SETTINGS_PERMISSIONS_GATE_FILE_NAME,
     SHIM_MODES,
@@ -35,12 +36,13 @@ from .core import (
     VERSION_FIX_SENTENCE,
     AdapterError,
     adapter_directory,
+    home_directory,
     load_error_name,
     load_shim,
     parse_json_bytes,
     read_bytes_or_refuse,
     read_json_object,
-    settings_json_path,
+    settings_base_json_path,
     stow_adapter_path,
     stow_agent_tools_gate_path,
     stow_gate_path,
@@ -90,7 +92,7 @@ def is_settings_hooks_object(hooks):
 
 
 def read_registrations(settings_path):
-    """Every settings.json hook registration, deduplicated by (event, matcher, script) once `if:` is dropped.
+    """Every settings.base.json hook registration, deduplicated by (event, matcher, script) once `if:` is dropped.
 
     Raises AdapterError, naming it, for a hook that is not a command hook and for two registrations of one key that differ in
     `timeout` or `onFailure`, because either would silently drop or weaken a gate. It raises too for a `hooks` member that is
@@ -109,7 +111,7 @@ def read_registrations(settings_path):
                 command = hook.get("command")
                 if hook.get("type", "command") != "command" or not isinstance(command, str):
                     raise AdapterError(
-                        f"A hook under {event}|{group.get('matcher') or '*'} in settings.json is not a command hook, "
+                        f"A hook under {event}|{group.get('matcher') or '*'} in settings.base.json is not a command hook, "
                         "which the adapter does not translate."
                     )
                 registration = Registration(
@@ -118,7 +120,7 @@ def read_registrations(settings_path):
                 first = seen.setdefault(registration.key, registration)
                 if (first.timeout, first.fail_closed) != (registration.timeout, registration.fail_closed):
                     raise AdapterError(
-                        f"The registration {registration.key} appears twice in settings.json with a different `timeout` or "
+                        f"The registration {registration.key} appears twice in settings.base.json with a different `timeout` or "
                         "`onFailure`, so the adapter cannot tell which one applies."
                     )
     return list(seen.values())
@@ -411,7 +413,7 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
 
     `only_key` renders one registration's entries and nothing else, ignoring the listed exceptions."""
     shim = load_shim()
-    registrations = registrations if registrations is not None else read_registrations(settings_json_path())
+    registrations = registrations if registrations is not None else read_registrations(settings_base_json_path())
     listed = (
         listed_keys if listed_keys is not None else exception_keys(os.path.join(adapter_directory(), PARITY_EXCEPTIONS_FILE_NAME))
     )
@@ -449,7 +451,7 @@ def generate_entries(*, python_path, registrations=None, listed_keys=None, shim_
             emitted.append(EmittedEntry(cursor_event, label, entry, fail_closed, registration.key, deadline))
     if only_key is not None:
         if not emitted:
-            raise AdapterError(f"No settings.json registration has the key {only_key}.")
+            raise AdapterError(f"No settings.base.json registration has the key {only_key}.")
         return emitted
     emitted += adapter_only_entries(shim, python_path, shim_script)
     assert_generation_invariants(shim, emitted)
@@ -662,6 +664,82 @@ def read_live_hooks(path):
     if not is_event_arrays_object(hooks):
         raise AdapterError(f"The hooks member of {path} is not an object of event arrays. Fix it, then re-run.")
     return raw, document, hooks
+
+
+_RENDER_CHECKED_PERMISSION_LISTS = ("deny", "ask")
+
+
+def base_permission_lists(base):
+    """The base's `permissions.deny` and `permissions.ask` lists by name.
+
+    Raises AdapterError when `permissions` or either list has the wrong JSON type."""
+    permissions = base.get("permissions", {})
+    if isinstance(permissions, dict):
+        lists = {name: permissions.get(name, []) for name in _RENDER_CHECKED_PERMISSION_LISTS}
+        if all(isinstance(entries, list) for entries in lists.values()):
+            return lists
+    raise AdapterError(f"The permissions member of {settings_base_json_path()} is not an object whose deny and ask are lists.")
+
+
+def missing_permission_counts(base_lists, rendered_permissions):
+    rendered = rendered_permissions if isinstance(rendered_permissions, dict) else {}
+    counts = {}
+    for name, base_entries in base_lists.items():
+        rendered_entries = rendered.get(name)
+        if not isinstance(rendered_entries, list):
+            rendered_entries = []
+        counts[name] = sum(1 for entry in base_entries if entry not in rendered_entries)
+    return counts
+
+
+def settings_render_findings(record):
+    """A rendered settings.json that is missing, unreadable, differs from settings.base.json in `hooks`, or lacks one of its
+    deny or ask entries.
+
+    The render takes `hooks`, `permissions.deny` and `permissions.ask` from the base alone, so a current render passes."""
+    try:
+        base = read_json_object(settings_base_json_path())
+        base_hooks = base.get("hooks")
+        if not isinstance(base_hooks, dict):
+            raise AdapterError(f"The hooks member of {settings_base_json_path()} is not a JSON object.")
+        base_lists = base_permission_lists(base)
+    except AdapterError as error:
+        return [f"{error} The rendered settings.json files cannot be compared with it."]
+    bare_path = os.path.join(home_directory(), ".claude", "settings.json")
+    routed_path = os.path.join(record["routed_config_dir"], "settings.json")
+    quoted_routed_config_dir = shlex.quote(record["routed_config_dir"])
+    routed_fix_sentence = (
+        f"Run `CLAUDE_CONFIG_DIR={quoted_routed_config_dir} claude/.claude/scripts/render-settings.sh` from the checkout. "
+        "`./install.sh` renders only the bare ~/.claude."
+    )
+    findings = []
+    for label, path, fix_sentence in (
+        ("bare ~/.claude/settings.json", bare_path, RENDER_FIX_SENTENCE),
+        (
+            "the routed config dir's settings.json",
+            routed_path,
+            RENDER_FIX_SENTENCE if routed_path == bare_path else routed_fix_sentence,
+        ),
+    ):
+        if not os.path.isfile(path):
+            findings.append(
+                f"{label} is missing at {path}, so its hooks and permissions do not match settings.base.json. {fix_sentence}"
+            )
+            continue
+        try:
+            rendered = read_json_object(path)
+        except AdapterError as error:
+            findings.append(f"{label}: {error} {fix_sentence}")
+            continue
+        if rendered.get("hooks") != base_hooks:
+            findings.append(f"{label} at {path} registers different hooks than settings.base.json. {fix_sentence}")
+        missing = missing_permission_counts(base_lists, rendered.get("permissions"))
+        if any(missing.values()):
+            counts = ", ".join(f"{name}: {count}" for name, count in missing.items())
+            findings.append(
+                f"{label} at {path} lacks permissions entries that settings.base.json holds ({counts}). {fix_sentence}"
+            )
+    return findings
 
 
 def escape_text(text):

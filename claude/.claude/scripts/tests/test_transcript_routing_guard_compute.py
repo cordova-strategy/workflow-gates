@@ -21,6 +21,7 @@ import pytest
 from helpers import stub_git_worktree_listing, worktree_porcelain
 from transcript_analysis import corpus, pricing, review_rounds, review_trace, routing_guard
 
+from ._path_spy_helpers import _install_path_spies
 from ._pr_cost_helpers import _enable_pr_cost
 from ._review_round_helpers import _SONNET
 from ._routing_guard_helpers import (
@@ -36,7 +37,6 @@ from ._routing_guard_helpers import (
     _digest_name,
     _environment_unchanged,
     _install_git_not_found,
-    _install_path_spies,
     _install_subprocess_recorder,
     _invoke_routing_guard,
     _log_row,

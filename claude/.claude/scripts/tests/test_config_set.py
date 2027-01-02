@@ -11,11 +11,10 @@ import dataclasses
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from _config import SchemaRow, schema
 
 from ._config_script_helpers import (
     CONFIG_KEYS_PSV,
@@ -26,9 +25,6 @@ from ._config_script_helpers import (
     path_with_caller_bash_first,
     run_script,
 )
-
-sys.path.insert(0, str(SCRIPTS_DIR))
-from _config import SchemaRow, schema  # noqa: E402
 
 _CONFIG_SET_SH_NAME = "config-set.sh"
 _WROTE_LINE_PREFIX = "config-set.sh: wrote "

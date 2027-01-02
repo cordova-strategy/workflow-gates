@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -43,6 +42,7 @@ from .conftest import (
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "ci-watch.sh"
+_DIRENV_LIB = _SCRIPT.with_name("_direnv-lib.sh")
 
 _PR_NUMBER = "713"
 # Opaque placeholder (ci-watch.sh doesn't validate SHA shape) — deliberately
@@ -832,25 +832,14 @@ def test_ambient_gh_repo_and_host_are_unset_before_every_gh_call(fake_gh, tmp_pa
 # direnv_probe's two modes into the cross-host mismatch gate.
 # ---------------------------------------------------------------------------
 
-def _extract_direnv_probe_source() -> str:
-    """Return ci-watch.sh's direnv_probe function definition, verbatim.
-
-    Located by its own `direnv_probe() {` / closing `}` (at column 0)
-    boundaries, not by markers -- direnv_probe is a small, self-contained
-    function with no top-level side effects of its own, unlike the rest of
-    ci-watch.sh (arg validation, resolve_ci_checks_gh_token, the gh calls),
-    so sourcing just this slice runs none of that.
-    """
-    script_text = _SCRIPT.read_text()
-    match = re.search(r"^direnv_probe\(\) \{\n.*?^\}\n", script_text, re.DOTALL | re.MULTILINE)
-    assert match is not None, "direnv_probe() function not found in ci-watch.sh"
-    extracted = match.group(0)
-    assert 'eval "$(direnv_export_bash)"' in extracted, (
-        f"extracted block is missing its direnv_export_bash call; the "
-        f"{{...}} boundary match in ci-watch.sh probably grabbed the wrong "
-        f"span. Got: {extracted!r}"
-    )
-    return extracted
+def _direnv_probe_script(direnv_export_bash_source: str, *call_lines: str) -> str:
+    """The stub comes after the source, so it replaces the library's own direnv_export_bash."""
+    return "\n".join([
+        "set -euo pipefail",
+        f". {shlex.quote(str(_DIRENV_LIB))}",
+        direnv_export_bash_source,
+        *call_lines,
+    ])
 
 
 def _run_direnv_probe(
@@ -864,12 +853,7 @@ def _run_direnv_probe(
     real direnv binary. extra_env seeds the ambient environment (e.g. a
     pre-existing value for var_name) before direnv_probe runs.
     """
-    script = "\n".join([
-        "set -euo pipefail",
-        direnv_export_bash_source,
-        _extract_direnv_probe_source(),
-        'direnv_probe "$1" "$2"',
-    ])
+    script = _direnv_probe_script(direnv_export_bash_source, 'direnv_probe "$1" "$2"')
     env = {**_base_test_env(), **(extra_env or {})}
     return subprocess.run(
         ["bash", "-c", script, "bash", var_name, mode],
@@ -927,22 +911,22 @@ def test_direnv_probe_unset_first_mode_reports_value_stub_reexports():
 
 
 def test_direnv_probe_subshell_contains_unrelated_stub_exports():
-    # direnv_probe's own comment (ci-watch.sh) documents that only
+    # direnv_probe's own comment (_direnv-lib.sh) documents that only
     # var_name's own presence and value may escape its subshell, via
     # stdout -- an unrelated variable the stub also exports must not reach
     # the caller's environment.
     stub_exports = (
         'export DIRENV_PROBE_TEST_VAR=direnv-value\\n'
         'export DIRENV_PROBE_UNRELATED_VAR=leaked-secret\\n'
+        # Overwrites direnv_probe's local `name`: reading through it after the eval would look up an unset variable.
+        'export name=DIRENV_PROBE_NEVER_SET_VAR\\n'
     )
-    script = "\n".join([
-        "set -euo pipefail",
+    script = _direnv_probe_script(
         f'direnv_export_bash() {{ printf "{stub_exports}"; }}',
-        _extract_direnv_probe_source(),
-        'probed=$(direnv_probe DIRENV_PROBE_TEST_VAR ambient)',
-        'printf "%s\\n" "$probed"',
+        'direnv_probe DIRENV_PROBE_TEST_VAR ambient',
+        'printf "\\n"',
         'printf "DIRENV_PROBE_UNRELATED_VAR:%s\\n" "${DIRENV_PROBE_UNRELATED_VAR:-<unset>}"',
-    ])
+    )
     result = subprocess.run(
         ["bash", "-c", script],
         capture_output=True,
@@ -1497,14 +1481,14 @@ def test_direnv_export_wall_clock_cap_interrupts_stalled_envrc(fake_gh, tmp_path
 def test_require_direnv_raises_when_github_actions_set_and_direnv_absent(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    with pytest.raises(pytest.fail.Exception):
+    with pytest.raises(pytest.fail.Exception, match="direnv missing in CI"):
         require_direnv()
 
 
 def test_require_direnv_skips_when_github_actions_unset_and_direnv_absent(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    with pytest.raises(pytest.skip.Exception):
+    with pytest.raises(pytest.skip.Exception, match="direnv"):
         require_direnv()
 
 
@@ -1516,9 +1500,8 @@ def test_resolve_ci_checks_gh_token_against_real_direnv_end_to_end(tmp_path):
     # config. `HOME` must be included: real direnv's stdlib falls back to
     # sourcing `$HOME/.direnvrc` when `$DIRENV_CONFIG/direnvrc` doesn't
     # exist, which it never does here.
-    # Runs in CI too: .github/workflows/tests.yml's "Install stow and
-    # direnv" step installs whatever direnv version Ubuntu 24.04's apt
-    # repo carries.
+    # Runs in CI too: .github/workflows/tests.yml's "Install stow and direnv" step
+    # installs whatever direnv version Ubuntu 24.04's apt repo carries.
     require_direnv()
     repo_dir = tmp_path / "repo"
     repo_dir.mkdir()

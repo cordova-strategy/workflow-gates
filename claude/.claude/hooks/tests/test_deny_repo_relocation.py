@@ -32,6 +32,7 @@ class TestMvSourceIsRepoRoot:
         reason = run_hook_reason(HOOK, bash_input(f"mv {REPO_ROOT} /tmp/elsewhere"))
         assert reason is not None
         assert "relocate-claude-config" in reason
+        assert "the user, not the agent, runs" in reason
 
     def test_mv_quoted_repo_root_denied(self):
         """GH-783: a quoted source path must still deny -- without
@@ -158,6 +159,20 @@ class TestChainOperators:
 
     def test_unrelated_pipe_allowed(self):
         assert run_hook(HOOK, bash_input("ls -la | grep mv")) == "allow"
+
+
+class TestTildeSource:
+    def test_mv_tilde_slash_source_resolving_to_repo_root_denied(self):
+        cmd = f"mv ~/{REPO_ROOT.name} /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT.parent) == "deny"
+
+    def test_mv_bare_tilde_source_resolving_to_repo_root_denied(self):
+        cmd = "mv ~ /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT) == "deny"
+
+    def test_mv_tilde_slash_unrelated_source_allowed(self):
+        cmd = f"mv ~/{REPO_ROOT.name}/README.md /tmp/elsewhere"
+        assert run_hook(HOOK, bash_input(cmd), home=REPO_ROOT.parent) == "allow"
 
 
 class TestMultipleSources:

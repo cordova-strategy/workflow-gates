@@ -77,11 +77,11 @@ jobs:
           # --no-renames lists a rename's source path too.
           CHANGED=$(git diff --no-renames --name-only "$BASE" "$HEAD")
 
-          # Deny-list of paths confirmed unread by any test module. Everything
+          # Deny-list of paths whose content no test result depends on. Everything
           # else defaults to running the suite, so a new test-input path never
-          # needs this list updated to be covered — only a path added here
-          # needs the "confirmed unread by any test" check re-run.
-          SKIP_REGEX='^(LICENSE$|CHANGELOG\.md$|CODE_OF_CONDUCT\.md$|SECURITY\.md$|CONTRIBUTING\.md$)'
+          # needs this list updated to be covered. A test that starts reading a
+          # listed path must take it off this list.
+          SKIP_REGEX='^(LICENSE$|CHANGELOG\.md$|CODE_OF_CONDUCT\.md$)'
 
           # Status 1 is no match; any other nonzero status fails the step.
           SKIPPED=$(echo "$CHANGED" | grep -E "$SKIP_REGEX") || [ $? -eq 1 ]
@@ -127,7 +127,7 @@ jobs:
       # tests exercise actual direnv hook output, not a stub, so direnv
       # must be a real binary too.
       - name: Install stow and direnv
-        # Each "Run tests" step's `if:` below must stay this condition plus its own `matrix.slice` test, because conftest.py's require_direnv() hard-fail guarantee depends on it.
+        # Each "Run tests" step's `if:` below must stay this condition plus its own `matrix.slice` test, because the CI hard-fail guards (`helpers.require_real_binary`, which `require_direnv()` wraps) for the binaries this step installs depend on it.
         if: steps.detect.outputs.changed == 'true'
         run: |
           sudo apt-get update

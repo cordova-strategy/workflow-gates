@@ -4,7 +4,7 @@ Sections:
 
 - the block run alone after sourcing `_config.sh`, with an executable stub named `timeout` or `gtimeout` as the only
   cap binary on PATH;
-- the whole script, which must exit before its first mutation of `$HOME`.
+- the whole script, which must exit leaving an empty `$HOME` empty.
 
 The block is extracted by its INSTALL_TEST_FIXTURE markers. A trailing sentinel line shows whether the run got past it.
 """
@@ -17,9 +17,9 @@ from pathlib import Path
 import pytest
 from helpers import BASH_PATH, HOOKS_DIR, completed_process_output, write_prewarmed_stub
 
+from ._install_sh_blocks import _extract_marked_block
 from .conftest import _build_path_with_stub_dir_ahead_of_cap_free_mirror
 from .test_git_floor import _git_minimum_version, python_floor_fields, run_install_sh_in_tmp_repo
-from .test_install_sh_claude_code_version_check import _extract_marked_block
 
 _CONFIG_SH = HOOKS_DIR / "_config.sh"
 

@@ -83,7 +83,7 @@ With no event-driven injection path found in this spike, the reminder to check t
 
 Empirical results from seven scratch sessions that measured what a compaction keeps and what the transcript looks like when a `SessionStart` `compact` hook fires. The state-block script (`claude/.claude/scripts/compaction-context.py`) reads those transcript records, so its record-shape rules rest on this section.
 
-- **Build:** `claude --version` **2.1.322**. Probe date 2026-11-11 (UTC). Re-verify by 2027-02-11, the three-month interval `docs/handoff-nudge.md` uses for vendor behavior. Builds from the 2.1.295 floor (`README.md`) up to 2.1.322 are unverified. Nothing raises this date when it lapses. The maintainer re-verifies by re-running the sessions below on the then-current build and updating this section.
+- **Build:** `claude --version` **2.1.322**. Probe date 2026-11-11 (UTC). Re-verify by 2027-02-11, the three-month interval `docs/handoff-nudge.md` uses for vendor behavior. Nothing raises this date when it lapses. The maintainer re-verifies by re-running the sessions below on the then-current build and updating this section.
 - **Scope:** shapes, counts and booleans only. This section holds no transcript text, session id or home-rooted path. Sentinels are synthetic strings planted for the probe.
 
 ### Method

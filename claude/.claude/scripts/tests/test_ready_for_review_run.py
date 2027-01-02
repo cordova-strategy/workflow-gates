@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, SKILLS_DIR, add_linked_worktree, head_sha, init_git_repo_with_commit, isolated_git_env
+from helpers import SETTINGS_BASE_JSON, SKILLS_DIR, add_linked_worktree, head_sha, init_git_repo_with_commit, isolated_git_env
 from ready_for_review_run_helpers import (
     RUN_DIRECTORY,
     RUN_SCRIPT_COMMAND,
@@ -869,7 +869,7 @@ class TestSettingsAgreement:
         assert os.access(RUN_SCRIPT_PATH, os.X_OK)
 
     def test_the_allow_entries_are_exactly_the_scripts_commands(self) -> None:
-        allow = json.loads((CLAUDE_DIR / "settings.json").read_text())["permissions"]["allow"]
+        allow = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["allow"]
         commands = ["start", "next", *(f"report {state} {event}" for state, event in _ACCEPTED_PAIRS)]
 
         assert len(commands) == 24

@@ -146,7 +146,7 @@ The `_lib_jq` wrapper in `_lib.sh` applies a 5s `timeout` to every jq call insid
 
 Flag these on a hook PR:
 
-- Header documents purpose, scope, dispatch surfaces, known gaps, and fail posture.
+- Header documents purpose, scope, dispatch surfaces, and fail posture.
 - `if`-dispatch in `settings.json` matches the internal regex (no drift between the two).
 - `set -uo pipefail` present for gates with non-trivial parsing; if absent, justified.
 - JSON input parsed with `jq`; fail-closed on parse error.
@@ -162,7 +162,7 @@ Flag these on a hook PR:
 - A choice to deny or over-deny a command shape rests on measured usage. Count the Bash tool calls matching that shape in this repository's session transcripts: `<config-dir>/projects/<project>/<session>.jsonl`, plus each session's `<session>/subagents/` directory, where `<config-dir>` is `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`. Keep counts only, no content. Decide from the counts, and ask the user only when the counts cannot settle it, including when no transcripts are readable.
 - Tests cover new code paths; synthetic prefixes only, no real project names. For `turn-gate` hooks specifically, since `GATE_HOOKS` excludes them from `test_hook_alignment.py`'s auto-parametrization: hand-written jq-absent and required-external-tool-absent cases are present, and — the reversed posture from `gate` — both must assert **silent-allow** (exit 0, empty stdout), not a hard block. A `turn-gate` hook that hard-blocks on a missing dependency turns an infrastructure gap into a stuck turn or a lost report, which is the opposite of a `gate` hook's correct fail-closed jq-absent behavior (Section 4).
 - No unbounded loops, no network calls, no unbounded file I/O.
-- Header lists known gaps the hook does not close.
+- Header lists known gaps the hook does not close, except any that the repo's threat-model rules exempt from listing.
 - Only `hook-class: gate` registrations set `"onFailure": "block"`; no other class carries it. Gate scripts end with an unconditional `exit 0`; Section 3 gives the version caveat.
 - Each fact within a header category (each known gap, each scope exclusion, etc.) is one sentence — a category with multiple facts stays a multi-line bulleted list, one sentence per bullet (wrapping a long sentence across physical lines for width is fine; splicing in a second fact or its rationale is not); elaboration beyond the fact goes in docs/, cited by path, not inlined.
 - **`command` path resolution**: every `command` starts with `"$CLAUDE_PROJECT_DIR"`, `${CLAUDE_PLUGIN_ROOT}`, or a stable user-level prefix (`~`, `$HOME`, literal `/`). Bare `./` or unprefixed names fail review — see Section 2.

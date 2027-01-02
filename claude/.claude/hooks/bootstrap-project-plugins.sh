@@ -19,7 +19,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   exit 0
 fi
 
-# The .source check mirrors the `startup` matcher in settings.json, so the hook filters its own input.
+# The .source check mirrors the `startup` matcher in settings.base.json, so the hook filters its own input.
 SOURCE=$(printf '%s' "$INPUT" | _lib_jq -r '.source // empty' 2>/dev/null)
 [[ "$SOURCE" == "startup" ]] || exit 0
 
@@ -106,16 +106,6 @@ AUDIT_LOG_LOCK="$BOOTSTRAP_DIR/audit.log.lock"
 # Derived from this hook's own location, like _lib.sh, never from the config dir.
 RECONCILER="${0%/*}/../scripts/reconcile-project-plugins.sh"
 
-# _audit_sanitize VALUE
-# Prints VALUE without C0, DEL, or C1 control characters. Used only for the
-# repo root, which the kernel bounds at PATH_MAX (4096 bytes on Linux), so VALUE
-# is short enough for jq's argv and its gsub. Prints nothing if jq fails, so an
-# unsanitized value never reaches the log.
-_audit_sanitize() {
-  # shellcheck disable=SC2016 # single-quoted on purpose: $value is a jq binding, not a shell variable.
-  _lib_jq -n -j --arg value "$1" '$value | gsub("\\p{Cc}"; "")' 2>/dev/null
-}
-
 # _audit_append_line DECISION OUTCOME
 # Appends one JSON line in the reconciler's audit-log shape, with "-" as the
 # plugin id since none of this hook's decisions is id-specific. The caller
@@ -128,7 +118,7 @@ _audit_append_line() {
   line=$(_lib_jq -n -c \
     --arg timestamp "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
     --arg pid "$$" \
-    --arg repo_root "$(_audit_sanitize "$REPO_ROOT")" \
+    --arg repo_root "$(_lib_strip_control_chars "$REPO_ROOT")" \
     --arg plugin_id "-" \
     --arg decision "$decision" \
     --arg outcome "$outcome" \

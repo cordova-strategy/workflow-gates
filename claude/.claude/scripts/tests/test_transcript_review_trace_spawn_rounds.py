@@ -10,7 +10,7 @@ from transcript_analysis import (
     review_trace,
 )
 
-from ._routing_guard_helpers import _routing_deny_record
+from ._gate_deny_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _asst,

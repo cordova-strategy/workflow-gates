@@ -72,7 +72,7 @@ over any paraphrase here.
 | `round_consult_gate` | bool | `true` | no | [hooks.md § Gate hooks](hooks.md#gate-hooks) |
 | `round_consult_round2_pilot` | bool | `false` | no | [round2-consult-trigger-pilot.md](design-decisions/round2-consult-trigger-pilot.md) (retired, still read by the routing guard) |
 | `authorization_boundary_restore` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) |
-| `test_selection_tracking` | bool | `false` | no | [README § Tests](../README.md#tests) |
+| `test_selection_tracking` | bool | `false` | no | [CONTRIBUTING § Tests and lint](../CONTRIBUTING.md#tests-and-lint) |
 | `architect_fix_plan_pilot` | bool | `false` | no | [architect-authored-fix-plan-pilot.md](design-decisions/architect-authored-fix-plan-pilot.md) |
 | `review_orchestrator_routing` | bool | `false` | no | [review-orchestrator-routing-gate.md](design-decisions/review-orchestrator-routing-gate.md) |
 | `plugin_bootstrap` | bool | `true` | no | [hooks.md § Utility hooks](hooks.md#utility-hooks) (the `plugin_bootstrap = false` switch and rollback) |
@@ -149,7 +149,7 @@ The notice is the only per-call record of such a write, because nothing logs set
 
 `config-set.sh` is a convention, not a gate, because it adds no write an agent's Bash tool could not already make. The script asks for no confirmation, checks no TTY and refuses no permissive write, since a check inside the script cannot show that a human answered. The notice is a record in the transcript, not a control.
 
-The shipped `claude/.claude/settings.json` declares four `permissions.ask` rules, one exact command string per key:
+The shipped `claude/.claude/settings.base.json` declares four `permissions.ask` rules, one exact command string per key:
 
 - `Bash(~/.claude/scripts/config-set.sh worktree_required false)`
 - `Bash(~/.claude/scripts/config-set.sh round_consult_gate false)`
@@ -166,7 +166,7 @@ The two entry points do not lock against each other. `_config_set`'s read-modify
 
 ### Other write paths
 
-With the shipped settings, no hook gates a write to `claude-config.toml`, and the four ask rules name four exact command strings, not the file. The only file-path ask rule, `Edit(//**/.claude/settings*.json)`, does not match it. Nothing mechanically enforces that only these two entry points write the file at the Claude-Code-tool-call boundary — see [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md)'s descope note for why. Any human gate for another path is Claude Code's own permission prompt, and this repo has not verified whether that prompt fires for this file in any permission mode or for any tool, the Stop reason's setter command included.
+With the shipped settings, no hook gates a write to `claude-config.toml`, and the four ask rules name four exact command strings, not the file. None of the file-path ask rules, `Edit(//**/.claude/settings*.json)`, `Edit(//**/settings.json)` or `Edit(//**/settings.overlay.json)`, matches it. Nothing mechanically enforces that only these two entry points write the file at the Claude-Code-tool-call boundary — see [`sentinel-config-consolidation.md`](design-decisions/sentinel-config-consolidation.md)'s descope note for why. Any human gate for another path is Claude Code's own permission prompt, and this repo has not verified whether that prompt fires for this file in any permission mode or for any tool, the Stop reason's setter command included.
 
 A human editing the file directly, with their own editor or a shell command run outside Claude Code's own tool calls (e.g. the `!` shell escape, which never reaches the Bash tool), is unaffected — that is the whole point of a hand-editable file. For a one-line change, use `config-set.sh` instead of an append. An append onto an unterminated last line joins two rows into one that the reader skips, and an append for a key that already has a row leaves a redundant line behind. The last occurrence still wins, so the key resolves correctly, but the file carries both rows.
 

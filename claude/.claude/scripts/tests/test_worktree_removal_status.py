@@ -14,12 +14,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from ._branch_records_helpers import shim_path_env
 from ._worktree_probe_helpers import no_git_reason
 from .conftest import (
     _break_worktree_git_link,
     _commit,
     _dead_pid,
     _failing_tool_shims,
+    _git_shim_that_fails_on_subcommand,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,
     _lock_worktree,
@@ -527,3 +529,18 @@ class TestNotAGitRepository:
 
         assert result.returncode == 1
         assert "not inside a git repository" in result.stderr
+
+
+class TestFailedWorktreeListing:
+    def test_listing_failure_inside_a_repository_exits_1_with_message(self, tmp_path):
+        local, _ = _make_repo_with_remote(tmp_path)
+        shim_dir = _git_shim_that_fails_on_subcommand(tmp_path, "*worktree list*", exit_status=1)
+
+        result = _run_script(local, env=shim_path_env(dict(os.environ), shim_dir))
+
+        assert result.returncode == 1
+        assert result.stdout == ""
+        assert result.stderr.splitlines()[-1] == (
+            "worktree-removal-status.sh: 'git worktree list' returned no worktrees at all"
+            " -- unexpected for a valid repo"
+        )

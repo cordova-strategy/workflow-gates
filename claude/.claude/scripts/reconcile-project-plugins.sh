@@ -68,18 +68,8 @@ _reconciler_is_denylisted() (
   exit 1
 )
 
-# _audit_sanitize VALUE
-# Prints VALUE without C0, DEL, or C1 control characters. Used only for the
-# repo root, which the kernel bounds at PATH_MAX (4096 bytes on Linux), so VALUE
-# is short enough for jq's argv and its gsub. Prints nothing and returns
-# non-zero if jq fails, so an unsanitized value never reaches the log.
-_audit_sanitize() {
-  # shellcheck disable=SC2016 # single-quoted on purpose: $value is a jq binding, not a shell variable.
-  _lib_jq -n -j --arg value "$1" '$value | gsub("\\p{Cc}"; "")' 2>/dev/null
-}
-
 # The sanitized repo root is the same for every audit line in a run, so it is computed once. A failed sanitize leaves it empty; the guard keeps that from tripping set -e.
-_AUDIT_REPO_FIELD=$(_audit_sanitize "$TARGET_REPO_ROOT") || _AUDIT_REPO_FIELD=""
+_AUDIT_REPO_FIELD=$(_lib_strip_control_chars "$TARGET_REPO_ROOT") || _AUDIT_REPO_FIELD=""
 
 # _audit_id_field PLUGIN_ID_OR_DASH
 # Prints the audit-log text for a plugin id.

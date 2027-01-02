@@ -1,0 +1,761 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(~/.claude/scripts/marker.sh write code-review)",
+      "Bash(~/.claude/scripts/marker.sh write skill-review)",
+      "Bash(~/.claude/scripts/marker.sh write plan-review)",
+      "Bash(~/.claude/scripts/marker.sh write ready-for-review)",
+      "Bash(~/.claude/scripts/marker.sh write cumulative-review)",
+      "Bash(~/.claude/scripts/marker.sh write review-pr)",
+      "Bash(~/.claude/scripts/marker.sh write verification)",
+      "Bash(~/.claude/scripts/marker.sh activate plan-review)",
+      "Bash(~/.claude/scripts/marker.sh activate ready-for-review)",
+      "Bash(~/.claude/scripts/marker.sh activate respond-pr)",
+      "Bash(~/.claude/scripts/marker.sh deactivate plan-review)",
+      "Bash(~/.claude/scripts/marker.sh deactivate ready-for-review)",
+      "Bash(~/.claude/scripts/marker.sh resume ready-for-review)",
+      "Bash(~/.claude/scripts/marker.sh deactivate respond-pr)",
+      "Bash(~/.claude/scripts/marker.sh activate memory-skill)",
+      "Bash(~/.claude/scripts/marker.sh deactivate memory-skill)",
+      "Bash(~/.claude/scripts/marker.sh activate handoff)",
+      "Bash(~/.claude/scripts/marker.sh deactivate handoff)",
+      "Bash(~/.claude/scripts/marker.sh resolve-session-id)",
+      "Bash(~/.claude/scripts/marker.sh status)",
+      "Bash(~/.claude/scripts/marker.sh check code-review)",
+      "Bash(~/.claude/scripts/marker.sh check verification)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py start)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py next)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report preconditions passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify cache-hit)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify no-executable-code)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report verify no-commands)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report review clean)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report review cache-hit)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity no-skills)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity clean)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity findings)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report fidelity-fix resolved)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe edited)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe in-sync)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report describe drafted)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report hygiene passed)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report hygiene conflict)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report record written)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report record withheld)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report open-pr created)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report open-pr skipped)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report publish published)",
+      "Bash(~/.claude/scripts/ready-for-review-run.py report finish closed)",
+      "Bash(~/.claude/scripts/review-pr-findings-path.sh)",
+      "Bash(~/.claude/scripts/review-pr-finish.sh)",
+      "Bash(~/.claude/scripts/review-pr-reviewer-findings-dir.sh)",
+      "Bash(~/.claude/scripts/findings-path-suffix.sh)",
+      "Bash(~/.claude/scripts/cleanup-merged-branches.sh --dry-run)",
+      "Bash(cleanup-merged-branches --dry-run)",
+      "Bash(~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh --dry-run)",
+      "Bash(cleanup-idle-open-pr-worktrees --dry-run)",
+      "Bash(~/.claude/scripts/worktree-removal-status.sh)",
+      "Bash(worktree-removal-status)"
+    ],
+    "deny": [
+      "Bash(sudo *)",
+      "Bash(sudo)",
+      "Read(**/.env)",
+      "Read(**/.env.local)",
+      "Read(**/.env.local.*)",
+      "Read(**/.env.production)",
+      "Read(**/.env.production.*)",
+      "Read(**/.env.development)",
+      "Read(**/.env.development.*)",
+      "Read(**/.env.staging)",
+      "Read(**/.env.staging.*)",
+      "Read(**/.env.test)",
+      "Read(**/.env.test.*)",
+      "Read(**/credentials.json)",
+      "Read(**/.credentials.json)",
+      "Bash(brew install *)",
+      "Bash(brew tap *)",
+      "Bash(brew reinstall *)",
+      "Bash(gem install *)",
+      "Bash(cargo install *)",
+      "Bash(go install *)",
+      "Bash(gh extension install *)",
+      "Bash(mas install *)",
+      "Bash(pipx install *)",
+      "Bash(apt-get install *)",
+      "Bash(apt install *)",
+      "Bash(yum install *)",
+      "Bash(dnf install *)",
+      "Bash(apk add *)",
+      "Bash(zypper install *)",
+      "EnterPlanMode",
+      "ScheduleWakeup"
+    ],
+    "ask": [
+      "Bash(~/.claude/scripts/cleanup-merged-branches.sh)",
+      "Bash(cleanup-merged-branches)",
+      "Bash(~/.claude/scripts/cleanup-merged-branches.sh --all-projects)",
+      "Bash(cleanup-merged-branches --all-projects)",
+      "Bash(~/.claude/scripts/cleanup-merged-branches.sh --all-projects --dry-run)",
+      "Bash(cleanup-merged-branches --all-projects --dry-run)",
+      "Bash(~/.claude/scripts/cleanup-idle-open-pr-worktrees.sh)",
+      "Bash(cleanup-idle-open-pr-worktrees)",
+      "Bash(update-claude-config-plugins *)",
+      "Bash(~/.claude/scripts/update-claude-config-plugins.sh *)",
+      "Bash(~/.claude/scripts/diff-size-ack.sh)",
+      "Bash(~/.claude/scripts/config-set.sh worktree_required false)",
+      "Bash(~/.claude/scripts/config-set.sh round_consult_gate false)",
+      "Bash(~/.claude/scripts/config-set.sh commit_stall_block false)",
+      "Bash(~/.claude/scripts/config-set.sh authorization_boundary_restore false)",
+      "Edit(//**/.claude/settings*.json)",
+      "Edit(//**/settings.overlay.json)",
+      "Edit(//**/settings.json)"
+    ]
+  },
+  "disableArtifact": true,
+  "disableWorkflows": true,
+  "syncClaudeAiSkills": false,
+  "attribution": {
+    "sessionUrl": false
+  },
+  "skillOverrides": {
+    "brief": "name-only",
+    "handoff": "name-only",
+    "read-docx-comments": "name-only",
+    "pr-description": "name-only",
+    "transcript-analysis": "name-only",
+    "transcript-narrative": "name-only",
+    "error-mode-analysis": "name-only",
+    "error-handling": "name-only",
+    "test-conventions": "name-only",
+    "sql-query-conventions": "name-only",
+    "feature-flags": "name-only",
+    "agent-review": "name-only",
+    "root-cause-analysis": "name-only",
+    "tighten-prose": "name-only",
+    "memory-store-audit": "name-only",
+    "measure-check-output": "name-only",
+    "review-loop-cost-audit": "name-only",
+    "loop": "name-only",
+    "simplify": "name-only",
+    "review-pr": "name-only",
+    "period-cost-report": "name-only",
+    "correction-labels": "name-only",
+    "resume-context": "user-invocable-only",
+    "repo-relocation": "name-only",
+    "durable-text": "name-only",
+    "post-merge": "name-only",
+    "rules-from-corrections": "name-only",
+    "claude-api": "off",
+    "fewer-permission-prompts": "off",
+    "init": "off",
+    "keybindings-help": "off",
+    "review": "off",
+    "run": "off",
+    "schedule": "off",
+    "security-review": "off",
+    "update-config": "off",
+    "verify": "off"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/capture-session-id.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear|compact|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/session-marker-dashboard.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/check-branch-divergence.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/set-session-title-from-branch.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/bootstrap-project-plugins.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-memory-store-audit.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/restore-authorization-boundary-on-compact.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/restore-session-state-on-compact.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/record-session-config-keys.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/check-hook-dependencies.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/render-settings-at-session-start.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/steer-compaction-summary.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/capture-session-id.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "plan-architect",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/announce-branch-review-history.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "code-writer",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/send-back-skipped-self-review.sh",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/record-session-end.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-error-mode-analysis.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-worktree-anchor.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-unexpanded-skill-mention.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/advance-past-commit-stall.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-handoff-near-context-cap.sh"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-code-review.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking code review..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-diff-size-prompt.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking diff size..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/guard-settings-session-keys.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking settings.base.json session keys..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-private-project-refs.sh",
+            "timeout": 60,
+            "onFailure": "block",
+            "statusMessage": "Scanning for private-project refs..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-stow-reminder.sh",
+            "onFailure": "block",
+            "if": "Bash(gh pr create *)",
+            "statusMessage": "Checking stow reminder..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-stow-reminder.sh",
+            "onFailure": "block",
+            "if": "Bash(gh pr edit *)",
+            "statusMessage": "Checking stow reminder..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-escaped-backticks-in-pr-body.sh",
+            "onFailure": "block",
+            "if": "Bash(gh pr create *)",
+            "statusMessage": "Checking PR body backticks..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-escaped-backticks-in-pr-body.sh",
+            "onFailure": "block",
+            "if": "Bash(gh pr edit *)",
+            "statusMessage": "Checking PR body backticks..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/block-gh-pr-merge.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking gh-pr-merge block..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-respond-pr.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking respond-pr gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/check-skill-length.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking skill length..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/check-claude-md-length.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking CLAUDE.md/AGENTS.md length..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-ready-for-review.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking ready-for-review gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-default-branch-push.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking push destination..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-pii-in-commits.sh",
+            "onFailure": "block",
+            "statusMessage": "Scanning for PII/PHI..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-invisible-commit-content.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking commit-content visibility..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-credential-bash-reads.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking credential-path Bash gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/enforce-marker-script-shape.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking marker.sh invocation shape..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-worktree-for-git-writes.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking worktree enforcement..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-reviewer-tree-mutation.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking reviewer read-only gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-repo-relocation.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking repo-relocation guard..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-network-installs.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking network-install guard..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-skill-part-read.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking skill-part read gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ask-review-permissions.sh",
+            "statusMessage": "Checking settings permissions..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-plan-review.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking plan-review gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-worktree-for-file-writes.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking worktree enforcement..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-memory-skill.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking memory-skill gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-reviewer-tree-mutation.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking reviewer read-only gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-plan-writer-off-plan-writes.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking plan-writer scope..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/enforce-marker-script-shape.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking gate-release authority..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/ask-new-dependency-disclosure.sh",
+            "statusMessage": "Checking for undeclared dependencies..."
+          }
+        ]
+      },
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-plan-review.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking plan-review gate before plan presentation..."
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-routing-read.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking routing-read gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-architect-consult.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking architect-consult gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-no-op-dispatch.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking no-op-dispatch gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-env-reads.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking env-file read gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-data-file-reads.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking data-file read gate..."
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/deny-credential-file-reads.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking credential-file read gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/require-review-orchestrator-routing.sh",
+            "onFailure": "block",
+            "statusMessage": "Checking review-orchestrator-routing gate..."
+          }
+        ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/send-back-skipped-self-review.sh",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/log-routing-read.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/consume-durable-continuity-file-on-read.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-skill-part-reads.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|WebFetch|Grep|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/redact-credential-values.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/announce-approved-plan-path.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/log-reviewer-round.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-transcript-toolkit.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/announce-resume-command.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-answer-provenance.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/activate-handoff-bypass.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-handoff-near-context-cap.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/nudge-long-turn-subagent.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/track-permission-prompts.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline-command.sh"
+  }
+}

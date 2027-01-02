@@ -8,15 +8,12 @@ and this suite is what catches them silently disagreeing.
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from _config import schema
 from helpers import HOOKS_DIR
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from _config import schema  # noqa: E402
-from hooks.tests.test_config_lib import _isolated_hooks_dir_with_truncated_key_row  # noqa: E402
+from hooks.tests.test_config_lib import _isolated_hooks_dir_with_truncated_key_row
 
 CONFIG_SH = HOOKS_DIR / "_config.sh"
 CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"

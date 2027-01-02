@@ -2,8 +2,8 @@
 import pytest
 from transcript_analysis import reviewer_reads
 
+from ._gate_deny_helpers import _routing_deny_record
 from ._reviewer_reads_helpers import _SINCE_TS, _UNTIL_EPOCH, _next_prompt, _reviewer_turn
-from ._routing_guard_helpers import _routing_deny_record
 from .conftest import _agent_use, _skill_block
 
 
