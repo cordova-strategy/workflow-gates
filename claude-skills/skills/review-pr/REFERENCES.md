@@ -798,11 +798,10 @@ Two other designs fail here:
   no verdict all exit 2, and exit-2 messages never name `review-pr-diff.sh`.
   SKILL.md Step 2 tells the human they may re-run the script or ask for the
   diff-only path.
-- **The NUL-split name decode depends on the `jq` version.** README.md's
-  `jq` version bullet lists the verified versions. A jq that
-  truncates at a NUL byte fails at the decode ("unterminated final name"), so
-  every stacked PR with a non-empty delta exits 2 on it. An empty delta still
-  passes.
+- **The NUL-split name decode depends on the `jq` version.** It is verified on
+  jq 1.7 and 1.8.2 only. A jq that truncates at a NUL byte fails at the decode
+  ("unterminated final name"), so every stacked PR with a non-empty delta exits
+  2 on it. An empty delta still passes.
 - **A retarget away from the default branch and back skips the stacked delta
   audit.**
   - It must land while the paginated file list is being read, so all three

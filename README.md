@@ -120,7 +120,6 @@ Once its bash check passes, `install.sh` first puts a copy of `settings.base.jso
 - **Tools:** `stow`, `git`, `gh`, `jq`, `sha256sum`, `python3`, the `claude` CLI, and `timeout` or `gtimeout`. `install.sh` exits early if any are missing.
 - **`dirname` and `readlink`:** both must be on the PATH Claude Code starts with. Without `dirname`, the gates that parse a command deny every command they check, and `require-worktree-for-file-writes.sh` allows what it would otherwise check. Without `readlink`, the gates that read a symlinked file deny it as unresolvable, and `deny-repo-relocation.sh` allows what it would otherwise check. `readlink -f` is missing on macOS before 12.3. `check-hook-dependencies.sh` warns at session start when either is missing, and a missing `dirname` also skips its shfmt check. `install.sh` checks neither tool. To check, run `command -v dirname` and `command -v readlink` separately from the shell that launches Claude Code.
 - **`git` version:** git 2.43 or newer, first on the PATH Claude Code starts with. Debian 12 and Ubuntu 22.04 ship older ones. Only `install.sh` checks this, so re-run it from the shell that launches Claude Code to check.
-- **`jq` version:** `review-pr-checkout.sh` needs a `jq` whose `jq -R -s` keeps NUL bytes (verified on 1.7 and 1.8.2 only). Otherwise the script exits 2 on every stacked PR with a non-empty delta.
 - **`gh` version:** use GitHub's own `gh` package or another current build, 2.50.0 or newer. Ubuntu 24.04's archive has 2.45.0, which is too old.
 - **`timeout` version:** must accept `-k` (GNU coreutils, or BusyBox 1.35.0 or newer; other implementations are unverified), or every gate hook denies. The Cursor adapter [needs GNU coreutils](docs/cursor-adapter.md). `install.sh` checks only that `timeout` or `gtimeout` is on its own shell's PATH. With neither `timeout` nor `gtimeout` on Claude Code's PATH, [some hooks run uncapped or skip work](docs/hooks.md#running-without-timeout).
 - **Python:** `python3` 3.14 or newer, first on the PATH Claude Code starts with. `install.sh` exits if it is older; session start only warns. A project's `.python-version` pin can put an older one in front of the hooks, and `install.sh` checks only the directory it runs in (see `docs/hooks.md` § "Python version").
@@ -382,8 +381,6 @@ Where `worktree-ensure.sh` cannot make a worktree:
 - No remote, or an empty one (`no-origin-head`): use the opt-out.
 - `origin` added without a clone: run `git fetch origin`, then `git remote set-head origin --auto`.
 - Branch checked out in the main tree, or without a worktree: follow the script's output.
-
-If `$HOME` is itself a git work tree, you, not the agent, create `$HOME/.claude/worktree-optout` and remove any `~/.claude/worktree-required`, which would override it. Without the opt-out, every directory under `$HOME` outside a nested repo counts as its main tree, so writes, `git init` and `git clone` there are denied, except file writes under `~/.claude/` or `$CLAUDE_CONFIG_DIR`.
 
 ### Autonomous shipping
 
