@@ -109,7 +109,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
     - The PR number or URL you give is now used, and can stop the run.
     - A comment gets a reply only when no later comment answers it, whether or not its thread is resolved.
     - A reply to a review body or an issue-level comment carries a link to that comment right after its prefix.
-  - Anyone who can comment on a PR that a run reads can steer what the run does within the session's permissions. `SECURITY.md` § "Out of scope" states the limit.
+  - Anyone who can comment on a PR that a run reads can steer what the run does. `SECURITY.md` § "Out of scope" states the limit.
 
 - **Only the latest Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
   - Update Claude Code before installing or pulling.
