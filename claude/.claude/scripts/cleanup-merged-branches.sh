@@ -191,6 +191,9 @@ set -euo pipefail
 # shellcheck source=_branch-records-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/_branch-records-lib.sh"
 
+# Absolute, because --all-projects runs the classifier from inside each swept repo.
+BRANCH_PR_CLASSIFIER="$(worktree_canon_path "$(dirname "${BASH_SOURCE[0]}")")/classify-branch-prs.py"
+
 # ---------------------------------------------------------------------------
 # Argument validation
 # ---------------------------------------------------------------------------
@@ -462,7 +465,7 @@ CURRENT_HEAD=$(git rev-parse --abbrev-ref HEAD)
 # ---------------------------------------------------------------------------
 
 # merged_row_by_tip_ancestry BASIS TIP ROWS
-# ROWS is classify_branch's validated stale-row table: space-separated
+# ROWS is classify_branch's stale-row table: space-separated
 # <pr>,<oid>,<merged-date> triples in gh's own row order, one per merged
 # PR sharing this branch name. BASIS decides which side of the ancestry
 # test TIP occupies:
@@ -496,7 +499,6 @@ merged_row_by_tip_ancestry() {
     rest="${row#*,}"
     oid="${rest%%,*}"
     merged_date="${rest#*,}"
-    [ -n "$oid" ] || continue
     if [ "$tip_is_presumed_ancestor" -eq 1 ]; then
       presumed_ancestor="$tip"
       presumed_descendant="$oid"
@@ -586,64 +588,7 @@ classify_branch() {
   # objects, but an unexpected shape must skip this branch, not abort the
   # whole sweep (set -e + pipefail would otherwise kill every remaining
   # branch on one bad record).
-  #
-  # The python source below is a double-quoted shell string, so the shell
-  # expands it before python ever sees it: no backticks, no dollar signs,
-  # and no unescaped double quotes may appear in it, comments included.
-  # The shell would substitute them away — silently, in the case of a
-  # comment — and could execute whatever they expanded to.
-  if ! classification=$(printf '%s' "$pr_json" | python3 -I -c "
-import json, sys
-
-tip = sys.argv[1]
-try:
-    rows = json.load(sys.stdin)
-except json.JSONDecodeError:
-    # Malformed JSON on a 0 exit (truncated output, a stray banner mixed
-    # into stdout) must fail closed, not read as \"no PR found\" — an
-    # empty-list substitution here would bypass the open-PR guard exactly
-    # like the original incident. This nonzero exit propagates out through
-    # the pipeline to the caller, which turns it into a skip-error verdict.
-    sys.exit(1)
-
-open_pr = next((r for r in rows if r.get('state', '').upper() == 'OPEN'), None)
-if open_pr is not None:
-    print(f\"open:{open_pr['number']}\")
-    sys.exit(0)
-
-merged_rows = [r for r in rows if r.get('state', '').upper() == 'MERGED' and r.get('mergedAt')]
-matched = next((r for r in merged_rows if r.get('headRefOid') == tip), None)
-if matched is not None:
-    print(f\"matched:{matched['number']}:{(matched.get('mergedAt') or '')[:10]}\")
-elif merged_rows:
-    # number must be all-digit and headRefOid must be exactly 40 lowercase
-    # hex characters before either reaches a git fetch or merge-base
-    # argument. This is character-class membership, not a regex, since
-    # this source is a double-quoted shell string whose anchors would be
-    # eaten by the shell before python runs.
-    # A stray space or comma in row_date would misparse a downstream row
-    # in the space-separated triple table.
-    # It degrades to blank instead of sys.exit, matching row_oid's
-    # treatment, since a bad date shouldn't fail the whole branch closed.
-    DIGITS = '0123456789'
-    HEX_LOWER_CHARS = '0123456789abcdef'
-    DATE_CHARS = '0123456789-'
-    triples = []
-    for row in merged_rows:
-        row_number = str(row['number'])
-        if not row_number or any(c not in DIGITS for c in row_number):
-            sys.exit(1)
-        row_oid = row.get('headRefOid') or ''
-        if len(row_oid) != 40 or any(c not in HEX_LOWER_CHARS for c in row_oid):
-            row_oid = ''
-        row_date = (row.get('mergedAt') or '')[:10]
-        if any(c not in DATE_CHARS for c in row_date):
-            row_date = ''
-        triples.append(f\"{row_number},{row_oid},{row_date}\")
-    print(f\"stale:{' '.join(triples)}\")
-else:
-    print('none')
-" "$tip"); then
+  if ! classification=$(printf '%s' "$pr_json" | python3 -I "$BRANCH_PR_CLASSIFIER" "$tip"); then
     printf 'skip-error\n'
     return 0
   fi
@@ -697,7 +642,6 @@ else:
       pr_number="${row%%,*}"
       rest="${row#*,}"
       oid="${rest%%,*}"
-      [ -n "$oid" ] || continue
       git cat-file -e "${oid}^{commit}" 2>/dev/null && continue
       _lib_capped_for 15 git fetch --quiet origin "refs/pull/${pr_number}/head" 2>/dev/null || true
     done

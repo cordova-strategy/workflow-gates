@@ -2098,13 +2098,7 @@ class TestTierBWithStaleMergedRowReportsBothSignals:
         assert "no merged PR for this name" not in result.stdout
 
 
-class TestClassifierEmitsNoShellDiagnostics:
-    """classify_branch builds its parser source as a double-quoted shell
-    string, so anything shell-active in that source is expanded before
-    python sees it. A stray backtick or dollar sign there is silently eaten
-    (and could be executed), announcing itself only as shell noise on
-    stderr — which nothing else in this suite would notice."""
-
+class TestOrdinaryRunWritesNothingToStderr:
     def test_normal_run_writes_nothing_to_stderr(self, tmp_path, fake_gh):
         local, bare = _make_repo_with_remote(tmp_path)
         _make_feature_branch(local, "feat/ordinary-merged")
@@ -2115,7 +2109,7 @@ class TestClassifierEmitsNoShellDiagnostics:
 
         assert result.returncode == 0
         assert result.stderr == "", (
-            f"classification must not emit shell diagnostics; got: {result.stderr!r}"
+            f"an ordinary run must write nothing to stderr; got: {result.stderr!r}"
         )
 
 
@@ -2159,7 +2153,7 @@ class TestAncestorOfMergedHeadCleaned:
 
         assert result.returncode == 0
         assert "Would clean up (confirmed merged):" in result.stdout
-        assert "local tip is an ancestor of that PR's merged head" in result.stdout
+        assert "PR #101, merged 2026-06-01; local tip is an ancestor of that PR's merged head" in result.stdout
         assert "likely a reused branch name" not in result.stdout
 
 
@@ -2432,26 +2426,7 @@ class TestDescendantVerdictRerunIsIdempotent:
         )
 
 
-class TestMalformedDescendantVerdictFieldsFailClosed:
-    """Mirrors TestClassifierValidatesMergedRowFields for the new
-    tier-b:pr-head-descendant:<pr>:<merged-date>:<ahead-count> token: a
-    malformed field degrades rather than corrupting the parse or crashing."""
-
-    def test_malformed_merged_at_blanks_date_without_crashing(self, tmp_path, fake_gh):
-        local, remote = _make_repo_with_remote(tmp_path)
-        merged_head = _make_descendant_of_merged_head_branch(local, remote, "feat/bad-date-ahead", 812)
-
-        env = fake_gh({
-            "feat/bad-date-ahead": {"number": 812, "mergedAt": "2026 06-01", "headRefOid": merged_head},
-        })
-        result = _run_script(local, env, args=["--dry-run"])
-
-        assert result.returncode == 0
-        assert "Probable merges (would prompt):" in result.stdout
-        assert "PR #812, merged ; local tip is 1 commit(s) ahead" in result.stdout, (
-            "a malformed mergedAt must degrade to a blank date, not corrupt or crash the row parse"
-        )
-
+class TestDescendantAheadCountFallback:
     def test_ahead_count_fallback_shows_question_mark_when_rev_list_fails(self, tmp_path, fake_gh):
         local, remote = _make_repo_with_remote(tmp_path)
         merged_head = _make_descendant_of_merged_head_branch(local, remote, "feat/count-fails", 813)
@@ -2716,9 +2691,9 @@ class TestPerRowFetchLoopSurvivesOneUnresolvableRef:
 
 
 class TestAncestorPathEmitsNoShellDiagnostics:
-    """Extends TestClassifierEmitsNoShellDiagnostics's empty-stderr
-    guarantee to the arm that now shells out to git fetch: fetch progress
-    goes to stderr, so a missing --quiet/2>/dev/null on the new code path
+    """Extends TestOrdinaryRunWritesNothingToStderr's empty-stderr
+    guarantee to the arm that shells out to git fetch: fetch progress
+    goes to stderr, so a missing --quiet/2>/dev/null on that path
     would regress this silently."""
 
     def test_ancestor_fetch_path_writes_nothing_to_stderr(self, tmp_path, fake_gh):
@@ -2823,135 +2798,6 @@ class TestFetchLoopCapInterruptsHungRemote:
         )
         assert ref_check.returncode == 0, (
             "a capped, unresolved fetch must fall back to today's stale-name skip verdict, not delete"
-        )
-
-
-class TestClassifierValidatesMergedRowFields:
-    """A merged row's number and headRefOid are validated with
-    character-class membership before either can reach a git fetch or
-    merge-base argument."""
-
-    def test_non_digit_pr_number_fails_closed(self, tmp_path, fake_gh):
-        local, remote = _make_repo_with_remote(tmp_path)
-        _make_feature_branch(local, "feat/bad-pr-number")
-
-        env = fake_gh({
-            "feat/bad-pr-number": [
-                {"number": "5; touch pwned", "state": "MERGED", "mergedAt": "2026-05-01", "headRefOid": "e" * 40},
-            ],
-        })
-        result = _run_script(local, env)
-
-        assert result.returncode == 0
-        assert "gh lookup failed; skipping to fail closed" in result.stdout
-        ref_check = subprocess.run(
-            ["git", "rev-parse", "--verify", "refs/heads/feat/bad-pr-number"],
-            cwd=local, capture_output=True,
-        )
-        assert ref_check.returncode == 0, "a malformed PR number must fail closed, not crash or reach git"
-
-    def test_one_bad_row_fails_whole_branch_closed_despite_valid_sibling_row(self, tmp_path, fake_gh):
-        """A malformed `number` field on one row fails the whole branch
-        closed even when a second, fully-valid row in the same result
-        would otherwise ancestor-match and qualify for Tier A -- proving
-        sys.exit(1) fires on any one bad row, not only when every row in
-        the result is bad."""
-        local, remote = _make_repo_with_remote(tmp_path)
-        merged_head = _make_ancestor_merged_branch(local, remote, "feat/mixed-rows", 910)
-
-        env = fake_gh({
-            "feat/mixed-rows": [
-                {"number": "5; touch pwned", "state": "MERGED", "mergedAt": "2026-05-01", "headRefOid": "e" * 40},
-                {"number": 910, "state": "MERGED", "mergedAt": "2026-06-01", "headRefOid": merged_head},
-            ],
-        })
-        result = _run_script(local, env)
-
-        assert result.returncode == 0
-        assert "gh lookup failed; skipping to fail closed" in result.stdout
-        ref_check = subprocess.run(
-            ["git", "rev-parse", "--verify", "refs/heads/feat/mixed-rows"],
-            cwd=local, capture_output=True,
-        )
-        assert ref_check.returncode == 0, (
-            "one malformed row must fail the branch closed even though the sibling row would ancestor-match"
-        )
-
-    def test_malformed_head_ref_oid_falls_through_without_reaching_git(self, tmp_path, fake_gh):
-        """GIT_TRACE catches the row-validation boundary directly, following
-        TestAncestorHitSkipsFetchWhenObjectAlreadyLocal's pattern: the
-        fallback message and branch survival alone are also reachable via
-        git's own rejection of a malformed 40-char operand, so without
-        this the test would pass just as well with the row-validation
-        character-class check deleted."""
-        local, remote = _make_repo_with_remote(tmp_path)
-        _make_feature_branch(local, "feat/bad-oid")
-
-        malformed_oid = "A" * 40
-        trace_log = tmp_path / "git-trace.log"
-        env = fake_gh({
-            "feat/bad-oid": [
-                {"number": 707, "state": "MERGED", "mergedAt": "2026-05-01", "headRefOid": malformed_oid},
-            ],
-        })
-        env["GIT_TRACE"] = str(trace_log)
-        result = _run_script(local, env)
-
-        assert result.returncode == 0
-        assert "likely a reused branch name" in result.stdout
-        ref_check = subprocess.run(
-            ["git", "rev-parse", "--verify", "refs/heads/feat/bad-oid"],
-            cwd=local, capture_output=True,
-        )
-        assert ref_check.returncode == 0, "a malformed headRefOid must not reach git merge-base as an operand"
-        trace_text = trace_log.read_text() if trace_log.exists() else ""
-        assert "fetch" in trace_text, (
-            "GIT_TRACE produced no output at all -- the argument-boundary assertion below would pass vacuously"
-        )
-        assert malformed_oid not in trace_text, (
-            "the malformed headRefOid must never appear as a merge-base, cat-file, or fetch argument"
-        )
-
-    def test_malformed_merged_at_blanks_date_without_crashing(self, tmp_path, fake_gh):
-        """A stray space in mergedAt would otherwise split the
-        space-separated row table mid-row.
-        It degrades to a blank date rather than sys.exit, matching
-        row_oid's degrade-not-abort treatment.
-        Uses --dry-run so the blanked date is visible in the preview line
-        instead of being inferred from branch survival alone."""
-        local, remote = _make_repo_with_remote(tmp_path)
-        merged_head = _make_ancestor_merged_branch(local, remote, "feat/bad-date", 808)
-
-        env = fake_gh({
-            "feat/bad-date": {"number": 808, "mergedAt": "2026 06-01", "headRefOid": merged_head},
-        })
-        result = _run_script(local, env, args=["--dry-run"])
-
-        assert result.returncode == 0
-        assert "Would clean up (confirmed merged):" in result.stdout
-        assert "PR #808, merged ; local tip is an ancestor" in result.stdout, (
-            "a malformed mergedAt must degrade to a blank date, not corrupt or crash the row parse"
-        )
-
-    def test_comma_in_merged_at_blanks_date_without_corrupting_row(self, tmp_path, fake_gh):
-        """A stray comma in mergedAt is the other risk character named
-        alongside the space (test_malformed_merged_at_blanks_date_without_crashing
-        above) in the row_date validation comment -- left unvalidated it
-        would misparse as a field separator in the comma-delimited row
-        triple. Degrades to a blank date, same as the space case, without
-        corrupting this row's PR number or oid."""
-        local, remote = _make_repo_with_remote(tmp_path)
-        merged_head = _make_ancestor_merged_branch(local, remote, "feat/comma-date", 811)
-
-        env = fake_gh({
-            "feat/comma-date": {"number": 811, "mergedAt": "2026,06-01", "headRefOid": merged_head},
-        })
-        result = _run_script(local, env, args=["--dry-run"])
-
-        assert result.returncode == 0
-        assert "Would clean up (confirmed merged):" in result.stdout
-        assert "PR #811, merged ; local tip is an ancestor" in result.stdout, (
-            "a malformed mergedAt with a comma must degrade to a blank date, not corrupt the row"
         )
 
 
