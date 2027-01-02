@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import HOOKS_DIR, init_git_repo_with_commit, isolated_git_env
+from helpers import HOOKS_DIR, exec_past_stub_dir, init_git_repo_with_commit, isolated_git_env
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
@@ -1021,8 +1021,7 @@ if [ "$1" = "-f" ] && [ "$2" = "{wt_git_dir}/locked" ]; then
   printf '%s' "$count" > "{counter_file}"
   printf 'claude-code pid {live_pid} session reclaim-inner-race-live-session\\n' > "{wt_git_dir}/locked"
 fi
-exec "{real_rm}" "$@"
-""")
+{exec_past_stub_dir(real_rm)}""")
         wrapper.chmod(0o755)
 
         result = _run_collision_guard(

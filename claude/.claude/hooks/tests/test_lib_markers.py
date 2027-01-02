@@ -16,6 +16,7 @@ import pytest
 from helpers import (
     _sourced_value,
     assert_cap_engaged,
+    exec_past_stub_dir,
     scaled_shim_sleep,
     write_prewarmed_stub,
     write_scaled_timeout_shim,
@@ -479,7 +480,7 @@ def test_eviction_rm_and_refresh_touch_write_nothing_to_caller_stdout(tmp_path) 
         stub.write_text(
             f"#!/bin/bash\nprintf '%s\\n' {sentinel}\n"
             f'printf \'%s\\n\' "$*" >> {shlex.quote(str(call_logs[command]))}\n'
-            f'exec {real_command} "$@"\n'
+            f"{exec_past_stub_dir(real_command)}"
         )
         stub.chmod(0o755)
     write_dead_pid_active_bypass_marker(tmp_path, _MARKER_DIR_NAME, "sess-stdout-evict")
@@ -622,7 +623,7 @@ def test_active_bypass_marker_live_rm_hang_capped_returns_evicted_status(tmp_pat
     stub_dir.mkdir()
     write_scaled_timeout_shim(stub_dir)
     stub_rm = stub_dir / "rm"
-    write_prewarmed_stub(stub_rm, f'#!/bin/bash\nsleep {scaled_shim_sleep(10)}\nexec {real_rm} "$@"\n')
+    write_prewarmed_stub(stub_rm, f"#!/bin/bash\nsleep {scaled_shim_sleep(10)}\n{exec_past_stub_dir(real_rm)}")
 
     with assert_cap_engaged(stub_dir, production_cap=5, killed_calls=1, command="rm"):
         result = subprocess.run(

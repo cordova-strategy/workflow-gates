@@ -10,7 +10,6 @@ git and cover one case per branch of the sweep itself.
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import subprocess
 import textwrap
@@ -19,6 +18,7 @@ from pathlib import Path
 import pytest
 from helpers import (
     SCRIPTS_DIR,
+    exec_past_stub_dir,
     git_main_tree_root,
     head_sha,
     review_pr_completion_marker_path,
@@ -164,14 +164,13 @@ def _rm_shim_that_fails_on_recursive_delete(tmp_path: Path) -> Path:
     shim_dir = tmp_path / "rm_shim"
     shim_dir.mkdir()
     shim = shim_dir / "rm"
-    shim.write_text(textwrap.dedent(f"""\
+    shim.write_text(textwrap.dedent("""\
         #!/usr/bin/env bash
         if [[ "$1" == "-rf" ]]; then
           echo "synthetic rm failure" >&2
           exit 1
         fi
-        exec {shlex.quote(real_rm)} "$@"
-    """))
+    """) + exec_past_stub_dir(real_rm))
     shim.chmod(0o755)
     return shim_dir
 
