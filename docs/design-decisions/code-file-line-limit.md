@@ -79,8 +79,7 @@ The cost of exact ceilings, beside that saving, comes from the same window:
   that grew the same offender, across 33 offenders. That is an upper bound
   on row conflicts, because an open interval does not show when a branch
   first touched the file.
-- 89 of the window's 509 commits grew `_lib.sh` or `helpers.py`, two
-  structural rows that splits do not delete.
+- 89 of the window's 509 commits grew `_lib.sh` or `helpers.py`.
 - The window predates the splits, so the shrink share will rise as they
   land.
 

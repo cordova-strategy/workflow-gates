@@ -26,27 +26,29 @@ from pathlib import Path
 
 import pytest
 from helpers import (
-    RECONCILE_SH,
     REPO_ROOT,
     _sourced_value,
     ambient_umask,
     assert_cap_engaged,
     file_mode,
     git_isolation_env,
-    init_reconciler_repo,
-    install_log_entries,
     locale_that_folds_ascii_capital_i_to_a_non_ascii_letter,
     locale_that_widens_ascii_ranges,
+    scaled_shim_sleep,
+    which_tool,
+    write_prewarmed_stub,
+    write_scaled_timeout_shim,
+)
+from plugin_bootstrap_helpers import (
+    RECONCILE_SH,
+    init_reconciler_repo,
+    install_log_entries,
     make_reconciler_claude_shim,
     plugin_registry_file,
     reconciler_audit_lines,
     run_reconciler,
-    scaled_shim_sleep,
     v2_registry_entry,
-    which_tool,
     write_plugin_registry,
-    write_prewarmed_stub,
-    write_scaled_timeout_shim,
 )
 
 _BASH = shutil.which("bash") or "/bin/bash"

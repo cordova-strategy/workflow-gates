@@ -4,6 +4,8 @@
 
 **Superseded in part by [local-test-selection-is-name-and-import-only.md](local-test-selection-is-name-and-import-only.md) (2026-12-23):** `helpers.py` stays unsplit. `select-tests.py` has no `GLOBAL_TRIGGER_PATHS` or full-suite fallback. A `helpers.py` edit selects none of its importers.
 
+**Superseded in part by the `split pending` verdict on `helpers.py` in `code-file-size-exceptions.toml` (2027-01-02):** `helpers.py` is being split by subject, so "`helpers.py` stays unsplit" above no longer holds. The rejection of a split by test size stands.
+
 Splitting `claude/.claude/tests/helpers.py` into small/medium/large modules, following Google's Test Sizes framing, was considered in `.claude/plans/test-suite-boundary-and-selective-ci.md` and rejected. See `ci-stays-an-unconditional-full-suite-backstop.md` for the companion decision this one was weighed alongside.
 
 The fan-out argument is the one that holds regardless of anything else: `helpers.py` is imported by 95 test files across all four test domains (`hooks/tests/`, `scripts/tests/`, `skills/tests/`, `plugins/lovable-cloud/tests/`). Splitting it by size doesn't change that import graph — the narrowest honest rule for either resulting half still has to target all four domains' test directories, which is `FULL_SUITE_TARGETS` minus two files. Nothing is saved; both halves would fan out identically.

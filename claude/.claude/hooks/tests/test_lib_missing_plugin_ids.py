@@ -11,6 +11,8 @@ import pytest
 from helpers import (
     _sourced_value,
     real_binary_shim_env,
+)
+from plugin_bootstrap_helpers import (
     v2_registry_entry,
     write_plugin_registry,
 )

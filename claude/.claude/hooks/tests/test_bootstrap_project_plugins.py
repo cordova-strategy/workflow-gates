@@ -44,14 +44,16 @@ from helpers import (
     file_mode,
     git_isolation_env,
     init_git_repo,
+    installed_locale_where,
+    symlink_hooks_lib_chain,
+)
+from plugin_bootstrap_helpers import (
     init_reconciler_repo,
     install_log_entries,
-    installed_locale_where,
     make_reconciler_claude_shim,
     plugin_registry_file,
     reconciler_audit_lines,
     run_reconciler,
-    symlink_hooks_lib_chain,
     v2_registry_entry,
     write_plugin_registry,
 )
