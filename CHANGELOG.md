@@ -11,7 +11,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - A run started from any opted-in account's session sends this account's branch names for the recorded repository to its `origin` host, with that session's `gh` sign-in. Never-pushed branch names and other projects' branch names can be among them.
   - The run's output is kept under the account that started it. It can include this account's PR numbers, machine id, unattributed spend and paths.
 
-- **`/repo-relocation` asks less.** It reads the session's account dir, offers the known config dirs for one confirmation, asks for neither the old clone path nor the destination after a finished move without `--repair` until `./install.sh` or `relocate-claude-config` next runs, and skips the pull and `./install.sh` step when neither is needed.
+- **`/repo-relocation` asks less.**
 
 - **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
 
