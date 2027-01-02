@@ -38,10 +38,10 @@ from .test_bash_floor import HOOKS_DOC_GATE_DEADLOCK_RECOVERY
 RESPOND_PR_SKILL = SKILLS_DIR / "respond-pr" / "SKILL.md"
 ERROR_MODE_SKILL = SKILLS_DIR / "error-mode-analysis" / "SKILL.md"
 
-# GH-483's fenced-code-block reply commands all use this exact `-F body=`
-# shape (see respond-pr/SKILL.md steps 7 and the Attribution/Guidelines
-# sections).
-_FENCED_BLOCK_RE = re.compile(r"```(?:bash)?\n(.*?)```", re.DOTALL)
+# Step 7 of respond-pr/SKILL.md documents its reply body form and `body=@<path>` reply commands in fenced blocks.
+_FENCED_BLOCK_RE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
+_BODY_FIELD_RE = re.compile(r"""(-F|--field)?[ =]?['"]?body=('[^']*'|"[^"]*"|\S*)""")
+_INLINE_TEXT_RE = re.compile(r"<<|--body(?![-\w])|\s-b\s")
 
 
 class TestRequireRespondPr:
@@ -1114,30 +1114,30 @@ class TestRespondPrStructuralInvariants:
     because the two invariants they pin have no runtime code path this
     hook (or any script) executes — see each test's own docstring."""
 
-    def test_documented_reply_commands_all_carry_claude_code_attribution(self):
+    def test_documented_reply_forms_all_carry_claude_code_attribution(self):
         """The requirement pinned by this test: 'a comment posted through
-        /respond-pr carries the [Claude Code] prefix'. The whole gate
-        exists to route writes into /respond-pr for that guarantee, but
-        nothing enforces it in code — the attribution is a prose
-        instruction the skill's own worked examples model, not a script
-        the hook (or this test) can execute against a real write. Pinned
-        at the only enforceable layer available instead: every documented
-        `-F body=` reply-posting command in SKILL.md itself carries both
-        the required prefix and the AI-disclosure trailer, so a worked
-        example silently losing the prefix fails here rather than
-        shipping unnoticed."""
-        skill_text = RESPOND_PR_SKILL.read_text()
-        reply_blocks = [
-            block for block in _FENCED_BLOCK_RE.findall(skill_text) if "-F body=" in block
-        ]
-        assert reply_blocks, "no `-F body=` reply-posting command blocks found in respond-pr/SKILL.md"
-        for block in reply_blocks:
-            assert ATTRIBUTION_PREFIX in block, (
-                f"reply command missing the [Claude Code] prefix:\n{block}"
+        /respond-pr carries the [Claude Code] prefix'. Nothing enforces that in
+        code, so SKILL.md's documented reply forms are the only layer to pin it
+        at. A reply command reads its body from a file, so that no shell parses
+        the reply text. The prefix, comment link and AI-disclosure trailer are
+        therefore checked on the body form that fills the file, not on the
+        command."""
+        fenced_blocks = _FENCED_BLOCK_RE.findall(RESPOND_PR_SKILL.read_text())
+        body_fields = [field for block in fenced_blocks for field in _BODY_FIELD_RE.findall(block)]
+        assert body_fields, "no `body=` reply-posting command found in respond-pr/SKILL.md"
+        for flag, value in body_fields:
+            # Of `gh api`'s field flags, only -F/--field reads `@<path>` as a file.
+            assert flag, f"reply command gives body={value} without -F or --field"
+            assert re.fullmatch(r"@[^\s-]\S*", value.strip("'\"")), (
+                f"reply command gives the body in the command, not from a file: body={value}"
             )
-            assert ATTRIBUTION_TRAILER in block, (
-                f"reply command missing the AI-disclosure attribution trailer:\n{block}"
-            )
+        for block in fenced_blocks:
+            assert not _INLINE_TEXT_RE.search(block), f"fenced command writes comment text inline:\n{block}"
+
+        body_forms = [block.strip() for block in fenced_blocks if not block.lstrip().startswith(("gh ", "~/"))]
+        assert any(form.startswith(f"{ATTRIBUTION_PREFIX} <html_url") for form in body_forms), "no body form links its comment"
+        for form in body_forms:
+            assert form.startswith(ATTRIBUTION_PREFIX) and form.endswith(ATTRIBUTION_TRAILER), f"unattributed form:\n{form}"
 
     def test_every_pattern_is_accounted_for_in_a_gate_bucket(self):
         """GH-483's requirement that no PATTERN_* constant reach production
