@@ -31,7 +31,7 @@ class ProbeScriptEnvironmentsLackAdapterVariables:
     """Collected only by the nested run, which names this class in `python_classes`. The default `Test*` pattern skips it."""
 
     def test_the_environment_builders_copying_the_parent_lack_every_adapter_variable(self):
-        from .conftest import _clean_env
+        from ._git_worktree_helpers import _clean_env
 
         for builder_name, environment in (
             ("_clean_env", _clean_env()),

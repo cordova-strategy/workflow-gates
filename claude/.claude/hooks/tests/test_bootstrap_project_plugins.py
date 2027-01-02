@@ -55,6 +55,7 @@ from helpers import (
     v2_registry_entry,
     write_plugin_registry,
 )
+from process_ids import _dead_pid
 
 BOOTSTRAP_HOOK = HOOKS_DIR / "bootstrap-project-plugins.sh"
 
@@ -1516,10 +1517,8 @@ class TestAuditLog:
         (sandbox.config_dir / ".claude.json").unlink()
         sandbox.audit_log.parent.mkdir(parents=True)
         sandbox.audit_log.write_text("x" * (SIZE_CAP_BYTES + 1) + "\n")
-        finished = subprocess.Popen(["true"])
-        finished.wait()
         lock_file = sandbox.audit_log.parent / "audit.log.lock"
-        lock_file.write_text(f"{finished.pid}\n")
+        lock_file.write_text(f"{_dead_pid()}\n")
 
         sandbox.run()
 

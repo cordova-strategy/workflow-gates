@@ -7,7 +7,8 @@ from shadow_module import plant_shadow_module
 from ._branch_records_helpers import (
     pinned_script_env_base,  # noqa: F401 -- an autouse fixture that applies to every test here
 )
-from .conftest import _make_feature_branch, _make_repo_with_remote, _shimmed_env
+from ._command_shim_helpers import _shimmed_env
+from ._git_worktree_helpers import _make_feature_branch, _make_repo_with_remote
 from .test_cleanup_merged_branches import _gh_shim_source, _run_script
 
 

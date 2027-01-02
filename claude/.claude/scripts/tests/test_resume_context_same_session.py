@@ -47,7 +47,7 @@ from helpers import (
     write_input,
 )
 
-from .conftest import _make_worktree
+from ._git_worktree_helpers import _make_worktree
 
 # claude/.claude/ itself, so `hooks.tests...` below resolves, as in test_find_consumed_continuity_file.py.
 sys.path.insert(0, str(CLAUDE_DIR))

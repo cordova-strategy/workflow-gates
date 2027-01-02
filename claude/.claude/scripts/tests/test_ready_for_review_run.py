@@ -19,8 +19,8 @@ from ready_for_review_run_helpers import (
 )
 
 from ._fsmonitor_hook_helpers import fsmonitor_marker_hook
+from ._git_worktree_helpers import _SUBMODULE_NAME, _clean_env, _git, _make_submodule_worktree
 from ._pr_diff_helpers import _isolate_ambient_git_config
-from .conftest import _SUBMODULE_NAME, _clean_env, _git, _make_submodule_worktree
 
 _SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"
 

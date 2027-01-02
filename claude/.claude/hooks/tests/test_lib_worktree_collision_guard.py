@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR, exec_past_stub_dir, init_git_repo_with_commit, isolated_git_env
+from process_ids import _dead_pid
 
 from .conftest import (
     _DEFER_TO_ENGINEER_TEXT,
@@ -23,7 +24,6 @@ from .conftest import (
     _NO_SESSION_IDENTITY_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
-    _dead_pid,
     _evicted_lock_claim_name,
     _guard_lock_file_bytes,
     _guard_lock_reason,

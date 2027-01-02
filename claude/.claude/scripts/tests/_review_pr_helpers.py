@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR, SCRIPTS_DIR, SKILLS_DIR, head_sha
+from process_ids import _dead_pid
 
 
 def _provenance_fields(path: Path) -> dict:
@@ -163,10 +164,8 @@ def _assert_finish_and_clear_stale_each_empty_the_active_directory(home: Path, r
 
     shutil.rmtree(active_dir)
     shutil.copytree(snapshot_dir, active_dir)
-    ended_process = subprocess.Popen(["true"])
-    ended_process.wait()
     provenance = active_dir / f"{session_id}.provenance"
-    provenance.write_text(re.sub(r"(?m)^pid=.*$", f"pid={ended_process.pid}", provenance.read_text()))
+    provenance.write_text(re.sub(r"(?m)^pid=.*$", f"pid={_dead_pid()}", provenance.read_text()))
     shutil.rmtree(home / ".claude" / "sessions")
     clear_stale = subprocess.run(
         ["bash", str(SCRIPTS_DIR / "marker.sh"), "clear-stale"],

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR, init_git_repo
 
+from ._command_shim_helpers import _git_shim_that_fails_on_subcommand, _shim_match_count
 from ._pr_diff_helpers import (
     _commit_files,
     _commit_on_main,
@@ -28,7 +29,6 @@ from ._pr_diff_helpers import (
     _stack_on_parent,
     _start_conflicted_sync,
 )
-from .conftest import _git_shim_that_fails_on_subcommand, _shim_match_count
 
 _LIB = SCRIPTS_DIR / "_review-reuse-lib.sh"
 _DIFF_TREE_OPTIONS = ("-r", "-p")

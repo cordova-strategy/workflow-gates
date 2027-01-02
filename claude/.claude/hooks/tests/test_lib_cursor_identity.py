@@ -37,6 +37,7 @@ from helpers import (
     write_prewarmed_stub,
     write_scaled_timeout_shim,
 )
+from process_ids import _dead_pid
 
 from ._cursor_identity_fixtures import (
     CLI_INVOKED_PATH,
@@ -69,7 +70,6 @@ from .conftest import (
     _NO_SESSION_IDENTITY_TEXT,
     _build_harness_lock_reason,
     _dead_holder_deny_text,
-    _dead_pid,
     _evicted_lock_claim_name,
     _held_by_live_process_deny_text,
     _locked_file_bytes,

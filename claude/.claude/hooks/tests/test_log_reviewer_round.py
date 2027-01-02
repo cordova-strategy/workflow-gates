@@ -26,9 +26,9 @@ from helpers import (
     write_architect_consult_latch,
     write_reviewer_round_state,
 )
+from process_ids import _dead_pid
 
 from ._lib_sh_helpers import write_dead_pid_active_bypass_marker
-from .conftest import _dead_pid
 
 LOG_REVIEWER_ROUND_HOOK = HOOKS_DIR / "log-reviewer-round.sh"
 REQUIRE_ARCHITECT_CONSULT_HOOK = HOOKS_DIR / "require-architect-consult.sh"

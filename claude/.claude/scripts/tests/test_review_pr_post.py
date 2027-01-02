@@ -27,7 +27,8 @@ from helpers import (
     write_review_pr_completion_marker,
 )
 
-from .conftest import _seed_session, _shimmed_env
+from ._command_shim_helpers import _shimmed_env
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-post.sh"
 SID = "test-session-review-pr-post"

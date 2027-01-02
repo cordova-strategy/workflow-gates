@@ -21,8 +21,7 @@ from helpers import (
     skip_unless_pid_one_signal_raises_eperm,
     write_review_pr_provenance,
 )
-
-from .conftest import _dead_pid
+from process_ids import _dead_pid
 
 SCRIPT_PATH = SCRIPTS_DIR / "marker-clear-stale.py"
 
@@ -49,9 +48,7 @@ class TestPidAlive:
         assert _clear_stale.pid_alive(str(os.getpid())) is True
 
     def test_false_for_a_dead_pid(self):
-        proc = subprocess.Popen(["true"])
-        proc.wait()
-        assert _clear_stale.pid_alive(str(proc.pid)) is False
+        assert _clear_stale.pid_alive(str(_dead_pid())) is False
 
     def test_false_for_empty_text(self):
         assert _clear_stale.pid_alive("") is False
@@ -133,11 +130,10 @@ class TestSweepReviewPrSuffixBranch:
     def test_review_pr_entry_with_a_dead_sibling_pid_is_evicted(self, tmp_path):
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "dead-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="dead-session", config_dir=tmp_path,
         )
 
@@ -154,11 +150,10 @@ class TestSweepReviewPrSuffixBranch:
         for the live PID is what shows the session is still running."""
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "resumed-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="resumed-session", config_dir=tmp_path,
         )
         _write_session_file(tmp_path / "sessions", os.getpid(), "resumed-session")
@@ -174,11 +169,10 @@ class TestSweepReviewPrSuffixBranch:
         _lib_resolve_claude_pid applies, so it does not count as a live session."""
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "reused-pid-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="reused-pid-session", config_dir=tmp_path,
         )
         _write_session_file(
@@ -202,11 +196,10 @@ class TestSweepReviewPrSuffixBranch:
         artifacts are never evicted on a ps failure."""
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "resumed-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="resumed-session", config_dir=tmp_path,
         )
         _write_session_file(tmp_path / "sessions", os.getpid(), "resumed-session")
@@ -228,15 +221,14 @@ class TestSweepReviewPrSuffixBranch:
         entry from a live one."""
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "ended-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="ended-session", config_dir=tmp_path,
         )
         _write_session_file(
-            tmp_path / "sessions", proc.pid, "ended-session", start_time="Thu Jan  1 00:00:00 1970"
+            tmp_path / "sessions", dead_pid, "ended-session", start_time="Thu Jan  1 00:00:00 1970"
         )
 
         def failing_ps(*args, **kwargs):
@@ -251,11 +243,10 @@ class TestSweepReviewPrSuffixBranch:
     def test_review_pr_entry_whose_owning_session_differs_from_a_live_session_entry_is_evicted(self, tmp_path):
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "ended-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="ended-session", config_dir=tmp_path,
         )
         _write_session_file(tmp_path / "sessions", os.getpid(), "some-other-live-session")
@@ -268,11 +259,10 @@ class TestSweepReviewPrSuffixBranch:
     def test_dry_run_reports_a_live_session_entry_as_the_keep_reason(self, tmp_path):
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "resumed-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="resumed-session", config_dir=tmp_path,
         )
         _write_session_file(tmp_path / "sessions", os.getpid(), "resumed-session")
@@ -285,16 +275,15 @@ class TestSweepReviewPrSuffixBranch:
     def test_review_pr_entry_with_a_dead_provenance_pid_and_only_a_dead_session_entry_is_evicted(self, tmp_path):
         active_dir = tmp_path / ".review-pr-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         (active_dir / "ended-session.body").write_text("findings\n")
         write_review_pr_provenance(
-            tmp_path, "foo/bar#42", "abc123", proc.pid,
+            tmp_path, "foo/bar#42", "abc123", dead_pid,
             mode="checkout", session_id="ended-session", config_dir=tmp_path,
         )
         sessions_dir = tmp_path / "sessions"
         sessions_dir.mkdir()
-        (sessions_dir / str(proc.pid)).write_text("ended-session\nstart-time\n")
+        (sessions_dir / str(dead_pid)).write_text("ended-session\nstart-time\n")
 
         evicted, kept, _lines, _failed = _clear_stale.sweep(str(tmp_path), dry_run=False)
         assert (evicted, kept) == (2, 0)
@@ -438,12 +427,11 @@ class TestFailedRemovalIsNotCountedAsAnEviction:
     ):
         active_dir = tmp_path / ".foo-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         stuck_entry = active_dir / "stuck-session"
-        stuck_entry.write_text(f"{proc.pid}\n")
+        stuck_entry.write_text(f"{dead_pid}\n")
         removable_entry = active_dir / "removable-session"
-        removable_entry.write_text(f"{proc.pid}\n")
+        removable_entry.write_text(f"{dead_pid}\n")
 
         with monkeypatch.context() as patch:
             self._fail_removal_of(patch, stuck_entry)
@@ -453,10 +441,10 @@ class TestFailedRemovalIsNotCountedAsAnEviction:
         assert stuck_entry.exists()
         assert not removable_entry.exists()
         assert [line for line in lines if line.startswith("  evict: ")] == [
-            f"  evict: .foo-active.d/removable-session (PID {proc.pid} dead)"
+            f"  evict: .foo-active.d/removable-session (PID {dead_pid} dead)"
         ]
         assert [line for line in lines if line.startswith("  failed: ")] == [
-            f"  failed: .foo-active.d/stuck-session (PID {proc.pid} dead; removal failed: Operation not permitted)"
+            f"  failed: .foo-active.d/stuck-session (PID {dead_pid} dead; removal failed: Operation not permitted)"
         ]
 
     def test_review_pr_branch_entry_whose_removal_fails_gets_a_failed_line_and_no_eviction(
@@ -500,10 +488,9 @@ class TestAlreadyAbsentEntryIsNeitherAnEvictionNorAFailure:
     ):
         active_dir = tmp_path / ".foo-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         raced_entry = active_dir / "raced-session"
-        raced_entry.write_text(f"{proc.pid}\n")
+        raced_entry.write_text(f"{dead_pid}\n")
 
         with monkeypatch.context() as patch:
             self._lose_removal_race_for(patch, raced_entry)
@@ -530,10 +517,9 @@ class TestAlreadyAbsentEntryIsNeitherAnEvictionNorAFailure:
     ):
         active_dir = tmp_path / ".foo-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         raced_entry = active_dir / "raced-session"
-        raced_entry.write_text(f"{proc.pid}\n")
+        raced_entry.write_text(f"{dead_pid}\n")
         self._lose_removal_race_for(monkeypatch, raced_entry)
 
         exit_status = _clear_stale.main(["marker-clear-stale.py", str(tmp_path), "0"])
@@ -564,10 +550,9 @@ class TestUnlistableActiveDirectoryDoesNotStopTheSweep:
         unlistable_dir.mkdir()
         later_dir = tmp_path / ".zzz-active.d"
         later_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         orphan_entry = later_dir / "orphan-session"
-        orphan_entry.write_text(f"{proc.pid}\n")
+        orphan_entry.write_text(f"{dead_pid}\n")
 
         with monkeypatch.context() as patch:
             self._fail_listing_of(patch, unlistable_dir)
@@ -577,7 +562,7 @@ class TestUnlistableActiveDirectoryDoesNotStopTheSweep:
         assert not orphan_entry.exists()
         assert lines == [
             "  failed: .aaa-active.d (cannot list directory: Permission denied)",
-            f"  evict: .zzz-active.d/orphan-session (PID {proc.pid} dead)",
+            f"  evict: .zzz-active.d/orphan-session (PID {dead_pid} dead)",
         ]
 
 
@@ -706,16 +691,15 @@ class TestMainExitStatusReflectsFailures:
     def test_failed_removal_returns_one_with_an_incomplete_summary_and_the_evictions_already_made(
         self, tmp_path, monkeypatch, capsys
     ):
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         removable_dir = tmp_path / ".aaa-active.d"
         removable_dir.mkdir()
         removable_entry = removable_dir / "removable-session"
-        removable_entry.write_text(f"{proc.pid}\n")
+        removable_entry.write_text(f"{dead_pid}\n")
         stuck_dir = tmp_path / ".zzz-active.d"
         stuck_dir.mkdir()
         stuck_entry = stuck_dir / "stuck-session"
-        stuck_entry.write_text(f"{proc.pid}\n")
+        stuck_entry.write_text(f"{dead_pid}\n")
         real_remove = os.remove
 
         def remove_that_fails_for_one_path(path, *args, **kwargs):
@@ -741,10 +725,9 @@ class TestMainExitStatusReflectsFailures:
         unlistable_dir.mkdir()
         later_dir = tmp_path / ".zzz-active.d"
         later_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         orphan_entry = later_dir / "orphan-session"
-        orphan_entry.write_text(f"{proc.pid}\n")
+        orphan_entry.write_text(f"{dead_pid}\n")
         real_listdir = os.listdir
 
         def listdir_that_fails_for_one_dir(path):
@@ -760,7 +743,7 @@ class TestMainExitStatusReflectsFailures:
         assert exit_status == 1
         assert orphan_entry.exists()
         assert "  failed: .aaa-active.d (cannot list directory: Permission denied)" in stdout
-        assert f"  evict (dry-run): .zzz-active.d/orphan-session (PID {proc.pid} dead)" in stdout
+        assert f"  evict (dry-run): .zzz-active.d/orphan-session (PID {dead_pid} dead)" in stdout
         assert "clear-stale: incomplete, 1 failure(s); would evict 1 orphan(s), keep 0 active" in stdout
 
     def test_a_completed_sweep_returns_zero_with_the_plain_summary(self, tmp_path, capsys):
@@ -774,10 +757,9 @@ class TestCliSweepsDeadPidMarker:
     def test_evicts_an_entry_with_a_dead_pid(self, tmp_path):
         active_dir = tmp_path / ".foo-active.d"
         active_dir.mkdir()
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         entry = active_dir / "session-1"
-        entry.write_text(f"{proc.pid}\n")
+        entry.write_text(f"{dead_pid}\n")
 
         result = _run_cli(tmp_path, "0")
         assert result.returncode == 0
@@ -790,10 +772,9 @@ class TestCliSweepsDeadPidMarker:
         config_dir = tmp_path / "config[ab]"
         active_dir = config_dir / ".foo-active.d"
         active_dir.mkdir(parents=True)
-        proc = subprocess.Popen(["true"])
-        proc.wait()
+        dead_pid = _dead_pid()
         entry = active_dir / "session-1"
-        entry.write_text(f"{proc.pid}\n")
+        entry.write_text(f"{dead_pid}\n")
 
         result = _run_cli(config_dir, "0")
         assert result.returncode == 0

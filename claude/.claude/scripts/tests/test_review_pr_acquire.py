@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR
 
+from ._command_shim_helpers import _shimmed_env
 from ._review_pr_helpers import (
     GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
     _assert_finish_and_clear_stale_each_empty_the_active_directory,
@@ -32,7 +33,7 @@ from ._review_pr_stack_helpers import (
     pr_list_item,
     pr_list_review,
 )
-from .conftest import _seed_session, _shimmed_env
+from .conftest import _seed_session
 
 SCRIPT = SCRIPTS_DIR / "review-pr-acquire.sh"
 OWNER_REPO = "foo/bar"

@@ -14,8 +14,9 @@ sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests._lib_sh_helpers import _run_lib_call  # noqa: E402
 from transcript_analysis import publication_scope, scope  # noqa: E402
 
+from ._git_worktree_helpers import _INHERITED_GIT_VARIABLES, _git  # noqa: E402
 from ._publication_scope_helpers import refusal_with_several_roots, refusal_without_this_repo, scope_header  # noqa: E402
-from .conftest import _INHERITED_GIT_VARIABLES, _git, _write_named_ledger_file  # noqa: E402
+from .conftest import _write_named_ledger_file  # noqa: E402
 
 # review-ledger.sh's directory under the config dir, which _write_named_ledger_file writes into.
 _LEDGER_DIR_NAME = "review-narrative-ledger"

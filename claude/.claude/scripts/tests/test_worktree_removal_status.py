@@ -1,7 +1,7 @@
 """Tests for worktree-removal-status.sh.
 
 No `gh` dependency -- the script's only external dependency is git, run
-against local bare-remote fixtures built by conftest.py's helpers, plus
+against local bare-remote fixtures built by _git_worktree_helpers.py, plus
 `collect_process_cwds`/`worktree_in_use` from _worktree-lib.sh for the
 live-process case (real OS-level detection, no shim needed -- see
 test_cleanup_merged_branches.py's TestWorktreeInUseGuard for the same
@@ -14,14 +14,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from process_ids import _dead_pid
+
 from ._branch_records_helpers import shim_path_env
-from ._worktree_probe_helpers import no_git_reason
-from .conftest import (
+from ._command_shim_helpers import _failing_tool_shims, _git_shim_that_fails_on_subcommand
+from ._git_worktree_helpers import (
     _break_worktree_git_link,
     _commit,
-    _dead_pid,
-    _failing_tool_shims,
-    _git_shim_that_fails_on_subcommand,
     _leave_modules_directory_in_worktree_git_dir,
     _live_process_in,
     _lock_worktree,
@@ -31,6 +30,7 @@ from .conftest import (
     _make_worktree,
     _make_worktree_without_git_entry,
 )
+from ._worktree_probe_helpers import no_git_reason
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "worktree-removal-status.sh"

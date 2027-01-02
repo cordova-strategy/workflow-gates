@@ -30,7 +30,7 @@ from helpers import (
     init_git_repo_with_commit,
 )
 
-from .conftest import _INHERITED_GIT_VARIABLES
+from ._git_worktree_helpers import _INHERITED_GIT_VARIABLES
 
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "pr-create-preflight.py"
 _SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"

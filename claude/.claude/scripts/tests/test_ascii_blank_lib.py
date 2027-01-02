@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from helpers import locale_that_counts_ideographic_space_as_space
 
-from .conftest import _base_test_env
+from ._git_worktree_helpers import _base_test_env
 
 _LIB = Path(__file__).parent.parent / "_ascii-blank-lib.sh"
 

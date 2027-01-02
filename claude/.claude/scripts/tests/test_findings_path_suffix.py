@@ -2,7 +2,7 @@
 
 This script's only external dependency is git, and it sources no
 ../hooks/_lib.sh (unlike pr-cost-section.sh), so it is invoked directly
-against a real repo built from conftest.py's helpers.
+against a real repo built from _git_worktree_helpers.py.
 
 The script prints a bare `<epoch>-<slug>` suffix; the caller splices in the
 agent name and `.md` extension to form the full `findings_path`.
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from helpers import SKILLS_DIR, code_review_part_path
 
-from .conftest import _commit, _init_repo, _make_feature_branch, _make_repo_with_remote, _make_worktree
+from ._git_worktree_helpers import _commit, _init_repo, _make_feature_branch, _make_repo_with_remote, _make_worktree
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "findings-path-suffix.sh"

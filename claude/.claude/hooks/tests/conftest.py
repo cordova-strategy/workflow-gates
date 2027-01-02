@@ -2,8 +2,7 @@
 
 Only fixtures used by two or more test files live here. Class-local
 fixtures stay with their class in the per-hook test file. `_seed_session`
-is a plain helper function rather than a fixture (matching
-scripts/tests/conftest.py's convention) since callers need to pass a
+is a plain helper function rather than a fixture since callers need to pass a
 per-test session id, not a fixed injected value; import it directly with
 `from .conftest import _seed_session`.
 """
@@ -122,18 +121,6 @@ def _seed_session(
             check=True,
         ).stdout.rstrip("\n")
     (sessions_dir / str(target_pid)).write_text(f"{session_id}\n{start_time}\n")
-
-
-def _dead_pid() -> int:
-    """Return a pid that is guaranteed not to be running. Mirrors
-    scripts/tests/conftest.py's helper of the same name, duplicated rather
-    than shared so neither test tree's conftest imports the other's —
-    spawns and reaps a real process so the returned pid is a genuine,
-    just-exited one rather than a guessed high number that might collide
-    with something still alive."""
-    proc = subprocess.Popen(["true"])
-    proc.wait()
-    return proc.pid
 
 
 def _run_sourced_library_function(library: Path, function_name: str, argument: str) -> subprocess.CompletedProcess:

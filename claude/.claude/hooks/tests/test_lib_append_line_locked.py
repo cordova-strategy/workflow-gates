@@ -26,8 +26,7 @@ from pathlib import Path
 
 import pytest
 from helpers import HOOKS_DIR
-
-from .conftest import _dead_pid
+from process_ids import _dead_pid
 
 LIB_SH = HOOKS_DIR / "_lib.sh"
 

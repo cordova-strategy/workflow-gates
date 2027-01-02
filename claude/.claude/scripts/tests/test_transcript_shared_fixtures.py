@@ -1,4 +1,4 @@
-"""Tests of conftest's shared fixtures and helpers. This file deliberately loads no transcript-analysis.py shim,
+"""Tests of shared test fixtures and helpers, conftest's among them. This file deliberately loads no transcript-analysis.py shim,
 so a fixture that comes to depend on the shim fails here first."""
 import os
 import subprocess
@@ -17,8 +17,8 @@ from transcript_analysis import (
     session_scan,
 )
 
+from ._git_worktree_helpers import OTHER_REPOSITORY_CANARY_SKILL, init_repository_tracking, init_repository_tracking_canary_skill
 from .conftest import (
-    OTHER_REPOSITORY_CANARY_SKILL,
     _pin_transcript_corpus_lookups,
     _scope_no_redact_extra_dirs_args,
     _scope_since_args,
@@ -26,8 +26,6 @@ from .conftest import (
     _table_cols,
     _this_repo_args,
     archive_free_env,
-    init_repository_tracking,
-    init_repository_tracking_canary_skill,
 )
 
 _LEDGER_PATH_SENTINEL = "/zz-ledger-path-sentinel/pr-cost-ledger.tsv"

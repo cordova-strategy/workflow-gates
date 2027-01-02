@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import _make_repo_with_remote
+from ._git_worktree_helpers import _make_repo_with_remote
 
 # Path to the script under test (resolved relative to this file)
 _SCRIPT = Path(__file__).parent.parent / "skill-fidelity-report.sh"

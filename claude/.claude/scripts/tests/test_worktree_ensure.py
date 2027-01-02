@@ -1,7 +1,7 @@
 """Tests for worktree-ensure.sh.
 
 Runs the script as a subprocess against real git repositories built from
-conftest.py's helpers, with one case per I/O branch. The decision matrix for
+_git_worktree_helpers.py, with one case per I/O branch. The decision matrix for
 the pure-bash functions it calls lives in test_worktree_lib.py.
 
 Fixture defaults, applied by `_make_fixture`:
@@ -12,10 +12,10 @@ Fixture defaults, applied by `_make_fixture`:
 - The main checkout's `.git/info/exclude` lists `.claude/worktrees/`, which
   `_make_repo_with_remote` does not ignore.
 
-Isolation: conftest's `_clean_env` removes the four repository-selection variables
+Isolation: `_clean_env` removes the four repository-selection variables
 (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`) and the
 DIRENV and gh-credential variables, for the calls made in this file.
-The conftest repo builders (`_make_repo_with_remote`, `_make_feature_branch`, `_make_worktree`)
+The repo builders (`_make_repo_with_remote`, `_make_feature_branch`, `_make_worktree`)
 call git with the inherited environment.
 Nothing isolates the contributor's global or system git config beyond the two
 keys above, so keys such as `commit.gpgsign` still apply to the second-clone
@@ -52,15 +52,8 @@ from typing import NamedTuple
 
 import pytest
 
+from ._git_worktree_helpers import _clean_env, _git, _lock_worktree, _make_feature_branch, _make_repo_with_remote, _make_worktree
 from ._worktree_lock_helpers import ADD_IN_FLIGHT_LOCK_REASON
-from .conftest import (
-    _clean_env,
-    _git,
-    _lock_worktree,
-    _make_feature_branch,
-    _make_repo_with_remote,
-    _make_worktree,
-)
 
 _SCRIPT = Path(__file__).parent.parent / "worktree-ensure.sh"
 
