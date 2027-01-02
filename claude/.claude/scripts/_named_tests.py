@@ -215,6 +215,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_plan_series.py",
         f"{_SCRIPTS_TESTS}/test_plan_shape.py",
     ),
+    # update-claude-config-plugins.sh runs it by path, and its name leads to none of that script's tests.
+    "claude/.claude/scripts/read-claude-config-plugins.py": (
+        f"{_SCRIPTS_TESTS}/test_read_claude_config_plugins.py",
+        f"{_SCRIPTS_TESTS}/test_update_claude_config_plugins*.py",
+    ),
     "claude/.claude/scripts/render-settings.sh": (
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_settings_render.py",
         f"{_SCRIPTS_TESTS}/test_render_settings.py",

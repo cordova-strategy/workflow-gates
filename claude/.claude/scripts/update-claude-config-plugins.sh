@@ -39,6 +39,8 @@ set -euo pipefail
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
 
+PLUGIN_READER="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/read-claude-config-plugins.py"
+
 # ---------------------------------------------------------------------------
 # Argument validation
 # ---------------------------------------------------------------------------
@@ -82,16 +84,7 @@ MARKETPLACE_LIST_JSON=$(claude plugin marketplace list --json 2>/dev/null) || {
   exit 1
 }
 
-INSTALL_LOCATION=$(echo "$MARKETPLACE_LIST_JSON" | python3 -I -c "
-import json, sys
-entries = json.load(sys.stdin)
-for e in entries:
-    if e.get('name') == 'claude-config':
-        loc = e.get('installLocation', '')
-        if loc:
-            print(loc)
-        sys.exit(0)
-" 2>/dev/null || true)
+INSTALL_LOCATION=$(echo "$MARKETPLACE_LIST_JSON" | python3 -I "$PLUGIN_READER" install-location 2>/dev/null || true)
 
 if [ -z "$INSTALL_LOCATION" ]; then
   echo "ERROR: The claude-config marketplace is not configured." >&2
@@ -109,11 +102,7 @@ INSTALLED_LIST_JSON=$(claude plugin list --json 2>/dev/null) || {
 }
 
 # Counted before the project filter, so the folder is pulled from any directory.
-IN_PLACE_COUNT=$(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
-import json, sys
-entries = json.load(sys.stdin)
-print(sum(1 for e in entries if e.get('id','').endswith('@claude-config') and e.get('readFromFolder')))
-" 2>/dev/null || echo 0)
+IN_PLACE_COUNT=$(echo "$INSTALLED_LIST_JSON" | python3 -I "$PLUGIN_READER" count-in-place 2>/dev/null || echo 0)
 
 # ---------------------------------------------------------------------------
 # Step 3: Fast-forward the folder that in-place installs load from
@@ -227,15 +216,7 @@ while read -r plugin_name plugin_source_rel; do
   if [ ! -f "$plugin_json" ]; then
     continue
   fi
-  parsed=$(python3 -I -c "
-import json, sys
-with open(sys.argv[1]) as f:
-    d = json.load(f)
-version = d.get('version', '')
-desc = d.get('description', '').replace('\n', ' ')
-print(version)
-print(desc)
-" "$plugin_json" 2>/dev/null || true)
+  parsed=$(python3 -I "$PLUGIN_READER" plugin-fields "$plugin_json" 2>/dev/null || true)
   plugin_version=$(printf '%s' "$parsed" | sed -n '1p')
   plugin_desc=$(printf '%s' "$parsed" | sed -n '2p')
   if [ -n "$plugin_version" ]; then
@@ -243,18 +224,7 @@ print(desc)
     PLUGIN_LATEST+=("$plugin_version")
     PLUGIN_DESC+=("$plugin_desc")
   fi
-done < <(python3 -I -c "
-import json, re, sys
-with open(sys.argv[1]) as f:
-    d = json.load(f)
-for p in d.get('plugins', []):
-    name = p.get('name', '')
-    source = p.get('source', '')
-    # Normalize ./plugins/foo or /plugins/foo to plugins/foo
-    source = re.sub(r'^\.\/', '', source).lstrip('/')
-    if name and source:
-        print(name, source)
-" "$MARKETPLACE_MANIFEST" 2>/dev/null || true)
+done < <(python3 -I "$PLUGIN_READER" manifest-sources "$MARKETPLACE_MANIFEST" 2>/dev/null || true)
 
 if [ "${#PLUGIN_NAMES[@]}" -eq 0 ]; then
   echo "No plugins found in the claude-config marketplace manifest." >&2
@@ -302,12 +272,7 @@ while IFS=$'\t' read -r entry_name installed_version read_from_folder entry_scop
 
   # Flag as outdated only when marketplace version sorts strictly higher.
   # A locally-ahead dev copy (installed > latest) is silently skipped.
-  lower=$(python3 -I -c "
-import sys
-a = tuple(int(x) for x in sys.argv[1].split('.') if x.isdigit())
-b = tuple(int(x) for x in sys.argv[2].split('.') if x.isdigit())
-print(sys.argv[1] if a <= b else sys.argv[2])
-" "$installed_version" "$latest_version")
+  lower=$(python3 -I "$PLUGIN_READER" lower-version "$installed_version" "$latest_version")
   if [ "$lower" = "$installed_version" ]; then
     OUTDATED_NAMES+=("$entry_name")
     OUTDATED_INSTALLED_VERSIONS+=("$installed_version")
@@ -316,20 +281,7 @@ print(sys.argv[1] if a <= b else sys.argv[2])
     OUTDATED_PROJECT_PATHS+=("$entry_project_path")
   fi
 
-done < <(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
-import json, sys
-entries = json.load(sys.stdin)
-for e in entries:
-    plugin_id = e.get('id', '')
-    if not plugin_id.endswith('@claude-config'):
-        continue
-    name = plugin_id.rsplit('@', 1)[0]
-    version = e.get('version', '')
-    scope = e.get('scope', '')
-    project_path = e.get('projectPath', '')
-    read_from_folder = 1 if e.get('readFromFolder') else 0
-    print(f'{name}\t{version}\t{read_from_folder}\t{scope}\t{project_path}')
-" 2>/dev/null || true)
+done < <(echo "$INSTALLED_LIST_JSON" | python3 -I "$PLUGIN_READER" installed-rows 2>/dev/null || true)
 
 if [ "$SKIPPED_OTHER_PROJECT" -eq 1 ]; then
   echo "Copied installs recorded for other projects were not checked. Pass --all-projects to include them."
@@ -340,11 +292,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [ "${#OUTDATED_NAMES[@]}" -eq 0 ]; then
-  any_installed=$(echo "$INSTALLED_LIST_JSON" | python3 -I -c "
-import json, sys
-entries = json.load(sys.stdin)
-print(sum(1 for e in entries if e.get('id','').endswith('@claude-config')))
-" 2>/dev/null || echo 0)
+  any_installed=$(echo "$INSTALLED_LIST_JSON" | python3 -I "$PLUGIN_READER" count-installed 2>/dev/null || echo 0)
   if [ "$any_installed" -eq 0 ]; then
     echo "No @claude-config plugins are installed in this project."
   elif [ "$IN_PLACE_COUNT" -eq 0 ] && [ "$SKIPPED_OTHER_PROJECT" -eq 0 ]; then

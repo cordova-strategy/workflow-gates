@@ -1,4 +1,4 @@
-"""Runner shared by the tests of the scripts that read `gh pr list` rows as JSON on stdin."""
+"""Runner shared by the tests of the scripts that read rows as JSON on stdin."""
 from __future__ import annotations
 
 import json

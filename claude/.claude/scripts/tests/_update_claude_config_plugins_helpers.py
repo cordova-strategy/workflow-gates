@@ -62,6 +62,10 @@ def _make_marketplace_dir(
 # Fixtures: fake claude CLI shim
 # ---------------------------------------------------------------------------
 
+def _make_marketplace_list_entry(location: Path, name: str = "claude-config") -> dict:
+    return {"name": name, "source": "directory", "installLocation": str(location)}
+
+
 def _make_claude_shim(
     bin_dir: Path,
     marketplace_location: Path,
@@ -83,11 +87,7 @@ def _make_claude_shim(
     shim exits 1 instead of 0, simulating a failed update for that entry.
     """
     installed_json = json.dumps(installed_plugins)
-    marketplace_list_json = json.dumps([{
-        "name": "claude-config",
-        "source": "directory",
-        "installLocation": str(marketplace_location),
-    }])
+    marketplace_list_json = json.dumps([_make_marketplace_list_entry(marketplace_location)])
 
     shim = textwrap.dedent(f"""\
         #!/usr/bin/env python3
