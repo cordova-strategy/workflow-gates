@@ -3,11 +3,9 @@ for the schema and for what --record writes, and
 .claude/plans/cost-trend-ledger.md for why each column exists and what got
 dropped.
 
-Imports archived_sessions, cost, cost_ledger_closed_weeks, ledger_common,
-pricing, render, review_trace, reviewer_yield, scope, and session_scan by
-module (attribute access, not by name) -- see scope.py's own top-of-file
-comment for why. config_dir is bound by name from _config_dir, the same way
-pr_cost_ledger.py binds it.
+Imports its package dependencies by module (attribute access, not by name)
+-- see scope.py's own top-of-file comment for why. config_dir is bound by
+name from _config_dir, the same way pr_cost_ledger.py binds it.
 """
 from __future__ import annotations
 
@@ -266,10 +264,6 @@ def _format_cost_ledger_row(row: dict) -> str:
 
 
 def _upsert_cost_ledger_row(existing_rows: list[dict], new_row: dict) -> list[dict]:
-    """Replace the row that has new_row's (week, machine) key in place, or append new_row when none has it.
-
-    Every other row's order and content is untouched.
-    """
     key = (new_row["week"], new_row["machine"])
     for i, row in enumerate(existing_rows):
         if (row["week"], row["machine"]) == key:
@@ -372,9 +366,6 @@ def _format_cost_ledger_read_row(row: dict) -> str:
 
 
 def _print_cost_ledger_read(existing_rows: list[dict], args: argparse.Namespace, roots: Sequence[Path]) -> None:
-    """Read-mode output: every existing ledger row, then any ISO week present
-    in the scanned transcripts that no row (for any machine) has captured yet.
-    """
     session_iter, scope_label = scope._resolve_project_scope(args, "cost-ledger", include_subagents=True, roots=roots)
     scope.print_resolved_scope("cost-ledger", scope_label, roots)
 
@@ -451,8 +442,6 @@ def _default_cost_ledger_preamble() -> str:
 
 
 def _read_ledger_or_exit(ledger_path: Path) -> tuple[str, list[dict], str]:
-    """(preamble, rows, text) of the ledger. A ledger not yet created reads as
-    an empty one; a malformed one exits 1."""
     try:
         text = ledger_path.read_text()
         preamble, rows = _parse_cost_ledger_file_text(text)
@@ -493,16 +482,13 @@ def _locked_ledger(ledger_path: Path) -> Iterator[None]:
 
 
 def _open_sessions(args: argparse.Namespace, roots: Sequence[Path], scan_gaps: Counter[str]):
-    """A fresh (session iterator, scope label) whose unread paths count into scan_gaps."""
     return scope._resolve_project_scope(
         args, "cost-ledger", include_subagents=True, roots=roots, scan_gaps=scan_gaps
     )
 
 
 def _sessions_as_of_week_end(session_iter, start_ts: float, end_ts: float):
-    """The sessions with a record inside [start_ts, end_ts), each without its
-    records from end_ts on, so an edit made after the week does not count toward
-    it."""
+    """An edit made after the week does not count toward it."""
     for jsonl, records in session_iter:
         if any(reviewer_yield._in_dispatch_window(rec, start_ts, end_ts) for rec in records):
             yield jsonl, [rec for rec in records if not reviewer_yield._is_at_or_after(rec, end_ts)]
@@ -511,7 +497,6 @@ def _sessions_as_of_week_end(session_iter, start_ts: float, end_ts: float):
 def _scan_week(
     args: argparse.Namespace, roots: Sequence[Path], scan_gaps: Counter[str], week_str: str
 ) -> tuple[int, dict]:
-    """(denial count, reviewer-yield data) for one week."""
     start_ts, end_ts = cost_ledger_closed_weeks._week_bounds(week_str)
     deny_sessions, _label = _open_sessions(args, roots, scan_gaps)
     deny_data = review_trace.compute_deny_summary_data(deny_sessions, since_ts=start_ts, until_ts=end_ts)
@@ -523,7 +508,7 @@ def _scan_week(
 
 
 def _print_reviewer_lines(week_str: str, reviewer_data: dict) -> None:
-    """The week's reviewer share and coverage lines, which keep no week from being written."""
+    """Keeps no week from being written."""
     for population_line in (
         reviewer_yield._orchestrated_active_share_line(reviewer_data),
         reviewer_yield._orchestrator_coverage_line(reviewer_data),
@@ -542,8 +527,7 @@ _PRINTED_MODEL_ID_MAX_CHARS = 100
 
 
 def _cost_shortfall_reasons(shortfall: dict | None) -> list[str]:
-    """What the dollar figures of one week leave out. A turn on an unpriced
-    model that carries no tokens leaves no spend out."""
+    """A turn on an unpriced model that carries no tokens leaves no spend out."""
     if shortfall is None:
         return []
     reasons = []
@@ -637,14 +621,6 @@ def _new_cost_ledger_row(week_str: str, machine: str, week_data: dict, denials: 
 def _record_closed_weeks(
     args: argparse.Namespace, today: date, roots: Sequence[Path], ledger_path: Path, machine: str, window_days: int
 ) -> None:
-    """Write a row for each week in the window that has none for this machine
-    and of which nothing is missing. Exits 1 when a week was kept back by
-    something missing, or was lost: too old to record, with turns, and newer
-    than this machine's newest row was before the run.
-
-    The scans run unlocked; only the final re-read and write hold the lock, and
-    the re-read drops a week that a racing run wrote meanwhile.
-    """
     current_week = cost_ledger_closed_weeks._week_label(today)
     window_weeks = cost_ledger_closed_weeks._window_weeks(today, window_days)
     _preamble, existing_rows, _text = _read_ledger_or_exit(ledger_path)
@@ -725,7 +701,6 @@ def _record_closed_weeks(
 
 
 def _exit_unless_recordable_week(week_str: str, today: date, window_days: int) -> None:
-    """Exit 1 unless week_str is a closed ISO week inside the window."""
     try:
         _parse_cost_ledger_iso_week(week_str)
     except _CostLedgerParseError as exc:
@@ -749,10 +724,7 @@ def _rerecord_week(
     args: argparse.Namespace, today: date, roots: Sequence[Path], ledger_path: Path, machine: str, window_days: int,
     week_str: str,
 ) -> None:
-    """Compute one named week again and replace this machine's row for it, or
-    add one. Naming the week accepts what is missing from it, so the row is
-    written and the gap printed. A note typed into the old row is kept.
-    """
+    """Naming the week accepts what is missing from it."""
     _exit_unless_recordable_week(week_str, today, window_days)
     # A malformed ledger refuses before any transcript is read.
     _read_ledger_or_exit(ledger_path)
@@ -802,17 +774,6 @@ def _ledger_data_lines(preamble: str, text: str) -> list[str]:
 
 
 def _cost_ledger_report(args: argparse.Namespace, today: date, roots: Sequence[Path] | None = None) -> None:
-    """Read (default) or write (--record) the cost ledger at _cost_ledger_path().
-
-    --record writes a row for each closed ISO week that it can still record
-    whole (_record_closed_weeks), and --force WEEK computes one named week
-    again (_rerecord_week). usd/context_pct/opus_pct/ge200k_pct reuse
-    cost.compute_cost_trend_data; denials and reviewer_gap_pp come from
-    review_trace.compute_deny_summary_data and
-    reviewer_yield.compute_reviewer_yield_data, windowed to the row's week --
-    see docs/cost-ledger.md for why those two are per-week rather than
-    corpus-lifetime figures.
-    """
     record: bool = bool(getattr(args, "record", False))
     force_week: str | None = getattr(args, "force", None)
     if force_week is not None and not record:

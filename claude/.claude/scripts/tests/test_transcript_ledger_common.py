@@ -21,6 +21,7 @@ from .conftest import (
     _cost_ledger_row,
     _opt_in_cost_ledger,
     _priced,
+    _seed,
     _two_declared_roots,
     _write_jsonl,
 )
@@ -362,10 +363,7 @@ class TestMachineIdentity:
             _cost_ledger_row(week="2026-W20", machine="legacy1"),
             _cost_ledger_row(week="2026-W21", machine="legacy1"),
         ]
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text()
-            + "".join(cost_ledger._format_cost_ledger_row(r) + "\n" for r in seeded_legacy_rows)
-        )
+        _seed(cost_ledger_file, *(cost_ledger._format_cost_ledger_row(r) for r in seeded_legacy_rows))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])

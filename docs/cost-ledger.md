@@ -50,10 +50,9 @@ count them left out every reviewer its orchestrator-routed `/code-review`
 rounds ran. A row recorded by a checkout that counts them and one recorded by
 a checkout that does not are not comparable on this column alone, whatever
 their dates. Both kinds measure `Active` and `Edited` from each dispatch's
-paired result, so the threshold does not differ between them. A row is
-recomputed only by `--record --force WEEK`, inside the window below, so the
-series cannot be backfilled across that boundary once transcripts expire. A row
-carries no marker of which kind recorded it.
+paired result, so the threshold does not differ between them. The series cannot
+be backfilled across that boundary once transcripts expire. A row carries no
+marker of which kind recorded it.
 
 `context_pct` does not separate a warm cache read from an idle-gap TTL-expiry
 rebuild write — both land in the same context-class dollar share; see
@@ -76,7 +75,7 @@ score.
 
 ## What a run records
 
-One `--record` run writes a row for every week that is all of these:
+One `--record` run considers each week that is all of these:
 
 - closed: the current ISO week (UTC) is never written;
 - without a row for this machine;
@@ -92,17 +91,15 @@ the window has a row, the run reads no transcript and succeeds.
 W is never above 30, because raising the setting does not bring back deleted
 transcripts. A setting below 14 stops the run before any scan, since on some
 days no closed week is then still whole. One such account blocks a ledger that
-covers several. Raise the value, scan fewer accounts, or turn
-`cost_ledger_recording` off. A `settings.json` that cannot be read, is not a
+covers several. A `settings.json` that cannot be read, is not a
 JSON object, or holds a value that is not a positive whole number also stops
-the run. The message names the account `account-N`, numbered in the order of
-the scanned `projects/` directories' resolved paths.
+the run. `account-N` numbers the scanned `projects/` directories in the order
+of their resolved paths.
 
 ## What keeps a week from getting a row
 
 A transcript, project directory or account `projects/` directory that cannot be
-read has no known week, so the run writes nothing. The message gives the oldest
-week to record and the last day it can be recorded.
+read has no known week, so the run writes nothing.
 
 These keep back only their own week, and the other weeks are written:
 
@@ -114,19 +111,18 @@ These keep back only their own week, and the other weeks are written:
   keeps back every week to record in which its session was active.
 
 A week held back for tokens or usage is not checked for reviewer files, so a
-later run can name a second cause. Each message gives the week's last
-recordable day: its Monday plus W − 1 days.
+later run can name a second cause.
 
 A week with no priced turns and nothing missing is a quiet week: it gets no row
 and is not an error. A reviewer transcript that is not there keeps nothing
-back, because nothing can repair it. The run prints how many there were.
+back, because nothing can repair it.
 
 ## Exit status
 
 The run exits 0 when every week to record was written or is quiet and no week
 was lost. It exits 1 in these cases:
 
-- A week was held back, or lost. The other weeks are still written.
+- A week was held back, or lost.
 - Nothing was written because of the `cleanupPeriodDays` setting or unread
   input, because the scope holds no turns, or because the newest activity is in
   a week later than this machine's clock says it is.
@@ -139,9 +135,8 @@ run cannot use has its own statuses
 (`docs/transcript-analysis.md` § "Archived transcripts").
 
 A **lost** week has turns and no row, is too old to record, and is newer than
-this machine's newest row was before the run. Nothing can record it. The rule
-has three limits, so neither exit 0 nor a failure that stops proves that no
-week was lost:
+this machine's newest row was before the run. The rule has three limits, so
+neither exit 0 nor a failure that stops proves that no week was lost:
 
 - A week whose transcripts are all deleted looks quiet, and is not reported.
 - A week held back until it is too old is not reported once a later week has a
@@ -178,9 +173,8 @@ for f; do
 done' sh {} +
 ```
 
-A listed file whose top level is not a JSON object stops the run with an error
-instead, `--force` included. Replace its content with `{}`, and it then holds
-weeks back like the others.
+A damaged sidecar can instead stop the run with an error, `--force` included.
+Replace its content with `{}`.
 
 **A model with no price.** It needs its base input rate in
 `_MODEL_BASE_INPUT_RATES`
@@ -190,10 +184,22 @@ this repo or added by hand.
 **A cause that cannot be fixed**, such as malformed usage, a turn that names no
 model, or a damaged sidecar: record the week with `--force WEEK`.
 
+**A clock-skew refusal.** Correct this machine's clock. If the clock is right, a
+transcript holds a turn dated ahead. Find it with this command, for each scanned
+account and each day of the week that the message dates the activity to. Leave
+out the second path where there is no archive:
+
+```bash
+grep -rl '"timestamp":"<YYYY-MM-DD>' <config-dir>/projects ~/.local/state/agent-branch-records/*/projects
+```
+
+Move that file out of `projects/`, after which its other turns leave the figures
+too.
+
 ## Re-recording a week
 
 `--record --force WEEK`, with `WEEK` written as `2026-W23`, computes that one
-week and replaces this machine's row for it, or adds one. It looks at no other
+week and replaces this machine's row for it, or adds one. It records no other
 week.
 
 - It writes the row even when something is missing, prints what, and exits 0.
@@ -202,17 +208,15 @@ week.
 - It refuses, with exit 1 and no change, a week that is open, outside the
   window, malformed, or without priced turns.
 
-A checkout whose `--record` writes the current week records a week while it is
-still open, so that row can hold only part of the week. Nothing in the row shows
-this, and the row blocks the whole-week one. After updating from such a
-checkout, use `--force WEEK`, one week per run, to redo each of its rows that is
-still inside the window. Redo the row for the week of the update once that week
-closes.
+A row recorded while its week was still open can hold only part of the week.
+Nothing in the row shows this, and the row blocks the whole-week row. Redo such
+a row with `--force WEEK`, one week per run, while its week is inside the
+window.
 
 ## What a run does not catch
 
-A row can be written short, or a week be missed, with no message in these
-cases:
+A row can be written short, or a week be missed, without failing the run in
+these cases:
 
 - A declared account whose directory fails its check is skipped, with only a
   `declared root <N> unreadable` warning. An unreadable declared-roots file
@@ -221,10 +225,8 @@ cases:
   `cleanupPeriodDays` is never read; a lower value there can delete a week early.
 - A week whose transcripts are all deleted looks quiet.
 - A damaged line inside a readable transcript is skipped.
-- So is an unreadable subagent transcript other than a reviewer's, and a
-  `subagents/` directory that cannot be listed.
-- So is an unreadable transcript of a reviewer that the reviewer figures do not
-  score: one dispatched by a subagent other than `review-orchestrator`.
+- So is an unreadable subagent transcript that the reviewer figures do not
+  score, and a `subagents/` directory that cannot be listed.
 - A clock set ahead can write the current week as a closed one.
 - A turn with no usable timestamp belongs to no week.
 - A shorter `cleanupPeriodDays` at another settings level (managed, project,
@@ -264,9 +266,9 @@ Deleting the file mints a new identity, under which existing rows read as
 a different machine. See `docs/pr-cost.md`'s "Machine identity" section
 for the full contract — `pr-cost` shares the same one.
 
-A week has one row per machine, so a row from a run narrowed by `--this-repo`
-or `--projects` blocks the full row for that week. No row marks a change in the
-declared accounts or in reviewer routing since the previous row.
+A week has one row per machine, so a row from a run narrowed by `--this-repo`,
+`--projects` or `--config-dir` blocks the full row for that week. No row marks a
+change in the declared accounts or in reviewer routing since the previous row.
 
 `--record` unions multiple accounts (declared via
 `~/.claude/transcript-config-dirs`) into a single row as usual, unless doing

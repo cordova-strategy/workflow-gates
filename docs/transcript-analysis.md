@@ -271,8 +271,8 @@ The branch-records archive holds copies of a removed worktree's session transcri
     - Two config directories whose `projects` resolve to one directory each count the shared live files and their own archive's sessions, so their per-root lines can overlap.
   - Every other command drops such a session silently, `pr-cost --record` included, so a row it writes can understate a session left unread.
   - A subagent file that fails to read is skipped silently, as for a live session.
-  - `review-round-cost --pooled`, `routing-guard --capture` and `cost-ledger --record` without `--force` refuse on any scan gap, and their refusal carries a pointer here, because its own advice checks only live `projects/` directories. Two GNU find recipes help.
-    - `find ~/.local/state/agent-branch-records/*/projects ! -readable` lists each archive entry you cannot read.
+  - `review-round-cost --pooled`, `routing-guard --capture` and `cost-ledger --record` without `--force` refuse on any scan gap, and their refusal carries a pointer here, because its own advice checks only live `projects/` directories. Two `find` recipes help.
+    - `find ~/.local/state/agent-branch-records/*/projects ! -exec test -r {} \; -print` lists each archive entry you cannot read.
     - `find ~/.local/state/agent-branch-records/*/projects -mindepth 2 ! -type f ! -type d` lists each entry below a slug that is neither a regular file nor a directory, which is the writer's own test for an entry it does not support (`_branch-records-lib.sh`).
     - So that second recipe finds links and special files only, and misses a directory where a file belongs and a file where a directory belongs.
     - Remove or replace each entry the second recipe lists by hand, as `docs/agent-branch-records.md` § "When a script refuses" says of the writer's own refusal over such an entry.

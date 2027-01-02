@@ -1049,7 +1049,7 @@ def _cost_ledger_row(**overrides) -> dict:
 
 
 def _declare_second_account(tmp_path: Path, monkeypatch, name: str) -> Path:
-    """Return the account directory. A second call replaces the first declaration rather than adding to it."""
+    """A second call replaces the first declaration rather than adding to it."""
     account = tmp_path / name
     (account / "projects").mkdir(parents=True)
     roots_file = tmp_path / "roots"
@@ -1460,11 +1460,14 @@ def cost_ledger_file(tmp_path, monkeypatch):
     return ledger_path
 
 
+def _seed(ledger: Path, *lines: str) -> None:
+    ledger.write_text(ledger.read_text() + "".join(f"{line}\n" for line in lines))
+
+
 def _opt_in_cost_ledger(config_dir: Path) -> None:
     append_config_rows(config_dir, "cost_ledger_recording = true\n")
 
 
-# The machine identity cost_ledger_enabled seeds, and so the `machine` cell of every row a test records.
 _COST_LEDGER_MACHINE = "7e57c0de"
 
 

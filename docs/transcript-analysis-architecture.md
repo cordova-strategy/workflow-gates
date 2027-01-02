@@ -292,9 +292,7 @@ corpus-wide dollar-cost reporting by token class/model ID/thread/account/project
 its package dependencies by module (attribute access), matching
 the cross-module discipline every other package module already follows. `compute_cost_trend_data`
 is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py` as
-`cost.compute_cost_trend_data` — a normal cross-module package read. It returns two dicts keyed by
-ISO week: the dollar figures, which hold only weeks with a priced turn, and what those figures leave
-out (unpriced turns, unpriced tokens by model, turns with malformed usage).
+`cost.compute_cost_trend_data` — a normal cross-module package read.
 `cli.py` imports no public (non-underscore, non-`cmd_`) name from `cost.py` by name;
 `test_transcript_analysis_cost_import_direction.py` pins that.
 `_add_cost_subparser` and `_add_cost_trend_subparser` are the two names `build_parser()` reaches bare.
@@ -314,8 +312,7 @@ public name here. Other modules read these names from it:
 - `cost_ledger.py`: `compute_reviewer_yield_data`, the verdict, active-floor and
   insufficient-data constants, the two line builders (`_orchestrated_active_share_line`,
   `_orchestrator_coverage_line`), and the two record-time predicates (`_in_dispatch_window`,
-  `_is_at_or_after`). It also indexes the returned dict's `transcript_read_errors_file_present`,
-  the count of failed reviewer reads whose file still exists.
+  `_is_at_or_after`). It also indexes the returned dict's `transcript_read_errors_file_present`.
 - `reviewer_reads.py`: `compute_reviewer_yield_data`, the verdict and insufficient-data constants, and
   `_is_reviewer_subagent_type`. It also indexes the three orchestrator coverage keys
   (`orchestrator_transcripts_read`, `orchestrator_transcript_read_errors`,
@@ -690,8 +687,7 @@ name `build_parser()` reaches bare.
 
 Which ISO weeks `cost-ledger --record` may write: the week arithmetic (`_week_label`, `_week_bounds`,
 `_window_weeks`, `_last_recordable_day`) and the window that each scanned account's
-`cleanupPeriodDays` allows (`_retention_window_days`), which exits 1 on a setting it cannot use. It
-also holds `_COST_LEDGER_DOC`, the doc that `--record`'s messages about week selection name. Imports `session_scan`
+`cleanupPeriodDays` allows (`_retention_window_days`). Imports `session_scan`
 by module (attribute access), for the `account-N` ordinals in its messages. Only `cost_ledger.py`
 imports it.
 

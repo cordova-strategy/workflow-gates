@@ -14,7 +14,6 @@ from pathlib import Path
 
 from transcript_analysis import session_scan
 
-# The doc that --record's messages about which weeks it writes point to.
 _COST_LEDGER_DOC = "docs/cost-ledger.md"
 
 # Claude Code's documented default for cleanupPeriodDays, the age at which it deletes transcripts
@@ -45,7 +44,6 @@ def _week_bounds(week_str: str) -> tuple[float, float]:
 
 
 def _window_weeks(today: date, window_days: int) -> list[str]:
-    """The closed ISO weeks whose Monday is fewer than window_days days before today, oldest first."""
     monday = today - timedelta(days=today.weekday(), weeks=1)
     weeks: list[str] = []
     while (today - monday).days < window_days:
@@ -59,10 +57,7 @@ def _last_recordable_day(week_str: str, window_days: int) -> date:
 
 
 def _account_cleanup_period_days(settings_path: Path) -> int:
-    """cleanupPeriodDays from one account's settings.json, or Claude Code's
-    default when the file or the key is absent. Raises ValueError, whose text
-    carries neither the path nor the value, when the file cannot be read or the
-    value is not a positive integer."""
+    """A ValueError's text carries neither the path nor the value."""
     try:
         text = settings_path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -83,9 +78,6 @@ def _account_cleanup_period_days(settings_path: Path) -> int:
 
 
 def _retention_window_days(roots: Sequence[Path]) -> int:
-    """How many days back a week's Monday may lie for the week to be recorded:
-    the lowest cleanupPeriodDays among the scanned accounts, capped. Exits 1 on
-    a setting that cannot be used, naming the account by its account-N number."""
     ordinals = session_scan._redaction_ordinals(roots)
     window_days = _RETENTION_WINDOW_MAX_DAYS
     for root in roots:

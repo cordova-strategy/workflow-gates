@@ -22,7 +22,9 @@ from .conftest import (
     _COST_LEDGER_RECORD_TODAY,
     _cost_ledger_args,
     _cost_ledger_row,
+    _declare_second_account,
     _priced,
+    _seed,
     _write_jsonl,
 )
 
@@ -191,11 +193,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -215,11 +213,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
             _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
@@ -239,11 +233,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
             _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
@@ -263,11 +253,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -289,11 +275,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -321,11 +303,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -347,11 +325,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -391,11 +365,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = ledger_path.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -414,11 +384,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
@@ -465,11 +431,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
             _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
@@ -486,9 +448,7 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(_cost_ledger_row()) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(_cost_ledger_row()))
         ledger_bytes_before = cost_ledger_file.read_bytes()
         tree_before = snapshot_tree(tmp_path)
 

@@ -45,6 +45,7 @@ from .conftest import (
     _opus,
     _priced,
     _priced_opus,
+    _seed,
     _user_msg,
     _write_jsonl,
     _write_subagent_jsonl,
@@ -96,9 +97,7 @@ class TestCostLedgerReadMode:
         """Read mode prints an existing row, plus a week of the scanned
         transcripts, a live one here, with no row for any machine, as a recording gap."""
         existing = _cost_ledger_row(week="2026-W20", machine="m1")
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(existing) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(existing))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
         ])
@@ -274,23 +273,16 @@ class TestCostLedgerParserHostility:
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_ansi_escape_byte_rejected(self):
-        """A non-printable-ASCII byte in note (e.g. an ANSI/OSC terminal
-        escape sequence) is rejected by the canonical parser -- a
-        hand-edited or PR-introduced row must be held to that contract."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="\x1b]0;PWNED\x07\x1b[2J\x1b[H"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_markdown_image_syntax_rejected(self):
-        """A markdown image reference in note is rejected by the canonical
-        parser."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="![](https://example.com/t.png)"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_markdown_link_syntax_rejected(self):
-        """A plain markdown link (no leading '!') in note is rejected by the
-        canonical parser."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="[click here](https://example.com/t)"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
@@ -798,9 +790,7 @@ class TestCostLedgerRecordIdempotence:
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
         other_row = _cost_ledger_row(week="2026-W23", machine="other1", note="unrelated machine")
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(other_row) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(other_row))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
@@ -861,9 +851,6 @@ class TestCostLedgerConcurrency:
     def test_two_racing_records_produce_exactly_one_row(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
-        """Two --record calls for the same (week, machine) key, run
-        concurrently, leave exactly one row and both exit 0 — not a double
-        append, not a corrupted table."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
@@ -888,13 +875,6 @@ class TestCostLedgerConcurrency:
     def test_two_racing_records_onto_not_yet_existing_parent_directory_produce_exactly_one_row(
         self, fake_projects, cost_ledger_enabled, tmp_path, monkeypatch
     ):
-        """Same race as above, but onto a path whose parent directory
-        doesn't exist yet -- the one directory-existence invariant this
-        auto-create feature actually changes. Both threads call
-        mkdir(parents=True, exist_ok=True) before acquiring the lock;
-        Path.mkdir(exist_ok=True) is documented race-safe under concurrent
-        creation, and this pins that property for this specific code path
-        rather than relying on it being true elsewhere."""
         ledger_path = tmp_path / "fresh-config-dir" / "cost-ledger.md"
         monkeypatch.setattr(cost_ledger, "_cost_ledger_path", lambda: ledger_path)
         _write_jsonl(fake_projects / "sess.jsonl", [

@@ -398,7 +398,7 @@ def _resolve_project_scope(
     `scan_gaps`, when given, records one level tag per unreadable directory
     or transcript the returned iterator skips. A single-root glob scan then
     reads the iterator that scans of more than one root use, because
-    corpus.iter_sessions records no gaps, so --projects must name one
+    corpus.iter_sessions records no gaps. --projects must then name one
     directory level. See session_scan._iter_project_dir_sessions's own
     docstring for the subagent-level drops this counter cannot see.
 

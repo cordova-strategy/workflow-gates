@@ -64,7 +64,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
-- **`transcript-analysis.py cost-ledger --record` now records closed ISO weeks, not the current week.** One run writes a row for each closed week that has none for this machine, whose Monday is fewer than 30 days back (fewer where `cleanupPeriodDays` is lower), and of which nothing is missing. `docs/cost-ledger.md` has the rules.
+- **`transcript-analysis.py cost-ledger --record` now records closed ISO weeks, not the current week.** `docs/cost-ledger.md` has the rules.
   - `--note` is gone. Type a note into the ledger file instead.
   - `--force` now takes the week to record, as in `--force 2026-W23`.
   - An existing row for a week no longer exits 1.
@@ -72,7 +72,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - A week that is too old to record, has turns, and is newer than this machine's newest row now makes the run exit 1.
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
-  - A row recorded while its week was still open may hold only part of it, and blocks the whole-week row. Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run.
+  - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
 - **Only the latest Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
   - Update Claude Code before installing or pulling.
 - **Reviews of hook gates no longer ask to block or record a gap reached only by a spelling no cooperative agent writes, or by first making a call just to set up the bypass.** `docs/hooks.md` § "Threat-model tiers" has the rule and its limits. `claude-hook-review` 2.7.2 (patch) lets a hook's Known-gaps list leave out any gap the repo's threat-model rules exempt from listing. The plugin must update to 2.7.2 to carry the change.

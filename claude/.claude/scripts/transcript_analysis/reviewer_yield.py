@@ -1,8 +1,7 @@
 """The reviewer-yield command family: cmd_reviewer_yield and its helpers.
 
-Imports corpus, orchestrator_spawns, pricing, redaction, render, review_rounds,
-scope, and session_scan by module (attribute access, not by name) -- see
-scope.py's own top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) --
+see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -611,7 +610,6 @@ def compute_reviewer_yield_data(
     orchestrator_transcripts_read, orchestrator_transcript_read_errors and
     orchestrator_reviewer_dispatches_unresolved (a nested reviewer dispatch on
     a read transcript with no subagent sidecar, which is not scored).
-    transcript_read_errors_file_present counts the transcript_read_errors whose file still exists.
 
     since_ts/until_ts are explicit epoch-second boundaries (until_ts
     exclusive) rather than _parse_since_nd_arg's relative-day CLI parsing,

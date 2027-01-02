@@ -1263,12 +1263,8 @@ def compute_cost_trend_data(session_iter) -> tuple[dict[str, dict[str, float]], 
     dollar share from context-class token pricing (cache_read + cache_write
     tiers) regardless of bucket — cost-ledger's only consumer of the latter.
 
-    shortfall_weeks holds the turns the dollar figures leave out:
-    {"unpriced_turns": n, "unpriced_tokens": {model: tokens},
-    "invalid_usage_turns": n}. A turn whose usage fails
-    session_pricing._usage_is_invalid counts as invalid and is not priced. A
-    turn with no parseable timestamp belongs to no week and is counted in
-    neither result.
+    shortfall_weeks holds {"unpriced_turns": n,
+    "unpriced_tokens": {model: tokens}, "invalid_usage_turns": n}.
     """
     data: dict[str, dict[str, float]] = defaultdict(
         lambda: {"total": 0.0, "opus": 0.0, "context_over": 0.0, "context_class_dollars": 0.0}

@@ -2,8 +2,7 @@
 window (transcript_analysis/cost_ledger_closed_weeks.py), what keeps a week from getting a row, exit statuses,
 and `--force WEEK`.
 
-The injected "today" is _COST_LEDGER_RECORD_TODAY unless a test names another. The account whose settings.json
-the run reads is tmp_path, the parent of fake_projects' projects directory.
+The account whose settings.json the run reads is tmp_path, the parent of fake_projects' projects directory.
 """
 import threading
 from datetime import date, timedelta
@@ -14,7 +13,7 @@ from transcript_analysis import cli, corpus, cost, cost_ledger, cost_ledger_clos
 
 from ._branch_records_helpers import requires_non_root
 from ._review_round_corpus_helpers import _expected_coverage_line, _orchestrator_spawn_record, _write_inline_reviewer
-from ._transcript_archive_helpers import spy_on_parsed_reads
+from ._transcript_archive_helpers import assert_output_names_no_archive_location, spy_on_parsed_reads
 from .conftest import (
     _COST_LEDGER_MACHINE,
     _COST_LEDGER_RECORD_TODAY,
@@ -26,12 +25,13 @@ from .conftest import (
     _edit_use,
     _hook_deny,
     _priced,
+    _seed,
     _write_jsonl,
 )
 
 
 def _turn(day: str, *, model: str = "claude-sonnet-5", tokens: int = 1_000_000) -> dict:
-    """A turn on `day`. At the default model, 1M input tokens price to $2."""
+    """At the default model, 1M input tokens price to $2."""
     return _priced(model, input=tokens, ts=f"{day}T10:00:00.000Z")
 
 
@@ -46,7 +46,6 @@ def _session(project: Path, name: str, *records: dict) -> Path:
 
 
 def _run(today: date = _COST_LEDGER_RECORD_TODAY, *, record: bool = True, **overrides) -> int:
-    """The exit status of one cost-ledger run."""
     try:
         cost_ledger._cost_ledger_report(_cost_ledger_args(record=record, **overrides), today)
     except SystemExit as exc:
@@ -59,12 +58,7 @@ def _rows(ledger: Path) -> list[dict]:
 
 
 def _weeks(ledger: Path) -> list[str]:
-    """The weeks this machine has a row for, in file order."""
     return [row["week"] for row in _rows(ledger) if row["machine"] == _COST_LEDGER_MACHINE]
-
-
-def _seed(ledger: Path, *lines: str) -> None:
-    ledger.write_text(ledger.read_text() + "".join(f"{line}\n" for line in lines))
 
 
 def _seed_row(ledger: Path, week: str, *, machine: str = _COST_LEDGER_MACHINE) -> None:
@@ -75,15 +69,10 @@ def _write_settings(account: Path, content: str) -> None:
     (account / "settings.json").write_text(content)
 
 
-def _assert_names_no_path(output: str, tmp_path: Path) -> None:
-    assert str(tmp_path) not in output
-    assert str(tmp_path.resolve()) not in output
-
-
 def _reviewer(
     project: Path, session_id: str, tool_use_id: str, verdict: str, dispatched_at: str,
 ) -> list[dict]:
-    """A reviewer dispatched at `dispatched_at` (YYYY-MM-DDTHH:MM) whose result returns 30 seconds later."""
+    """A reviewer dispatched at `dispatched_at` (YYYY-MM-DDTHH:MM)."""
     return _write_inline_reviewer(
         project, session_id, tool_use_id, verdict,
         dispatch_ts=f"{dispatched_at}:00.000Z", result_ts=f"{dispatched_at}:30.000Z",
@@ -291,7 +280,7 @@ class TestRetentionSetting:
         assert cost_ledger_file.read_text() == before
         err = capsys.readouterr().err
         assert f"cost-ledger: account-1: {problem}; nothing recorded" in err
-        _assert_names_no_path(err, tmp_path)
+        assert_output_names_no_archive_location(err, tmp_path)
 
     @requires_non_root
     def test_unreadable_settings_file_exits_1_and_writes_nothing(
@@ -307,7 +296,7 @@ class TestRetentionSetting:
         assert cost_ledger_file.read_text() == before
         err = capsys.readouterr().err
         assert "cost-ledger: account-1: settings.json cannot be read" in err
-        _assert_names_no_path(err, tmp_path)
+        assert_output_names_no_archive_location(err, tmp_path)
 
     def test_setting_of_13_in_the_second_account_refuses_before_any_scan(
         self, fake_projects, cost_ledger_file, tmp_path, monkeypatch, capsys,
@@ -325,7 +314,7 @@ class TestRetentionSetting:
         err = capsys.readouterr().err
         assert "cost-ledger: account-2: cleanupPeriodDays is 13" in err
         assert "Weeks closed before a raise can be recorded short" in err
-        _assert_names_no_path(err, tmp_path)
+        assert_output_names_no_archive_location(err, tmp_path)
 
     def test_setting_of_14_shortens_a_held_back_weeks_last_day_and_what_force_takes(
         self, fake_projects, cost_ledger_file, tmp_path, capsys,
@@ -455,7 +444,7 @@ class TestUnreadInput:
         assert ledger.read_text() == before
         err = capsys.readouterr().err
         assert _unread_line(kind) in err
-        _assert_names_no_path(err, tmp_path)
+        assert_output_names_no_archive_location(err, tmp_path)
 
     @requires_non_root
     def test_unreadable_transcript_keeps_every_week_until_it_reads(
@@ -567,10 +556,12 @@ class TestKeptBackWeeks:
         assert _run() == 1
 
         assert _weeks(cost_ledger_file) == ["2026-W21", "2026-W23"]
+        err = capsys.readouterr().err
         assert (
             f"cost-ledger: 2026-W22: not recorded: {reason}. It can be recorded until 2026-06-23 (UTC)."
             " See docs/cost-ledger.md"
-        ) in capsys.readouterr().err.splitlines()
+        ) in err.splitlines()
+        assert "reviewer transcripts not found" not in err
 
     def test_unpriced_model_id_is_printed_as_bounded_printable_ascii(self, fake_projects, cost_ledger_file, capsys):
         # A C0 control, a C1 control and a format character, all ahead of the 100-character cut.
