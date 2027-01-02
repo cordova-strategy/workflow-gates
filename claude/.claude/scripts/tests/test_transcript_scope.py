@@ -622,7 +622,8 @@ class TestSingleLevelProjectsGlob:
         self, tmp_path, monkeypatch, capsys,
     ):
         """cmd_skill_invocation inlines its own _iter_glob_scoped_sessions
-        branch, so it needs the identical runtime check.
+        branch, so it calls scope._single_level_projects_glob itself, as
+        _resolve_project_scope does.
         --all-accounts is what reaches that branch with an explicit --projects."""
         _two_declared_roots(tmp_path, monkeypatch)
         args = argparse.Namespace(

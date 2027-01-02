@@ -671,8 +671,8 @@ its package dependencies by module (attribute access), matching
 ### `cost_ledger.py`
 
 The cost-ledger command family: `cmd_cost_ledger` and its real implementation,
-`_cost_ledger_report` — read (default) the local per-week cost/efficiency ledger, write a row for
-each closed week that can be recorded whole (`--record`), or compute one named week again
+`_cost_ledger_report` — read (default) the local per-week cost/efficiency ledger, write rows for
+closed weeks (`--record`; `docs/cost-ledger.md` says which get one), or compute one named week again
 (`--force WEEK`). The opt-in check and the git-tracked-destination refusal both run inline in
 `_cost_ledger_report`, before either write path; the git-tracked check itself calls the
 already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `archived_sessions`, `cost`,
@@ -1225,8 +1225,9 @@ The cost-ledger command family splits at the `--record` refusal-gate seam rather
 module: `tests/test_transcript_cost_ledger.py` covers path resolution, read mode, serialization,
 parser hostility, the reviewer-gap floor, record parity, write fidelity, auto-create, idempotence,
 degenerate corpora, concurrency, and CLI wiring; `tests/test_transcript_cost_ledger_record_gates.py`
-covers every path where `--record` must refuse and write nothing, plus each gate's boundary success
-cases (`TestCostLedgerPublishSafety`, `TestCostLedgerSentinelGate`).
+covers the `--record` checks on the opt-in and its schema, the machine ID, a git-tracked ledger path
+and the transcript archive (`TestCostLedgerSentinelGate`), and that neither the ledger nor stdout
+names a project or session (`TestCostLedgerPublishSafety`).
 `tests/test_transcript_cost_ledger_closed_weeks.py` covers which weeks `--record` writes, the
 `cleanupPeriodDays` window (`cost_ledger_closed_weeks.py`), what keeps a week from getting a row,
 exit statuses and `--force WEEK`. `workstream_cost.py`'s own

@@ -186,11 +186,11 @@ def _warn_machine_identity_absent_from_ledger(subcommand: str, identity: str, ro
     if any(row["machine"] == identity for row in rows):
         return
     print(
-        f"{subcommand}: this machine's generated identity ({identity}) carries no rows yet, but"
-        f" {len(rows)} existing row(s) do under a different machine value -- the next captured row"
-        " for any PR/week already captured under that other value is expected to produce a second"
-        " row, which is safe to sum (see docs/pr-cost.md). Rule out a synced or dotfile-tracked"
-        " config directory before treating this as the ordinary upgrade case.",
+        f"{subcommand}: this machine ID ({identity}) has no row yet, and {len(rows)} existing row(s)"
+        " carry another one. This run can add a second row for a PR or week that already has one."
+        " Where the other ID was this config directory's own, count only the row under the new ID,"
+        " never both (see docs/pr-cost.md). Rule out a synced or dotfile-tracked config directory"
+        " before treating this as the ordinary upgrade case.",
         file=sys.stderr,
     )
 

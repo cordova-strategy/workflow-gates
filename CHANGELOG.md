@@ -71,7 +71,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - `--force` now takes the week to record, as in `--force 2026-W23`.
   - An existing row for a week no longer exits 1.
   - Unread transcripts or directories, tokens on a model with no price, malformed usage, an unreadable reviewer transcript or an unusable subagent sidecar now keep a week from getting a row, and the run exits 1.
-  - A week that is too old to record, has turns, and is newer than this machine's newest row now makes the run exit 1.
+  - A lost week, as `docs/cost-ledger.md` § "Exit status" defines it, now makes the run exit 1.
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
   - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
@@ -1265,6 +1265,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **The warning that `pr-cost --record` and `cost-ledger --record` print for a machine ID with no row yet no longer calls a repeated row safe to sum.** When a PR or week has a row under the new ID and one under an earlier ID of the same config directory, count only the new one, never both. The entry under "Changed" that begins "`--record` no longer takes a machine label" calls such rows safe to sum, and that is wrong.
 - **`require-worktree-for-git-writes.sh` now keeps the leading and trailing whitespace of the git paths it reads.** In a repository whose git directory name ends in a space, the hook now allows a write into a linked worktree, which it denied before. It now denies a write between two repositories whose git directories differ only by that space. Before, a session in the repository with the space could write into a linked worktree of the other one.
   - `marker.sh` and `statusline-command.sh` now set `pipefail`, and `claude-auto.sh` now sets `-euo pipefail`. None of the three behaves differently.
   - Live on `git pull`.
