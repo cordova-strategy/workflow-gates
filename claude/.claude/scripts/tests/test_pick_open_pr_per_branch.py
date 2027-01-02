@@ -1,4 +1,3 @@
-"""Direct tests for pick-open-pr-per-branch.py, which cleanup-idle-open-pr-worktrees.sh runs on `gh pr list` rows."""
 from __future__ import annotations
 
 from helpers import SCRIPTS_DIR

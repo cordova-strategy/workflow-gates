@@ -1,4 +1,3 @@
-"""Direct tests for classify-branch-prs.py, which cleanup-merged-branches.sh runs on one branch's `gh pr list` rows."""
 from __future__ import annotations
 
 import pytest
