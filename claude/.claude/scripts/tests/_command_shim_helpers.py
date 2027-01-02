@@ -14,8 +14,8 @@ from helpers import CI_INSTALL_STOW_STEP_NAME, CI_ZSH_INSTALL_STEP, require_real
 from ._git_worktree_helpers import _base_test_env
 
 # Tools the scripts under test (cleanup-merged-branches.sh, ci-watch.sh) and
-# _worktree-lib.sh need on a normal (non-lsof, non-usage-error) run — mirrors
-# TestGhMissing's min_bin list. mktemp and rm are ci-watch.sh's own additions.
+# _worktree-lib.sh need on a normal (non-lsof, non-usage-error) run.
+# mktemp and rm are ci-watch.sh's own additions.
 # Both are unconditional on every run, backing its STDERR_FILE capture and
 # matching EXIT trap. Symlinking only these into a curated directory keeps the
 # absent-direnv PATH free of a real direnv without also losing any other
@@ -52,10 +52,7 @@ def _curated_path_without_direnv(tmp_path: Path) -> str:
 
 
 def _noop_direnv_shim_source() -> str:
-    """Default direnv shim installed for every test: `export bash` exits 0
-    with no output, modeling a directory with no identity-bearing .envrc.
-    Tests exercising direnv's own export payload pass their own source via
-    _shimmed_env's direnv_source parameter."""
+    """Default direnv shim for _shimmed_env, modeling a directory with no identity-bearing .envrc."""
     return textwrap.dedent("""\
         #!/usr/bin/env python3
         import sys
@@ -70,13 +67,10 @@ def _shimmed_env(
     direnv_source: str | None = None,
     direnv_present: bool = True,
 ) -> dict:
-    """Build the credential-scrubbed, PATH-shimmed env for a test's `gh` invocation.
-
-    direnv_present=False replaces the inherited PATH with a curated
+    """direnv_present=False replaces the inherited PATH with a curated
     directory holding only the tools the script needs, none of them
     `direnv` — deterministic on machines with and without direnv actually
-    installed, and immune to direnv sharing an install prefix with a tool
-    the script does need (e.g. git).
+    installed.
     """
     shim_dir = tmp_path / f"shim_{uuid.uuid4().hex}"
     shim_dir.mkdir()
@@ -100,9 +94,7 @@ def _shimmed_env(
 def _direnv_shim_source_static_export(name: str, value: str) -> str:
     """direnv shim that unconditionally exports one NAME=VALUE on `export
     bash`, regardless of cwd — for tests that only need one export to
-    reach (or be safely rejected by) the calling shell. Shared by
-    test_cleanup_merged_branches.py and test_ci_watch.py's own direnv-
-    resolution tests, so neither carries a second, possibly-drifting copy."""
+    reach (or be safely rejected by) the calling shell."""
     quoted_value = shlex.quote(value)
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
@@ -117,10 +109,7 @@ def _direnv_shim_source_static_export(name: str, value: str) -> str:
 def _direnv_shim_source_unconditional_unset(name: str) -> str:
     """direnv shim that unconditionally emits `unset NAME` on `export
     bash`, regardless of cwd — models direnv leaving a container's
-    identity behind when the current directory has no matching .envrc.
-    Shared by test_cleanup_merged_branches.py and test_ci_watch.py's own
-    direnv-resolution tests, so neither carries a second, possibly-drifting
-    copy."""
+    identity behind when the current directory has no matching .envrc."""
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
         import sys
@@ -132,11 +121,7 @@ def _direnv_shim_source_unconditional_unset(name: str) -> str:
 
 
 def _direnv_shim_source_exits_nonzero_with_unset_payload(name: str = "GH_TOKEN") -> str:
-    """direnv shim modeling a non-`allow`ed .envrc: `export bash` exits 1
-    but still writes an unset payload to stdout. The exit-status guard
-    load_repo_environment (cleanup-merged-branches.sh) and
-    resolve_ci_checks_gh_token (ci-watch.sh) both apply must discard this
-    cleanly."""
+    """direnv shim modeling a non-`allow`ed .envrc."""
     return textwrap.dedent(f"""\
         #!/usr/bin/env python3
         import sys
@@ -149,11 +134,6 @@ def _direnv_shim_source_exits_nonzero_with_unset_payload(name: str = "GH_TOKEN")
 
 
 def _direnv_shim_source_reads_stdin() -> str:
-    """direnv shim modeling an .envrc that reads stdin — if a caller's
-    `</dev/null` guard on its `export bash` eval regressed, this call would
-    hang waiting for input that never comes. Shared by
-    test_cleanup_merged_branches.py and test_ci_watch.py's own stdin-hang
-    regression test, so neither carries a second, possibly-drifting copy."""
     return textwrap.dedent("""\
         #!/usr/bin/env python3
         import sys
@@ -186,10 +166,8 @@ def _git_shim_that_fails_on_worktree_subcommand(
     """A `git` PATH shim that fails only "git ... worktree <subcommand>"
     for each named subcommand (e.g. `add`, `remove`, `prune`) with
     `exit_status`, delegating every other invocation to the real git
-    binary -- shared by the review-pr checkout and finish tests, each
-    proving a failed worktree operation surfaces through that script's own
-    exit code and stderr message. At least one subcommand is required: an
-    empty list would emit a syntactically invalid shim."""
+    binary. At least one subcommand is required: an empty list would emit a
+    syntactically invalid shim."""
     if not subcommands:
         raise ValueError("name at least one worktree subcommand for the shim to fail")
     real_git = shutil.which("git")
@@ -244,7 +222,6 @@ def _git_shim_that_fails_on_subcommand(
 
 
 def _shim_match_count(shim_dir: Path) -> int:
-    """How many invocations `_git_shim_that_fails_on_subcommand`'s glob matched."""
     match_log = shim_dir / "matches.log"
     return len(match_log.read_text().splitlines()) if match_log.exists() else 0
 
@@ -257,7 +234,6 @@ def _shim_call_logging_command(calls_log: Path) -> str:
 
 
 def _read_logged_calls(calls_log: Path) -> list[list[str]]:
-    """The argument list of each call a shim wrote to calls_log, empty when it never ran."""
     if not calls_log.exists():
         return []
     return [call.splitlines() for call in calls_log.read_text().split("\n\n") if call]
@@ -270,9 +246,9 @@ def _make_gh_pr_view_shim(
     `gh pr view --json state,baseRefName --jq '.state, .baseRefName'`, comparing
     each argument, never a joined string. That call prints `reply` verbatim and
     exits `exit_status`, after printing `stderr_line` to stderr when it is given.
-    Any other argv exits 1 with no output. Every call appends its arguments, one
-    per line, then a blank line, to the returned log (a call with an empty
-    argument is not representable). Rebuilding the shim clears the log."""
+    Any other argv exits 1 with no output. Every call is appended to the
+    returned log (a call with an empty argument is not representable).
+    Rebuilding the shim clears the log."""
     shim_dir.mkdir(parents=True, exist_ok=True)
     calls_log = shim_dir / "gh-calls.log"
     reply_file = shim_dir / "gh-reply.txt"

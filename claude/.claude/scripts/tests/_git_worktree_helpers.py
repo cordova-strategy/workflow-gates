@@ -42,7 +42,6 @@ _INHERITED_GIT_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_I
 
 
 def _clean_env(**overrides: str | None) -> dict[str, str]:
-    """The base test env without inherited repository-selection variables; a None override removes the key."""
     env = {key: value for key, value in _base_test_env().items() if key not in _INHERITED_GIT_VARIABLES}
     for key, value in overrides.items():
         if value is None:
@@ -78,7 +77,6 @@ OTHER_REPOSITORY_CANARY_SKILL = "canary-skill-of-the-other-repository"
 def init_repository_tracking(
     repository_root: Path, *, tracked: Sequence[str], untracked: Sequence[str] = (),
 ) -> Path:
-    """A git repository whose index holds the `tracked` relative paths and whose tree also holds the `untracked` ones."""
     _init_repo(repository_root)
     for relative_path in (*tracked, *untracked):
         tracked_file = repository_root / relative_path
@@ -90,7 +88,6 @@ def init_repository_tracking(
 
 
 def init_repository_tracking_canary_skill(repository_root: Path) -> Path:
-    """A git repository that tracks `OTHER_REPOSITORY_CANARY_SKILL` as a project skill."""
     return init_repository_tracking(
         repository_root, tracked=[f".claude/skills/{OTHER_REPOSITORY_CANARY_SKILL}/SKILL.md"],
     )
@@ -119,7 +116,6 @@ def _make_repo_with_remote(tmp_path: Path, default_branch: str = "main") -> tupl
     _commit(local, "init")
     subprocess.run(["git", "remote", "add", "origin", str(bare)], cwd=local, check=True)
     subprocess.run(["git", "push", "-q", "-u", "origin", default_branch], cwd=local, check=True)
-    # Set origin/HEAD so a caller relying on it can resolve the default branch
     subprocess.run(["git", "remote", "set-head", "origin", default_branch], cwd=local, check=True)
     return local, bare
 
@@ -153,7 +149,6 @@ def _make_stacked_repo(tmp_path: Path, stack_base: str = "stack", *, key_value: 
 
 
 def _make_feature_branch(repo: Path, branch_name: str, return_to: str = "main") -> None:
-    """Create and push a feature branch in repo, then return to return_to."""
     subprocess.run(["git", "checkout", "-q", "-b", branch_name], cwd=repo, check=True)
     _commit(repo, f"work on {branch_name}")
     subprocess.run(["git", "push", "-q", "origin", branch_name], cwd=repo, check=True)
@@ -161,7 +156,6 @@ def _make_feature_branch(repo: Path, branch_name: str, return_to: str = "main") 
 
 
 def _make_worktree(repo: Path, branch_name: str, wt_path: Path) -> None:
-    """Add a linked worktree for branch_name at wt_path."""
     subprocess.run(
         ["git", "worktree", "add", str(wt_path), branch_name],
         cwd=repo,
@@ -204,7 +198,6 @@ def _make_submodule_worktree(
 
 
 def _lock_worktree(repo: Path, wt_path: Path, reason: str | None) -> None:
-    """`git worktree lock` wt_path, with `--reason` when reason is not None."""
     command = ["git", "worktree", "lock", str(wt_path)]
     if reason is not None:
         command += ["--reason", reason]
@@ -229,8 +222,6 @@ def _make_runner_worktree_with_main_on(repo: Path, runner_path: Path, branch_in_
 
 
 def _worktree_lock_states(repo: Path) -> dict[Path, bool]:
-    """Map each worktree `git worktree list --porcelain` registers for repo, by
-    resolved path, to whether its record carries a `locked` line."""
     listing = subprocess.run(
         ["git", "worktree", "list", "--porcelain"], cwd=repo, capture_output=True, text=True, check=True,
     ).stdout
@@ -282,7 +273,6 @@ def _live_process_in(cwd: Path) -> Iterator[subprocess.Popen]:
 
 
 def _dead_pid() -> int:
-    """Return a pid that is guaranteed not to be running."""
     proc = subprocess.Popen(["true"])
     proc.wait()
     return proc.pid

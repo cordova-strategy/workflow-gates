@@ -124,11 +124,10 @@ def _seed_session(
 
 
 def _dead_pid() -> int:
-    """Return a pid that is guaranteed not to be running. Mirrors
-    scripts/tests/_git_worktree_helpers.py's helper of the same name; each test
-    tree keeps its own copy. Spawns and reaps a real process so the returned pid
-    is a genuine, just-exited one rather than a guessed high number that might
-    collide with something still alive."""
+    """Mirrors scripts/tests/_git_worktree_helpers.py's helper of the same name;
+    each test tree keeps its own copy. Spawns and reaps a real process so the
+    returned pid is a genuine, just-exited one rather than a guessed high number
+    that might collide with something still alive."""
     proc = subprocess.Popen(["true"])
     proc.wait()
     return proc.pid
