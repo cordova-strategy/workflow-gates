@@ -434,13 +434,12 @@ def _iter_glob_scoped_sessions(
     roots: Sequence[Path], projects_glob: str, include_subagents: bool,
     *, scan_gaps: Counter[str] | None = None,
 ) -> Iterator[tuple[Path, list[dict]]]:
-    """Chain iter_sessions' glob match across more than one root.
+    """Chain iter_sessions' glob match across the given roots.
 
-    Used when len(roots) > 1, and by period-cost with a single root for its
-    scan-gap counter. Dedups matched project directories by resolved real
-    path, spanning all roots — covers a --config-dir root nested inside another
-    root's tree, not just two roots that resolve to the same directory (already
-    deduped earlier at the CLI boundary).
+    Dedups matched project directories by resolved real path, spanning all
+    roots — covers a --config-dir root nested inside another root's tree, not
+    just two roots that resolve to the same directory (already deduped earlier
+    at the CLI boundary).
 
     projects_glob must name one directory level; see
     scope._single_level_projects_glob's docstring for why, and which callers

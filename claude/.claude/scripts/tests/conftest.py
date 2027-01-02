@@ -30,6 +30,7 @@ import tempfile
 import textwrap
 import uuid
 from collections.abc import Iterator, Sequence
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -1010,16 +1011,19 @@ def _cost_ledger_args(
     projects: str = "*",
     this_repo: bool = False,
     record: bool = False,
-    force: bool = False,
-    note: str = "",
+    force: str | None = None,
 ) -> object:
     return type("A", (), {
         "projects": projects,
         "this_repo": this_repo,
         "record": record,
         "force": force,
-        "note": note,
     })()
+
+
+# The "today" record tests inject. A Wednesday in ISO week 2026-W24, so --record can write the closed
+# weeks 2026-W21 to 2026-W23, and 2026-W20 is too old.
+_COST_LEDGER_RECORD_TODAY = date(2026, 6, 10)
 
 
 def _cost_ledger_row(**overrides) -> dict:
@@ -1031,6 +1035,16 @@ def _cost_ledger_row(**overrides) -> dict:
     }
     row.update(overrides)
     return row
+
+
+def _declare_second_account(tmp_path: Path, monkeypatch, name: str) -> Path:
+    """A second call replaces the first declaration rather than adding to it."""
+    account = tmp_path / name
+    (account / "projects").mkdir(parents=True)
+    roots_file = tmp_path / "roots"
+    roots_file.write_text(f"{account}\n")
+    monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+    return account
 
 
 def _two_declared_roots(tmp_path, monkeypatch) -> list[Path]:
@@ -1045,13 +1059,9 @@ def _two_declared_roots(tmp_path, monkeypatch) -> list[Path]:
     the same acct-a, so every subcommand agrees on the same two-root list."""
     acct_a = tmp_path / "acct-a"
     (acct_a / "projects").mkdir(parents=True)
-    acct_b = tmp_path / "acct-b"
-    (acct_b / "projects").mkdir(parents=True)
     monkeypatch.setattr(scope, "PROJECTS_DIR", acct_a / "projects")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(acct_a))
-    roots_file = tmp_path / "roots"
-    roots_file.write_text(f"{acct_b}\n")
-    monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+    acct_b = _declare_second_account(tmp_path, monkeypatch, "acct-b")
     return [acct_a / "projects", acct_b / "projects"]
 
 
@@ -1439,16 +1449,21 @@ def cost_ledger_file(tmp_path, monkeypatch):
     return ledger_path
 
 
+def _seed(ledger: Path, *lines: str) -> None:
+    ledger.write_text(ledger.read_text() + "".join(f"{line}\n" for line in lines))
+
+
 def _opt_in_cost_ledger(config_dir: Path) -> None:
     append_config_rows(config_dir, "cost_ledger_recording = true\n")
+
+
+_COST_LEDGER_MACHINE = "7e57c0de"
 
 
 @pytest.fixture()
 def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
     """Isolated config dir carrying a `cost_ledger_recording = true` row and a
-    seeded machine identity. Shared by test_transcript_cost_ledger.py's and
-    test_transcript_cost_ledger_record_gates.py's own cost-ledger tests and
-    test_transcript_ledger_common.py's TestMachineIdentity.
+    seeded machine identity.
 
     - Sets `CLAUDE_CONFIG_DIR` explicitly rather than relying on
       `_isolate_transcript_corpus_lookups`'s coincidental tmp-path match.
@@ -1468,7 +1483,7 @@ def cost_ledger_enabled(tmp_path, monkeypatch, fake_projects):
     cfg_dir = tmp_path / "isolated-claude-config"
     cfg_dir.mkdir()
     _opt_in_cost_ledger(cfg_dir)
-    (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("7e57c0de")
+    (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(_COST_LEDGER_MACHINE)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setattr(cost_ledger, "config_dir", lambda: cfg_dir)
     monkeypatch.setattr(ledger_common, "config_dir", lambda: cfg_dir)

@@ -8,7 +8,7 @@ import json
 import logging
 import stat
 import threading
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -34,6 +34,8 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_reviewer_leak_corpus,
 )
 from .conftest import (
+    _COST_LEDGER_MACHINE,
+    _COST_LEDGER_RECORD_TODAY,
     _asst,
     _cost_ledger_args,
     _cost_ledger_row,
@@ -43,6 +45,7 @@ from .conftest import (
     _opus,
     _priced,
     _priced_opus,
+    _seed,
     _user_msg,
     _write_jsonl,
     _write_subagent_jsonl,
@@ -71,7 +74,7 @@ class TestCostLedgerPathResolution:
         monkeypatch.setenv("COST_LEDGER_PATH", "relative/cost-ledger.md")
 
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
@@ -94,9 +97,7 @@ class TestCostLedgerReadMode:
         """Read mode prints an existing row, plus a week of the scanned
         transcripts, a live one here, with no row for any machine, as a recording gap."""
         existing = _cost_ledger_row(week="2026-W20", machine="m1")
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(existing) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(existing))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
         ])
@@ -272,27 +273,16 @@ class TestCostLedgerParserHostility:
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_ansi_escape_byte_rejected(self):
-        """A non-printable-ASCII byte in note (e.g. an ANSI/OSC terminal
-        escape sequence) is rejected by the canonical parser itself, not
-        only by --record-time validation -- a hand-edited or PR-introduced
-        row must be held to the same contract."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="\x1b]0;PWNED\x07\x1b[2J\x1b[H"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_markdown_image_syntax_rejected(self):
-        """A markdown image reference in note is rejected by the canonical
-        parser -- docs/cost-ledger.md is rendered by GitHub, so an image
-        reference would beacon an external server on every view."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="![](https://example.com/t.png)"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
 
     def test_note_with_markdown_link_syntax_rejected(self):
-        """A plain markdown link (no leading '!') in note is rejected by the
-        canonical parser -- docs/cost-ledger.md is rendered by GitHub, so a
-        link would beacon an external server on every view just as an image
-        reference would."""
         row = cost_ledger._format_cost_ledger_row(_cost_ledger_row(note="[click here](https://example.com/t)"))
         with pytest.raises(cost_ledger._CostLedgerParseError, match="malformed note"):
             cost_ledger._parse_cost_ledger_file_text(self._table(row))
@@ -465,7 +455,7 @@ class TestCostLedgerRecordParity:
         subagent_denial["isSidechain"] = True
         _write_subagent_jsonl(proj, session_id, "denial-agent", [subagent_denial])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         capsys.readouterr()
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -474,7 +464,7 @@ class TestCostLedgerRecordParity:
         assert row["week"] == "2026-W23"
 
         cost_iter, _scope = scope._resolve_project_scope(_cost_ledger_args(), "cost-ledger", include_subagents=True)
-        cost_weeks, _u, _t = cost.compute_cost_trend_data(cost_iter)
+        cost_weeks, _shortfalls = cost.compute_cost_trend_data(cost_iter)
         week_data = cost_weeks["2026-W23"]
         assert row["usd"] == pytest.approx(week_data["total"])
         # context_pct (context-class dollar share, GH-554 F1) and ge200k_pct
@@ -531,7 +521,7 @@ class TestCostLedgerRecordParity:
                               content=[_edit_use("ez1", path="src/unrelated.py")]))
         _write_jsonl(proj / f"{session_id}.jsonl", records)
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         capsys.readouterr()
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -543,41 +533,41 @@ class TestCostLedgerRecordParity:
     ):
         _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         capsys.readouterr()
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
-        assert len(rows) == 1
+        assert [row["week"] for row in rows] == ["2026-W22", "2026-W23"]
         week_start = datetime(2026, 6, 1, tzinfo=UTC).timestamp()
         week_end = week_start + 7 * 86400
         reviewer_iter, _scope = scope._resolve_project_scope(_cost_ledger_args(), "cost-ledger", include_subagents=True)
         reviewer_data = reviewer_yield.compute_reviewer_yield_data(reviewer_iter, since_ts=week_start, until_ts=week_end)
-        assert rows[0]["reviewer_gap_pp"] == pytest.approx(cost_ledger._reviewer_gap_pp(reviewer_data["agg2"]))
-        assert rows[0]["reviewer_gap_pp"] == pytest.approx(100.0)  # findings-found 10/10 edited vs. zero-finding 0/10
+        assert rows[1]["reviewer_gap_pp"] == pytest.approx(cost_ledger._reviewer_gap_pp(reviewer_data["agg2"]))
+        assert rows[1]["reviewer_gap_pp"] == pytest.approx(100.0)  # findings-found 10/10 edited vs. zero-finding 0/10
 
-    def test_record_prints_the_share_and_coverage_lines_to_stderr_for_an_operators_note(
+    def test_record_prints_the_share_and_coverage_lines_to_stderr_named_by_their_week(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
     ):
         _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
         with (fake_projects / "sess-orchestrated.jsonl").open("a") as session_file:
             session_file.write(json.dumps(_orchestrator_spawn_record("u1", ts="2026-06-02T10:00:00.000Z")) + "\n")
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         stderr_lines = capsys.readouterr().err.splitlines()
-        assert f"cost-ledger: {_expected_share_line((10, 10), (10, 10))}" in stderr_lines
-        assert f"cost-ledger: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
+        assert f"cost-ledger: 2026-W23: {_expected_share_line((10, 10), (10, 10))}" in stderr_lines
+        assert f"cost-ledger: 2026-W23: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
 
     def test_record_prints_the_share_line_alone_when_the_orchestrator_spawn_falls_before_the_week(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
     ):
         _write_orchestrated_parity_corpus(fake_projects, "sess-orchestrated")
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         stderr_lines = capsys.readouterr().err.splitlines()
-        assert [line for line in stderr_lines if line.startswith("cost-ledger: (")] == [
-            f"cost-ledger: {_expected_share_line((10, 10), (10, 10))}"
+        assert [line for line in stderr_lines if line.startswith("cost-ledger: 2026-W23: (")] == [
+            f"cost-ledger: 2026-W23: {_expected_share_line((10, 10), (10, 10))}"
         ]
 
     def test_record_over_an_orchestrated_leak_corpus_prints_no_sentinel_to_any_stream(
@@ -586,14 +576,18 @@ class TestCostLedgerRecordParity:
         _write_orchestrator_reviewer_leak_corpus(fake_projects)
         caplog.set_level(logging.DEBUG)
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 8, 2))
+        # The corpus's unusable sidecar keeps the week from a plain run.
+        with pytest.raises(SystemExit):
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 8, 5))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True, force="2026-W31"), date(2026, 8, 5))
 
         captured = capsys.readouterr()
         ledger_text = cost_ledger_file.read_text()
         assert _texts_carrying_leak_sentinel(captured.out + captured.err + ledger_text, caplog, recwarn) == []
         # Positive control: the leak corpus's rounds reached the stderr lines and a row reached the ledger file.
         assert len(cost_ledger._parse_cost_ledger_file_text(ledger_text)[1]) == 1
-        assert f"cost-ledger: {_expected_coverage_line(*_LEAK_CORPUS_COVERAGE_COUNTS)}" in captured.err.splitlines()
+        coverage_line = _expected_coverage_line(*_LEAK_CORPUS_COVERAGE_COUNTS)
+        assert f"cost-ledger: 2026-W31: {coverage_line}" in captured.err.splitlines()
 
     def test_record_over_a_main_thread_only_corpus_prints_no_population_line(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
@@ -608,11 +602,11 @@ class TestCostLedgerRecordParity:
             ),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         stderr = capsys.readouterr().err
         assert "None" not in stderr
-        assert [line for line in stderr.splitlines() if line.startswith("cost-ledger: (")] == []
+        assert [line for line in stderr.splitlines() if line.startswith("cost-ledger: 2026-W23: (")] == []
 
     def test_record_prints_the_coverage_line_alone_when_no_orchestrator_dispatch_reached_a_reviewer(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
@@ -627,25 +621,24 @@ class TestCostLedgerRecordParity:
             _orchestrator_spawn_record("u1", ts="2026-06-02T10:00:00.000Z"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         stderr_lines = capsys.readouterr().err.splitlines()
-        assert f"cost-ledger: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
-        assert [line for line in stderr_lines if line.startswith("cost-ledger: (")] == [
-            f"cost-ledger: {_expected_coverage_line(0, 1, 0)}"
+        assert f"cost-ledger: 2026-W23: {_expected_coverage_line(0, 1, 0)}" in stderr_lines
+        assert [line for line in stderr_lines if line.startswith("cost-ledger: 2026-W23: (")] == [
+            f"cost-ledger: 2026-W23: {_expected_coverage_line(0, 1, 0)}"
         ]
 
     def test_record_writes_the_week_when_an_earlier_week_holds_a_main_thread_record_with_unreadable_text(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, capsys
     ):
-        """Guards against a record the round-open detection cannot read aborting the run. A week can be recorded
-        only while it is current, so an abort loses the row."""
+        """Guards against a record the round-open detection cannot read aborting the run."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _user_msg([{"type": "text", "text": 7}], ts="2026-05-20T10:00:00.000Z"),
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         capsys.readouterr()
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -664,7 +657,7 @@ class TestCostLedgerRecordParity:
             _hook_deny("require-code-review", ts="2026-06-01T00:00:00.000Z"),  # week_start_ts: included
             _hook_deny("require-code-review", ts="2026-06-08T00:00:00.000Z"),  # week_end_ts: excluded
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         capsys.readouterr()
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -692,7 +685,7 @@ class TestCostLedgerWriteFidelity:
             _priced("claude-sonnet-5", input=333_333, ts="2026-06-01T10:00:00.000Z"),
             _priced_opus([], out=100, ts="2026-06-01T11:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
         assert 0 < rows[0]["opus_pct"] < 100
@@ -732,7 +725,7 @@ class TestCostLedgerAutoCreate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         preamble, rows = cost_ledger._parse_cost_ledger_file_text(ledger_path.read_text())
         assert preamble == cost_ledger._default_cost_ledger_preamble()
@@ -751,7 +744,7 @@ class TestCostLedgerAutoCreate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         assert ledger_path.parent.is_dir()
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(ledger_path.read_text())
@@ -776,50 +769,43 @@ class TestCostLedgerAutoCreate:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code != 0
         assert not ledger_path.parent.exists()
 
 
 class TestCostLedgerRecordIdempotence:
-    def test_second_record_without_force_refused_and_file_byte_identical(
+    def test_second_record_without_force_exits_0_and_leaves_the_file_byte_identical(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         before = cost_ledger_file.read_text()
-        with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
-        assert exc_info.value.code != 0
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert cost_ledger_file.read_text() == before
 
     def test_record_with_force_replaces_row_leaving_other_rows_untouched(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
         other_row = _cost_ledger_row(week="2026-W23", machine="other1", note="unrelated machine")
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(other_row) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(other_row))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True, note="first"), date(2026, 6, 3)
-        )
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-02T10:00:00.000Z"),
         ])
         cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True, force=True, note="second"), date(2026, 6, 3)
+            _cost_ledger_args(record=True, force="2026-W23"), _COST_LEDGER_RECORD_TODAY
         )
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 2
         assert rows[0] == other_row
-        this_machine_row = next(r for r in rows if r["machine"] == "7e57c0de")
-        assert this_machine_row["note"] == "second"
+        this_machine_row = next(r for r in rows if r["machine"] == _COST_LEDGER_MACHINE)
         assert this_machine_row["usd"] == pytest.approx(4.0)
 
 
@@ -827,11 +813,11 @@ class TestCostLedgerDegenerateCorpora:
     def test_empty_corpus_refuses_and_writes_nothing(self, fake_projects, cost_ledger_file, cost_ledger_enabled):
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code != 0
         assert cost_ledger_file.read_text() == before
 
-    def test_current_week_all_turns_unpriced_refuses_and_writes_nothing(
+    def test_closed_week_all_turns_unpriced_refuses_and_writes_nothing(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
         _write_jsonl(fake_projects / "sess.jsonl", [
@@ -840,8 +826,8 @@ class TestCostLedgerDegenerateCorpora:
         ])
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
-        assert exc_info.value.code != 0
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
+        assert exc_info.value.code == 1
         assert cost_ledger_file.read_text() == before
 
     def test_clock_skew_between_corpus_and_current_week_refuses(
@@ -856,7 +842,7 @@ class TestCostLedgerDegenerateCorpora:
         ])
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)  # resolves to 2026-W23
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY  # resolves to 2026-W24
             )
         assert exc_info.value.code != 0
 
@@ -865,24 +851,16 @@ class TestCostLedgerConcurrency:
     def test_two_racing_records_produce_exactly_one_row(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled
     ):
-        """Two --record calls racing for the same (week, machine) key, run
-        concurrently, leave exactly one row: the second acquires the lock
-        after the first has already written and committed, sees the
-        already-recorded row under the lock, and refuses the duplicate —
-        not a double append, not a corrupted table."""
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         args = _cost_ledger_args(record=True)
-        today = date(2026, 6, 3)
+        today = _COST_LEDGER_RECORD_TODAY
         exit_codes: list[int | None] = [None, None]
 
         def _run(i: int) -> None:
-            try:
-                cost_ledger._cost_ledger_report(args, today)
-                exit_codes[i] = 0
-            except SystemExit as exc:
-                exit_codes[i] = exc.code
+            cost_ledger._cost_ledger_report(args, today)
+            exit_codes[i] = 0
 
         threads = [threading.Thread(target=_run, args=(i,)) for i in range(2)]
         for t in threads:
@@ -892,33 +870,23 @@ class TestCostLedgerConcurrency:
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
-        assert sorted(exit_codes) == [0, 1]
+        assert exit_codes == [0, 0]
 
     def test_two_racing_records_onto_not_yet_existing_parent_directory_produce_exactly_one_row(
         self, fake_projects, cost_ledger_enabled, tmp_path, monkeypatch
     ):
-        """Same race as above, but onto a path whose parent directory
-        doesn't exist yet -- the one directory-existence invariant this
-        auto-create feature actually changes. Both threads call
-        mkdir(parents=True, exist_ok=True) before acquiring the lock;
-        Path.mkdir(exist_ok=True) is documented race-safe under concurrent
-        creation, and this pins that property for this specific code path
-        rather than relying on it being true elsewhere."""
         ledger_path = tmp_path / "fresh-config-dir" / "cost-ledger.md"
         monkeypatch.setattr(cost_ledger, "_cost_ledger_path", lambda: ledger_path)
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         args = _cost_ledger_args(record=True)
-        today = date(2026, 6, 3)
+        today = _COST_LEDGER_RECORD_TODAY
         exit_codes: list[int | None] = [None, None]
 
         def _run(i: int) -> None:
-            try:
-                cost_ledger._cost_ledger_report(args, today)
-                exit_codes[i] = 0
-            except SystemExit as exc:
-                exit_codes[i] = exc.code
+            cost_ledger._cost_ledger_report(args, today)
+            exit_codes[i] = 0
 
         threads = [threading.Thread(target=_run, args=(i,)) for i in range(2)]
         for t in threads:
@@ -928,7 +896,7 @@ class TestCostLedgerConcurrency:
 
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(ledger_path.read_text())
         assert len(rows) == 1
-        assert sorted(exit_codes) == [0, 1]
+        assert exit_codes == [0, 0]
 
 
 class TestCostLedgerDefaultPathCliWiring:
@@ -962,7 +930,7 @@ class TestCostLedgerDefaultPathCliWiring:
         class _FixedDatetime(datetime):
             @classmethod
             def now(cls, tz=None):
-                return cls(2026, 6, 3, 12, 0, tzinfo=tz)
+                return cls.combine(_COST_LEDGER_RECORD_TODAY, time(12, 0), tzinfo=tz)
 
         monkeypatch.setattr(cost_ledger, "datetime", _FixedDatetime)
 

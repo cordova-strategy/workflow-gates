@@ -79,7 +79,7 @@ The `--this-repo` admission rule, session iteration over scan roots and their tr
 record, and transcript counting and root attribution. `scope.py` and `redaction.py` import it, not the reverse. Its
 callers pass the scan roots.
 
-`session_scan.py` also owns the live-then-archived merge. `iter_root_sessions` is the one enumeration of a single root,
+`session_scan.py` also owns the live-then-archived merge. `iter_root_sessions` enumerates a single root when no scan gaps are counted,
 and the multi-root iterators merge each root's archived sessions after its live ones through
 `_iter_archived_root_sessions`. `resolve_transcript_archives` and `classify_transcript_archives` are the HOME seam
 (`_archive_home`) over `archived_sessions.py`.
@@ -291,8 +291,8 @@ corpus-wide dollar-cost reporting by token class/model ID/thread/account/project
 `_cost_trend_report`). The first command-group module in the package, not a leaf: it imports
 its package dependencies by module (attribute access), matching
 the cross-module discipline every other package module already follows. `compute_cost_trend_data`
-is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py`'s own
-`_cost_ledger_report` as `cost.compute_cost_trend_data` — a normal cross-module package read.
+is the one public (non-underscore-prefixed) name here, read by `cost_ledger.py` as
+`cost.compute_cost_trend_data` — a normal cross-module package read.
 `cli.py` imports no public (non-underscore, non-`cmd_`) name from `cost.py` by name;
 `test_transcript_analysis_cost_import_direction.py` pins that.
 `_add_cost_subparser` and `_add_cost_trend_subparser` are the two names `build_parser()` reaches bare.
@@ -306,12 +306,13 @@ verdict (findings-found/zero-finding/unclassified), and scoring cited-path edit 
 read from the orchestrator's own transcript through `orchestrator_spawns.py`. That nested population is the reviewers
 of every agent type in `review_rounds._ROUND_OPEN_AGENT_SKILLS`, which holds `review-orchestrator` alone today, and a
 reviewer nested under any other subagent type is out. Imports `corpus`, `orchestrator_spawns`, `pricing`, `redaction`,
-`render`, `review_rounds`, and `scope` all by module (attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
+`render`, `review_rounds`, `scope`, and `session_scan` all by module (attribute access), matching `cost.py`'s convention. `compute_reviewer_yield_data` is the one
 public name here. Other modules read these names from it:
 
-- `cost_ledger.py`: `compute_reviewer_yield_data` (in its own `_cost_ledger_report`), the verdict, active-floor and
-  insufficient-data constants, and the two line builders (`_orchestrated_active_share_line`,
-  `_orchestrator_coverage_line`).
+- `cost_ledger.py`: `compute_reviewer_yield_data`, the verdict, active-floor and
+  insufficient-data constants, the two line builders (`_orchestrated_active_share_line`,
+  `_orchestrator_coverage_line`), and the two record-time predicates (`_in_dispatch_window`,
+  `_is_at_or_after`). It also indexes the returned dict's `transcript_read_errors_file_present`.
 - `reviewer_reads.py`: `compute_reviewer_yield_data`, the verdict and insufficient-data constants, and
   `_is_reviewer_subagent_type`. It also indexes the three orchestrator coverage keys
   (`orchestrator_transcripts_read`, `orchestrator_transcript_read_errors`,
@@ -448,7 +449,7 @@ operator nor a newline.
 `_review_trace_session_events` reads `skill_invocation._normalize_skill_name` for the emitted display
 label's directory-only strip.
 `_add_review_trace_subparser` is the one name `build_parser()` reaches bare.
-`compute_deny_summary_data` is read by `cost_ledger.py`'s own `_cost_ledger_report` as
+`compute_deny_summary_data` is read by `cost_ledger.py` as
 `review_trace.compute_deny_summary_data`, a normal cross-module package read.
 
 ### `read_scope.py`
@@ -670,15 +671,24 @@ its package dependencies by module (attribute access), matching
 ### `cost_ledger.py`
 
 The cost-ledger command family: `cmd_cost_ledger` and its real implementation,
-`_cost_ledger_report` — read (default) or append (`--record`) one row of the local per-week
-cost/efficiency ledger. The opt-in check and the git-tracked-destination refusal both run
-inline in `_cost_ledger_report`, before the write, per the governing decomposition plan's rule that
-a ledger's guard checks stay in the same function as its write; the git-tracked check itself calls
-the already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `cost`, `ledger_common`,
-`pricing`, `render`, `review_trace`, `reviewer_yield`, and `scope` all by module (attribute access),
-matching `cost.py`'s convention. The `reviewer_yield` names it reads are listed in that module's section above.
-Binds `config_dir` by name from `_config_dir`, the same pattern
-`pr_cost_ledger.py` uses. `_add_cost_ledger_subparser` is the one name `build_parser()` reaches bare.
+`_cost_ledger_report` — read (default) the local per-week cost/efficiency ledger, write a row for
+each closed week that can be recorded whole (`--record`), or compute one named week again
+(`--force WEEK`). The opt-in check and the git-tracked-destination refusal both run inline in
+`_cost_ledger_report`, before either write path; the git-tracked check itself calls the
+already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `archived_sessions`, `cost`,
+`cost_ledger_closed_weeks`, `ledger_common`, `pricing`, `render`, `review_trace`, `reviewer_yield`,
+`scope`, and `session_scan` all by module (attribute access), matching `cost.py`'s convention. The
+`reviewer_yield` names it reads are listed in that module's section above. Binds `config_dir` by name
+from `_config_dir`, the same pattern `pr_cost_ledger.py` uses. `_add_cost_ledger_subparser` is the one
+name `build_parser()` reaches bare.
+
+### `cost_ledger_closed_weeks.py`
+
+Which ISO weeks `cost-ledger --record` may write: the week arithmetic (`_week_label`, `_week_bounds`,
+`_window_weeks`, `_last_recordable_day`) and the window that each scanned account's
+`cleanupPeriodDays` allows (`_retention_window_days`). Imports `session_scan`
+by module (attribute access), for the `account-N` ordinals in its messages. Only `cost_ledger.py`
+imports it.
 
 ### `workstream_cost.py`
 
@@ -1216,7 +1226,10 @@ module: `tests/test_transcript_cost_ledger.py` covers path resolution, read mode
 parser hostility, the reviewer-gap floor, record parity, write fidelity, auto-create, idempotence,
 degenerate corpora, concurrency, and CLI wiring; `tests/test_transcript_cost_ledger_record_gates.py`
 covers every path where `--record` must refuse and write nothing, plus each gate's boundary success
-cases (`TestCostLedgerPublishSafety`, `TestCostLedgerSentinelGate`). `workstream_cost.py`'s own
+cases (`TestCostLedgerPublishSafety`, `TestCostLedgerSentinelGate`).
+`tests/test_transcript_cost_ledger_closed_weeks.py` covers which weeks `--record` writes, the
+`cleanupPeriodDays` window (`cost_ledger_closed_weeks.py`), what keeps a week from getting a row,
+exit statuses and `--force WEEK`. `workstream_cost.py`'s own
 tests live in `tests/test_transcript_workstream_cost.py`, alongside `cost.py`'s
 `_compute_workstream_dollars` coverage. `tests/test_transcript_package_module_prefixes.py` pins the
 by-module import discipline of every module in its `PRODUCTION_MODULES` tuple. For every file in

@@ -15,11 +15,13 @@ from transcript_analysis import cost_ledger, ledger_common, pr_cost, pr_cost_led
 
 from ._pr_cost_helpers import _fake_pr_cost_subprocess_run, _opt_in_pr_cost, _pr_cost_args, _sample_pr_cost_row
 from .conftest import (
+    _COST_LEDGER_RECORD_TODAY,
     _clean_env,
     _cost_ledger_args,
     _cost_ledger_row,
     _opt_in_cost_ledger,
     _priced,
+    _seed,
     _two_declared_roots,
     _write_jsonl,
 )
@@ -53,7 +55,7 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         content = (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).read_text()
         assert ledger_common._MACHINE_IDENTITY_RE.match(content)
@@ -91,7 +93,7 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         after = identity_path.read_bytes()
         assert before == after
@@ -176,7 +178,7 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z", branch="feature-a"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         _preamble, cost_ledger_rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         cost_ledger_identity = cost_ledger_rows[0]["machine"]
 
@@ -361,15 +363,12 @@ class TestMachineIdentity:
             _cost_ledger_row(week="2026-W20", machine="legacy1"),
             _cost_ledger_row(week="2026-W21", machine="legacy1"),
         ]
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text()
-            + "".join(cost_ledger._format_cost_ledger_row(r) + "\n" for r in seeded_legacy_rows)
-        )
+        _seed(cost_ledger_file, *(cost_ledger._format_cost_ledger_row(r) for r in seeded_legacy_rows))
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         err = capsys.readouterr().err
         assert f"{len(seeded_legacy_rows)} existing row" in err
@@ -382,8 +381,10 @@ class TestMachineIdentity:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-08T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 10))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 17))
         assert "safe to sum" not in capsys.readouterr().err
+        _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
+        assert rows[-1]["week"] == "2026-W24"
 
     def test_cross_machine_notice_names_row_count_and_stops_after_first_matching_row_pr_cost(
         self, fake_projects, tmp_path, monkeypatch, capsys,
@@ -429,7 +430,7 @@ class TestMachineIdentity:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert "safe to sum" not in capsys.readouterr().err
 
     def test_identity_path_independent_of_overridden_ledger_path_cost_ledger(
@@ -446,7 +447,7 @@ class TestMachineIdentity:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
 
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         assert (cfg_dir / ledger_common._MACHINE_IDENTITY_FILENAME).exists()
         assert not (overridden_ledger_dir / ledger_common._MACHINE_IDENTITY_FILENAME).exists()

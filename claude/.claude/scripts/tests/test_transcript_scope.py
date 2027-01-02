@@ -513,13 +513,7 @@ class TestSingleLevelProjectsGlob:
     """_single_level_projects_glob: the runtime validator that rejects a
     --projects value Path.glob would read as more than one directory-name
     match, or a different shape entirely, than the root-level fnmatch
-    matching in _iter_glob_scoped_sessions selects for. Called only from a
-    multi-root branch (_resolve_project_scope's own, and cmd_skill_invocation's
-    inline equivalent) -- never wired as an argparse type=, since whether the
-    restriction applies depends on how many roots this invocation resolves at
-    runtime, not on the flag's syntax alone. A single-root invocation reads
-    corpus.iter_sessions, whose own Path.glob supports a nested-directory
-    pattern and must keep accepting one unchanged."""
+    matching in _iter_glob_scoped_sessions selects for."""
 
     @pytest.mark.parametrize("value", ["*", "-home-user-repo*", "feat-?", "[ab]*", ""])
     def test_accepts_single_level_glob_values_unchanged(self, value):
@@ -627,9 +621,8 @@ class TestSingleLevelProjectsGlob:
     def test_skill_invocation_multi_root_rejects_a_multi_segment_projects_value_at_runtime(
         self, tmp_path, monkeypatch, capsys,
     ):
-        """cmd_skill_invocation inlines the same len(roots) > 1 /
-        _iter_glob_scoped_sessions branch _resolve_project_scope's own
-        multi-root branch does, so it needs the identical runtime check.
+        """cmd_skill_invocation inlines its own _iter_glob_scoped_sessions
+        branch, so it needs the identical runtime check.
         --all-accounts is what reaches that branch with an explicit --projects."""
         _two_declared_roots(tmp_path, monkeypatch)
         args = argparse.Namespace(

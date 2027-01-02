@@ -6,7 +6,6 @@ cost_ledger.py's tests.
 """
 import os
 import subprocess
-from datetime import date
 
 import _config
 import pytest
@@ -18,7 +17,16 @@ from transcript_analysis import (
 
 from ._branch_records_helpers import snapshot_tree
 from ._transcript_archive_helpers import build_archive_home, refusal_line
-from .conftest import _cost_ledger_args, _cost_ledger_row, _priced, _write_jsonl
+from .conftest import (
+    _COST_LEDGER_MACHINE,
+    _COST_LEDGER_RECORD_TODAY,
+    _cost_ledger_args,
+    _cost_ledger_row,
+    _declare_second_account,
+    _priced,
+    _seed,
+    _write_jsonl,
+)
 
 
 class TestCostLedgerPublishSafety:
@@ -36,89 +44,13 @@ class TestCostLedgerPublishSafety:
         _write_jsonl(proj / "SENTINEL-SESSION-marker.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         out = capsys.readouterr().out
         assert "SENTINEL-PROJECT-marker" not in out
         assert "SENTINEL-SESSION-marker" not in out
         file_text = cost_ledger_file.read_text()
         assert "SENTINEL-PROJECT-marker" not in file_text
         assert "SENTINEL-SESSION-marker" not in file_text
-
-    def test_note_containing_pipe_refused_before_any_write(
-        self, fake_projects, cost_ledger_file, cost_ledger_enabled
-    ):
-        """A --note containing '|' is refused outright, since it would
-        corrupt the table's row format on write — exercised here with a
-        note shaped like it might carry a private project name, the
-        highest-risk column per docs/cost-ledger.md. The recorder does not
-        re-implement deny-private-project-refs.sh's own blocklist scan;
-        that hook covers the actual publish boundary, `git commit`."""
-        _write_jsonl(fake_projects / "sess.jsonl", [
-            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
-        ])
-        before = cost_ledger_file.read_text()
-        with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True, note="acme-corp | internal rollout"),
-                date(2026, 6, 3),
-            )
-        assert exc_info.value.code != 0
-        assert cost_ledger_file.read_text() == before
-
-    def test_note_containing_ansi_escape_byte_refused_before_any_write(
-        self, fake_projects, cost_ledger_file, cost_ledger_enabled
-    ):
-        """A --note carrying an ANSI/OSC terminal escape sequence is
-        refused outright -- cost-ledger's read mode interpolates note
-        unescaped into terminal output, and this is the default (no
-        sentinel/opt-in) subcommand."""
-        _write_jsonl(fake_projects / "sess.jsonl", [
-            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
-        ])
-        before = cost_ledger_file.read_text()
-        with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True, note="\x1b]0;PWNED\x07\x1b[2J\x1b[H"),
-                date(2026, 6, 3),
-            )
-        assert exc_info.value.code != 0
-        assert cost_ledger_file.read_text() == before
-
-    def test_note_containing_markdown_image_syntax_refused_before_any_write(
-        self, fake_projects, cost_ledger_file, cost_ledger_enabled
-    ):
-        """A --note carrying markdown image syntax is refused outright --
-        docs/cost-ledger.md is rendered by GitHub, so an image reference
-        would beacon an external server on every view."""
-        _write_jsonl(fake_projects / "sess.jsonl", [
-            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
-        ])
-        before = cost_ledger_file.read_text()
-        with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True, note="![](https://example.com/t.png)"),
-                date(2026, 6, 3),
-            )
-        assert exc_info.value.code != 0
-        assert cost_ledger_file.read_text() == before
-
-    def test_note_containing_markdown_link_syntax_refused_before_any_write(
-        self, fake_projects, cost_ledger_file, cost_ledger_enabled
-    ):
-        """A --note carrying a plain markdown link (no leading '!') is
-        refused outright -- docs/cost-ledger.md is rendered by GitHub, so a
-        link would beacon an external server on every view."""
-        _write_jsonl(fake_projects / "sess.jsonl", [
-            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
-        ])
-        before = cost_ledger_file.read_text()
-        with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True, note="[click here](https://example.com/t)"),
-                date(2026, 6, 3),
-            )
-        assert exc_info.value.code != 0
-        assert cost_ledger_file.read_text() == before
 
 
 class TestCostLedgerSentinelGate:
@@ -131,7 +63,7 @@ class TestCostLedgerSentinelGate:
         ])
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code != 0
         assert cost_ledger_file.read_text() == before
 
@@ -154,7 +86,7 @@ class TestCostLedgerSentinelGate:
         ])
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code == 1
         assert "could not resolve the Claude Code config directory" in capsys.readouterr().err
         assert cost_ledger_file.read_text() == before
@@ -174,7 +106,7 @@ class TestCostLedgerSentinelGate:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code == 1
         assert "could not read config-keys.psv" in capsys.readouterr().err
 
@@ -195,7 +127,7 @@ class TestCostLedgerSentinelGate:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code == 1
         err = capsys.readouterr().err
         assert "unknown config key" in err
@@ -216,7 +148,7 @@ class TestCostLedgerSentinelGate:
         ])
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code != 0
         assert cost_ledger_file.read_text() == before
         err = capsys.readouterr().err
@@ -230,7 +162,7 @@ class TestCostLedgerSentinelGate:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         assert exc_info.value.code != 0
 
     def test_record_accepts_identity_file_content_with_trailing_newline(
@@ -242,13 +174,13 @@ class TestCostLedgerSentinelGate:
         in _read_machine_identity_or_refuse runs first, so a trailing
         newline in a hand-edited or tool-written identity file resolves to
         the stripped, well-formed value rather than being rejected."""
-        (cost_ledger_enabled / ledger_common._MACHINE_IDENTITY_FILENAME).write_text("7e57c0de\n")
+        (cost_ledger_enabled / ledger_common._MACHINE_IDENTITY_FILENAME).write_text(f"{_COST_LEDGER_MACHINE}\n")
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+        cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
-        assert rows[0]["machine"] == "7e57c0de"
+        assert rows[0]["machine"] == _COST_LEDGER_MACHINE
 
     def test_record_refuses_when_multi_root_and_ledger_path_git_tracked(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, tmp_path, monkeypatch, capsys
@@ -261,16 +193,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert "more than one root is in scope" in capsys.readouterr().err
@@ -285,14 +213,10 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True), date(2026, 6, 3)
+            _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
         )
         capsys.readouterr()
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -309,14 +233,10 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True), date(2026, 6, 3)
+            _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
         )
         capsys.readouterr()
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
@@ -333,16 +253,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert cost_ledger_file.read_text() == before
@@ -359,16 +275,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert cost_ledger_file.read_text() == before
@@ -391,16 +303,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert cost_ledger_file.read_text() == before
@@ -417,16 +325,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert cost_ledger_file.read_text() == before
@@ -461,16 +365,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = ledger_path.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert ledger_path.read_text() == before
@@ -478,24 +378,18 @@ class TestCostLedgerSentinelGate:
     def test_record_refuses_when_multi_root_and_ledger_path_git_tracked_even_with_force(
         self, fake_projects, cost_ledger_file, cost_ledger_enabled, tmp_path, monkeypatch, capsys
     ):
-        """Regression: --force skips the duplicate-(week, machine)-row check
-        in _upsert_cost_ledger_row, not the multi-root git-tracked refusal
-        above it -- pins that ordering against a future change that
-        special-cases --force to bypass this guard too."""
+        """Regression: --force takes its own write path, which must not bypass
+        the multi-root git-tracked refusal."""
         subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         before = cost_ledger_file.read_text()
         with pytest.raises(SystemExit) as exc_info:
             cost_ledger._cost_ledger_report(
-                _cost_ledger_args(record=True, force=True), date(2026, 6, 3)
+                _cost_ledger_args(record=True, force="2026-W23"), _COST_LEDGER_RECORD_TODAY
             )
         assert exc_info.value.code == 2
         assert cost_ledger_file.read_text() == before
@@ -512,7 +406,7 @@ class TestCostLedgerSentinelGate:
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
         cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True), date(2026, 6, 3)
+            _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
         )
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
@@ -537,14 +431,10 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        acct_b = tmp_path / "acct-b"
-        (acct_b / "projects").mkdir(parents=True)
-        roots_file = tmp_path / "roots"
-        roots_file.write_text(f"{acct_b}\n")
-        monkeypatch.setenv("TRANSCRIPT_CONFIG_DIRS_FILE", str(roots_file))
+        _declare_second_account(tmp_path, monkeypatch, "acct-b")
 
         cost_ledger._cost_ledger_report(
-            _cost_ledger_args(record=True), date(2026, 6, 3)
+            _cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY
         )
         _preamble, rows = cost_ledger._parse_cost_ledger_file_text(cost_ledger_file.read_text())
         assert len(rows) == 1
@@ -558,14 +448,12 @@ class TestCostLedgerSentinelGate:
         _write_jsonl(fake_projects / "sess.jsonl", [
             _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-01T10:00:00.000Z"),
         ])
-        cost_ledger_file.write_text(
-            cost_ledger_file.read_text() + cost_ledger._format_cost_ledger_row(_cost_ledger_row()) + "\n"
-        )
+        _seed(cost_ledger_file, cost_ledger._format_cost_ledger_row(_cost_ledger_row()))
         ledger_bytes_before = cost_ledger_file.read_bytes()
         tree_before = snapshot_tree(tmp_path)
 
         with pytest.raises(SystemExit) as exc_info:
-            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), date(2026, 6, 3))
+            cost_ledger._cost_ledger_report(_cost_ledger_args(record=True), _COST_LEDGER_RECORD_TODAY)
 
         captured = capsys.readouterr()
         assert exc_info.value.code == 1

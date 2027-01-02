@@ -66,6 +66,16 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
 
+- **`transcript-analysis.py cost-ledger --record` now records closed ISO weeks, not the current week.** `docs/cost-ledger.md` has the rules.
+  - `--note` is gone. Type a note into the ledger file instead.
+  - `--force` now takes the week to record, as in `--force 2026-W23`.
+  - An existing row for a week no longer exits 1.
+  - Unread transcripts or directories, tokens on a model with no price, malformed usage, an unreadable reviewer transcript or an unusable subagent sidecar now keep a week from getting a row, and the run exits 1.
+  - A week that is too old to record, has turns, and is newer than this machine's newest row now makes the run exit 1.
+  - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
+  - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
+  - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
+
 - **`/repo-relocation` asks less.**
 
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:

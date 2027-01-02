@@ -26,6 +26,7 @@ TESTS_DIR = SCRIPTS_DIR / "tests"
 
 PRODUCTION_MODULES = (
     "cost_ledger.py",
+    "cost_ledger_closed_weeks.py",
     "workstream_cost.py",
     "subagents.py",
     "subagent_mix.py",
@@ -83,6 +84,7 @@ PRODUCTION_MODULES = (
 TEST_FILES = (
     "test_transcript_cost_ledger.py",
     "test_transcript_cost_ledger_record_gates.py",
+    "test_transcript_cost_ledger_closed_weeks.py",
     "test_transcript_workstream_cost.py",
     "test_transcript_subagents.py",
     "test_transcript_subagent_mix.py",

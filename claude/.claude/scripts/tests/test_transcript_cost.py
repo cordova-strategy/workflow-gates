@@ -26,6 +26,7 @@ from .conftest import (
     _NO_TRANSCRIPTS_MARKER,
     _PRICING_INTEGRITY_MARKER,
     _PROJ_LABEL_PREFIX,
+    _SYNTHETIC_MODEL,
     _UNPRICED_TOKENS_MARKER,
     _agent_use,
     _asst,
@@ -4008,6 +4009,46 @@ class TestCostTrend:
         out = capsys.readouterr().out
         row = _extract_cost_trend_row(out, "2026-W23")
         assert row is not None and row["total"] == "0.20"
+
+    def test_unpriced_and_malformed_counts_land_on_their_own_week(self):
+        malformed = _priced("claude-sonnet-5", input=1_000_000, output=-1, ts="2026-06-08T10:00:00.000Z")  # 2026-W24
+        records = [
+            _priced(_SYNTHETIC_MODEL, input=300, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
+            malformed,
+        ]
+
+        dollar_weeks, shortfall_weeks = cost.compute_cost_trend_data([(Path("sess.jsonl"), records)])
+
+        assert dollar_weeks == {}
+        assert shortfall_weeks == {
+            "2026-W23": {"unpriced_turns": 1, "unpriced_tokens": {_SYNTHETIC_MODEL: 300}, "invalid_usage_turns": 0},
+            "2026-W24": {"unpriced_turns": 0, "unpriced_tokens": {}, "invalid_usage_turns": 1},
+        }
+
+    def test_unpriced_totals_include_a_week_with_no_priced_turn(self, fake_projects, capsys):
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _priced(_SYNTHETIC_MODEL, input=300, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
+            _priced("claude-sonnet-5", input=1_000_000, ts="2026-06-08T10:00:00.000Z"),  # 2026-W24
+            _priced(_SYNTHETIC_MODEL, input=50, ts="2026-06-08T11:00:00.000Z"),
+        ])
+
+        cost._cost_trend_report(_cost_trend_args(), date(2099, 1, 1))
+
+        out = capsys.readouterr().out
+        assert _extract_cost_trend_row(out, "2026-W23") is None
+        assert "2 unpriced turns / 350 tokens excluded from priced spend" in out
+
+    def test_unpriced_totals_print_when_no_turn_is_priced(self, fake_projects, capsys):
+        _write_jsonl(fake_projects / "sess.jsonl", [
+            _priced(_SYNTHETIC_MODEL, input=300, ts="2026-06-01T10:00:00.000Z"),  # 2026-W23
+            _priced(_SYNTHETIC_MODEL, input=50, ts="2026-06-08T10:00:00.000Z"),  # 2026-W24
+        ])
+
+        cost._cost_trend_report(_cost_trend_args(), date(2099, 1, 1))
+
+        out = capsys.readouterr().out
+        assert "No priced turns found." in out
+        assert "2 unpriced turns / 350 tokens excluded from priced spend" in out
 
     def test_multi_record_request_id_group_priced_exactly_once(self, fake_projects, capsys):
         """Three assistant records sharing one requestId (one JSONL record per
