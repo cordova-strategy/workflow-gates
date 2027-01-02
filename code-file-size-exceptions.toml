@@ -354,7 +354,7 @@ verdict = "split pending"
 seam = "Test-class families by concern: preconditions and scope (`TestPreconditionRefusals`, `TestScopeGuard`, `TestLocalOptOut`), marketplace (`TestMarketplacePrecondition`, `TestLocalFiltersRunBeforeMarketplaceListing`), install (`TestInstallArgv`, `TestInstallCapKill`), lock and ceiling (`TestLock`, `TestWallClockCeiling`), audit log (`TestAuditLogFields`, `TestAuditLogConcurrency`, `TestAuditLogSizeCap`)"
 
 ["claude/.claude/scripts/tests/test_render_settings.py"]
-ceiling = 3566
+ceiling = 3565
 verdict = "split pending"
 seam = "Test-class families by render concern: overlay merge and validation (`TestOverlayMerge`, `TestOverlayValidation`, `TestOverlayAllowlist`, `TestOverlayValueShapes`), write path and idempotency (`TestWritePathFailures`, `TestIdempotency`, `TestRefusalPreservesPriorRender`), carry-forward (`TestThemeTuiPreservation`, `TestShallowCarryForward`, `TestEnvCarryForward`), base and overlay disjointness (`TestBaseOverlayDisjointness`, `TestBaseOwnedKeysBinding`, `TestBaseOverlayDisjointnessAtRuntime`) and stderr disclosure (`TestStderrDisclosure`, `TestDisclosureNamesNonDefaultProfile`)"
 
