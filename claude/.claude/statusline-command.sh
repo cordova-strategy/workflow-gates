@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Omits -e because the line must always print.
+# Omits -u because a payload word such as `nan` reads as an unset name in arithmetic.
+set -o pipefail
 
 input=$(cat)
 

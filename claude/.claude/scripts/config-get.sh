@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Omits -e because the statuses of _config_schema_field and _config_value are answers, read through `$?`.
 set -uo pipefail
 
 # Reports whether a config key is enabled for the current machine/account.

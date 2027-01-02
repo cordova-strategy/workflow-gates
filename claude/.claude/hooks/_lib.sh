@@ -1177,11 +1177,7 @@ _lib_active_plan_files() {
 #     input readable) -- do not cite it as a live collision defense.
 #   - Every digest is captured into a variable and tested for emptiness
 #     rather than trusted as a pipeline's exit status, which keeps the
-#     contract independent of the caller's shell options. This is
-#     load-bearing for marker.sh, which sources this file under `set -u`
-#     with no `pipefail`: a failed `sha256sum` there still leaves `awk`
-#     exiting 0 with empty output, which the emptiness check -- not
-#     `pipefail` -- is what catches.
+#     contract independent of the caller's shell options.
 # Runs via require-plan-review.sh on every Edit/Write/MultiEdit/ExitPlanMode,
 # same trigger as _lib_active_plan_files above.
 # The per-file sha256sum loop below is bounded by the *active* plan count

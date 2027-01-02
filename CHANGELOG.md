@@ -64,6 +64,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Changed
 
+- **The `durable-text` skill now keeps upgrade notes and comparisons with earlier versions out of docs, except in a record the repo keeps for changes, such as a changelog.**
+
 - **`transcript-analysis.py cost-ledger --record` now records closed ISO weeks, not the current week.** `docs/cost-ledger.md` has the rules.
   - `--note` is gone. Type a note into the ledger file instead.
   - `--force` now takes the week to record, as in `--force 2026-W23`.
@@ -73,6 +75,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
   - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
+
 - **`/repo-relocation` asks less.**
 
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:
@@ -1249,6 +1252,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **`require-worktree-for-git-writes.sh` now keeps the leading and trailing whitespace of the git paths it reads.** In a repository whose git directory name ends in a space, the hook now allows a write into a linked worktree, which it denied before. It now denies a write between two repositories whose git directories differ only by that space. Before, a session in the repository with the space could write into a linked worktree of the other one.
+  - `marker.sh` and `statusline-command.sh` now set `pipefail`, and `claude-auto.sh` now sets `-euo pipefail`. None of the three behaves differently.
+  - Live on `git pull`.
 - **`ci-watch.sh` now takes `CI_CHECKS_GH_TOKEN` and `GH_HOST` from direnv even when direnv sets or unsets a variable called `name`.** Live on `git pull`.
 - **`./install.sh`'s legacy import no longer overwrites a config line whose value has the wrong type.** The kept line still does not decide its key until you correct it, so a value such as `"off"` is not honored.
 - **A merge of the default branch can now be recorded without denying on lines already published there.** `deny-private-project-refs.sh` and `deny-pii-in-commits.sh` scanned the whole staged diff against `HEAD`, which mid-merge holds everything the merge brings in. When the conditions listed above `_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold, both now scan only what differs from git's own merge result: conflict resolutions and hand edits. Every other merge is still scanned in full, and so are cherry-picks, reverts and rebases. A credential or private reference that is already on the default branch is therefore no longer reported by such a merge. See `docs/design-decisions/content-scanners-skip-published-merge-content.md`.
