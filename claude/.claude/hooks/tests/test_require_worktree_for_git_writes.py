@@ -11,9 +11,11 @@ import sys
 import pytest
 from helpers import (
     HOOKS_DIR,
+    absolute_git_dir,
     add_linked_worktree,
     bash_input,
     edit_input,
+    init_git_repo_with_commit,
     link_bash_into,
     require_shfmt,
     run_hook,
@@ -81,6 +83,7 @@ from .conftest import (
     _worktree_lock_file,
     _worktree_lock_reason,
     _write_repo_optout,
+    move_git_dir,
 )
 
 WORKTREE_HOOK = HOOKS_DIR / "require-worktree-for-git-writes.sh"
@@ -1268,6 +1271,56 @@ class TestOutsideRepositoryDeny:
         assert "targets a working directory outside this repository" in reason
         if target_kind == "second-repo-worktree":
             assert not _worktree_lock_file(target).exists()
+
+
+class TestGitDirEndingInASpace:
+    """A space that ends a git directory's name is part of the path the hook compares."""
+
+    @pytest.mark.parametrize(
+        ("session_git_dir_name", "target_git_dir_name"),
+        [("store", "store "), ("store ", "store")],
+        ids=["target-ends-in-space", "session-ends-in-space"],
+    )
+    def test_write_into_a_repository_whose_git_dir_differs_by_a_trailing_space_denies(
+        self, isolated_home, tmp_path, session_git_dir_name, target_git_dir_name
+    ):
+        session_repo = init_git_repo_with_commit(tmp_path / "session-repo")
+        move_git_dir(session_repo, tmp_path / session_git_dir_name)
+        target_repo = init_git_repo_with_commit(tmp_path / "target-repo")
+        move_git_dir(target_repo, tmp_path / target_git_dir_name)
+        target = add_linked_worktree(target_repo, tmp_path / "target-tree")
+        _seed_session(isolated_home, _OPTED_IN_WORKTREE_SESSION_ID)
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input(f"git -C {target} commit -m foo"), cwd=session_repo)
+
+        assert reason is not None
+        assert "targets a working directory outside this repository" in reason
+        assert not _worktree_lock_file(target).exists()
+
+    def test_write_in_a_linked_worktree_of_a_repository_whose_git_dir_ends_in_a_space_is_allowed(
+        self, isolated_home, tmp_path
+    ):
+        repo = init_git_repo_with_commit(tmp_path / "repo")
+        move_git_dir(repo, tmp_path / "store ")
+        worktree = add_linked_worktree(repo, tmp_path / "tree")
+        _seed_session(isolated_home, _OPTED_IN_WORKTREE_SESSION_ID)
+
+        assert run_hook(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree) == "allow"
+
+    def test_write_in_a_foreign_locked_worktree_whose_git_dir_ends_in_a_space_denies(
+        self, isolated_home, opted_in_with_worktree, live_pid
+    ):
+        _, worktree = opted_in_with_worktree
+        # `git worktree add` replaces a space in this directory's name, so the layout is renamed by hand.
+        git_dir = absolute_git_dir(worktree)
+        spaced_git_dir = git_dir.rename(git_dir.with_name(f"{git_dir.name} "))
+        (worktree / ".git").write_text(f"gitdir: {spaced_git_dir}\n")
+        _lock_worktree(worktree, f"claude-code pid {live_pid}")
+
+        reason = run_hook_reason(WORKTREE_HOOK, bash_input("git commit -m foo"), cwd=worktree)
+
+        assert reason is not None
+        assert _live_claude_session_deny_text(live_pid) in reason
 
 
 class TestWorktreeCreationStep:

@@ -313,8 +313,8 @@ _lib_worktree_enforcement_active "$REPO_ROOT" || exit 0
 # Both paths come from one rev-parse call (git prints one line per query
 # flag, in the order given) rather than two separate subprocess spawns.
 {
-  read -r SESSION_GIT_DIR_ABS
-  read -r REPO_GIT_COMMON_DIR
+  IFS= read -r SESSION_GIT_DIR_ABS
+  IFS= read -r REPO_GIT_COMMON_DIR
 } < <(cd "$CWD" 2>/dev/null && _lib_capped git rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
 if [ -z "${SESSION_GIT_DIR_ABS:-}" ] || [ -z "${REPO_GIT_COMMON_DIR:-}" ]; then
   emit_deny "could not determine git state for the session working directory. Refusing to evaluate git discipline under unresolvable git state. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"
@@ -497,8 +497,8 @@ while IFS=$'\x1f' read -r rec_type field1 field2 field3 field4 field5; do
       eff_git_dir=""
       eff_common_dir=""
       {
-        read -r eff_git_dir
-        read -r eff_common_dir
+        IFS= read -r eff_git_dir
+        IFS= read -r eff_common_dir
       } < <(cd "$effective_cwd" 2>/dev/null && _lib_capped git rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
       if [ -z "$eff_git_dir" ] || [ -z "$eff_common_dir" ] || [ "$eff_common_dir" != "$REPO_GIT_COMMON_DIR" ]; then
         emit_deny_folding_fresh_lock_context "'git $subcmd' targets a working directory outside this repository (or its git state could not be determined), so it cannot be confirmed safe. ${_LIB_WORKTREE_ENFORCEMENT_POINTER}"

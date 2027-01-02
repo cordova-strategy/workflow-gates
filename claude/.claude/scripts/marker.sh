@@ -7,7 +7,8 @@
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
 
-set -u
+# Omits -e because some calls return a non-zero status as an answer, such as _lib_gate_diff_base.
+set -uo pipefail
 
 # Sibling script, same directory as marker.sh itself -- used by the `status`
 # and `resume` arms below via _lib_cumulative_diff_hash. The `write
@@ -210,8 +211,8 @@ _refuse_main_tree_under_enforcement() {
   # main working tree both paths are identical; for a linked worktree
   # --absolute-git-dir points at <common>/worktrees/<name>.
   {
-    read -r session_git_dir
-    read -r common_git_dir
+    IFS= read -r session_git_dir
+    IFS= read -r common_git_dir
   } < <(_lib_capped git -C "$root" rev-parse --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null)
   if [ -z "${session_git_dir:-}" ] || [ -z "${common_git_dir:-}" ]; then
     printf 'marker.sh: could not determine git state for %s. Refusing to write a marker under worktree enforcement.\n' "$root" >&2

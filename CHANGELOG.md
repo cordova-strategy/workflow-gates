@@ -1238,6 +1238,9 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 ### Fixed
 
+- **`require-worktree-for-git-writes.sh` and `marker.sh` now keep the leading and trailing whitespace of the git paths they read.** In a repository whose git directory name ends in a space, the hook now allows a write into a linked worktree, which it denied before. It now denies a write between two repositories whose git directories differ only by that space. Before, a session in the repository with the space could write into a linked worktree of the other one. `marker.sh` decides as before.
+  - `marker.sh` and `statusline-command.sh` now set `pipefail`, and `claude-auto.sh` now sets `-euo pipefail`. None of the three behaves differently.
+  - Live on `git pull`.
 - **`ci-watch.sh` now takes `CI_CHECKS_GH_TOKEN` and `GH_HOST` from direnv even when direnv sets or unsets a variable called `name`.** Live on `git pull`.
 - **`./install.sh`'s legacy import no longer overwrites a config line whose value has the wrong type.** The kept line still does not decide its key until you correct it, so a value such as `"off"` is not honored.
 - **A merge of the default branch can now be recorded without denying on lines already published there.** `deny-private-project-refs.sh` and `deny-pii-in-commits.sh` scanned the whole staged diff against `HEAD`, which mid-merge holds everything the merge brings in. When the conditions listed above `_lib_published_merge_diff_base` in `claude/.claude/hooks/_lib.sh` hold, both now scan only what differs from git's own merge result: conflict resolutions and hand edits. Every other merge is still scanned in full, and so are cherry-picks, reverts and rebases. A credential or private reference that is already on the default branch is therefore no longer reported by such a merge. See `docs/design-decisions/content-scanners-skip-published-merge-content.md`.
