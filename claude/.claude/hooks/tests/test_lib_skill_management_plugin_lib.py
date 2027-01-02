@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 import subprocess
-from pathlib import Path
 
 import pytest
+from helpers import _declared_function_body
 
 from ._lib_sh_helpers import (
     _LIB_SH,
@@ -106,18 +106,6 @@ _SHARED_CLOSURE_FUNCTIONS = [
     "_lib_staged_diff_hash",
     "_lib_marker_value_present",
 ]
-
-
-def _declared_function_body(lib_path: Path, function_name: str) -> str:
-    result = subprocess.run(
-        ["bash", "-c", '. "$1"; declare -f "$2"', "bash", str(lib_path), function_name],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0 and result.stdout, (
-        f"{function_name} is not defined by {lib_path}: {result.stderr}"
-    )
-    return result.stdout
 
 
 @pytest.mark.parametrize("function_name", _SHARED_CLOSURE_FUNCTIONS)
