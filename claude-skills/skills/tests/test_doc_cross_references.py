@@ -187,35 +187,22 @@ def test_unguarded_pointers_resolve_to_real_headings(
     )
 
 
-# Tier-disposition clauses that keep the review layers fail-closed.
 # The `hooks-doc-regression-rule` entry pins the regression-judging block in its single home.
 # The `hooks-doc-debt-admission` entry pins the existing-debt admission rule, the disclosure-gate pointer to it, and the lead.
 # The `hooks-doc-no-tier-line` entry pins the clause that a gate with no tier line gets no waiver.
-# The code-review-layer phrases for the DEFER ban, the ask and the Known-gaps recording pin the ask-and-record path.
-# The layer entries pin the per-vector-gap versus genuinely-lax question.
+# The code-review-layer bullet pin holds the DEFER ban and the ask on a gap a cooperative agent can hit.
 # The layer entries pin that a regression stays blocking at every tier.
-# The layer entries pin that a finding the tier section does not explicitly waive or route stays under the base rules.
-# A tripwire for a wording trim that silently drops one of them.
+# The layer entries pin that a finding that is unclear, or of no listed kind, stays under the base rules.
 _TIER_DISPOSITION_SECTIONS = [
     pytest.param(
         ".claude/skills/code-review-claude-config/SKILL.md",
         "## Finding disposition addition",
         [
-            "per-vector gap",
-            "genuinely-lax failure stays under the base rules",
-            "lists `untrusted-input` stays under the base rules",
-            "is an enforcement-invariant finding",
-            "is not an enforcement-invariant finding",
-            "at every tier",
-            "does not explicitly waive or route stays under the base rules.",
-            "No recording",
-            "DEFERred under criterion 3 as a waived or routed finding against a gate",
-            "that is not a regression is never DEFERred",
-            "admits it as permanent existing debt",
-            "takes a blocking stop-and-ask",
-            "the engineer's own SETTLED row kept with `--carry-forward`",
-            "Before the engineer answers, that stop also gives the base contradiction-route "
-            "rule's human-keep disclosures.",
+            "**Regression:** an enforcement-invariant finding at every tier, whatever "
+            "records it.",
+            "**Any other gap a cooperative agent can hit:** never DEFER it. Fix it, or ask "
+            "the engineer, saying a keep with no limit makes it permanent existing debt.",
+            "**Anything else, or unclear:** the base rules.",
         ],
         id="code-review-layer",
     ),
@@ -223,16 +210,9 @@ _TIER_DISPOSITION_SECTIONS = [
         ".claude/skills/plan-review-claude-config/SKILL.md",
         "## Gate threat-model tiers (Domain: Security; Output format)",
         [
-            "per-vector gap",
-            "genuinely-lax failure stays under the base rules",
-            "lists `untrusted-input` stays under the base rules",
-            "is present but omits `untrusted-input`",
-            "stays an enforcement-invariant finding",
-            "is not an enforcement-invariant finding",
-            "at every tier",
-            "does not explicitly waive or route stays under the base rules.",
-            "No recording",
-            "cover every regression",
+            "**Regression, including a shape the plan newly admits:** the fix-or-ask "
+            "rule, at every tier.",
+            "**Anything else, or unclear:** the base rules.",
         ],
         id="plan-review-layer",
     ),
@@ -256,6 +236,17 @@ _TIER_DISPOSITION_SECTIONS = [
             "restating it; this section is its only home.",
         ],
         id="hooks-doc-regression-rule",
+    ),
+    pytest.param(
+        "docs/hooks.md",
+        "## Threat-model tiers",
+        [
+            "The rule never covers content being committed or published.",
+            "A link or other state that routine work can leave needs no such call.",
+            "When it is unclear whether a finding is waived, it is not.",
+            "A change that edits this section is judged by the section's merge-base text.",
+        ],
+        id="hooks-doc-ordinary-spelling",
     ),
     pytest.param(
         "docs/hooks.md",
@@ -309,7 +300,7 @@ def test_gate_tier_disposition_sections_keep_invariant_clauses(
     missing_phrases = [phrase for phrase in required_phrases if phrase not in section_text]
     assert not missing_phrases, (
         f"{section_file_path}'s {section_heading!r} section no longer carries "
-        f"{missing_phrases}; each keeps the tier-disposition rule fail-closed. "
+        f"{missing_phrases}. "
         "Restore the clause, or update this pin and say why in the commit message."
     )
 

@@ -68,6 +68,7 @@ set -euo pipefail
 SCRIPT_NAME="worktree-ensure.sh"
 
 # die <token> <message> [exit status] — the only writer of the last stderr line.
+# Defined before the libraries because it reports a failure to source them.
 die() {
   printf '%s: %s: %s\n' "$SCRIPT_NAME" "$1" "$2" >&2
   exit "${3:-1}"
@@ -103,14 +104,6 @@ case "$NAME_VERDICT" in
     die no-repo "git could not run (${NAME_VERDICT#git-failed } is its exit status)"
     ;;
 esac
-
-# collect_or_die <token> <message> — refreshes the ALL_WT_* arrays; an empty list means the listing failed.
-collect_or_die() {
-  collect_all_worktrees
-  if [ "${#ALL_WT_PATHS[@]}" -eq 0 ]; then
-    die "$1" "$2"
-  fi
-}
 
 # lookup_branch — sets LOOKUP_STATE (absent, in-main, add-unfinished, missing, outside, current,
 # existing) and LOOKUP_INDEX (the record's index, empty for absent).
@@ -161,7 +154,7 @@ emit_ready() {
   fi
 }
 
-collect_or_die no-repo "the working directory is outside any git repository, or 'git worktree list' failed"
+collect_all_worktrees || die no-repo "the working directory is outside any git repository, or 'git worktree list' failed"
 if ! CANON_MAIN=$(worktree_canon_path "${ALL_WT_PATHS[0]}"); then
   die no-repo "the main checkout's path cannot be resolved"
 fi
@@ -213,7 +206,7 @@ fi
 ADD_STATUS=0
 git -C "$CANON_MAIN" worktree add --no-track -b "$BRANCH" "$TARGET" "$START_SHA" >&2 || ADD_STATUS=$?
 
-collect_or_die list-failed "'git worktree list' failed after the add, so the add may have succeeded"
+collect_all_worktrees || die list-failed "'git worktree list' failed after the add, so the add may have succeeded"
 lookup_branch
 case "$LOOKUP_STATE" in
   existing)

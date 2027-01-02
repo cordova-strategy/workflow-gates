@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import pytest
 from transcript_analysis import reviewer_yield
 
+from ._gate_deny_helpers import _routing_deny_record
 from ._review_round_corpus_helpers import (
     _COVERAGE_LINE_PREFIX,
     _NESTED_DISPATCH_TS,
@@ -25,7 +26,6 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_round_session,
     _write_orchestrator_transcript,
 )
-from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _asst,

@@ -205,14 +205,8 @@ _commit_worktree_candidate() {
 # moment the `branch` line is matched.
 resolve_worktree_for_branch() {
   local branch="$1" line
-  # These three are this function's return value, read by the sourcing
-  # script rather than within this file — shellcheck can't see that
-  # cross-file usage, hence the disables.
-  # shellcheck disable=SC2034
   WORKTREE_PATH=""
-  # shellcheck disable=SC2034
   WORKTREE_LOCKED=0
-  # shellcheck disable=SC2034
   WORKTREE_LOCK_PID=""
   _WT_CANDIDATE_PATH=""
   _WT_CANDIDATE_LOCKED=0
@@ -462,22 +456,18 @@ _commit_all_worktree_record() {
 # holder, even though worktree-removal-status.sh itself doesn't currently
 # read it, only surfacing the full lock-reason text.
 #
+# Returns 1 when it collected no worktree, which means the listing failed.
+#
 # resolve_worktree_for_branch and collect_all_worktrees are two independent
 # parsers of the same porcelain grammar, an accepted duplication rather than
 # an oversight — consider unifying them if a third consumer needs this
 # grammar, rather than adding a third copy.
 collect_all_worktrees() {
-  # shellcheck disable=SC2034
   ALL_WT_PATHS=()
-  # shellcheck disable=SC2034
   ALL_WT_BRANCHES=()
-  # shellcheck disable=SC2034
   ALL_WT_LOCKED=()
-  # shellcheck disable=SC2034
   ALL_WT_LOCK_PIDS=()
-  # shellcheck disable=SC2034
   ALL_WT_LOCK_REASONS=()
-  # shellcheck disable=SC2034
   ALL_WT_PRUNABLE_REASONS=()
   _AWT_PATH="" _AWT_BRANCH="" _AWT_LOCKED=0 _AWT_LOCK_PID="" _AWT_LOCK_REASON="" _AWT_PRUNABLE_REASON=""
   _AWT_HAVE_RECORD=0
@@ -507,6 +497,7 @@ collect_all_worktrees() {
     fi
   done < <(git worktree list --porcelain)
   _commit_all_worktree_record
+  [ "${#ALL_WT_PATHS[@]}" -ne 0 ]
 }
 
 # ---------------------------------------------------------------------------

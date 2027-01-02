@@ -380,6 +380,18 @@ _PINNED_ADDITIVE_COVERAGE_SENTENCES = (
     "data it reads.",
     "Otherwise the finding is DEFER under criterion 3, and its rationale says why "
     "no real use reaches what the fix covers in place of criterion 3's declared-field rationale.",
+    "Such a finding is also DEFER under criterion 3 when only a real use supports "
+    "ADDRESS, its fix adds or tightens a test or check, and a test or check, the "
+    "diff's own included, already covers that use.",
+    "Its rationale names that test or check in place of criterion 3's declared-field rationale.",
+    "One covers a use when it runs that use and would fail if what the change does "
+    "there stopped happening, even if it would miss a wrong detail or an unwanted "
+    "extra effect.",
+    "A covered use never defers a finding whose gap would let through a failure that "
+    "has happened in use, the bug the change fixes, a security exposure or a loss "
+    "that cannot be undone, even when only an unwanted extra effect would cause it.",
+    "A shipped test is wrong when it cannot fail for what it claims to check, not "
+    "because it would miss something else.",
 )
 
 _PINNED_SECURITY_CONTROL_TEST_UNIT_QUESTION = (

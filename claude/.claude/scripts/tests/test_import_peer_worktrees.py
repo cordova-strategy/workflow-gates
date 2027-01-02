@@ -36,6 +36,7 @@ from .conftest import (
     _git_shim_that_fails_on_subcommand,
     _lock_worktree,
     _make_worktree,
+    _shim_match_count,
 )
 
 _SCRIPT = Path(__file__).parent.parent / "import-peer-worktrees.sh"
@@ -558,6 +559,32 @@ def test_abort_before_the_last_step_prints_no_import_line(tmp_path):
 
     _assert_report(result, _import_record_lines(fixture), 1)
     _assert_die_token(result, "peer-read-failed")
+
+
+# The run's first `worktree list` is the no-repo check, so the list-failed sites start at the second.
+@pytest.mark.parametrize(
+    ("failing_listing_number", "listed_checkout", "reports_main_record"),
+    [
+        pytest.param(2, "the peer", False, id="peer"),
+        pytest.param(3, "the live checkout", False, id="live-before-the-records"),
+        pytest.param(4, "the live checkout", True, id="live-after-an-add"),
+    ],
+)
+def test_failed_worktree_listing_inside_a_repository_ends_the_run(
+    tmp_path, failing_listing_number, listed_checkout, reports_main_record
+):
+    fixture = _make_import_fixture(tmp_path)
+    shim_dir = _git_shim_that_fails_on_subcommand(
+        tmp_path, "*worktree list*", exit_status=1, fail_only_match_number=failing_listing_number
+    )
+
+    result = _run_import(fixture, shim_path_env(fixture.run_env, shim_dir))
+
+    assert _shim_match_count(shim_dir) == failing_listing_number
+    expected_lines = [_held("main", fixture.clones.peer, fixture.clones.live)] if reports_main_record else []
+    _assert_report(result, expected_lines, 1)
+    _assert_die_token(result, "list-failed")
+    assert result.stderr.splitlines()[-1].endswith(f"'git worktree list' failed in {listed_checkout}")
 
 
 @requires_non_root

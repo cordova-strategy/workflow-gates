@@ -8,6 +8,7 @@ import pytest
 from config_rows import append_config_rows
 from transcript_analysis import ledger_common, pr_cost, pr_cost_ledger, session_scan
 
+from ._path_spy_helpers import _install_path_spies
 from ._pr_cost_helpers import (
     _MAIN_SLUG,
     _REMOVED_SLUG,
@@ -23,7 +24,6 @@ from ._pr_cost_helpers import (
     _stub_repo_slugs,
 )
 from ._pr_cost_record_helpers import _stub_merged_prs
-from ._routing_guard_helpers import _install_path_spies
 from ._transcript_archive_helpers import (
     UNREADABLE_CAUSE,
     account_directory_for,
