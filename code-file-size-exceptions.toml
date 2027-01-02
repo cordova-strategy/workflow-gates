@@ -501,7 +501,7 @@ seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_loa
 ["claude/.claude/tests/helpers.py"]
 ceiling = 5010
 verdict = "structural exception"
-reason = "#1015 declines decomposition until its data and mapping gates hold, and governs over #1396's proposal to decompose the file. A helper used by one test tree goes in that tree's local module, not in helpers.py."
+reason = "Add no new helper here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows. #1015 tracks decomposition."
 
 ["evals/measure_explore_recall.py"]
 ceiling = 1403
