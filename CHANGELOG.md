@@ -73,6 +73,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - With `--record`, a `--projects` pattern that spans directory levels now exits 2 at one account, as it does at several.
   - With `cleanupPeriodDays` below 14 in any scanned account, nothing can be recorded. A `settings.json` there that cannot be read, or an unusable value, also stops `--record`.
   - Redo each row recorded before this change that is still inside the window, and the row for the week of the upgrade once that week closes, with `--record --force WEEK`, one week per run. A row recorded while its week was still open may hold only part of it, and blocks the whole-week row.
+- **`/repo-relocation` asks less.**
+
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:
   - To update, pull and run `./install.sh` once. Plugins, marketplaces, `model`, `theme` and `tui` carry over from your `settings.json`. When you have no `settings.overlay.json`, the first render seeds one with the values from your file that the overlay accepts.
   - That first render drops these from your own file:
