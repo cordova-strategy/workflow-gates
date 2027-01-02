@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from datetime import date
 
-# The "today" record tests inject, a Wednesday in ISO week 2026-W24. Under the default cleanupPeriodDays,
-# --record can write the closed weeks 2026-W21 to 2026-W23, and 2026-W20 is too old.
+# A Wednesday in ISO week 2026-W24.
+# Under the default cleanupPeriodDays, --record can write the closed weeks 2026-W21 to 2026-W23, and 2026-W20 is too old.
 _COST_LEDGER_RECORD_TODAY = date(2026, 6, 10)
 
 

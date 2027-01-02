@@ -17,10 +17,9 @@ def _table_cols(out: str, *, header_contains: str, row_contains: str | list[str]
     - `row_contains`: pass a list when one string matches several rows, such as two bucket rows per agent type.
     - `drop_leading_labels`: for a row that leaves its first columns blank, as cmd_subagents' continuation rows leave Branch.
     - `max_labels`: for a header ending in a multi-word name, such as "Top subagent types", whose words would count as labels.
-    - `row_startswith`: excludes indented summary lines that repeat the row text. Only the first string must start the line.
+    - `row_startswith`: excludes indented summary lines that repeat the row text.
     - `occurrence`: 1-indexed choice among repeated headers, such as reviewer-yield's two "AgentType" tables.
 
-    A table ends at a blank line or the next `header_contains` line, so a later table's matching rows are not read.
     An ambiguous match or a short row raises, because a silently misread cell is the GH-363 bug class.
     """
     lines = out.splitlines()

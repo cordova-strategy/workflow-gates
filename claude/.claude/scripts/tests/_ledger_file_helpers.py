@@ -30,7 +30,7 @@ def _ledger_row(
 
     round=None omits the key, the shape of a row from before schema v2. review-ledger.sh never writes a null round.
     session_id=None omits the key, the shape of a schema v2 row.
-    The transcript_analysis readers read no schema_version field.
+    The transcript_analysis ledger readers read no schema_version field.
     """
     row = {
         "schema_version": schema_version,
@@ -76,7 +76,7 @@ def _write_ledger_file(
 def _write_branch_ledger_file(
     config_dir_root: Path, branch_hash: str, rows: list[dict], *, repo_hash: str = "0" * 64,
 ) -> Path:
-    """Write a branch-keyed ledger file. A row needs its own `session_id`, since the filename names no session."""
+    """A row needs its own `session_id`, since the filename names no session."""
     return _write_named_ledger_file(config_dir_root, repo_hash, branch_hash, rows)
 
 
