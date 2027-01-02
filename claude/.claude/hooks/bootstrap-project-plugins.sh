@@ -19,7 +19,7 @@ if ! . "${0%/*}/_lib.sh" 2>/dev/null; then
   exit 0
 fi
 
-# The .source check mirrors the `startup` matcher in settings.json, so the hook filters its own input.
+# The .source check mirrors the `startup` matcher in settings.base.json, so the hook filters its own input.
 SOURCE=$(printf '%s' "$INPUT" | _lib_jq -r '.source // empty' 2>/dev/null)
 [[ "$SOURCE" == "startup" ]] || exit 0
 

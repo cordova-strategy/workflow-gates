@@ -111,6 +111,8 @@ def _stow_shim_after_unstow(tmp_path: Path, on_other_calls: str) -> Path:
 class TestRunLog:
     def test_finished_runs_append_matching_start_and_end_records(self, tmp_path: Path) -> None:
         home, _old_repo, bin_dir = _installed_git_checkout(tmp_path)
+        # Without a settings.json, each run also logs a warning line.
+        (home / ".claude" / "settings.json").write_text("{}\n")
         destination = home / _AWKWARD_DESTINATION_NAME
         first_args = [str(destination)]
         second_args = ["--repair", str(destination)]

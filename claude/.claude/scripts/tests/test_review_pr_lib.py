@@ -40,8 +40,9 @@ from helpers import (
 sys.path.insert(0, str(CLAUDE_DIR))
 from hooks.tests.test_config_lib import _locale_that_widens_ascii_ranges  # noqa: E402
 
+from ._review_pr_helpers import _review_pr_lib_integer  # noqa: E402
 from ._review_pr_stack_helpers import logged_gh_calls, pr_list_item, pr_list_review, write_gh_pr_list_shim  # noqa: E402
-from .conftest import _base_test_env, _review_pr_lib_integer  # noqa: E402
+from .conftest import _base_test_env  # noqa: E402
 
 _LIB = SCRIPTS_DIR / "_review-pr-lib.sh"
 _HOOKS_LIB = HOOKS_DIR / "_lib.sh"

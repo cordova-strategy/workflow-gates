@@ -132,6 +132,14 @@ _REMINDERS_FRAGMENT = "Reminders:"
 _NOT_DONE_BY_COMMAND_FRAGMENT = "Not done by this command:"
 
 
+def _checkout_tracking_settings_json(tmp_path: Path, name: str = "old-repo") -> Path:
+    checkout = _make_git_checkout(tmp_path, name)
+    (checkout / _CLAUDE_PACKAGE / "settings.json").write_text('{"kept": true}\n')
+    _fixture_git(tmp_path, checkout, "add", "-A")
+    _fixture_git(tmp_path, checkout, "commit", "-q", "-m", "tracked settings.json")
+    return checkout
+
+
 def _checkout_with_untracked_entries(tmp_path: Path) -> tuple[Path, Path]:
     """Returns (home, checkout), the checkout stowed into home with these untracked entries planted afterwards:
     - `a.b`, a file whose name differs from the committed sibling `axb` only where the dot is, with a real file

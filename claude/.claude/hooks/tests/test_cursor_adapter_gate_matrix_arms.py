@@ -300,9 +300,9 @@ LISTED_WRITES: dict[str, tuple[str, ...]] = {
     "require-skill-part-read.sh": (rf"config:config/{re.escape(SKILL_PART_CREDIT_DIR_NAME)}(/[^/]+){{0,3}}",),
     **{script: trigger.writes for script, trigger in INFORMATIONAL_WRITE_TRIGGERS.items()},
 }
-# The two session writers whose registrations the adapter declines, each with an empty write allowance. The import arm runs a
-# Cursor-shaped payload with CLAUDECODE unset, so neither writes whatever the host walk returns. `TestCursorPayloadDecline` in
-# test_lib_cursor_identity.py checks the decline for each CLAUDECODE state.
+# The two session-record writers whose registrations the adapter declines, each with an empty write allowance. The import arm
+# runs a Cursor-shaped payload with CLAUDECODE unset, so neither writes whatever the host walk returns.
+# `TestCursorPayloadDecline` in test_lib_cursor_identity.py checks the decline for each CLAUDECODE state.
 DECLINED_SESSION_WRITES: dict[str, tuple[str, ...]] = {
     "capture-session-id.sh": (),
     "record-session-end.sh": (),
@@ -495,13 +495,14 @@ class TestGateMatrix:
     def test_every_write_trigger_names_an_informational_hook_with_a_delivered_arm(self) -> None:
         assert set(INFORMATIONAL_WRITE_TRIGGERS) <= {r.script for r in INFORMATIONAL_ARM_REGISTRATIONS}
 
-    def test_only_the_two_declined_session_writers_are_listed_for_the_import_arm_and_the_declined_set_adds_the_floor_check(
+    def test_only_the_two_declined_session_writers_are_listed_for_the_import_arm_and_the_declined_set_adds_two_other_hooks(
         self,
     ) -> None:
         assert set(DECLINED_SESSION_WRITES) == {"capture-session-id.sh", "record-session-end.sh"}
         assert {e["key"].rsplit("|", 1)[-1] for e in EXCEPTIONS.values() if e["reason"] == "declined"} == {
             *DECLINED_SESSION_WRITES,
             "check-hook-dependencies.sh",
+            "render-settings-at-session-start.sh",
         }
 
     def test_the_trigger_classes_are_the_five_gate_deny_classes_and_delete_is_listed_with_a_reason(self) -> None:

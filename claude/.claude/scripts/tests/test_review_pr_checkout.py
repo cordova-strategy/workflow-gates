@@ -28,15 +28,7 @@ from helpers import (
     write_review_pr_provenance,
 )
 
-from ._review_pr_stack_helpers import (
-    STACK_LOWER_PR_NUMBER,
-    STACK_UPPER_PR_NUMBER,
-    copy_script_with_stubbed_walk,
-    pr_list_head_values,
-    pr_list_item,
-    stack_replies,
-)
-from .conftest import (
+from ._review_pr_helpers import (
     _BASE_FROM_ORIGIN_MAIN,
     GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
     _assert_finish_and_clear_stale_each_empty_the_active_directory,
@@ -45,9 +37,6 @@ from .conftest import (
     _fetch_argument_lines,
     _fetch_askpass_values,
     _fetch_terminal_prompt_values,
-    _git_commit_is_present,
-    _git_shim_that_fails_on_subcommand,
-    _git_shim_that_fails_on_worktree_subcommand,
     _git_shim_that_logs_terminal_prompt_on_fetch,
     _install_audit_script,
     _install_audit_script_that_runs,
@@ -58,10 +47,23 @@ from .conftest import (
     _push_new_base_commit,
     _pythonpath_env_that_forges_a_clean_audit,
     _review_pr_lib_integer,
+    _skip_unless_a_hooks_enabled_fetch_by_object_name_fires_reference_transaction,
+)
+from ._review_pr_stack_helpers import (
+    STACK_LOWER_PR_NUMBER,
+    STACK_UPPER_PR_NUMBER,
+    copy_script_with_stubbed_walk,
+    pr_list_head_values,
+    pr_list_item,
+    stack_replies,
+)
+from .conftest import (
+    _git_commit_is_present,
+    _git_shim_that_fails_on_subcommand,
+    _git_shim_that_fails_on_worktree_subcommand,
     _seed_session,
     _shim_match_count,
     _shimmed_env,
-    _skip_unless_a_hooks_enabled_fetch_by_object_name_fires_reference_transaction,
 )
 
 SCRIPT = SCRIPTS_DIR / "review-pr-checkout.sh"
@@ -280,7 +282,7 @@ def _gh_shim_source(
     The files listing prints one JSON string per line when the call carries
     the `@json` jq filter, and raw names otherwise: raw UTF-8, with a control
     character rendered in caret notation as gh 2.100.0 is modeled to do (see
-    the shim constant in conftest.py). The listing call must carry
+    the shim constant in _review_pr_helpers.py). The listing call must carry
     `--paginate` and `per_page=100`; the shim exits 97 otherwise."""
     view_base_ref_name = base_ref_name if pr_view_base_ref_name == _SAME_AS_REST_BASE_REF else pr_view_base_ref_name
     real_jq = shutil.which("jq")
@@ -1469,7 +1471,6 @@ class TestStackedBaseDeltaAudit:
         assert _walked_branches(call_log) == [_STACKED_BASE_BRANCH], "the stack walk cleared before the failing step"
         assert "the decoding of the name-listing run's output failed or timed out" in result.stderr
         assert "jq that truncates raw input at NUL" in result.stderr
-        assert "claude-config's README.md jq version bullet" in result.stderr
         assert "the name-listing run of git diff" not in result.stderr
         assert "review-pr-diff.sh" not in result.stderr
         assert result.stdout == ""

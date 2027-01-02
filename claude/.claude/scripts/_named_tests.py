@@ -29,7 +29,7 @@ _CURSOR_ADAPTER = "claude/.claude/scripts/cursor-adapter"
 _CURSOR_PACKAGE = f"{_CURSOR_ADAPTER}/cursor_adapter"
 _GATES_INVARIANTS_TEST = f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_invariants.py"
 
-# These pin permission rules or settings keys in both the stowed settings.json and this repository's own.
+# These pin permission rules or settings keys in both settings.base.json and this repository's own settings.json.
 _BOTH_SETTINGS_TESTS = (
     f"{_HOOKS_TESTS}/test_claude_md_excludes.py",
     f"{_HOOKS_TESTS}/test_config_lib.py",
@@ -81,7 +81,7 @@ _CI_FRESH_INSTALL_TEST = f"{_CLAUDE_TESTS}/test_ci_fresh_install.py"
 
 # Files whose name does not lead to all of their tests, or leads to another file's tests, mapped to test-file patterns.
 # An entry replaces the name match. A test that reads the source and is not listed is left to CI.
-# For settings.json that includes most tests of hook registrations.
+# Most tests of the hook registrations in settings.base.json are among those left to CI.
 # An empty entry says that no test file is the source's own.
 TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
     ".claude/claude-config-identity": (f"{_HOOKS_TESTS}/test_require_stow_reminder.py",),
@@ -130,18 +130,22 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_config_py.py",
         f"{_SCRIPTS_TESTS}/test_config_set.py",
     ),
-    "claude/.claude/settings.json": (
+    "claude/.claude/settings.base.json": (
         *_BOTH_SETTINGS_TESTS,
         f"{_HOOKS_TESTS}/test_advance_past_commit_stall.py",
         f"{_HOOKS_TESTS}/test_config_set_doc_call_sites.py",
         f"{_HOOKS_TESTS}/test_doc_counts.py",
         f"{_HOOKS_TESTS}/test_enforce_marker_script_shape.py",
+        f"{_HOOKS_TESTS}/test_guard_settings_session_keys.py",
+        f"{_HOOKS_TESTS}/test_install_sh_settings_render.py",
         f"{_SCRIPTS_TESTS}/test_claude_enable_tool.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_gates_permissions.py",
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_translate.py",
+        f"{_SCRIPTS_TESTS}/test_render_settings.py",
         f"{_SKILLS_TESTS}/test_review_orchestrator_and_review_pr.py",
         f"{_SKILLS_TESTS}/test_skills.py",
     ),
+    "claude/.claude/settings.json": (f"{_HOOKS_TESTS}/test_hook_alignment.py",),
     "claude/.claude/hooks/evaluate-code-writer-self-review.py": (
         f"{_HOOKS_TESTS}/test_send_back_skipped_self_review.py",
         f"{_HOOKS_TESTS}/test_shell_syntax_tree_contract.py",
@@ -195,10 +199,18 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SKILLS_TESTS}/test_skill_citation_grammar.py",
         f"{_SKILLS_TESTS}/test_skill_url_placement.py",
     ),
+    "claude/.claude/scripts/ensure-settings-render.sh": (f"{_HOOKS_TESTS}/test_install_sh_ensure_settings_render_rc.py",),
     # plan-shape.py imports it, and no import is followed from one script to another.
     "claude/.claude/scripts/plan_series.py": (
         f"{_SCRIPTS_TESTS}/test_plan_series.py",
         f"{_SCRIPTS_TESTS}/test_plan_shape.py",
+    ),
+    "claude/.claude/scripts/render-settings.sh": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_settings_render.py",
+        f"{_SCRIPTS_TESTS}/test_render_settings.py",
+        f"{_HOOKS_TESTS}/test_guard_settings_session_keys.py",
+        f"{_HOOKS_TESTS}/test_install_sh_ensure_settings_render_rc.py",
+        f"{_HOOKS_TESTS}/test_install_sh_settings_render.py",
     ),
     "claude/.claude/scripts/transcript_analysis/cache_rebuild_rules.py": (
         f"{_SCRIPTS_TESTS}/test_transcript_cache_rebuild_ttl_rules.py",
@@ -216,7 +228,11 @@ TEST_OVERRIDES: dict[str, tuple[str, ...]] = {
         f"{_SCRIPTS_TESTS}/test_cursor_adapter_package.py",
         *_CURSOR_SHFMT_CHECK_TESTS,
     ),
-    f"{_CURSOR_PACKAGE}/hooks_json.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_roundtrip.py",),
+    f"{_CURSOR_PACKAGE}/hooks_json.py": (
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_reports.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_roundtrip.py",
+        f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_settings_render.py",
+    ),
     f"{_CURSOR_PACKAGE}/install.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_*.py",),
     f"{_CURSOR_PACKAGE}/sandbox.py": (f"{_SCRIPTS_TESTS}/test_cursor_adapter_install_sandbox_*.py",),
     f"{_CURSOR_PACKAGE}/tools.py": (
