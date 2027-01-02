@@ -501,7 +501,7 @@ seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_loa
 ["claude/.claude/tests/helpers.py"]
 ceiling = 5010
 verdict = "structural exception"
-reason = "Add no new helper here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows. #1015 tracks decomposition."
+reason = "Add no new helper (function, class or constant) here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows."
 
 ["evals/measure_explore_recall.py"]
 ceiling = 1403

@@ -29,9 +29,9 @@ deliberately. `helpers.py` is already importable as a top-level module through
 
 ## Where test helpers go
 
-Add no new helper to `claude/.claude/tests/helpers.py`. Every change to its
-line count edits its row in `code-file-size-exceptions.toml`, so parallel
-branches can conflict there.
+Add no new helper (function, class or constant) to
+`claude/.claude/tests/helpers.py`. Every change to its line count edits its row
+in `code-file-size-exceptions.toml`, so parallel branches can conflict there.
 
 - A helper used by one test tree goes in that tree's local module.
 - A helper shared across trees goes in a module beside `helpers.py`, named for
