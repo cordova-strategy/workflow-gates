@@ -61,5 +61,7 @@ Before dispositioning a finding against a `hook-class: gate` hook or a helper on
 
 - **Waived, or already in the existing-debt set:** not an enforcement-invariant finding. DEFER under criterion 3, with the gate's tier line as the declared threat model. Record it nowhere in the repo.
 - **Regression:** an enforcement-invariant finding at every tier, whatever records it.
-- **Any other gap a cooperative agent can hit:** never DEFER it. Fix it, or ask the engineer, saying a keep with no limit makes it permanent existing debt. Handle the ask and the keep as the base contradiction-route rule does, then add a `--carry-forward` keep to the gate's one Known-gaps line.
+- **Any other gap a cooperative agent can hit:** count how often agents have used the missed shape, as `plugins/claude-hook-review/skills/claude-hook-review/SKILL.md` § "9. Review checklist" says.
+  - **A count from readable transcripts shows agents have neither used the command shape nor been told to, and no affected gate lists `untrusted-input` or claims in its header to deny it:** not an enforcement-invariant finding. DEFER under criterion 5. Record it nowhere in the repo.
+  - **Otherwise:** never DEFER it. Fix it, or ask the engineer, giving the count and saying a keep with no limit makes it permanent existing debt. Handle the ask and the keep as the base contradiction-route rule does, then add a `--carry-forward` keep to the gate's one Known-gaps line.
 - **Anything else, or unclear:** the base rules.
