@@ -77,7 +77,7 @@ The scripts below and `gate-settings-permissions.sh` ("Settings permissions") ru
   - the user-level hooks directory at `~/.claude/hooks/`, with `_lib.sh` and `_config.sh`, which every adapter gate sources;
   - a workspace's `.cursor/hooks.json`, `.cursor/mcp.json` and `.cursor/sandbox.json` at any depth, which Cursor loads with no Shell call.
 
-  The gate also refuses a Delete of an ancestor of a protected path. It matches by file identity, so a link or a case or Unicode spelling the volume treats as one file matches. When the state directory or a stowed path in this list is missing from disk, it denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
+  The gate also refuses a Delete of an ancestor of a protected path. It matches existing path parts by file identity, so a link or a case or Unicode spelling the volume treats as one file matches. When the state directory or a stowed path in this list is missing from disk, it denies every Write and Delete: re-run `install` for the state directory, and restore or re-stow the checkout for the stowed files.
 
   Its residuals:
   - A Shell command can remove or rewrite any protected path, and no hook prompts for it. Cursor's run mode, under the run-mode precondition, is the only layer in front of a Shell route, as Claude Code's permission prompts are for the harness's own root. Under Auto-Review (with Sandbox) that layer is Auto-review's own approval and its sandbox, not a prompt. The vendor calls its allowlist and auto-run settings "Not a security boundary".
@@ -93,7 +93,7 @@ The scripts below and `gate-settings-permissions.sh` ("Settings permissions") ru
   - `credential-read` refuses a read whose `content` holds a credential-shaped value, from the built-in shapes or from `credential-value-patterns.md` ("A credential-read deny" under Recovery). Cursor denies the whole read where Claude Code redacts the output. For a PDF or an image, the hook receives an empty `content`, so the text or image the model receives is not checked (read from Cursor IDE 3.36.4's code, not run).
   - `credential-shell` refuses a command that prints the environment or a stored credential, from the fixed list in the script's header.
   - `credential-grep` refuses a search that targets a credential path, a `.ssh`, `.aws`, `.docker`, `.kube` or `.config/gh` directory, or `$HOME`, an ancestor of it or `$HOME/.config`.
-- **Credential output** (`gate-credential-output.sh`, after the call, informational), in two entries named the same way: `credential-mcp` redacts credential-shaped values from an MCP tool's output, and `credential-output` tells the agent not to repeat a value a Shell or Grep output still holds. That is detection, not a control.
+- **Credential output** (`gate-credential-output.sh`, after the call, informational), in two entries named the same way: `credential-mcp` redacts credential-shaped values from an MCP tool's output (not yet observed to take effect in Cursor), and `credential-output` tells the agent not to repeat a value a Shell or Grep output still holds. That is detection, not a control.
 
 ## Settings permissions
 
@@ -198,7 +198,7 @@ The skill-part read gate, `require-skill-part-read.sh`, and its recorder, `track
 
 `README.md` § "Requirements" states the version floors.
 
-- **Python:** `install` records the first `python3` on `PATH`, resolved from `~/.cursor/` (or `$HOME`), and refuses a virtual environment's interpreter.
+- **Python:** `install` records the `sys.executable` of the first `python3` on `PATH`, resolved from `~/.cursor/` (or `$HOME`), and refuses a virtual environment's interpreter.
 - **The hooks' `PATH`:** it holds each recorded tool's directory, python3's first, then `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin`. A tool in python3's directory therefore shadows the recorded one. A user-writable directory on that `PATH`, such as the one `go install` writes to, is a trust decision, because the hooks run whichever copy of a tool comes first on it.
 - **GNU coreutils `timeout` or `gtimeout`:** `install` refuses BusyBox's, which the README accepts. On macOS, `brew install coreutils` provides `gtimeout`.
 - **Also required on `PATH`:** bash, `jq`, `git`, `ps`, `sha256sum`, `shfmt`, and `gh` when present.
@@ -474,7 +474,7 @@ The way out depends on the deny's class. Each way out that needs the CLI to run 
   - A hook `ask` on a Shell call is not enforced under `agent -p --force` (observed once), and is not shown to be enforced under the IDE's Run Everything. Whether a hook deny holds under either is unobserved.
   - A CLI subagent fires no `subagentStart`, and its Write and Shell calls carry no `parent_agent_id`, so the adapter treats them as the main agent's (observed on one CLI version, under `agent -p` and interactively). It has its own conversation id, so it and its parent cannot both write in one worktree. What is left unbarred for it, all of which Claude Code bars for a subagent of the matching type:
     - The tool limits and the reviewer tree-mutation deny.
-    - A plan-writer's Write, Edit or MultiEdit anywhere the other write gates allow, code that later runs included.
+    - A plan-writer's Write or MultiEdit, and its Edit of anything but an existing plan file, wherever the other write gates allow, code that later runs included.
     - Releasing a marker-gated gate by `marker.sh write` or `activate`, by a direct Write or Edit under `*-markers/*` or `.*-active.d/*`, or by a Bash redirect or write utility there. Such a path can name another session's id. A completion marker opens its gate for identical state in every session that reads that config dir, Claude Code sessions included.
     - `review-ledger.sh append`, `--engineer-quote` included, and a direct write under `review-narrative-ledger/`, which can change any repo's rows and publish words the engineer never said under their name.
     - The bare `diff-size-ack.sh`, which latches the diff-size gate for the branch. The ask-in-chat deny of `permissions-deny` still meets it, except possibly under `agent -p --force`.
@@ -515,7 +515,7 @@ The way out depends on the deny's class. Each way out that needs the CLI to run 
 - **`nudge-handoff-near-context-cap.sh --check`:** it reads `sessions/<pid>` through a walk of its own and finds no entry for a Cursor or CLI process, so under the adapter it prints `cannot-resolve`. That is a gap, not a deny.
 - **Credential redaction:** `redact-credential-values.sh` redacts no tool output under Cursor, which accepts a replacement for `MCP:` tools only, and the hook's matcher selects none. The adapter's own redaction has the limits in the next entries.
 - **The credential scripts' postToolUse arms are informational:** a call whose output passed without the gate's verdict leaves MCP output unredacted, or Shell or Grep output with no detection context. The arms' bounds and log gaps:
-  - A `tool_output` that is not a JSON object gets no replacement.
+  - A `tool_output` that does not decode to a JSON object gets no replacement.
   - A replacement past the 1 MiB hook-output cap is dropped, so a larger MCP output passes unredacted.
   - Cases where a credential shape can reach the agent and leave no fault line in the shim's log:
     - An informational entry whose shim never runs, because of the argument limit or a failed here-document ("A payload in the command text" and "A here-document the shell cannot set up").
