@@ -28,6 +28,7 @@ from helpers import (
     TRAVERSAL_SESSION_ID,
     _sourced_value,
     absolute_git_dir,
+    add_linked_worktree,
     agent_input,
     assert_cap_engaged,
     bare_remote_with_default_branch,
@@ -76,7 +77,7 @@ from ._lib_sh_helpers import (
     write_fake_gh_pr_exists,
 )
 from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
-from .conftest import _dead_pid, _seed_session, _write_repo_optout
+from .conftest import _dead_pid, _seed_session, _write_repo_optout, move_git_dir
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -2689,6 +2690,27 @@ class TestMarkerWriteSatisfiesTheGate:
             )
             == "allow"
         )
+
+
+class TestMarkerScriptGitDirEndingInASpace:
+    @pytest.mark.parametrize("git_dir_name", ["store", "store "], ids=["plain", "ends-in-space"])
+    @pytest.mark.parametrize(
+        ("tree", "expected_status"),
+        [("main-tree", 2), ("linked-worktree", 0)],
+    )
+    def test_write_refuses_the_main_tree_only_whatever_ends_the_git_dir_name(
+        self, isolated_home, opted_in_repo, tmp_path, git_dir_name, tree, expected_status
+    ):
+        _seed_session(isolated_home, "test-session-spaced-git-dir")
+        move_git_dir(opted_in_repo, tmp_path / git_dir_name)
+        linked_worktree = add_linked_worktree(opted_in_repo, tmp_path / "linked")
+        cwd = opted_in_repo if tree == "main-tree" else linked_worktree
+
+        result = _run(["write", "ready-for-review"], cwd=cwd, home=isolated_home)
+
+        assert result.returncode == expected_status, result.stderr
+        if tree == "main-tree":
+            assert "refusing to write a marker from the main working tree" in result.stderr
 
 
 class TestMarkerScriptMergeAwareBase:
@@ -7992,7 +8014,7 @@ class TestMarkerScriptReviewPr:
             {
                 "review-pr-check-audit-paths.sh": (
                     "#!/usr/bin/env bash\n"
-                    f"printf 'rewritten during the audit-path check\\n' >> {str(findings_body)!r}\n"
+                    f"cat >> {str(findings_body)!r}\n"
                 )
             },
             real_siblings=("review-pr-check-attribution.sh", "review-pr-scan-findings-body.sh"),

@@ -7,6 +7,8 @@
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "$0")/../hooks/_lib.sh"
 
+# Omits -e because some calls may fail by design, such as the best-effort reviewed-tree capture.
+# Omits pipefail because jq's `any` and `first` can stop reading while _review_ledger_read_rows is still writing.
 set -u
 
 # The script runs with `set -u` only, so an unchecked failed `.` would continue.

@@ -14,6 +14,8 @@
 # --model flags on the command line and make the winner parser-dependent.
 # Scanning stops at a literal `--`, since everything after it is positional
 # text rather than a flag this wrapper should defer to.
+set -euo pipefail
+
 model_args=(--model "${ANTHROPIC_MODEL:-sonnet}")
 for arg in "$@"; do
   case "$arg" in

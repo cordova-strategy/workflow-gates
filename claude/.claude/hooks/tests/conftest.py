@@ -905,6 +905,11 @@ def repo_with_committed_optout_and_worktree(repo_with_optout, tmp_path):
 _OPTED_IN_WORKTREE_SESSION_ID = "opted-in-with-worktree-session"
 
 
+def move_git_dir(repo: Path, git_dir: Path) -> None:
+    """Move `repo`'s git directory to `git_dir`, leaving `repo/.git` as a file that names it."""
+    subprocess.run(["git", "init", "-q", f"--separate-git-dir={git_dir}"], cwd=repo, check=True)
+
+
 @pytest.fixture
 def opted_in_with_worktree(opted_in_repo, tmp_path, isolated_home):
     """Opted-in repo with a linked worktree at a path that does NOT contain
