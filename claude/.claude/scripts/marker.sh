@@ -7,7 +7,8 @@
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
 
-set -u
+# Omits -e because some calls return a non-zero status as an answer, such as _lib_gate_diff_base.
+set -uo pipefail
 
 # Sibling script, same directory as marker.sh itself -- used by the `status`
 # and `resume` arms below via _lib_cumulative_diff_hash. The `write
@@ -209,6 +210,7 @@ _refuse_main_tree_under_enforcement() {
   # One rev-parse call, one line per query flag, in the order given. For the
   # main working tree both paths are identical; for a linked worktree
   # --absolute-git-dir points at <common>/worktrees/<name>.
+  # These reads trim on purpose: with `IFS=`, some git directory names holding a newline pass as a linked worktree.
   {
     read -r session_git_dir
     read -r common_git_dir

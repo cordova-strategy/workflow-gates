@@ -3,6 +3,7 @@
 # marketplace registration) -- never `source`/`.` this file; to exercise one
 # block in isolation, extract it via its INSTALL_TEST_FIXTURE markers instead
 # (see claude/.claude/hooks/tests/test_python_floor.py for the pattern).
+# Omits -u and pipefail because _stow_migration_lib.sh, sourced below, is written for a caller without them.
 set -e
 
 echo "=== claude-config Setup ==="
