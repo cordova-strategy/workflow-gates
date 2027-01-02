@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from helpers import (
+    _OPEN_PR_BASE_QUERY_ARGUMENTS,
     assert_cap_engaged,
     path_with_failing_tool_shim,
     scaled_shim_sleep,
@@ -551,9 +552,6 @@ def _make_stacked_repo_without_key(tmp_path: Path) -> tuple[Path, Path]:
     return local, bare
 
 
-_PR_VIEW_ARGUMENTS = ["pr", "view", "--json", "state,baseRefName", "--jq", ".state, .baseRefName"]
-
-
 _GH_PR_VIEW_CAP_SECONDS = 10
 
 
@@ -605,7 +603,7 @@ class TestNoKeyReadsAnOpenPrsBase:
         assert "Default branch:" not in result.stdout
         assert "In sync with origin/stack." in result.stdout
         assert result.stderr == ""
-        assert _gh_calls(local) == [_PR_VIEW_ARGUMENTS]
+        assert _gh_calls(local) == [_OPEN_PR_BASE_QUERY_ARGUMENTS]
         key_read = subprocess.run(
             ["git", "config", "--get", f"branch.{_STACKED_BRANCH}.gh-merge-base"], cwd=local, check=False
         )
@@ -797,7 +795,7 @@ class TestNoKeyReadsAnOpenPrsBase:
         assert result.returncode == 0, result.stderr
         assert "Base branch: stack" in result.stdout
         capped_gh_calls = [call for call in _read_logged_calls(timeout_calls_log) if "gh" in call]
-        assert capped_gh_calls == [["-k", "2", str(_GH_PR_VIEW_CAP_SECONDS), "gh", *_PR_VIEW_ARGUMENTS]]
+        assert capped_gh_calls == [["-k", "2", str(_GH_PR_VIEW_CAP_SECONDS), "gh", *_OPEN_PR_BASE_QUERY_ARGUMENTS]]
 
     def test_hung_gh_is_killed_at_the_cap_and_measures_the_default_branch_with_one_notice(self, tmp_path):
         local, _bare = _make_stacked_repo_without_key(tmp_path)
@@ -837,7 +835,7 @@ class TestNoKeyReadsAnOpenPrsBase:
 
         _run_script(local, gh_reply="OPEN\nstack\n", gh_exit_status=0)
 
-        assert _gh_calls(local) == [_PR_VIEW_ARGUMENTS]
+        assert _gh_calls(local) == [_OPEN_PR_BASE_QUERY_ARGUMENTS]
 
     def test_base_git_rejects_as_a_ref_name_exits_1_with_the_open_prs_base_fetch_line(self, tmp_path):
         """`a..b` passes the shape check, so the fetch's own refspec validation is what stops it."""

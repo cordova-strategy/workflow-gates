@@ -9,18 +9,22 @@ import textwrap
 import uuid
 from pathlib import Path
 
-from helpers import CI_INSTALL_STOW_STEP_NAME, CI_ZSH_INSTALL_STEP, require_real_binary
+from helpers import (
+    _OPEN_PR_BASE_QUERY_ARGUMENTS,
+    CI_INSTALL_STOW_STEP_NAME,
+    CI_ZSH_INSTALL_STEP,
+    require_real_binary,
+)
 
 from ._git_worktree_helpers import _base_test_env
 
-# Tools the scripts under test and _worktree-lib.sh need on a normal (non-lsof,
-# non-usage-error) run. Symlinking only these into a curated directory keeps the
-# absent-direnv PATH free of a real direnv without also losing any other tool
-# that happens to share direnv's install directory (e.g. git, via the same
-# package-manager prefix).
+# Symlinks into a curated directory, because direnv can share an install
+# directory with a needed tool (e.g. git, via the same package-manager prefix).
 _TOOLS_NEEDED_WITHOUT_DIRENV = (
     "git", "python3", "bash", "grep", "awk", "sed", "dirname", "mktemp", "rm",
 )
+
+_SYNTHETIC_GIT_FAILURE_TEXT = "synthetic git failure"
 
 
 def require_direnv() -> None:
@@ -28,8 +32,7 @@ def require_direnv() -> None:
 
 
 def require_zsh() -> None:
-    """Guard for a test that needs a real zsh: skip locally when zsh isn't
-    installed, but hard-fail in this repo's own CI.
+    """Skips locally when zsh isn't installed, but hard-fails in this repo's own CI.
 
     Checks only that a zsh is on PATH. It does not show that the workflow's
     pinned-zsh step ran, which a runner image that ships zsh would hide.
@@ -63,11 +66,6 @@ def _shimmed_env(
     direnv_source: str | None = None,
     direnv_present: bool = True,
 ) -> dict:
-    """direnv_present=False replaces the inherited PATH with a curated
-    directory holding only the tools the script needs, none of them
-    `direnv` — deterministic on machines with and without direnv actually
-    installed.
-    """
     shim_dir = tmp_path / f"shim_{uuid.uuid4().hex}"
     shim_dir.mkdir()
 
@@ -154,11 +152,7 @@ def _direnv_shim_source_stalls_without_reading_stdin(seconds: int) -> str:
 def _git_shim_that_fails_on_worktree_subcommand(
     tmp_path: Path, *subcommands: str, exit_status: int = 1
 ) -> Path:
-    """A `git` PATH shim that fails only "git ... worktree <subcommand>"
-    for each named subcommand (e.g. `add`, `remove`, `prune`) with
-    `exit_status`, delegating every other invocation to the real git
-    binary. At least one subcommand is required: an empty list would emit a
-    syntactically invalid shim."""
+    """An empty subcommand list would emit a syntactically invalid shim."""
     if not subcommands:
         raise ValueError("name at least one worktree subcommand for the shim to fail")
     real_git = shutil.which("git")
@@ -183,13 +177,7 @@ def _git_shim_that_fails_on_worktree_subcommand(
 def _git_shim_that_fails_on_subcommand(
     tmp_path: Path, args_glob: str, *, exit_status: int, fail_only_match_number: int | None = None
 ) -> Path:
-    """A `git` PATH shim that fails any invocation whose space-joined
-    arguments match the bash glob `args_glob` with `exit_status` and a
-    synthetic stderr line, and delegates every other invocation to the real
-    git binary. With `fail_only_match_number`, only the Nth matching
-    invocation (1-based) fails and every other match reaches the real git.
-    Each matching invocation appends one line to `matches.log` in the returned
-    directory, so a test can count them."""
+    """`args_glob` is a bash glob matched against the space-joined arguments."""
     shim_dir = tmp_path / f"git_shim_on_subcommand_{uuid.uuid4().hex}"
     shim_dir.mkdir()
     match_log = shim_dir / "matches.log"
@@ -205,7 +193,7 @@ def _git_shim_that_fails_on_subcommand(
         "  match_number=0\n"
         f'  while IFS= read -r _; do match_number=$((match_number + 1)); done < {shlex.quote(str(match_log))}\n'
         f'  if [[ {failing_match_number} != 0 && $match_number != {failing_match_number} ]]; then exec {real_git} "$@"; fi\n'
-        f'  echo "synthetic git failure" >&2\n  exit {exit_status}\nfi\n'
+        f'  echo "{_SYNTHETIC_GIT_FAILURE_TEXT}" >&2\n  exit {exit_status}\nfi\n'
         f'exec {real_git} "$@"\n'
     )
     git_shim.chmod(0o755)
@@ -233,25 +221,23 @@ def _read_logged_calls(calls_log: Path) -> list[list[str]]:
 def _make_gh_pr_view_shim(
     shim_dir: Path, *, reply: str = "", exit_status: int = 1, stderr_line: str | None = None
 ) -> Path:
-    """Write an executable `gh` into shim_dir that answers only
-    `gh pr view --json state,baseRefName --jq '.state, .baseRefName'`, comparing
-    each argument, never a joined string. That call prints `reply` verbatim and
-    exits `exit_status`, after printing `stderr_line` to stderr when it is given.
-    Any other argv exits 1 with no output. Every call is appended to the
-    returned log (a call with an empty argument is not representable).
-    Rebuilding the shim clears the log."""
+    """The shim compares each argument, never a joined string. Its log cannot represent a call with an empty
+    argument."""
     shim_dir.mkdir(parents=True, exist_ok=True)
     calls_log = shim_dir / "gh-calls.log"
     reply_file = shim_dir / "gh-reply.txt"
     calls_log.unlink(missing_ok=True)
     reply_file.write_bytes(reply.encode())
     stderr_command = f"printf '%s\\n' {shlex.quote(stderr_line)} >&2\n  " if stderr_line is not None else ""
+    argument_checks = " && ".join(
+        f'[ "${position}" = {shlex.quote(argument)} ]'
+        for position, argument in enumerate(_OPEN_PR_BASE_QUERY_ARGUMENTS, start=1)
+    )
     gh_shim = shim_dir / "gh"
     gh_shim.write_text(
         "#!/bin/sh\n"
         f"{_shim_call_logging_command(calls_log)}"
-        "if [ \"$#\" -eq 6 ] && [ \"$1\" = pr ] && [ \"$2\" = view ] && [ \"$3\" = --json ] \\\n"
-        "  && [ \"$4\" = state,baseRefName ] && [ \"$5\" = --jq ] && [ \"$6\" = '.state, .baseRefName' ]; then\n"
+        f'if [ "$#" -eq {len(_OPEN_PR_BASE_QUERY_ARGUMENTS)} ] && {argument_checks}; then\n'
         f"  {stderr_command}cat {shlex.quote(str(reply_file))}\n"
         f"  exit {exit_status}\n"
         "fi\n"

@@ -23,9 +23,7 @@ _SENSITIVE_ENV_VARS = frozenset({
 
 
 def _base_test_env() -> dict:
-    """Inherited env with DIRENV_* and gh-credential vars stripped.
-
-    Left as inherited, `direnv export bash` run from a test's tmp_path
+    """With inherited DIRENV_* variables, `direnv export bash` run from a test's tmp_path
     would emit the *revert* half of a contributor's real DIRENV_* diff,
     restoring a PATH without the test's own shim dir — the script's next
     `gh` call would be the contributor's real gh with their real token,
@@ -106,7 +104,7 @@ def _commit(repo: Path, message: str = "commit") -> None:
 
 
 def _make_repo_with_remote(tmp_path: Path, default_branch: str = "main") -> tuple[Path, Path]:
-    """Return (local_repo, bare_remote) with origin configured and default branch set."""
+    """Return (local_repo, bare_remote)."""
     bare = tmp_path / "remote.git"
     bare.mkdir()
     subprocess.run(["git", "init", "--bare", "-q", f"--initial-branch={default_branch}"], cwd=bare, check=True)
@@ -131,9 +129,7 @@ def _commit_new_file(repo: Path, file_name: str) -> None:
 
 def _make_stacked_repo(tmp_path: Path, stack_base: str = "stack", *, key_value: str | None = None) -> tuple[Path, Path]:
     """Three tiers: the default tip, `stack_base` adding base.txt, and
-    _STACKED_BRANCH (checked out) adding own.txt. Both branches are pushed.
-    The branch's gh-merge-base key is set to stack_base unless key_value
-    overrides it."""
+    _STACKED_BRANCH (checked out) adding own.txt."""
     local, bare = _make_repo_with_remote(tmp_path)
     subprocess.run(["git", "checkout", "-q", "-b", stack_base], cwd=local, check=True)
     _commit_new_file(local, "base.txt")
@@ -210,9 +206,8 @@ def _break_worktree_git_link(wt_path: Path) -> None:
 
 
 def _make_runner_worktree_with_main_on(repo: Path, runner_path: Path, branch_in_main_checkout: str) -> None:
-    """Add a linked worktree at runner_path on a new branch `feat/runner`, then check
-    out branch_in_main_checkout in repo. A script run from runner_path is in a
-    linked worktree while the main checkout holds branch_in_main_checkout."""
+    """A script run from runner_path is in a linked worktree while the main checkout holds
+    branch_in_main_checkout."""
     subprocess.run(
         ["git", "worktree", "add", "-q", "-b", "feat/runner", str(runner_path), "main"],
         cwd=repo, check=True,
@@ -244,8 +239,7 @@ def _make_worktree_without_git_entry(tmp_path: Path, *, locked: bool = False) ->
     """Return (local_repo, wt_path): a clean linked worktree for `feat/no-dot-git`,
     nested in the main checkout the way this repo lays them out, with its `.git`
     file removed. The main checkout excludes the nested directory from its status,
-    so a status run that walks up from the worktree reports a clean repo. The
-    worktree is locked first when `locked` is set."""
+    so a status run that walks up from the worktree reports a clean repo."""
     local, _ = _make_repo_with_remote(tmp_path)
     _make_feature_branch(local, "feat/no-dot-git")
     wt_path = local / ".claude" / "worktrees" / "no-dot-git-tree"

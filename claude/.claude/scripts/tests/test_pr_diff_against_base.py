@@ -1,10 +1,7 @@
 """Tests for pr-diff-against-base.sh.
 
-gh is replaced in every test by a PATH shim answering `gh pr view --json
-baseRefName --jq .baseRefName` -- a different, narrower shape than
-test_cleanup_merged_branches.py's `_gh_shim_source` (which simulates
-`gh pr list --head`), so this file writes its own. Real git operations run
-against temporary repos built via _git_worktree_helpers.py.
+gh is replaced by a PATH shim. Real git operations run against temporary
+repos built via _git_worktree_helpers.py.
 """
 from __future__ import annotations
 
@@ -26,6 +23,7 @@ from helpers import (
     GITLINK_BEFORE,
     HOOKS_DIR,
     SKILLS_DIR,
+    _gh_base_ref_shim_source,
     cumulative_review_value,
     isolated_git_diff,
     isolated_git_env,
@@ -56,49 +54,12 @@ _READY_FOR_REVIEW_STEP3_HEADING = "## 3. Code review (halt on findings)"
 _CUMULATIVE_DIFF_EMPTY_LINE = f"{DIFF_EMPTY_LINE_PREFIX} no changes against base"
 
 
-def _gh_shim_source(base_ref: str | None, state_reply: str | None = None) -> str:
-    """Return source for a gh shim answering `gh pr view --json baseRefName
-    --jq .baseRefName`.
-
-    base_ref=None models `gh pr view` failing (no PR open for this branch,
-    or gh not authenticated) -- the shim exits 1 with no stdout, exercising
-    pr-diff-against-base.sh's default-branch fallback path.
-
-    state_reply answers the stack-base path's `gh pr view --json
-    state,baseRefName --jq '.state, .baseRefName'` call by printing its raw
-    value verbatim with exit 0, so "" is an exit-0 empty reply.
-    The shim answers only when the argument after `--jq` is exactly
-    `.state, .baseRefName`, so an inverted or altered filter reads as a gh
-    failure.
-    None leaves that call failing with exit 1.
-    """
-    body = "sys.exit(1)" if base_ref is None else f"print({base_ref!r})"
-    state_body = "sys.exit(1)" if state_reply is None else f"sys.stdout.write({state_reply!r})"
-    return textwrap.dedent(f"""\
-        #!/usr/bin/env python3
-        import sys
-        args = sys.argv[1:]
-        if args[:2] == ["pr", "view"] and "--json" in args and "baseRefName" in args:
-            {body}
-        elif (
-            args[:2] == ["pr", "view"]
-            and "--json" in args
-            and "state,baseRefName" in args
-            and "--jq" in args
-            and args[args.index("--jq") + 1 : args.index("--jq") + 2] == [".state, .baseRefName"]
-        ):
-            {state_body}
-        else:
-            sys.exit(1)
-    """)
-
-
 def _env_with_gh_shim(tmp_path: Path, base_ref: str | None, state_reply: str | None = None) -> dict:
     """Build an env with a gh shim reporting base_ref prepended to PATH."""
     shim_dir = tmp_path / "gh_shim"
     shim_dir.mkdir()
     gh_shim = shim_dir / "gh"
-    gh_shim.write_text(_gh_shim_source(base_ref, state_reply))
+    gh_shim.write_text(_gh_base_ref_shim_source(base_ref, state_reply))
     gh_shim.chmod(0o755)
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join([str(shim_dir), env.get("PATH", "")])

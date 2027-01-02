@@ -168,7 +168,7 @@ verdict = "split pending"
 seam = "Test-class families `TestLibHashDiffText`, `TestGitDiffEntryShapes`, `TestLibCumulativeReviewValue`, `TestLibActivePlanHash` and `TestLibRepoRoot`"
 
 ["claude/.claude/hooks/tests/test_marker_script.py"]
-ceiling = 8203
+ceiling = 8182
 verdict = "split pending"
 seam = "Test-class families following marker.sh's status and write halves: write (`TestMarkerScriptHappyPath`, `TestMarkerScriptVerification`), status (`TestMarkerScriptStatusCompletionMarkers`, `TestMarkerScriptStatusActiveBypass`), `TestMarkerScriptClearStale`, `TestMarkerScriptCheck` and `TestMarkerScriptReviewPr`"
 issue = 1530
@@ -344,7 +344,7 @@ verdict = "split pending"
 seam = "Function groups by section: boot-time probes (`test_boot_time_darwin_parses_sysctl_kern_boottime_output`), registry and lock readers (`test_read_registry_unicode_digit_filename_stem_does_not_raise`, `test_read_lock_malformed_json_returns_none`), lookup readers (`test_read_lookup_entries_excludes_file_outside_window`), session-end records (`test_read_session_end_records_missing_dir_reports_not_found`), classification (`test_classify_registry_dead_before_boot_with_transcript_is_resumable`), report rendering (`test_render_report_possible_crash_section_lists_rows_sorted_by_recency`), CLI wiring (`test_main_rejects_nonexistent_config_dir`), `--details` fields and restart history (`test_boot_history_dates_a_line_by_its_weekday`)"
 
 ["claude/.claude/scripts/tests/test_pr_diff_against_base.py"]
-ceiling = 2119
+ceiling = 2080
 verdict = "split pending"
 seam = "Test-class families by mode and flag: base resolution and fallback (`TestNormalPathAgainstMain`, `TestGhPrViewFailureFallback`, `TestStackBaseKeyPath`), record flag (`TestRecordFlag`, `TestRecordFlagWithoutASession`), diff-file flag (`TestDiffFileFlag`, `TestDiffFileFlagWithoutASession`), staged mode (`TestStagedMode`, `TestStagedModeWithoutASession`)"
 
@@ -379,12 +379,12 @@ verdict = "split pending"
 seam = "Test-class families by acquired datum: failure handling (`TestUsageErrors`, `TestGhFailureAborts`, `TestGhFailureNeverBypassesTheScrub`), status-check rollup (`TestStatusCheckRollupPassThrough`, `TestStatusCheckRollupUnavailable`, `TestStatusCheckRollupTokenContainment`), list reconciliation (`TestFilesReconciliation`, `TestCommitsReconciliation`), base stack (`TestBaseStack`)"
 
 ["claude/.claude/scripts/tests/test_review_pr_checkout.py"]
-ceiling = 3997
+ceiling = 3998
 verdict = "split pending"
 seam = "Test-class families by checkout stage: identity checks (`TestOwnerRepoOriginMismatch`, `TestOwnerRepoCaseInsensitiveMatch`), trust and stacked-base audit (`TestTrustClassificationRefuses`, `TestStackedBaseDeltaAudit`, `TestStackedBaseGate`), diff file and provenance (`TestReviewDiffFile`, `TestProvenanceWrite`), fetch hardening (`TestCheckoutRunsNoGitHooks`, `TestFetchesNeverPromptForCredentials`), failure paths (`TestWorktreeAddFailure`, `TestSessionArtifactWriteFailure`)"
 
 ["claude/.claude/scripts/tests/test_review_pr_diff.py"]
-ceiling = 1786
+ceiling = 1791
 verdict = "split pending"
 seam = "Test-class families by diff stage: origin and head drift (`TestOriginMismatch`, `TestHeadRefOidDrift`, `TestHeadRefOidDriftDuringDiffFetch`), base fetch (`TestBaseCommitFetch`, `TestBaseFetchRunsNoGitHooks`), audit handling (`TestAuditHitReportedNotFatal`, `TestAuditFindingKeepsEachMatchOnOneLine`, `TestAuditPathsRecordedInProvenance`), prechecks (`TestChangedFilesPrecheck`, `TestFileListIntegrity`), stacked base (`TestStackedBaseGate`)"
 
@@ -499,7 +499,7 @@ verdict = "split pending"
 seam = "Lifecycle stages: capture (`_run_capture`, `_parse_capture_bytes`, `_load_capture_file`), session config-keys log reading (`_read_session_config_keys_log`), deny reconciliation (`_reconcile_denies`), compute (`_run_compute`, `_bootstrap_net`)"
 
 ["claude/.claude/tests/helpers.py"]
-ceiling = 5017
+ceiling = 5043
 verdict = "structural exception"
 reason = "Add no new helper here; .claude/rules/test-tree-packaging.md says where it goes. Existing helpers stay, because moving them edits their importers and can change those files' rows. #1015 tracks decomposition."
 

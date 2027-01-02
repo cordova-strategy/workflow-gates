@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import subprocess
-import textwrap
 import time
 
 import pytest
@@ -30,6 +29,7 @@ from helpers import (
     SCRIPTS_DIR,
     TRAVERSAL_SESSION_ID,
     _dead_pid,
+    _gh_base_ref_shim_source,
     _sourced_value,
     absolute_git_dir,
     add_linked_worktree,
@@ -297,27 +297,6 @@ def _write_diff_artifact(
     )
 
 
-def _gh_shim_source(base_ref: str | None) -> str:
-    """Return source for a gh shim answering `gh pr view --json baseRefName
-    --jq .baseRefName`, matching the `baseRefName` branch of
-    scripts/tests/test_pr_diff_against_base.py's helper of the same name.
-
-    base_ref=None models `gh pr view` failing (no PR open, or gh not
-    authenticated), exercising pr-diff-against-base.sh's fallback to a
-    repo's own refs/remotes/origin/HEAD symref.
-    """
-    body = "sys.exit(1)" if base_ref is None else f"print({base_ref!r})"
-    return textwrap.dedent(f"""\
-        #!/usr/bin/env python3
-        import sys
-        args = sys.argv[1:]
-        if args[:2] == ["pr", "view"] and "--json" in args and "baseRefName" in args:
-            {body}
-        else:
-            sys.exit(1)
-    """)
-
-
 def _env_with_gh_shim(tmp_path, base_ref: str | None) -> dict:
     """Build a PATH-prepending env dict with a gh shim reporting base_ref --
     guarantees marker.sh's `cumulative-review` arm never makes a real gh
@@ -325,7 +304,7 @@ def _env_with_gh_shim(tmp_path, base_ref: str | None) -> dict:
     shim_dir = tmp_path / "gh_shim"
     shim_dir.mkdir()
     gh_shim = shim_dir / "gh"
-    gh_shim.write_text(_gh_shim_source(base_ref))
+    gh_shim.write_text(_gh_base_ref_shim_source(base_ref))
     gh_shim.chmod(0o755)
     return {"PATH": f"{shim_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
 
