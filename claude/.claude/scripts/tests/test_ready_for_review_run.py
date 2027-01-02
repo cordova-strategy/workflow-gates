@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import CLAUDE_DIR, SKILLS_DIR, add_linked_worktree, head_sha, init_git_repo_with_commit, isolated_git_env
+from helpers import SETTINGS_BASE_JSON, SKILLS_DIR, add_linked_worktree, head_sha, init_git_repo_with_commit
 from ready_for_review_run_helpers import (
     RUN_DIRECTORY,
     RUN_SCRIPT_COMMAND,
@@ -19,6 +19,7 @@ from ready_for_review_run_helpers import (
 )
 
 from ._fsmonitor_hook_helpers import fsmonitor_marker_hook
+from ._pr_diff_helpers import _isolate_ambient_git_config
 from .conftest import _SUBMODULE_NAME, _clean_env, _git, _make_submodule_worktree
 
 _SKILL_MD = SKILLS_DIR / "ready-for-review" / "SKILL.md"
@@ -37,7 +38,11 @@ _EXPECTED_TABLE: dict[str, tuple[int | None, dict[str, tuple[str, str]]]] = {
     }),
     "review": (3, {
         "clean": ("the pass is clean by step 3's own definition.", "fidelity"),
-        "cache-hit": ("the `cumulative-review` line of `marker.sh status` read `live`.", "fidelity"),
+        "cache-hit": (
+            "the `cumulative-review` line of `marker.sh status` read `live`, "
+            "or the diff script printed `REVIEW_FILE: none`.",
+            "fidelity",
+        ),
     }),
     "fidelity": (4, {
         "no-skills": (
@@ -178,14 +183,7 @@ _TRACKED_FILE_NAME = "f.txt"
 @pytest.fixture(autouse=True)
 def _isolated_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Gives this process, and so every git child, an environment without the contributor's git config or repository."""
-    empty_xdg_config_home = tmp_path / "xdg"
-    empty_xdg_config_home.mkdir()
-    isolated = isolated_git_env(_clean_env(), empty_xdg_config_home)
-    for name in set(os.environ) - set(isolated):
-        monkeypatch.delenv(name)
-    for name, value in isolated.items():
-        if os.environ.get(name) != value:
-            monkeypatch.setenv(name, value)
+    _isolate_ambient_git_config(monkeypatch, tmp_path)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
 
 
@@ -869,7 +867,7 @@ class TestSettingsAgreement:
         assert os.access(RUN_SCRIPT_PATH, os.X_OK)
 
     def test_the_allow_entries_are_exactly_the_scripts_commands(self) -> None:
-        allow = json.loads((CLAUDE_DIR / "settings.json").read_text())["permissions"]["allow"]
+        allow = json.loads(SETTINGS_BASE_JSON.read_text())["permissions"]["allow"]
         commands = ["start", "next", *(f"report {state} {event}" for state, event in _ACCEPTED_PAIRS)]
 
         assert len(commands) == 24

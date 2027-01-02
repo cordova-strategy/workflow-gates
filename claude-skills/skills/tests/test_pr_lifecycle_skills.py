@@ -1,4 +1,4 @@
-"""pr-description, branch-management, respond-pr, tighten-prose and git-feature-branch-sync."""
+"""pr-description, branch-management, respond-pr, post-merge, tighten-prose and git-feature-branch-sync."""
 from __future__ import annotations
 
 import re
@@ -688,6 +688,20 @@ class TestRespondPrEditBoundary:
             "The sweep's edits stay inside the PR's changed files, which `gh pr diff --name-only` lists."
             in _skill_file("respond-pr").read_text()
         )
+
+
+def test_post_merge_gives_the_respond_pr_command() -> None:
+    """Wiring tripwire: without the command, /post-merge starts no /respond-pr run on the merged PR."""
+    assert "`/respond-pr <pr-url>`" in _skill_file("post-merge").read_text()
+
+
+def test_respond_pr_looks_up_the_pr_author_and_the_gh_login() -> None:
+    """Wiring tripwire: without either lookup, /respond-pr cannot tell whose merged PR it is."""
+    body = _skill_file("respond-pr").read_text()
+    assert "`gh api user --jq .login`" in body
+    step1_view = re.search(r"`gh pr view \[<number or URL>\] --json ([A-Za-z,]+)`", body)
+    assert step1_view, "respond-pr/SKILL.md: step 1's `gh pr view` call not found"
+    assert "author" in step1_view.group(1).split(",")
 
 
 class TestTightenProseScopeCarveOutPhrases:

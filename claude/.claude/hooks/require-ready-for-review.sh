@@ -175,9 +175,8 @@
 # - A missing jq denies every Bash call, the posture every unconditional
 #   gate in this repo already has.
 # - This gate's threat model includes adversarial input, not only a
-#   knowingly evasive engineer. Untrusted content ingested mid-session can
-#   persuade the agent's own tool call into an evasive shape without the
-#   agent intending to evade anything.
+#   cooperative agent's own mistake. Untrusted content ingested mid-session
+#   can persuade the agent to push or open a PR before the review has run.
 # - Threat model differs by arm.
 #   - For a create or ready command the scan recognizes, and absent the
 #     bypass cases and Known gaps above, release requires the completion
@@ -192,7 +191,6 @@
 #   holds absent one of block-gh-pr-merge.sh's own documented bypasses:
 #   - the `gh api .../pulls/N/merge` endpoint
 #   - an `eval`/`bash -c` subshell wrapper
-#   - a full-path `gh` invocation
 #   It also assumes branch protection requires CI to pass before merge, a
 #   GitHub setting this hook cannot itself verify.
 # - Unconditional dispatch means _lib_split_fragments et al. now run on

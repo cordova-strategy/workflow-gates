@@ -11,21 +11,18 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
-from config_rows import append_config_rows
-from helpers import HOOKS_DIR, SCRIPTS_DIR
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from _config import (  # noqa: E402
+from _config import (
     ConfigSchemaRowTruncatedError,
     config_enabled,
     config_value,
     opt_in_unusable,
     schema,
 )
+from config_rows import append_config_rows
+from helpers import HOOKS_DIR, SCRIPTS_DIR
 
 _CONFIG_GET_SH = SCRIPTS_DIR / "config-get.sh"
 _CONFIG_KEYS_PSV = HOOKS_DIR / "config-keys.psv"

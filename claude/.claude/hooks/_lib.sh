@@ -1177,11 +1177,7 @@ _lib_active_plan_files() {
 #     input readable) -- do not cite it as a live collision defense.
 #   - Every digest is captured into a variable and tested for emptiness
 #     rather than trusted as a pipeline's exit status, which keeps the
-#     contract independent of the caller's shell options. This is
-#     load-bearing for marker.sh, which sources this file under `set -u`
-#     with no `pipefail`: a failed `sha256sum` there still leaves `awk`
-#     exiting 0 with empty output, which the emptiness check -- not
-#     `pipefail` -- is what catches.
+#     contract independent of the caller's shell options.
 # Runs via require-plan-review.sh on every Edit/Write/MultiEdit/ExitPlanMode,
 # same trigger as _lib_active_plan_files above.
 # The per-file sha256sum loop below is bounded by the *active* plan count
@@ -1279,7 +1275,7 @@ _lib_normalize_cumulative_review_text() {
 
 # _lib_cumulative_review_value TEXT
 # Prints the cumulative-review marker value: the sha256 of TEXT's normalized form.
-# marker.sh's `write cumulative-review` arm and _lib_cumulative_diff_hash both call it.
+# marker.sh's `write cumulative-review`, _lib_cumulative_diff_hash and pr-diff-against-base.sh's branch record call it.
 # Exit 0, non-empty stdout: the digest.
 # Exit 1, empty stdout: TEXT is empty, or awk or sha256sum failed.
 # The key is not content equality:
@@ -5060,6 +5056,15 @@ _lib_validate_plugin_id() (
   exit 0
 )
 
+# _lib_strip_control_chars VALUE
+# Prints VALUE without C0, DEL, or C1 control characters.
+# VALUE must fit PATH_MAX, which keeps it short enough for jq's argv and its gsub.
+# A failing jq returns non-zero and prints nothing, so a caller never gets an unsanitized value.
+_lib_strip_control_chars() {
+  # shellcheck disable=SC2016 # single-quoted on purpose: $value is a jq binding, not a shell variable.
+  _lib_jq -n -j --arg value "$1" '$value | gsub("\\p{Cc}"; "")' 2>/dev/null
+}
+
 # _lib_file_size FILE
 # Prints FILE's byte size, measured through a symlink: GNU stat, then BSD/macOS stat, then wc -c.
 # The caller guards with `[ -f ]`, because the `wc -c` fallback blocks on a FIFO or device. An empty result means the size is unknown.
@@ -6393,8 +6398,6 @@ _lib_append_json_line_locked() {
 
 # Floor for _ledger_sweep_window_days below: the ledger must never sweep
 # more aggressively than the transcript retention it depends on (GH-973).
-# review-ledger.sh's own clear-stale subcommand, via _ledger_sweep_window_days
-# below, is the only production reader of cleanupPeriodDays.
 # author_outcome.py's _LEDGER_SWEEP_FLOOR_DAYS duplicates this floor
 # constant, with no corresponding helper function on the Python side to
 # cross-reference.

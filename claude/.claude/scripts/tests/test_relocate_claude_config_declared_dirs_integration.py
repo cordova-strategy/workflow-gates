@@ -23,7 +23,11 @@ from ._declared_dirs_helpers import (
     _write_roots_file,
 )
 from ._relocate_helpers import (
+    _DONE_FRAGMENT,
+    _MANIFEST_NAME,
+    _RELINK_FAILED_FOR_FRAGMENT,
     _SUBPROCESS_TIMEOUT_SECONDS,
+    _assert_hooks_link_into,
     _claude_shim,
     _make_repo,
     _relocation_args_for_mode,
@@ -112,7 +116,7 @@ def test_both_modes_repoint_listed_dirs_and_report_each(tmp_path: Path, mode: st
     assert "This command did not touch a link reported above as left alone" in result.stdout
     assert scene.old_texts["b-scripts"] not in result.stdout and scene.old_texts["b-scripts"] not in result.stderr
     last_outcome = result.stdout.index(f"the dir on line 6 of {_ROOTS_LABEL}: re-pointed")
-    assert last_outcome < result.stdout.index("Done.")
+    assert last_outcome < result.stdout.index(_DONE_FRAGMENT)
     assert last_outcome < result.stdout.index("relocate-claude-config --repair [--allow-outside-home]")
     assert "gives this command write access to its links" in result.stdout
 
@@ -183,7 +187,7 @@ def test_a_failed_dir_exits_3_and_the_printed_retry_repoints_it(tmp_path: Path, 
     _stale_link(passing_account, "hooks", old_repo)
     _write_roots_file(home, [str(failing_account), str(passing_account)])
     new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, mode)
-    manifest = home / ".claude-config-source"
+    manifest = home / _MANIFEST_NAME
     manifest_record = tmp_path / "manifest-at-failure"
     _write_failing_mv_shim(tmp_path / "shim-bin", failing_account / "hooks", manifest, manifest_record)
     assert not manifest.exists() or manifest.read_text().strip() != str(new_repo)
@@ -193,7 +197,7 @@ def test_a_failed_dir_exits_3_and_the_printed_retry_repoints_it(tmp_path: Path, 
     )
 
     assert first_run.returncode == 3, first_run.stderr
-    assert "re-linking failed for: transcript-config-dirs:line-1" in first_run.stderr
+    assert f"{_RELINK_FAILED_FOR_FRAGMENT} transcript-config-dirs:line-1" in first_run.stderr
     assert "re-pointing the dir on line 1 of ~/.claude/transcript-config-dirs failed" in first_run.stderr
     assert "delete the dir's line from ~/.claude/transcript-config-dirs" in first_run.stdout + first_run.stderr
     assert _outcomes(first_run.stdout)[0] == (1, 0, 1, 0, 0)
@@ -201,7 +205,7 @@ def test_a_failed_dir_exits_3_and_the_printed_retry_repoints_it(tmp_path: Path, 
     assert "acct-" not in first_run.stderr
     assert os.readlink(failing_account / "hooks") == failing_text
     assert (passing_account / "hooks").resolve() == (new_repo / _PACKAGE_ROOT / "hooks").resolve()
-    assert (home / ".claude" / "hooks").resolve() == (new_repo / _PACKAGE_ROOT / "hooks").resolve()
+    _assert_hooks_link_into(home, new_repo)
     assert manifest_record.read_text() == manifest.read_text()
 
     retry = _run_printed_retry_line(first_run.stderr, home, bin_dir, timeout=_SUBPROCESS_TIMEOUT_SECONDS)

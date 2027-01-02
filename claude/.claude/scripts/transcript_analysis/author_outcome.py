@@ -127,9 +127,7 @@ _DATA_QUALITY_KEYS = (
 
 # Fixed floor _ledger_possibly_swept compares against below: see _lib.sh's
 # own _LEDGER_SWEEP_FLOOR_DAYS for the retention rationale (GH-973) and the
-# duplicated-literal precedent. review-ledger.sh's own clear-stale
-# subcommand is the only production reader of cleanupPeriodDays; this
-# module never reads that setting.
+# duplicated-literal precedent. This module never reads cleanupPeriodDays.
 _LEDGER_SWEEP_FLOOR_DAYS = 30
 
 

@@ -743,9 +743,8 @@ class TestScanGapCounter:
 
 class TestGlobScopedSessionsSelection:
     """_iter_glob_scoped_sessions' own fnmatch selection of project directories
-    and *.jsonl transcripts. The class covers the multi-root selection
-    engine only; single-root scope uses corpus.iter_sessions (Path.glob),
-    which is the reference engine."""
+    and *.jsonl transcripts. The reference engine is corpus.iter_sessions
+    (Path.glob)."""
 
     @pytest.mark.parametrize("projects_glob", ["*", "feat-?", "feat-*", "[ab]*", "zeta", ".hidden*"])
     def test_multi_root_selection_equals_union_of_per_root_path_glob_selection(self, tmp_path, projects_glob):

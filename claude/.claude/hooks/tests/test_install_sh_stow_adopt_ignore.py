@@ -9,39 +9,46 @@ that the invocation no longer passes --adopt at all -- the --ignore patterns
 are derived from git tracking, not hardcoded, so they cover whatever a prior
 `stow --adopt` run pulled in, not just the three names an earlier version of
 this script special-cased.
+
+Also tests the copy of settings.json that install.sh saves ahead of that invocation.
 """
 from __future__ import annotations
 
+import json
 import os
-import shutil
+import shlex
+import stat
 import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import SCRIPTS_DIR
+from helpers import (
+    CI_INSTALL_STOW_STEP_NAME,
+    SCRIPTS_DIR,
+    require_real_binary,
+    write_prewarmed_stub,
+)
 
-_INSTALL_SH = Path(__file__).resolve().parents[4] / "install.sh"
-_STOW = shutil.which("stow")
+from ._install_sh_blocks import (
+    STOW_ADOPT_IGNORE_END,
+    STOW_ADOPT_IGNORE_START,
+    extract_install_sh_block,
+    extract_install_sh_span,
+    git_init_and_stage_without_commit,
+    run_extracted_install_blocks,
+)
 
-_FIXTURE_START = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — start\n"
-_FIXTURE_END = "# INSTALL_TEST_FIXTURE: stow-adopt-ignore — end"
+_SETTINGS_COPY_START = "# INSTALL_TEST_FIXTURE: pre-install-settings-copy — start\n"
+_SETTINGS_COPY_END = "# INSTALL_TEST_FIXTURE: pre-install-settings-copy — end"
+_SETTINGS_COPY_GLOB = "settings.json.before-install.*"
+_SETTINGS_COPY_NOTICE = "The copy can hold credentials, and nothing deletes it."
 
 
 def _extract_stow_adopt_block() -> str:
     """Same marker-delimited extraction strategy as the other
     test_install_sh_*.py files -- syntax-matching the stow invocation would
     silently pick up an edited command line, or miss one, on reordering."""
-    install_text = _INSTALL_SH.read_text()
-    start = install_text.find(_FIXTURE_START)
-    assert start != -1, f"{_FIXTURE_START!r} not found in {_INSTALL_SH}"
-    end = install_text.find(_FIXTURE_END, start)
-    assert end != -1, f"{_FIXTURE_END!r} not found after start marker in {_INSTALL_SH}"
-    block = install_text[start + len(_FIXTURE_START) : end]
-    assert "stow -v" in block, (
-        f"extracted block is missing the stow invocation; markers in {_INSTALL_SH} "
-        f"are probably misplaced. Got: {block!r}"
-    )
-    return block
+    return extract_install_sh_block(STOW_ADOPT_IGNORE_START, STOW_ADOPT_IGNORE_END, "stow -v")
 
 
 def _make_package(tmp_path: Path) -> Path:
@@ -83,42 +90,28 @@ def _make_package(tmp_path: Path) -> Path:
     # $0, so following this symlink resolves to the real repo's checkout and
     # prints its real package list regardless of pkg_root's own layout.
     (scripts_dir / "stow-packages.sh").symlink_to(SCRIPTS_DIR / "stow-packages.sh")
+    # The copy block asks this script whether it may write into ~/.claude.
+    (scripts_dir / "render-settings.sh").symlink_to(SCRIPTS_DIR / "render-settings.sh")
+    (pkg_root / "claude" / ".claude" / "settings.base.json").write_text(json.dumps({"otherKey": "base-value"}))
     claude_skills = pkg_root / "claude-skills" / "placeholder"
     claude_skills.mkdir(parents=True)
     (claude_skills / "content.md").write_text("# placeholder claude-skills content\n")
 
-    subprocess.run(["git", "init", "-q"], cwd=pkg_root, check=True)
-    # `git add`, deliberately no `git commit`: `git ls-files` (default, no
-    # flags) reads the index, not HEAD, so staged-but-uncommitted is already
-    # "tracked" for stow_untracked_package_entries's purposes -- skipping
-    # the commit avoids needing a throwaway user.name/user.email here.
-    subprocess.run(
-        ["git", "add", "claude/.claude/skills", "claude/.claude/scripts"],
-        cwd=pkg_root,
-        check=True,
+    git_init_and_stage_without_commit(
+        pkg_root, ["claude/.claude/skills", "claude/.claude/scripts", "claude/.claude/settings.base.json"]
     )
     return pkg_root
 
 
 def _run_stow_adopt_block(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
-    """The extracted block calls stow_untracked_package_entries, which
-    install.sh's own earlier (unextracted) sourcing line provides in
-    production -- source it here instead of repeating that line inside the
-    marked block itself, which confuses shellcheck's forward-reference
-    analysis for install.sh's other, unrelated calls to functions from the
-    same library."""
-    script = f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\nset -e\ncd "$1"\n' + _extract_stow_adopt_block()
-    return subprocess.run(
-        ["bash", "-c", script, "run_stow", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
-    )
+    return run_extracted_install_blocks(_extract_stow_adopt_block(), pkg_root, home)
 
 
-@pytest.mark.skipif(_STOW is None, reason="stow binary not on PATH")
 class TestStowAdoptIgnorePattern:
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
+
     def test_stow_invocation_does_not_use_adopt(self, tmp_path: Path) -> None:
         """A source-scan tripwire, not behavioral proof: this only confirms
         the wiring (no --adopt flag on the actual invocation line, as
@@ -213,7 +206,7 @@ class TestStowAdoptIgnorePattern:
         sibling = pkg_root / "claude" / ".claude" / ".claudexjson"
         sibling.write_text("# tracked sibling differing only at the dot position\n")
         subprocess.run(
-            ["git", "add", "claude/.claude/.claudexjson"], cwd=pkg_root, check=True
+            ["git", "add", "claude/.claude/.claudexjson"], cwd=pkg_root, check=True, timeout=10
         )
         target_dotted = home / ".claude" / ".claude.json"
         target_dotted.parent.mkdir(parents=True)
@@ -233,6 +226,28 @@ class TestStowAdoptIgnorePattern:
             f"must still be symlinked normally, not swept in by an "
             f"under-escaped pattern; stow output: {result.stderr!r}"
         )
+
+    @pytest.mark.parametrize(
+        "stray_name", ["settings.json", "settings.json.Ab3dEf", "settings.overlay.json"]
+    )
+    def test_stray_profile_file_is_left_in_place_and_does_not_abort_stow(
+        self, tmp_path: Path, stray_name: str
+    ) -> None:
+        """A stray real claude/.claude/<stray_name> is ignored by stow and left
+        in place."""
+        home = tmp_path / "home"
+        pkg_root = _make_package(tmp_path)
+        stray = pkg_root / "claude" / ".claude" / stray_name
+        stray.write_text('{"stray": true}')
+        (home / ".claude").mkdir(parents=True)
+
+        result = _run_stow_adopt_block(pkg_root, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert stray.read_text() == '{"stray": true}', (
+            f"stow must neither remove nor adopt the stray file; stow output: {result.stderr!r}"
+        )
+        assert not (home / ".claude" / stray_name).exists()
 
     def test_ds_store_conflict_across_packages_is_ignored(self, tmp_path: Path) -> None:
         """The target already holds a real `.DS_Store` file, as Finder creates.
@@ -413,6 +428,156 @@ class TestStowAdoptIgnorePattern:
         )
 
 
+def _package_and_home_with_own_settings(tmp_path: Path, settings_bytes: bytes) -> tuple[Path, Path]:
+    pkg_root = _make_package(tmp_path)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "settings.json").write_bytes(settings_bytes)
+    return pkg_root, home
+
+
+def _run_settings_copy_block(pkg_root: Path, home: Path) -> subprocess.CompletedProcess:
+    block = extract_install_sh_block(_SETTINGS_COPY_START, _SETTINGS_COPY_END, "settings.json.before-install")
+    return run_extracted_install_blocks(block, pkg_root, home)
+
+
+class TestSettingsJsonIsCopiedBeforeAFirstRender:
+    """The render replaces settings.json, so one that no earlier render wrote is copied first."""
+
+    def test_regular_file_that_differs_from_base_is_copied_with_mode_600(self, tmp_path: Path) -> None:
+        settings_bytes = b'{"theme": "dark",\n  "env": {"HTTPS_PROXY": "http://proxy.example"}}'
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, settings_bytes)
+        settings_json = home / ".claude" / "settings.json"
+        settings_json.chmod(0o644)
+
+        result = _run_settings_copy_block(pkg_root, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        [settings_copy] = (home / ".claude").glob(_SETTINGS_COPY_GLOB)
+        assert settings_copy.read_bytes() == settings_bytes
+        assert stat.S_IMODE(settings_copy.stat().st_mode) == 0o600
+        assert str(settings_copy) in result.stdout
+        assert _SETTINGS_COPY_NOTICE in result.stdout
+        assert settings_json.read_bytes() == settings_bytes
+
+    @pytest.mark.parametrize(
+        "no_copy_case",
+        ["absent", "symlink", "base-link", "dangling-base-link", "base-regular-file", "identical-to-base"],
+    )
+    def test_no_copy_is_made(self, tmp_path: Path, no_copy_case: str) -> None:
+        pkg_root = _make_package(tmp_path)
+        home = tmp_path / "home"
+        (home / ".claude").mkdir(parents=True)
+        repo_base = pkg_root / "claude" / ".claude" / "settings.base.json"
+        settings_json = home / ".claude" / "settings.json"
+        installed_base = home / ".claude" / "settings.base.json"
+        if no_copy_case == "symlink":
+            own_settings = tmp_path / "dotfiles-settings.json"
+            own_settings.write_text(json.dumps({"theme": "dark"}))
+            settings_json.symlink_to(own_settings)
+        elif no_copy_case == "identical-to-base":
+            settings_json.write_bytes(repo_base.read_bytes())
+        elif no_copy_case != "absent":
+            settings_json.write_text(json.dumps({"theme": "dark"}))
+            if no_copy_case == "base-regular-file":
+                installed_base.write_bytes(repo_base.read_bytes())
+            else:
+                installed_base.symlink_to(repo_base if no_copy_case == "base-link" else tmp_path / "missing-base.json")
+
+        result = _run_settings_copy_block(pkg_root, home)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert list((home / ".claude").glob(_SETTINGS_COPY_GLOB)) == []
+        assert result.stdout == ""
+
+    def test_second_run_over_an_unchanged_file_reuses_the_first_copy(self, tmp_path: Path) -> None:
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, b'{"theme": "dark"}')
+        first = _run_settings_copy_block(pkg_root, home)
+        [settings_copy] = (home / ".claude").glob(_SETTINGS_COPY_GLOB)
+
+        second = _run_settings_copy_block(pkg_root, home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert list((home / ".claude").glob(_SETTINGS_COPY_GLOB)) == [settings_copy]
+        assert str(settings_copy) in second.stdout
+        assert _SETTINGS_COPY_NOTICE in second.stdout
+
+    def test_second_run_over_a_changed_file_makes_a_second_copy(self, tmp_path: Path) -> None:
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, b'{"theme": "dark"}')
+        first = _run_settings_copy_block(pkg_root, home)
+        [first_copy] = (home / ".claude").glob(_SETTINGS_COPY_GLOB)
+        (home / ".claude" / "settings.json").write_bytes(b'{"theme": "light"}')
+
+        second = _run_settings_copy_block(pkg_root, home)
+
+        assert first.returncode == 0, f"stderr={first.stderr!r}"
+        assert second.returncode == 0, f"stderr={second.stderr!r}"
+        assert first_copy.read_bytes() == b'{"theme": "dark"}'
+        [second_copy] = set((home / ".claude").glob(_SETTINGS_COPY_GLOB)) - {first_copy}
+        assert second_copy.read_bytes() == b'{"theme": "light"}'
+        assert str(second_copy) in second.stdout
+
+    def test_refused_owner_check_stops_the_run_and_makes_no_copy(self, tmp_path: Path) -> None:
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, b'{"theme": "dark"}')
+        recorded_arguments = tmp_path / "owner-check-arguments"
+        write_prewarmed_stub(
+            pkg_root / "claude" / ".claude" / "scripts" / "render-settings.sh",
+            f"#!/bin/bash\nprintf '%s\\n' \"$@\" > {shlex.quote(str(recorded_arguments))}\nexit 1\n",
+        )
+
+        result = _run_settings_copy_block(pkg_root, home)
+
+        assert result.returncode == 1, f"stderr={result.stderr!r}"
+        assert list((home / ".claude").glob(_SETTINGS_COPY_GLOB)) == []
+        assert recorded_arguments.read_text().splitlines() == [
+            "--check-config-dir-owner",
+            str(os.geteuid()),
+            str(home / ".claude"),
+        ]
+
+
+class TestSettingsCopyPrecedesStow:
+    """Runs the copy and stow blocks in their file order."""
+
+    @pytest.fixture(autouse=True)
+    def _real_stow(self) -> None:
+        require_real_binary("stow", CI_INSTALL_STOW_STEP_NAME, absent_on_macos=True)
+
+    def test_first_install_copies_settings_json_and_then_stows(self, tmp_path: Path) -> None:
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, b'{"theme": "dark"}')
+
+        result = run_extracted_install_blocks(
+            extract_install_sh_span(_SETTINGS_COPY_START, STOW_ADOPT_IGNORE_END), pkg_root, home
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert len(list((home / ".claude").glob(_SETTINGS_COPY_GLOB))) == 1
+        assert (home / ".claude" / "settings.base.json").is_symlink()
+
+    def test_failed_copy_stops_before_stow_and_keeps_the_earlier_copy(self, tmp_path: Path) -> None:
+        """The earlier copy's bytes differ from the current file, since identical ones would be reused."""
+        pkg_root, home = _package_and_home_with_own_settings(tmp_path, b'{"theme": "dark"}')
+        earlier_copy = home / ".claude" / "settings.json.before-install.earlier"
+        earlier_copy.write_bytes(b'{"theme": "light"}')
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        write_prewarmed_stub(bin_dir / "cp", "#!/bin/bash\nexit 1\n")
+
+        result = run_extracted_install_blocks(
+            extract_install_sh_span(_SETTINGS_COPY_START, STOW_ADOPT_IGNORE_END),
+            pkg_root,
+            home,
+            extra_env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        )
+
+        assert result.returncode == 1, f"stderr={result.stderr!r}"
+        assert "[install] error: could not save a copy of" in result.stderr
+        assert sorted(entry.name for entry in (home / ".claude").iterdir()) == ["settings.json", earlier_copy.name]
+        assert earlier_copy.read_bytes() == b'{"theme": "light"}'
+        assert (home / ".claude" / "settings.json").read_bytes() == b'{"theme": "dark"}'
+
+
 def _run_ignore_arg_construction_only(pkg_root: Path, home: Path, *, stub: str) -> subprocess.CompletedProcess:
     """Runs the real --ignore-arg-construction loop from the extracted
     block, replacing everything from the manifest loop onward with a printf
@@ -427,20 +592,8 @@ def _run_ignore_arg_construction_only(pkg_root: Path, home: Path, *, stub: str) 
     block = _extract_stow_adopt_block()
     stow_line_start = block.index("while IFS=$'\\t' read -r package_dir stow_target_rel")
     loop_only = block[:stow_line_start]
-    script = (
-        f'. "{SCRIPTS_DIR / "_stow_migration_lib.sh"}"\n'
-        "set -e\n"
-        f'cd "$1"\n'
-        + stub
-        + loop_only
-        + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n'
-    )
-    return subprocess.run(
-        ["bash", "-c", script, "run_ignore_construction", str(pkg_root)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "HOME": str(home), "REPO_DIR": str(pkg_root)},
+    return run_extracted_install_blocks(
+        stub + loop_only + 'printf \'%s\\n\' "${stow_ignore_args[@]}"\n', pkg_root, home
     )
 
 

@@ -2,6 +2,8 @@
 
 *2026-10-22.*
 
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** `marker.sh` is no longer the marker's only reader, because `pr-diff-against-base.sh` also reads it.
+
 The marker's value is not the sha256 of `pr-diff-against-base.sh`'s raw output (see [ready-for-review-cumulative-diff-cache.md](ready-for-review-cumulative-diff-cache.md)). That preimage would include every `@@ -k,l +n,m @@ TEXT` hunk header and every `index <hash>..<hash>` line. A conflict-free rebase onto a base that edited a file the PR touches, outside a hunk's context window, shifts the hunk's start offsets and changes the file's blob ids. A raw hash would miss over an unchanged change, and a full specialist review would re-run.
 
 ## The decision

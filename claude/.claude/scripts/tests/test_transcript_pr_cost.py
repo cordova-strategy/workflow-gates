@@ -25,6 +25,7 @@ from transcript_analysis import (
 )
 
 from ._ancestor_session_helpers import with_cwd
+from ._gate_deny_helpers import _routing_deny_record
 from ._pr_cost_helpers import (
     _CAPTURED_AT_FORMAT,
     _COUNT_LINE_STEM,
@@ -106,7 +107,6 @@ from ._review_round_corpus_helpers import (
     _malformed_usage_turn,
     _write_orchestrator_free_text_corpus,
 )
-from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _cost_args,

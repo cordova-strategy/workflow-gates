@@ -6,8 +6,8 @@ In the transcript format, `hookEvent` sits inside `attachment` beside `hookName`
 import pytest
 from transcript_analysis import denials, review_rounds, review_trace
 
+from ._gate_deny_helpers import _routing_deny_record
 from ._review_round_helpers import _SONNET
-from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _asst,

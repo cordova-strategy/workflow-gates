@@ -8,19 +8,17 @@ Shared fixtures live in _relocate_helpers.py.
 """
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 
-from helpers import link_bash_into
-
 from ._relocate_helpers import (
-    _SCRIPT,
+    _MANIFEST_NAME,
+    _MARKETPLACE_ADD_FAILED_FRAGMENT,
     _claude_shim,
+    _installed_copy_path,
+    _make_basic_tools_dir,
     _make_repo,
     _read_log,
     _run_script,
-    _script_env,
     _stow,
 )
 
@@ -84,31 +82,18 @@ class TestClaudeCliMissing:
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home)
 
-        # A PATH containing the external tools this run needs to finish (readlink,
-        # dirname, basename, mv, mkdir, stow, install, cat, head, tr) and bash for
-        # its shebang, but no claude, git, python3 or env -- so `command -v claude` fails.
+        # A PATH with no `claude`, so `command -v claude` fails.
         # Mirrors test_cleanup_merged_branches.py's TestGhMissing technique.
-        min_bin = tmp_path / "min_bin"
-        min_bin.mkdir()
-        for tool in ("readlink", "dirname", "basename", "mv", "mkdir", "stow", "install", "cat", "head", "tr"):
-            tool_path = shutil.which(tool)
-            if tool_path:
-                (min_bin / tool).symlink_to(tool_path)
-        link_bash_into(min_bin)
-
-        env = _script_env(home)
-        env["PATH"] = str(min_bin)
         new_repo = home / "new-repo"
-        result = subprocess.run(
-            [str(_SCRIPT), str(new_repo)],
-            capture_output=True, text=True, env=env, check=False,
+        result = _run_script(
+            str(new_repo), home=home, pgrep_body=None, base_path=str(_make_basic_tools_dir(tmp_path))
         )
 
         assert result.returncode == 0, result.stderr
         assert new_repo.is_dir()
         assert "'claude' CLI not found on PATH" in result.stderr
         assert f'claude plugin marketplace add "{new_repo}" --scope user' in result.stderr
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
 
 
 class TestMarketplaceSubcommandFailure:
@@ -134,8 +119,8 @@ class TestMarketplaceSubcommandFailure:
         assert "marketplace re-registration failed adding" in result.stderr
         assert f'claude plugin marketplace add "{new_repo}" --scope user' in result.stderr
         assert _read_log(remove_log) == []
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-        installed = home / ".local" / "bin" / "relocate-claude-config"
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+        installed = _installed_copy_path(home)
         assert installed.is_file() and not installed.is_symlink()
 
     def test_initial_registration_add_failure_is_reported_and_does_not_abort_relocation(
@@ -154,6 +139,6 @@ class TestMarketplaceSubcommandFailure:
 
         assert result.returncode == 0, result.stderr
         assert new_repo.is_dir()
-        assert "marketplace registration failed adding" in result.stderr
+        assert _MARKETPLACE_ADD_FAILED_FRAGMENT in result.stderr
         assert f'claude plugin marketplace add "{new_repo}" --scope user' in result.stderr
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)

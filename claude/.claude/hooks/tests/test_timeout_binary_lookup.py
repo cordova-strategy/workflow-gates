@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import BASH_PATH, REPO_ROOT, completed_process_output
+from helpers import BASH_PATH, REPO_ROOT, _declared_function_body, completed_process_output
 
 from ._bash_floor_copies import CONFIG_SH as _CONFIG_SH
 from ._bash_floor_copies import PLUGIN_LIBS
@@ -20,7 +20,6 @@ from .conftest import (
     _write_recording_timeout_stub,
     requires_jq,
 )
-from .test_lib_skill_management_plugin_lib import _declared_function_body
 
 _RESOLVER_NAME = "_lib_resolve_timeout_binary"
 

@@ -284,13 +284,15 @@ _PINNED_SCOPE_CLAUSES: dict[tuple[str, str], str] = {
         "any other."
     ),
     ("ready-for-review", "SCOPE_RULE:ready-for-review-cumulative-unnarrowed"): (
-        "This pass reviews the cumulative diff with no responsibility-boundary "
-        "narrowing — see `code-review/parts/SPAWNING.md`'s Step 0.6 for why. "
+        "This pass reviews the whole `REVIEW_FILE:` file with no "
+        "responsibility-boundary narrowing — see "
+        "`code-review/parts/SPAWNING.md`'s Step 0.6 for why. Only the script "
+        "decides that an earlier pass covers part of the diff. "
         "Decisions from earlier in this branch's fix loop — per-commit rounds "
         "and prior cumulative passes alike — are context per "
         '`code-review/parts/SPAWNING.md` § "Ripple effect triage", never a '
         "substitute for this pass. The cache marker is written "
-        "only from a clean pass of this step's own cumulative `/code-review`, "
+        "only from a clean pass of this step's own `/code-review`, "
         "never from a fix commit's staged-diff pass."
     ),
 }
@@ -396,7 +398,7 @@ _PINNED_CACHE_CLAUSES: dict[tuple[str, str], str] = {
     ("ready-for-review", "CACHE_RULE:ready-for-review-cumulative-diff-cache"): (
         "Before computing anything, run `~/.claude/scripts/marker.sh status`: "
         "if its `cumulative-review` line reads `live`, this diff content already "
-        "passed a full unnarrowed cumulative review — skip the diff computation "
+        "passed this step — skip the diff computation "
         "and the `/code-review` invocation below, report the cache hit in the "
         "Completion summary, and continue to step 4. Content type is never a "
         "skip reason on its own — on `historical` or `absent`, markdown, skill, "

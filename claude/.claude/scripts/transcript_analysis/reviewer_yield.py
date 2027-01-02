@@ -1,8 +1,7 @@
 """The reviewer-yield command family: cmd_reviewer_yield and its helpers.
 
-Imports corpus, orchestrator_spawns, pricing, redaction, render, review_rounds,
-and scope by module (attribute access, not by name) -- see scope.py's own
-top-of-file comment for why.
+Imports its package dependencies by module (attribute access, not by name) --
+see scope.py's own top-of-file comment for why.
 """
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
-from transcript_analysis import corpus, orchestrator_spawns, pricing, redaction, render, review_rounds, scope
+from transcript_analysis import corpus, orchestrator_spawns, pricing, redaction, render, review_rounds, scope, session_scan
 
 # Exact-name reviewers (no staff- prefix) counted in review-trace and reviewer-yield.
 _REVIEWER_PREFIX = "staff-"
@@ -174,11 +173,7 @@ def _scan_reviewer_transcripts(
     _reviewer_write_tool_use_ids' exclusion set. A dispatch id absent from
     dispatch_index has no resolvable subagent transcript and is skipped —
     the same population the scoring loop below already excludes entirely,
-    not "unclassified". Because this scan ignores --since/--until, its cost
-    does not shrink under cost-ledger --record's narrower weekly window the
-    way the rest of the report's windowing implies: it still scans every
-    resolvable reviewer dispatch across the full corpus in scope, not just
-    the current week's.
+    not "unclassified".
     """
     scans: dict[str, _ReviewerTranscriptScan] = {}
     for rec in records:
@@ -645,6 +640,7 @@ def compute_reviewer_yield_data(
     )
     meta_read_errors = 0
     transcript_read_errors = 0
+    transcript_read_errors_file_present = 0
     subagent_spawns = 0
     sidechain_turns = 0
     orchestrator_transcripts_read = 0
@@ -712,6 +708,8 @@ def compute_reviewer_yield_data(
                 scan = reviewer_scans[tool_use_id]
                 if scan.read_error:
                     transcript_read_errors += 1
+                    if session_scan._failed_transcript_read_is_gap(corpus.generation_path(paired[0])):
+                        transcript_read_errors_file_present += 1
                 bucket, n = _classify_reviewer_verdict(scan.last_assistant_text)
                 row = agg[stype]
                 row["dispatches"] += 1
@@ -758,6 +756,7 @@ def compute_reviewer_yield_data(
         "agg2": agg2,
         "meta_read_errors": meta_read_errors,
         "transcript_read_errors": transcript_read_errors,
+        "transcript_read_errors_file_present": transcript_read_errors_file_present,
         "subagent_spawns": subagent_spawns,
         "sidechain_turns": sidechain_turns,
         "orchestrator_transcripts_read": orchestrator_transcripts_read,

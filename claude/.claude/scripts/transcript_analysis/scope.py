@@ -396,10 +396,11 @@ def _resolve_project_scope(
     a divergence reachable today.
 
     `scan_gaps`, when given, records one level tag per unreadable directory
-    or transcript the returned iterator skips. The single-root glob branch
-    cannot record gaps, so it raises ValueError rather than ignore the
-    counter. See session_scan._iter_project_dir_sessions's own docstring for the
-    subagent-level drops this counter cannot see even off that branch.
+    or transcript the returned iterator skips. A single-root glob scan then
+    reads the iterator that scans of more than one root use, because
+    corpus.iter_sessions records no gaps. --projects must then name one
+    directory level. See session_scan._iter_project_dir_sessions's own
+    docstring for the subagent-level drops this counter cannot see.
 
     `branch_prefilter`, the branch names of a `--branches` filter, skips a --this-repo session unparsed only when no
     `gitBranch` field of its files holds one of them.
@@ -465,21 +466,15 @@ def _resolve_project_scope(
         )
     glob = getattr(args, "projects", None) or "*"
     _refuse_absolute_projects_glob(glob, subcommand)
-    if len(roots) == 1:
-        if scan_gaps is not None:
-            raise ValueError(
-                "_resolve_project_scope: scan_gaps is not supported on the single-root glob"
-                " branch -- corpus.iter_sessions has no per-directory listing to record"
-                " gaps against"
-            )
+    if len(roots) == 1 and scan_gaps is None:
         # Single-root scope reads corpus.iter_sessions, whose Path.glob
         # supports a nested-directory pattern ('/', '**') on its own terms --
         # the one-level restriction below is not needed, and must not apply,
         # here. iter_sessions itself yields nothing for a '..' component in
         # `glob`, so it cannot walk out of the scan root.
         return session_scan.iter_root_sessions(roots[0], glob, include_subagents), glob
-    # Runtime-only, multi-root-only check; see _single_level_projects_glob's
-    # own docstring for why.
+    # Runtime-only check for the scans that match one directory name; see
+    # _single_level_projects_glob's own docstring for why.
     try:
         glob = _single_level_projects_glob(glob)
     except argparse.ArgumentTypeError as exc:
@@ -678,14 +673,14 @@ def _projects_glob(args: argparse.Namespace) -> str:
 
 
 def _single_level_projects_glob(value: str) -> str:
-    """Runtime validator for --projects in each multi-root branch that
-    matches the value against one directory name with fnmatch.
+    """Runtime validator for --projects in each branch that matches the value
+    against one directory name with fnmatch.
 
     Its callers are _resolve_project_scope and skill_invocation.py's
     cmd_skill_invocation, which inlines the equivalent branch.
     It is not an argparse type=, because whether the one-level restriction
-    applies depends on how many roots the invocation resolves, not on the
-    flag's syntax alone.
+    applies depends on how many roots the invocation resolves and on whether
+    the caller counts scan gaps, not on the flag's syntax alone.
     It rejects '/', '**', '.', and '..', since each would silently match
     nothing or match something else against a single directory name.
     An empty value passes, since no consumer of --projects hands it to a

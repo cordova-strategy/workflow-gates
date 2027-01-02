@@ -19,6 +19,12 @@ from pathlib import Path
 import pytest
 from helpers import SCRIPTS_DIR
 
+from ._review_pr_helpers import (
+    GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
+    _assert_finish_and_clear_stale_each_empty_the_active_directory,
+    _assert_gh_calls_are_read_only,
+    _provenance_fields,
+)
 from ._review_pr_stack_helpers import (
     STACK_UPPER_PR_NUMBER,
     copy_script_with_stubbed_walk,
@@ -26,14 +32,7 @@ from ._review_pr_stack_helpers import (
     pr_list_item,
     pr_list_review,
 )
-from .conftest import (
-    GH_CONTROL_CHARACTER_SANITIZER_SHIM_LINE,
-    _assert_finish_and_clear_stale_each_empty_the_active_directory,
-    _assert_gh_calls_are_read_only,
-    _provenance_fields,
-    _seed_session,
-    _shimmed_env,
-)
+from .conftest import _seed_session, _shimmed_env
 
 SCRIPT = SCRIPTS_DIR / "review-pr-acquire.sh"
 OWNER_REPO = "foo/bar"
@@ -132,7 +131,7 @@ def _gh_shim_source(
     an unknown field, as the real binary does. The files listing prints one
     JSON string per line under the `@json` jq filter, with a control character
     rendered in caret notation as gh 2.100.0 is modeled to do (see the shim
-    constant in conftest.py).
+    constant in _review_pr_helpers.py).
     Every listing call must carry `--paginate` and `per_page=100`; the shim
     exits 97 otherwise.
     The metadata call's `url` is `pr_url`; None leaves the key out of that call's document, to model a response without it.

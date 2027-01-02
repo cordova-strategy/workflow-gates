@@ -30,12 +30,18 @@
 # `~/.claude/scripts/marker.sh write cumulative-review` later reads, at
 # <config-dir>/cumulative-review-subject-markers/<repo-hash>.<session-id> --
 # see docs/design-decisions.md §44 and §50.
+# --record also keeps one record of the pass per branch and checkout, at
+# <config-dir>/cumulative-review-subject-markers/<repo-hash>.<branch-hash>.
 # --diff-file additionally writes the diff to
 # <config-dir>/cumulative-review-diff-markers/<repo-hash>.<session-id> and
 # announces the path on stderr as `DIFF_FILE: <path>`, for a reviewer with
 # no Bash to Read directly. See docs/scripts.md for the current caller
-# list. Both flags may be combined. `marker.sh deactivate ready-for-review`
-# removes both artifacts.
+# list. Both flags may be combined.
+# With both, a non-empty diff also prints a `review scope:` line and then
+# `REVIEW_FILE: <path>` or `REVIEW_FILE: none`, naming what still needs review.
+# The path is the DIFF_FILE: one, or <repo-hash>.<session-id>.difference beside it.
+# `marker.sh deactivate ready-for-review` removes the subject and the diff file.
+# It leaves the branch record and the difference file.
 set -euo pipefail
 
 # shellcheck source=../hooks/_lib.sh
@@ -46,6 +52,8 @@ RECORD=0
 WRITE_DIFF_FILE=0
 TMP_FILE=""
 DIFF_TMP=""
+DIFFERENCE_TMP=""
+RECORD_TMP=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --staged)
@@ -72,6 +80,7 @@ if [ "$STAGED" -eq 1 ] && [ "$RECORD" -eq 1 ]; then
   exit 2
 fi
 
+BRANCH=""
 if [ "$STAGED" -eq 1 ]; then
   DIFF_MARKER_DIR_NAME="code-review-diff-markers"
   if ! DIFF_TEXT=$(_lib_capped git diff --cached 2>/dev/null); then
@@ -124,7 +133,12 @@ else
     printf 'pr-diff-against-base.sh: gh pr view failed; defaulting base to %s\n' "$BASE_REF" >&2
   fi
 
-  if ! MERGE_BASE=$(git merge-base "refs/remotes/origin/$BASE_REF" HEAD 2>/dev/null); then
+  if HEAD_REF=$(git symbolic-ref -q HEAD 2>/dev/null); then
+    BRANCH="${HEAD_REF#refs/heads/}"
+  fi
+  # One commit id serves the merge-base, the diff and the record, so a commit made during the run cannot split them.
+  if ! HEAD_COMMIT=$(git rev-parse --verify -q 'HEAD^{commit}' 2>/dev/null) ||
+    ! MERGE_BASE=$(git merge-base "refs/remotes/origin/$BASE_REF" "$HEAD_COMMIT" 2>/dev/null); then
     if [ -n "$STACK_BRANCH" ]; then
       _lib_print_unusable_stack_base "pr-diff-against-base.sh" "$STACK_BRANCH" "$BASE_REF" \
         "no merge-base with origin/$BASE_REF (if it was never fetched, run ~/.claude/scripts/branch-divergence-status.sh, which fetches it, before changing the key; otherwise the histories are unrelated)"
@@ -152,7 +166,8 @@ else
   # --no-color and --no-ext-diff are defense in depth: plumbing emits neither color nor external-diff output.
   # The trailing `--` ends revision parsing, so git skips its revision-versus-filename ambiguity check.
   # Without it, a file named `HEAD` in the cwd makes git exit 128 ("ambiguous argument").
-  if ! DIFF_TEXT=$(GIT_DIFF_OPTS=-u3 git diff-tree -r -p -M --no-color --no-ext-diff --ignore-submodules=none "$MERGE_BASE" HEAD -- 2>/dev/null); then
+  CUMULATIVE_DIFF_TREE_OPTIONS=(-r -p -M --no-color --no-ext-diff --ignore-submodules=none)
+  if ! DIFF_TEXT=$(GIT_DIFF_OPTS=-u3 git diff-tree "${CUMULATIVE_DIFF_TREE_OPTIONS[@]}" "$MERGE_BASE" "$HEAD_COMMIT" -- 2>/dev/null); then
     printf 'pr-diff-against-base.sh: could not compute the diff against %s\n' "$MERGE_BASE" >&2
     exit 1
   fi
@@ -168,13 +183,13 @@ if [ -z "$DIFF_TEXT" ]; then
   printf 'DIFF_EMPTY: no changes against base\n' >&2
 fi
 
-# Everything below writes optional artifacts (--record, --diff-file). Both
-# always run after the diff has already reached stdout, so a
+# Everything below writes optional artifacts (--record, --diff-file). All of it
+# runs after the diff has already reached stdout, so a
 # CONFIG_DIR/REPO_HASH/mkdir failure here never costs the caller the diff it
 # asked for, and never changes this script's exit code -- only stderr
 # reports it.
 
-# Single combined EXIT trap for both blocks below: a second `trap ... EXIT`
+# Single combined EXIT trap for every block below: a second `trap ... EXIT`
 # call would silently overwrite this one, per
 # claude/.claude/rules/shell-script-conventions.md.
 # shellcheck disable=SC2329 # invoked indirectly via the trap registered below, which shellcheck's static analysis doesn't follow.
@@ -185,9 +200,117 @@ _cleanup_diff_temp_files() {
   local exit_code=$?
   [ -n "$TMP_FILE" ] && rm -f "$TMP_FILE"
   [ -n "$DIFF_TMP" ] && rm -f "$DIFF_TMP"
+  [ -n "$DIFFERENCE_TMP" ] && rm -f "$DIFFERENCE_TMP"
+  [ -n "$RECORD_TMP" ] && rm -f "$RECORD_TMP"
   return "$exit_code"
 }
 trap _cleanup_diff_temp_files EXIT
+
+_branch_record_path() {
+  local branch_hash
+  branch_hash=$(_lib_hash_diff_text "$BRANCH") || return 1
+  printf '%s' "$CONFIG_DIR/cumulative-review-subject-markers/$REPO_HASH.$branch_hash"
+}
+
+# Sets REVIEW_SCOPE to `none`, `difference` or why the whole diff needs review.
+# Sets REVIEWED_COMMIT once the record is usable, and DIFFERENCE_TEXT for `difference`.
+# The record is usable when one of this checkout's clean-review markers holds its value.
+_decide_review_scope() {
+  local record_path attributes_path added_work_reason comparison line
+  local -a record_lines=()
+  if [ -z "$BRANCH" ]; then
+    REVIEW_SCOPE="HEAD is detached"
+    return
+  fi
+  # shellcheck source=_review-reuse-lib.sh
+  if ! . "$(dirname "$0")/_review-reuse-lib.sh" 2>/dev/null; then
+    REVIEW_SCOPE="_review-reuse-lib.sh could not be sourced (claude-config's ./install.sh links it)"
+    return
+  fi
+  if ! record_path=$(_branch_record_path) || [ ! -f "$record_path" ]; then
+    REVIEW_SCOPE="this branch has no record of an earlier review pass"
+    return
+  fi
+  if ! mapfile -t record_lines 2>/dev/null < "$record_path" || [ "${#record_lines[@]}" -ne 3 ]; then
+    REVIEW_SCOPE="the branch's record is not three object ids"
+    return
+  fi
+  for line in "${record_lines[@]}"; do
+    if [[ ! $line =~ $REVIEW_REUSE_OBJECT_ID_PATTERN ]]; then
+      REVIEW_SCOPE="the branch's record is not three object ids"
+      return
+    fi
+  done
+  if ! _lib_marker_value_present "$CONFIG_DIR/cumulative-review-markers" "${record_lines[0]}" "$REPO_HASH."; then
+    REVIEW_SCOPE="no cumulative-review marker of this checkout holds the last pass's diff"
+    return
+  fi
+  REVIEWED_COMMIT="${record_lines[1]}"
+  if ! attributes_path=$(git rev-parse --git-path info/attributes 2>/dev/null); then
+    REVIEW_SCOPE="git could not check: the info/attributes path lookup failed"
+    return
+  fi
+  if [ -s "$attributes_path" ]; then
+    REVIEW_SCOPE="the repository's info/attributes file is not empty"
+    return
+  fi
+  if ! added_work_reason=$(_review_reuse_added_work "$BRANCH" "refs/remotes/origin/$BASE_REF" "$REVIEWED_COMMIT" "$HEAD_COMMIT"); then
+    REVIEW_SCOPE="${added_work_reason:-git could not check for added work}"
+    return
+  fi
+  comparison=$(_review_reuse_compare "${record_lines[2]}" "$REVIEWED_COMMIT" "$MERGE_BASE" "$HEAD_COMMIT" "${CUMULATIVE_DIFF_TREE_OPTIONS[@]}") || comparison=""
+  REVIEW_SCOPE="${comparison%%$'\n'*}"
+  REVIEW_SCOPE="${REVIEW_SCOPE:-git could not compare the branch with the reviewed change}"
+  if [ "$REVIEW_SCOPE" = difference ]; then
+    DIFFERENCE_TEXT="${comparison#difference}"
+    DIFFERENCE_TEXT="${DIFFERENCE_TEXT#$'\n'}"
+  fi
+}
+
+_write_difference_file() {
+  DIFFERENCE_PATH="$DIFF_DIR/$REPO_HASH.$SESSION_ID.difference"
+  DIFFERENCE_TMP=$(mktemp "$DIFF_DIR/.$REPO_HASH.$SESSION_ID.difference.XXXXXX" 2>/dev/null) || return 1
+  {
+    printf '%s\n' \
+      "How this branch differs from the change the last clean review pass covered, re-applied to the current base." \
+      'It holds two comparisons, and in both a line starting with "-" is not in the branch and a line starting with "+" is.' \
+      'The first starts from the re-apply with its conflicts marked, so it shows what a resolution dropped.' \
+      'There the "<<<<<<<" section is the current base and the ">>>>>>>" section the reviewed commit, which can hold lines no review covered.' \
+      'The second starts from the re-apply with every conflict resolved to the current base.' \
+      'Its "+" lines are the lines the branch holds that neither the current base nor a cleanly applied reviewed change supplies.' \
+      "" \
+      "$DIFFERENCE_TEXT"
+  } > "$DIFFERENCE_TMP" || return 1
+  mv "$DIFFERENCE_TMP" "$DIFFERENCE_PATH" || return 1
+  DIFFERENCE_TMP=""
+}
+
+# The old record goes first, so a failed write leaves none for a later run to trust.
+_replace_branch_record() {
+  local record_path record_value
+  if ! record_path=$(_branch_record_path); then
+    printf 'pr-diff-against-base.sh: --record could not compute the branch hash; branch record not updated.\n' >&2
+    return
+  fi
+  rm -f "$record_path" 2>/dev/null ||
+    printf 'pr-diff-against-base.sh: --record could not remove the old branch record at %s\n' "$record_path" >&2
+  if ! record_value=$(_lib_cumulative_review_value "$DIFF_TEXT"); then
+    printf 'pr-diff-against-base.sh: --record could not hash the diff; branch record not written.\n' >&2
+    return
+  fi
+  # A marker that already holds this value may come from a review of another commit, which this record would vouch for.
+  if _lib_marker_value_present "$CONFIG_DIR/cumulative-review-markers" "$record_value" "$REPO_HASH."; then
+    return
+  fi
+  if mkdir -p "${record_path%/*}" 2>/dev/null &&
+    RECORD_TMP=$(mktemp "${record_path%/*}/.${record_path##*/}.XXXXXX" 2>/dev/null) &&
+    printf '%s\n' "$record_value" "$HEAD_COMMIT" "$MERGE_BASE" > "$RECORD_TMP" &&
+    mv "$RECORD_TMP" "$record_path"; then
+    RECORD_TMP=""
+  else
+    printf 'pr-diff-against-base.sh: --record could not write the branch record at %s\n' "$record_path" >&2
+  fi
+}
 
 if [ "$RECORD" -eq 1 ]; then
   if REPO_ROOT=$(_lib_repo_root) && CONFIG_DIR=$(_lib_config_dir) && SESSION_ID=$(_lib_resolve_session_id); then
@@ -221,6 +344,7 @@ if [ "$RECORD" -eq 1 ]; then
   fi
 fi
 
+DIFF_FILE_PATH=""
 if [ "$WRITE_DIFF_FILE" -eq 1 ]; then
   if REPO_ROOT=$(_lib_repo_root) && CONFIG_DIR=$(_lib_config_dir) && SESSION_ID=$(_lib_resolve_session_id); then
     if REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT"); then
@@ -235,9 +359,10 @@ if [ "$WRITE_DIFF_FILE" -eq 1 ]; then
           # since ready-for-review step 4 calls this once per gate pass.
           if printf '%s\n' "$DIFF_TEXT" > "$DIFF_TMP" && mv "$DIFF_TMP" "$DIFF_DIR/$DIFF_NAME"; then
             DIFF_TMP=""
+            DIFF_FILE_PATH="$DIFF_DIR/$DIFF_NAME"
             # Printed only after the mv succeeds, so the line's presence is
             # proof the file exists.
-            printf 'DIFF_FILE: %s\n' "$DIFF_DIR/$DIFF_NAME" >&2
+            printf 'DIFF_FILE: %s\n' "$DIFF_FILE_PATH" >&2
           else
             printf 'pr-diff-against-base.sh: --diff-file could not write the diff file; diff file not written.\n' >&2
           fi
@@ -252,6 +377,42 @@ if [ "$WRITE_DIFF_FILE" -eq 1 ]; then
     fi
   else
     printf 'pr-diff-against-base.sh: --diff-file could not resolve the repo root, config directory, or session id; diff file not written.\n' >&2
+  fi
+fi
+
+# A non-empty DIFF_FILE_PATH means the --diff-file block resolved CONFIG_DIR, REPO_HASH, SESSION_ID and DIFF_DIR.
+REVIEW_SCOPE=""
+REVIEWED_COMMIT=""
+if [ "$RECORD" -eq 1 ] && [ -n "$DIFF_FILE_PATH" ] && [ -n "$DIFF_TEXT" ]; then
+  _decide_review_scope
+  if [ "$REVIEW_SCOPE" = difference ] && ! _write_difference_file; then
+    REVIEW_SCOPE="the difference file could not be written"
+  fi
+  case "$REVIEW_SCOPE" in
+    none)
+      REVIEW_FILE="none"
+      SCOPE_LINE="none, the branch is the change reviewed at $REVIEWED_COMMIT re-applied to the current base"
+      ;;
+    difference)
+      REVIEW_FILE="$DIFFERENCE_PATH"
+      SCOPE_LINE="only the difference from the change reviewed at $REVIEWED_COMMIT re-applied to the current base"
+      ;;
+    *)
+      REVIEW_FILE="$DIFF_FILE_PATH"
+      SCOPE_LINE="the whole diff, because $REVIEW_SCOPE"
+      ;;
+  esac
+  printf 'pr-diff-against-base.sh: review scope: %s\n' "$SCOPE_LINE" >&2
+  printf 'REVIEW_FILE: %s\n' "$REVIEW_FILE" >&2
+fi
+
+# Last, so the decision above reads the earlier pass's record.
+# After `none` the earlier record stays, because no review is handed out.
+# A resolution failure here is silent, because the --record block above already reported it.
+if [ "$RECORD" -eq 1 ] && [ -n "$DIFF_TEXT" ] && [ -n "$BRANCH" ] && [ "$REVIEW_SCOPE" != none ]; then
+  if REPO_ROOT=$(_lib_repo_root) && CONFIG_DIR=$(_lib_config_dir) && SESSION_ID=$(_lib_resolve_session_id) &&
+    REPO_HASH=$(_marker_lib_repo_hash "$REPO_ROOT"); then
+    _replace_branch_record
   fi
 fi
 

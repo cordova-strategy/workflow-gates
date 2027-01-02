@@ -2,6 +2,8 @@
 
 *2026-10-21.*
 
+**Superseded in part by [cumulative-review-survives-base-moves.md](cumulative-review-survives-base-moves.md) (2027-01-01):** a repeated gate's step 3 reuses its clean review in more cases than an identical normalized diff.
+
 **Superseded in part (2026-10-23):** `branch-divergence-status.sh` now exits 1, instead of printing `Trial merge: CLEAN`, when `git merge-tree` cannot complete, and the README floor is git 2.43. So the git-below-2.38 sentence in "What the gate does not catch after step 1" no longer holds, and the Residuals bullet on a failed `git merge-tree` states the exit-1 behavior.
 
 **Superseded in part (2026-10-26):** the divergence script reads an open PR's base when no key is set, so the Residuals bullet on a PR whose base is not the default branch states only the consequence of a fallback for step 1's sync target. Every other clause here stands.

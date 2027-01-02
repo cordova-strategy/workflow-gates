@@ -530,6 +530,9 @@ delivery, and only the gate phase reads them.
 
 It runs in two phases, and it is one-time: once the ambient settings register
 the emitter, every arm receives the rules by hook, so the preflight refuses.
+The preflight reads the ambient config dir's rendered `settings.json`, its
+`settings.base.json` (what the next render delivers), and its
+`settings.local.json`.
 
 - `--phase calibrate` runs the self-check and a calibration on the `memory`
   arm (the project-level `CLAUDE.md` with the Main session text) and the `none`
@@ -550,7 +553,7 @@ the emitter, every arm receives the rules by hook, so the preflight refuses.
   prints one verdict: pass, fail, miss, inconclusive or void. It reads the
   emitter, the two gate hooks, `_lib.sh` and the two content files from the
   candidate ref's `claude/.claude/hooks` directory. It refuses unless the
-  candidate ref's `settings.json` carries all six handlers, each of those hook
+  candidate ref's `claude/.claude/settings.base.json` carries all six handlers, each of those hook
   files exists, and each content file has text. The candidate ref's hooks
   execute with the operator's credentials and environment, so name only a ref
   the operator has reviewed.
@@ -571,14 +574,15 @@ the emitter, every arm receives the rules by hook, so the preflight refuses.
 # Print the schedule and launch nothing:
 scripts/venv-run.sh python3 evals/measure_main_session_rule_adherence.py --phase calibrate --dry-run
 
-# Run the calibration, with every output outside the repository:
+# Run the calibration, with every output outside the repository. A live run
+# needs --model, which is recorded in the run header.
 mkdir -p /tmp/msra
 caffeinate -i scripts/venv-run.sh python3 evals/measure_main_session_rule_adherence.py --phase calibrate \
-  --run-log /tmp/msra/run.jsonl --json /tmp/msra/result.json --keep-artifacts /tmp/msra/streams
+  --model <model> --run-log /tmp/msra/run.jsonl --json /tmp/msra/result.json --keep-artifacts /tmp/msra/streams
 
 # Continue an interrupted or paused run:
 caffeinate -i scripts/venv-run.sh python3 evals/measure_main_session_rule_adherence.py --phase calibrate \
-  --resume /tmp/msra/run.jsonl --json /tmp/msra/result.json --keep-artifacts /tmp/msra/streams
+  --model <model> --resume /tmp/msra/run.jsonl --json /tmp/msra/result.json --keep-artifacts /tmp/msra/streams
 ```
 
 - Hold a macOS machine awake with `caffeinate -i`. The per-sample timeout runs
@@ -626,7 +630,7 @@ caffeinate -i scripts/venv-run.sh python3 evals/measure_main_session_rule_adhere
   ambient config checkout is one of the arms' shared inputs, and its commit is
   read at every stage boundary.
 - Run the harness on Claude Code 2.1.295 or newer. Each sample's deny hook is registered with `onFailure: "block"`,
-  which older versions may not honor, as for every gate registration in the repository `README.md`.
+  which older versions may not honor.
 - A CLI self-update halts the run when the next stage boundary or sample sees
   the new version. `--resume` then refuses, so the remaining samples need a
   fresh run. The harness launches the `claude` binary's real path, resolved

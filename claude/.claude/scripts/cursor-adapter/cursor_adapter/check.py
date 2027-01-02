@@ -43,7 +43,6 @@ from .core import (
     ROTATE_LOCK_NAME,
     ROTATED_LOG_FILE_NAME,
     SANDBOX_GRANT_PENDING_LINE,
-    STOW_FIX_SENTENCE,
     TAMPER_FIX_SENTENCE,
     TOOL_MAP_FILE_NAME,
     WRAPPER_CANDIDATES,
@@ -53,14 +52,12 @@ from .core import (
     capped_lines,
     checkout_claude_directory,
     cursor_directory,
-    home_directory,
     load_error_name,
     load_shim,
     open_regular_file,
     probe_directory,
     read_json_object,
     record_directory,
-    settings_json_path,
     stow_hook_path,
 )
 from .hooks_json import (
@@ -74,6 +71,7 @@ from .hooks_json import (
     pre_image_hooks_of,
     read_live_hooks,
     safe_label,
+    settings_render_findings,
     top_level_lines,
 )
 from .install import (
@@ -549,27 +547,6 @@ def shim_refuses_record():
     return False
 
 
-def settings_link_findings(record):
-    tracked = os.path.realpath(settings_json_path())
-    findings = []
-    bare_path = os.path.join(home_directory(), ".claude", "settings.json")
-    routed_path = os.path.join(record["routed_config_dir"], "settings.json")
-    routed_fix_sentence = (
-        f"Re-link {routed_path} to the checkout's file. `./install.sh` covers only the bare ~/.claude."
-    )
-    for label, path, fix_sentence in (
-        ("bare ~/.claude/settings.json", bare_path, STOW_FIX_SENTENCE),
-        (
-            "the routed config dir's settings.json",
-            routed_path,
-            STOW_FIX_SENTENCE if routed_path == bare_path else routed_fix_sentence,
-        ),
-    ):
-        if os.path.realpath(path) != tracked:
-            findings.append(f"{label} does not resolve to {tracked}. {fix_sentence}")
-    return findings
-
-
 # The hooks' PATH holds the recorded directories and four system directories, so a fix that puts shfmt elsewhere reaches the
 # hooks only through `install`.
 SHFMT_REINSTALL_SENTENCE = "Once shfmt is fixed, re-run the adapter's `install` and relaunch Cursor."
@@ -680,7 +657,7 @@ def run_check(arguments):
             findings.append(str(error))
     elif not python_ok:
         findings.append("The self-check did not run, because the recorded python3 did not pass its floor probe.")
-    findings += settings_link_findings(record)
+    findings += settings_render_findings(record)
     comparison = compare_install(record, os.path.join(cursor_directory(), HOOKS_JSON_NAME))
     findings += comparison.findings
     if comparison.emitted is not None:

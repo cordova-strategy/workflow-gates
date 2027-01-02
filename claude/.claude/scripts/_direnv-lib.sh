@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _direnv-lib.sh — shared direnv-export helper.
+# _direnv-lib.sh — shared direnv-export helpers.
 #
 # Sourced by cleanup-merged-branches.sh and ci-watch.sh. Not executable on
 # its own; source it, do not invoke it directly.
@@ -12,6 +12,7 @@
 #                         with that output (eval it in its own scope, eval
 #                         it inside a subshell to contain the exports,
 #                         etc.) — this function only resolves the payload.
+#   direnv_probe
 
 # shellcheck source=../hooks/_lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../hooks/_lib.sh"
@@ -33,4 +34,34 @@ direnv_export_bash() {
   # the same known gap.
   direnv_exports=$(_lib_capped_for 5 direnv export bash </dev/null 2>/dev/null) || return 0
   printf '%s' "$direnv_exports"
+}
+
+# direnv_probe VAR_NAME MODE
+#   MODE=ambient      -- eval direnv's payload against the ambient environment
+#   MODE=unset-first  -- unset VAR_NAME first, then eval
+# Prints "1<value>" to stdout when the payload leaves VAR_NAME set, "0" when
+# not. Runs in a subshell so direnv's arbitrary export payload (other
+# variables, secret values) never reaches the caller's environment — only
+# VAR_NAME's own presence and value escape, via stdout.
+# VAR_NAME must be a literal variable name, because `unset "$name"` and
+# `${!1+x}` evaluate any subscript it holds.
+# Callers must assign the result separately (`x=$(direnv_probe ...)`), never
+# via `local x=$(direnv_probe ...)` — `local`'s own always-zero exit status
+# would mask the command substitution's.
+direnv_probe() {
+  local name="$1" mode="$2"
+  (
+    if [[ "$mode" == unset-first ]]; then
+      unset "$name"
+    fi
+    eval "$(direnv_export_bash)"
+    status=$?
+    [[ $status -eq 0 ]] || exit "$status"
+    # Reads $1, not $name: direnv's payload can assign `name`.
+    if [[ -n "${!1+x}" ]]; then
+      printf '1%s' "${!1}"
+    else
+      printf '0'
+    fi
+  )
 }

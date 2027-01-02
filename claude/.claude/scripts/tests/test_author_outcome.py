@@ -10,6 +10,7 @@ import pytest
 from transcript_analysis import author_outcome as ao
 from transcript_analysis import corpus, review_ledger
 
+from ._gate_deny_helpers import _routing_deny_record
 from ._review_round_corpus_helpers import (
     _ORCHESTRATOR_AGENT_TYPE,
     _OTHER_ROUND_AGENT_TYPE,
@@ -19,7 +20,6 @@ from ._review_round_corpus_helpers import (
     _write_orchestrator_transcript,
 )
 from ._review_round_helpers import _MARKER_WRITE_COMMAND, _marker_write_use
-from ._routing_guard_helpers import _routing_deny_record
 from .conftest import (
     _agent_use,
     _asst,

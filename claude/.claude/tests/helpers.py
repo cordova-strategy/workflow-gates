@@ -30,10 +30,12 @@ if TYPE_CHECKING:
     import pytest
 
 CLAUDE_DIR = Path(__file__).resolve().parent.parent
+SETTINGS_BASE_JSON = CLAUDE_DIR / "settings.base.json"
 REPO_ROOT = CLAUDE_DIR.parent.parent
 
 HOOKS_DIR = CLAUDE_DIR / "hooks"
 SKILLS_DIR = REPO_ROOT / "claude-skills" / "skills"
+PLUGINS_DIR = REPO_ROOT / "plugins"
 SCRIPTS_DIR = CLAUDE_DIR / "scripts"
 
 # The character cap every SKILL.md shares, spelled out here, not read from the hook, so a change to the hook fails the tests.
@@ -61,6 +63,19 @@ _CI_TESTS_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "tests.yml"
 _CI_MACOS_GATE_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "macos-gate-tests.yml"
 
 _LIB_SH = HOOKS_DIR / "_lib.sh"
+
+# The payload paths `_lib_parse_tool_input_or_deny` reads.
+LIB_PARSE_FUNCTION_PATHS = frozenset(
+    {
+        "tool_name",
+        "tool_input.command",
+        "cwd",
+        "session_id",
+        "tool_input.file_path",
+        "agent_type",
+        "agent_id",
+    }
+)
 
 # About 320 KB in 32 lines. Append it after a command whose first line matches.
 # `grep -q` exits on that match while the writer still has output.
@@ -125,8 +140,6 @@ _SOURCE_FIRST_ARGUMENT = '. "$1" || exit "$?"; shift; '
 def _read_shell_output(shell_body: str, what: str, *arguments: str) -> subprocess.CompletedProcess:
     """Run `bash -c shell_body bash *arguments` and assert a zero exit.
 
-    This is the reader behind `_sourced_value`, `_nonempty_shell_lines` and `production_shfmt_argv`.
-    Other helpers in this file run `bash -c` directly.
     A failure names `what`, the exit status and the shell's stderr, so a refused source's floor message reaches the report.
     """
     result = subprocess.run(
@@ -147,6 +160,15 @@ def _sourced_value(var_name: str) -> str:
     return _read_shell_output(
         _SOURCE_FIRST_ARGUMENT + 'printf "%s" "${!1}"', f"{var_name} from _lib.sh", str(_LIB_SH), var_name
     ).stdout.decode()
+
+
+def _declared_function_body(lib_path: Path, function_name: str) -> str:
+    what = f"{function_name}'s definition in {lib_path} (declare -f exits 1 silently for an undefined function)"
+    definition = _read_shell_output(
+        '. "$1" >/dev/null; declare -f "$2"', what, str(lib_path), function_name
+    ).stdout.decode()
+    assert definition, f"reading {what} printed nothing"
+    return definition
 
 
 # SKILL.md fences may be indented when the fixture sits inside a
@@ -241,6 +263,18 @@ def markdown_table_rows(markdown_path: Path, header_line: str) -> list[str]:
             break
         rows.append(line)
     return rows
+
+
+def skill_file(skill_name: str, skills_dir: Path, plugins_dir: Path) -> Path:
+    candidate = skills_dir / skill_name / "SKILL.md"
+    if candidate.exists():
+        return candidate
+    if plugins_dir.exists():
+        for plugin_dir in sorted(plugins_dir.iterdir()):
+            plugin_candidate = plugin_dir / "skills" / skill_name / "SKILL.md"
+            if plugin_candidate.exists():
+                return plugin_candidate
+    return candidate  # let read_text() surface the FileNotFoundError
 
 
 def skill_runtime_paths(skill_md_path: Path) -> list[Path]:
@@ -471,6 +505,85 @@ def link_bash_into(bin_dir: Path) -> Path:
     return link
 
 
+def run_with_open_stdin(
+    argv: list[str], *, env: dict[str, str], timeout: float = 5
+) -> subprocess.CompletedProcess:
+    """Run `argv` with stdin as a pipe that is never written to or closed.
+
+    A child that reads stdin blocks on it, so it raises `subprocess.TimeoutExpired`
+    instead of exiting. `subprocess.run(stdin=PIPE)` is unsuitable because its
+    `communicate()` closes stdin and hands the child EOF.
+
+    Stdout and stderr go to temporary files, not pipes, so output larger than a
+    pipe buffer cannot stall the child and a grandchild that outlives it cannot
+    delay the return.
+    """
+    with (
+        tempfile.TemporaryFile("w+") as stdout_file,
+        tempfile.TemporaryFile("w+") as stderr_file,
+        subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=stdout_file, stderr=stderr_file, env=env) as process,
+    ):
+        try:
+            returncode = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            raise
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        completed = subprocess.CompletedProcess(argv, returncode, stdout_file.read(), stderr_file.read())
+    check_shell_exec(argv, env, None, completed)
+    return completed
+
+
+def print_mode_json(script: Path, print_mode_flag: str) -> list[str]:
+    """The JSON list `script` prints for one of its `--print-*` direct-invocation flags.
+
+    Asserts a zero exit, so a script that rejects the flag fails with its stderr.
+    Stdin is /dev/null, since a print mode must exit without reading it.
+    """
+    result = subprocess.run(
+        [str(script), print_mode_flag],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def dangling_settings_symlink_warning(settings_json: Path) -> str:
+    """The stderr line render-settings.sh prints when `settings_json` was a dangling symlink.
+
+    Spelled out here, not read from the script, so a change to the script's
+    wording fails every test that asserts it.
+    """
+    return (
+        f"render-settings.sh: warning: {settings_json} was a symlink to a missing file,"
+        " so this render had no earlier setting to carry forward (such as enabledPlugins)\n"
+    )
+
+
+def session_start_render_hooks() -> dict:
+    """A `hooks` value that registers the session-start render.
+
+    render-settings.sh seeds the overlay only when base registers it and the prior settings.json does not.
+    """
+    command = {"type": "command", "command": "~/.claude/hooks/render-settings-at-session-start.sh"}
+    return {"SessionStart": [{"matcher": "startup|resume", "hooks": [command]}]}
+
+
+def exec_past_stub_dir(real_binary: str) -> str:
+    """The last line of a PATH stub that hands off to `real_binary`.
+
+    The first PATH entry must be the directory the stub was found through, and
+    not the only entry. Dropping it keeps a PATH-searching `real_binary`, such as
+    a harness's `rm` guard, from finding the stub again and looping.
+    """
+    return f'PATH="${{PATH#*:}}" exec {shlex.quote(real_binary)} "$@"\n'
+
+
 def _shell_exec_argv_strings(argv) -> list[str]:
     """`argv` as `str` elements. Accepts `str`, `bytes` and `Path` elements, or a single such value."""
     if isinstance(argv, str | bytes | os.PathLike):
@@ -626,6 +739,7 @@ def install_shell_exec_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     A `shell=True` call is not inspected: its argv is one command string with no
     argv[0] to inspect, so the guard cannot tell which file the shell execs.
     `Popen`, `call` and `check_call` bypass the guard: it wraps `subprocess.run` only.
+    `run_with_open_stdin` is built on `Popen` and applies `check_shell_exec` itself.
     """
     real_run = subprocess.run
 
@@ -1046,13 +1160,13 @@ def session_start_additional_context(result: subprocess.CompletedProcess) -> str
 
 
 def session_start_registrations() -> list[tuple[str, dict]]:
-    """Returns (matcher, hook entry) for every settings.json SessionStart hook, with "" for a matcher-less group."""
-    groups = json.loads((CLAUDE_DIR / "settings.json").read_text())["hooks"]["SessionStart"]
+    """Returns (matcher, hook entry) for every settings.base.json SessionStart hook, with "" for a matcher-less group."""
+    groups = json.loads(SETTINGS_BASE_JSON.read_text())["hooks"]["SessionStart"]
     return [(group.get("matcher", ""), hook) for group in groups for hook in group["hooks"]]
 
 
 def session_start_registered_timeouts(script_name: str) -> list[int | None]:
-    """Returns the `timeout` of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    """Returns the `timeout` of every settings.base.json SessionStart entry whose command ends in `/script_name`."""
     return [
         hook.get("timeout")
         for _, hook in session_start_registrations()
@@ -1061,7 +1175,7 @@ def session_start_registered_timeouts(script_name: str) -> list[int | None]:
 
 
 def session_start_matchers_registering(script_name: str) -> list[str]:
-    """Returns the matcher of every settings.json SessionStart entry whose command ends in `/script_name`."""
+    """Returns the matcher of every settings.base.json SessionStart entry whose command ends in `/script_name`."""
     return [
         matcher
         for matcher, hook in session_start_registrations()
@@ -1385,7 +1499,7 @@ def pretooluse_wired_entries(hook: Path) -> list[tuple[str, dict]]:
     convention is a coincidence of current data, not a guarantee.
     """
     if hook.parent == HOOKS_DIR:
-        config_path = CLAUDE_DIR / "settings.json"
+        config_path = SETTINGS_BASE_JSON
         expected_invocation = f"~/.claude/hooks/{hook.name}"
     else:
         config_path = hook.parent / "hooks.json"
@@ -1429,6 +1543,16 @@ MARKER_REFUSAL_EXIT_STATUS = 3
 READY_FOR_REVIEW_RUN_RECORD_SUFFIX = ".run-started"
 # Starts the stderr line on which `pr-diff-against-base.sh --diff-file` prints the diff file's path.
 DIFF_FILE_LINE_PREFIX = "DIFF_FILE:"
+# The config-dir subdirectories holding the cumulative-review marker, its recorded subject and its diff file.
+CUMULATIVE_REVIEW_MARKER_DIR_NAME = "cumulative-review-markers"
+CUMULATIVE_REVIEW_SUBJECT_DIR_NAME = "cumulative-review-subject-markers"
+CUMULATIVE_REVIEW_DIFF_DIR_NAME = "cumulative-review-diff-markers"
+# Starts the `marker.sh status` line for the cumulative-review marker, after that line's indent.
+CUMULATIVE_REVIEW_STATUS_LABEL = "cumulative-review: "
+# Starts the stderr line on which `--record --diff-file` names the file step 3 reviews, or `none`.
+REVIEW_FILE_LINE_PREFIX = "REVIEW_FILE:"
+# Starts the stderr line that says why REVIEW_FILE: names what it does.
+REVIEW_SCOPE_LINE_PREFIX = "pr-diff-against-base.sh: review scope:"
 # Starts the stderr line `pr-diff-against-base.sh` prints for an empty diff.
 DIFF_EMPTY_LINE_PREFIX = "DIFF_EMPTY:"
 # The installed path merge-watch.sh's ending lines and the ready-for-review, handoff and post-merge SKILL.md files give.
@@ -2645,7 +2769,7 @@ def stage_settings(repo: Path, settings_file: Path, content: str) -> None:
     """Write `content` to `settings_file` and stage it."""
     settings_file.write_text(content)
     subprocess.run(
-        ["git", "add", "claude/.claude/settings.json"],
+        ["git", "add", "claude/.claude/settings.base.json"],
         cwd=repo, check=True,
     )
 
@@ -3381,7 +3505,8 @@ def path_with_failing_tool_shim(
     `arg_pattern` the shim exits `exit_status` on every call. With one, it exits `exit_status` only when an
     argument matches the shell `case` pattern (e.g. `-s`, `*sort_by*`) and proxies every other call to the
     real tool, which isolates the failure to one call shape. `exit_status` defaults to 1, which `grep` reads
-    as "no match"; pass 2 to fake a `grep` engine error. The caller skips a test that needs a tool the host lacks."""
+    as "no match"; pass 2 to fake a `grep` engine error. With an `arg_pattern`, asserts the real tool exists
+    on the host."""
     shim = bin_dir / tool
     if arg_pattern is None:
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -3392,6 +3517,18 @@ def path_with_failing_tool_shim(
         assert real_tool is not None, f"{tool} not found in PATH"
         _write_arg_matching_exit_shim(shim, shlex.quote(real_tool), arg_pattern, exit_status)
     return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+
+
+def write_prelude_then_exec_real_shim(bin_dir: Path, tool: str, prelude_body: str) -> None:
+    """The real `tool` is resolved at write time, so the shim never recurses into itself. The prelude
+    may `exit` to stand in for the tool. Asserts the tool exists on the host rather than skipping."""
+    real_tool = shutil.which(tool)
+    assert real_tool is not None, f"{tool} must be installed to run this test"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    shim = bin_dir / tool
+    prelude_terminator = "" if prelude_body.endswith("\n") else "\n"
+    shim.write_text(f'#!/bin/bash\n{prelude_body}{prelude_terminator}exec {shlex.quote(real_tool)} "$@"\n')
+    shim.chmod(0o755)
 
 
 def _make_git_recording_argv(bin_dir: Path, log_file: Path, action: str = "") -> Path:
@@ -4199,6 +4336,23 @@ def installed_locale_where(
     if os.environ.get("CI") and not skip_under_ci and not expected_absent_here:
         pytest.fail(f"{absent_message}; CI must provide one")
     pytest.skip(absent_message)
+
+
+# Must equal the name of the step in .github/workflows/tests.yml that installs the pinned zsh.
+CI_ZSH_INSTALL_STEP = "Install the pinned zsh package"
+
+
+def require_real_binary(name: str, install_step: str, *, absent_on_macos: bool = False) -> str:
+    """Path of the real `name` binary; skips when absent locally.
+    Fails under GITHUB_ACTIONS, not the generic CI var, as tests.yml owns `install_step`. `absent_on_macos` skips on macOS."""
+    import pytest  # imported here because the module header keeps pytest out of the runtime imports
+
+    binary_path = shutil.which(name)
+    if binary_path is None:
+        if os.environ.get("GITHUB_ACTIONS") and not (absent_on_macos and sys.platform == "darwin"):
+            pytest.fail(f'{name} missing in CI — .github/workflows/tests.yml step "{install_step}" must install it')
+        pytest.skip(f"{name} not installed")
+    return binary_path
 
 
 def locale_that_widens_ascii_ranges() -> str:

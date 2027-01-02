@@ -1,0 +1,118 @@
+[
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 60,
+    "fixtures": 60,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.017,
+        "sign_flip_adopt_rate": 0.018
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.009,
+        "sign_flip_adopt_rate": 0.009
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 60,
+    "fixtures": 60,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.238,
+        "sign_flip_adopt_rate": 0.238
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.168,
+        "sign_flip_adopt_rate": 0.171
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 126,
+    "fixtures": 126,
+    "true_difference": -0.05,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.03,
+        "sign_flip_adopt_rate": 0.031
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.013,
+        "sign_flip_adopt_rate": 0.013
+      }
+    ]
+  },
+  {
+    "metric": "precision",
+    "k": 1,
+    "harm": "normal",
+    "over_cap_share": 1.0,
+    "acted_fixtures": 126,
+    "fixtures": 126,
+    "true_difference": 0.0,
+    "delta": 0.05,
+    "replicates": 1000,
+    "undefined_replicates": 0,
+    "flips": 100000,
+    "seed": 0,
+    "sign_flip_path": "monte-carlo",
+    "python_version": "3.14.10",
+    "cells_planned": 4,
+    "alphas": [
+      {
+        "alpha": 0.025,
+        "t_interval_adopt_rate": 0.453,
+        "sign_flip_adopt_rate": 0.453
+      },
+      {
+        "alpha": 0.0125,
+        "t_interval_adopt_rate": 0.347,
+        "sign_flip_adopt_rate": 0.346
+      }
+    ]
+  }
+]

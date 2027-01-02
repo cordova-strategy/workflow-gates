@@ -13,7 +13,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from helpers import CLAUDE_DIR, HOOKS_DIR, is_helper_library, run_hook, run_hook_reason
+from helpers import (
+    CLAUDE_DIR,
+    HOOKS_DIR,
+    LIB_PARSE_FUNCTION_PATHS,
+    _declared_function_body,
+    is_helper_library,
+    run_hook,
+    run_hook_reason,
+)
 
 from ._cursor_gates_helpers import DELETE_CASES
 
@@ -24,7 +32,7 @@ from hooks.tests._cursor_payloads import (  # noqa: E402
     FIELD_TABLE_JSON,
     LIB_SH,
     PARITY_EXCEPTIONS_JSON,
-    SETTINGS_JSON,
+    SETTINGS_BASE_JSON,
     SPEC_CLAUDE_EVENT,
     SPEC_IDS,
     TOOL_MAP_JSON,
@@ -725,16 +733,6 @@ def payload_paths_read(shell_text: str) -> set[str]:
     }
 
 
-# The lib's parse function reads these paths. hooks/tests/test_lib.py's _JQ_FIELDS pins the same list.
-LIB_PARSE_FUNCTION_PATHS = {
-    "tool_name",
-    "tool_input.command",
-    "cwd",
-    "session_id",
-    "tool_input.file_path",
-    "agent_type",
-    "agent_id",
-}
 # Keys the scan reads as roots although the program reads them from a nested value: `.stdout` is read from
 # `.tool_response`, and `.new_string` from each `.tool_input.edits` item.
 NESTED_KEYS_READ_AS_ROOTS = {"stdout", "new_string"}
@@ -770,10 +768,9 @@ class TestFieldTableCoverage:
         assert payload_paths_read(text) >= {"session_id", "agent_type", "transcript_path", "hook_event_name"}
 
     def test_scan_of_the_lib_parse_function_equals_the_pinned_field_list(self) -> None:
-        text = LIB_SH.read_text()
-        function = re.search(r"^_lib_parse_tool_input_or_deny\(\) \{.*?^\}", text, re.DOTALL | re.MULTILINE)
-        assert function is not None
-        assert payload_paths_read(function.group(0)) == LIB_PARSE_FUNCTION_PATHS
+        paths = payload_paths_read(_declared_function_body(LIB_SH, "_lib_parse_tool_input_or_deny"))
+        assert paths, "the scan found no payload field in the body bash prints for the parse function"
+        assert paths == LIB_PARSE_FUNCTION_PATHS
 
     @pytest.mark.parametrize("hook", _hooks_reading_the_payload(), ids=lambda path: path.name)
     def test_every_hook_that_reads_the_payload_yields_at_least_one_field(self, hook: Path) -> None:
@@ -1277,7 +1274,7 @@ class TestParityExceptions:
     def test_every_entry_has_a_kind_a_reason_and_a_key_that_resolves_for_its_kind(self) -> None:
         exceptions = load_json(PARITY_EXCEPTIONS_JSON)
         registrations = _settings_registrations()
-        denies = set(load_json(SETTINGS_JSON)["permissions"]["deny"])
+        denies = set(load_json(SETTINGS_BASE_JSON)["permissions"]["deny"])
         tool_map = load_json(TOOL_MAP_JSON)
         seen = set()
         for entry in exceptions["entries"]:

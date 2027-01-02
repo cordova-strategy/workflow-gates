@@ -39,9 +39,11 @@
 #
 # Exit codes:
 #   0  success
-#   1  a precondition failed (bad current-repo state, failed validation,
-#      claude-config not found, an unusable backup dir), or --repair could not
-#      move a dangling link into the backup dir (`could not move ... into ...`).
+#   1  a precondition failed: bad current-repo state, failed validation,
+#      claude-config not found, or an unusable backup dir.
+#      The primary form also exits 1 when a claude process is running.
+#      --repair also exits 1 when it could not move a dangling link into the
+#      backup dir (`could not move ... into ...`).
 #      That move fails mid-run, so entries moved before it stay in the backup
 #      dir and the output names each. Before the move, Stow 2.3.1 (Ubuntu 24.04)
 #      aborts the unstow on a real file where the package has an entry, where
@@ -50,7 +52,8 @@
 #      included. Stow 2.4.1 was observed to return 1 for a conflict and 2 for a
 #      missing package directory. Neither code is defined by this script or
 #      documented by Stow. The status alone therefore does not identify the
-#      cause. A 3 from that stow or write comes with no closing --repair line.
+#      cause. A 3 from that stow or write gets the next-step message of any
+#      unfinished run, not the closing text of a failed re-link.
 #      The last `unstowing`, `moving`, `mv failed`, `re-stowing at` or
 #      `stowing at` line the output printed identifies it, and
 #      docs/repo-relocation.md maps each to the state it leaves.
@@ -66,6 +69,7 @@
 #      claude-skills/ directory is the exception: update it to a commit that
 #      has one, then run ./install.sh from it, because the run already
 #      installed the checkout's own copy of this script.
+#   129, 130, 143  the run got HUP, INT or TERM
 
 set -euo pipefail
 
@@ -76,6 +80,9 @@ BACKUP_DIR="$HOME/.claude-config-relocate-backup"
 # A test keeps this equal to that script's rows.
 RELINK_PACKAGES=($'claude-skills\t.claude')
 RELINK_FAILURES=()
+LOG_FILE="$HOME/.claude-config-relocate.log"
+# False until `main` has parsed the arguments, so a usage error or a sourced call writes no log.
+RUN_IS_LOGGED=false
 DECLARED_DIRS_FILE="$HOME/.claude/transcript-config-dirs"
 DECLARED_CONFIG_DIRS=()
 # The (^|/) alternation keeps the pattern off a tracked name that merely ends in .DS_Store, as in install.sh.
@@ -97,7 +104,25 @@ EOF
 }
 
 err() {
-  printf '%s: %s\n' "$SCRIPT_NAME" "$*" >&2
+  local line="$SCRIPT_NAME: $*"
+  printf '%s\n' "$line" >&2
+  _append_log "$line"
+}
+
+# A failed write cannot change the run.
+_append_log() {
+  $RUN_IS_LOGGED || return 0
+  if [ -L "$LOG_FILE" ] || { [ -e "$LOG_FILE" ] && [ ! -f "$LOG_FILE" ]; }; then
+    return 0
+  fi
+  { printf '%s\n' "${1//[[:cntrl:]]/?}" >> "$LOG_FILE"; } 2>/dev/null || true
+}
+
+# bash formats the time, because a run's PATH may hold no `date`.
+_log_run_record() {
+  local timestamp
+  printf -v timestamp '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+  _append_log "$timestamp $1"
 }
 
 # ---------------------------------------------------------------------------
@@ -268,7 +293,8 @@ validate_destination_common() {
   local parent parent_real
   parent="$(dirname -- "$new_path")"
   parent_real=$(_readlink_f "$parent") || parent_real=""
-  if [ -z "$parent_real" ]; then
+  # GNU `readlink -f` also succeeds when the last component is missing (readlink(1)).
+  if [ ! -d "$parent_real" ]; then
     err "destination's parent directory '$parent' does not exist or is unreachable — create it first"
     return 1
   fi
@@ -524,8 +550,9 @@ _list_untracked_claude_paths() {
 build_claude_stow_ignores() {
   local checkout="$1" listed_path name known_name escaped_name listing_complete=false
   local -a listed_paths=()
-  STOW_IGNORE_ARGS=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$')
-  STOW_IGNORED_NAMES=(plans handoffs briefs)
+  STOW_IGNORE_ARGS=(--ignore='^\.claude/plans$' --ignore='^\.claude/handoffs$' --ignore='^\.claude/briefs$' --ignore='^\.claude/settings\.json$' --ignore='^\.claude/settings\.json\.[^/]*$' --ignore='^\.claude/settings\.overlay\.json$')
+  # The `settings.json.*` entry is a pattern, so no path equals it and the checks on this array's names skip it.
+  STOW_IGNORED_NAMES=(plans handoffs briefs settings.json 'settings.json.*' settings.overlay.json)
   mapfile -d '' -t listed_paths < <(_list_untracked_claude_paths "$(canonicalize_for_comparison "$checkout")")
   for listed_path in "${listed_paths[@]}"; do
     if [ "$listed_path" = ok ]; then listing_complete=true; continue; fi
@@ -559,7 +586,23 @@ stow_claude_package() {
       printf '[relocate-claude-config] the claude stow is told to ignore %q. Its content stays at that path.\n' "$checkout/claude/.claude/$name"
     fi
   done
-  ( cd -- "$checkout" && stow -v "${STOW_IGNORE_ARGS[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude )
+  ( cd -- "$checkout" && stow -v "${STOW_IGNORE_ARGS[@]}" --ignore="$DS_STORE_IGNORE" -t "$HOME" claude ) || return
+  restore_missing_settings_file "$checkout"
+}
+
+# When nothing is at ~/.claude/settings.json, copy the checkout $1's tracked settings.json there, so the account
+# keeps deny rules and hooks until its first render. The stow ignores that path, and the unstow removes its link.
+# Call it after the stow, which refuses a ~/.claude linked elsewhere before anything is written through that link.
+# Always returns 0, so a failed copy never changes the run's exit status.
+restore_missing_settings_file() {
+  local kept_file="$1/claude/.claude/settings.json" settings_file="$HOME/.claude/settings.json"
+  [ -e "$settings_file" ] && return 0
+  # A link is tested here, so cp never writes through a dangling one and creates its target.
+  if [ ! -L "$settings_file" ] && [ -f "$kept_file" ] && cp -- "$kept_file" "$settings_file"; then
+    return 0
+  fi
+  err "warning: ~/.claude has no settings.json, so no deny rules or hooks are active. Run ./install.sh in the checkout to restore them."
+  return 0
 }
 
 # Unstow the `claude` package of the checkout $1. Stow 2.3.1 aborts an unstow that meets a real file where
@@ -708,6 +751,8 @@ _repoint_declared_link() {
 # Visit each name the checkout's package roots hold at position $1 under the
 # listed dir ("." is the dir itself). It never lists the account's own tree.
 # Past a root the checkout side is entered only through a real directory.
+# The walk does not consult the stow ignore list, so a dangling legacy `settings.json` link in a listed dir is
+# re-pointed at the tracked `claude/.claude/settings.json` when the checkout holds it.
 _walk_declared_position() {
   local position="$1" account_dir="$dir_real"
   if [ "$position" != . ]; then
@@ -886,7 +931,7 @@ _read_worktree_records() {
 _repair_linked_worktrees() (
   local new_real="$1"
   local -a candidates=() record_paths=()
-  local failed=false record_path record_real candidate is_named quoted_path
+  local failed=false record_path record_real candidate is_named quoted_path notice
 
   # Repository variables git exports to hooks would send these calls to another repository.
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
@@ -912,7 +957,11 @@ _repair_linked_worktrees() (
       fi
     done
     if ! $is_named; then
-      printf '[relocate-claude-config] git worktree repair also reaches %q, which this checkout records, and may write its .git file to name this checkout. If it belonged to another checkout, link it back with: git -C <other checkout> worktree repair %q. If it held no .git, git creates one making it a worktree of this checkout.\n' "$record_path" "$record_path"
+      printf -v notice '[relocate-claude-config] git worktree repair also reaches %q, which this checkout records, and may write its .git file to name this checkout. If it belonged to another checkout, link it back with: git -C <other checkout> worktree repair %q. If it held no .git, git creates one making it a worktree of this checkout.' "$record_path" "$record_path"
+      printf '%s\n' "$notice"
+      # No later check finds what this notice reports.
+      # A finished run's start tail covers it on screen.
+      _append_log "$notice"
     fi
   done
 
@@ -959,10 +1008,6 @@ print_primary_reminders() {
 Reminders:
   - Other open shells or Claude Code sessions still have the OLD path as
     their working directory — reopen them, or 'cd $1' manually.
-  - Do not run this command while other Claude Code sessions are active:
-    every hook under ~/.claude/hooks/ is briefly absent between the unstow
-    and re-stow steps above, and a concurrent session's tool call in that
-    window gets a hard deny (fails closed, but visibly disruptive).
 EOF
 }
 
@@ -971,19 +1016,36 @@ print_manual_steps() {
   cat <<'EOF'
 Not done by this command:
   - Config dirs not listed in ~/.claude/transcript-config-dirs, or listed there and reported above as not re-linked, keep their links into the old location.
-    A session under such an account loads none of this repo's settings, hooks or skills until its dir is re-linked.
+    A rendered settings.json is a regular file whose hook commands name ~/.claude/hooks, so such an account still loads its last-rendered settings and hook registrations.
+    Every other link into the old checkout dangles there, among them CLAUDE.md, agents, rules, scripts, hooks, skills and settings.base.json.
+    A hook that reads the account's own scripts link, such as activate-handoff-bypass.sh, cannot run what it needs until its dir is re-linked.
+    A profile whose settings.json is still a stow symlink dangles with those links and has no deny rules or hooks.
+    A re-link leaves that account's render undone, so run `CLAUDE_CONFIG_DIR=<dir> ~/.claude/scripts/render-settings.sh` after it.
     To have this command re-link one, list its absolute path in that file, or correct the line a warning above names, or make its dir reachable, then run `relocate-claude-config --repair [--allow-outside-home] <new-path>`, with the flag when this run passed it.
     Listing a dir there also adds it to the transcript tools' scan when it holds `projects/`.
     Listing a dir there also gives this command write access to its links, whether or not the transcript tools scan it, so list one only if you want that.
     This command did not touch a link reported above as left alone, so re-link or remove it yourself.
   - Any other account that registered this repo's marketplace, listed or not, still records it at the old location.
-    `CLAUDE_CONFIG_DIR=<dir> register-marketplace` re-points it once that account's `settings.json` resolves.
+    `CLAUDE_CONFIG_DIR=<dir> register-marketplace` re-points it.
+    It registers from that account's last render until the account is re-rendered.
+    It exits 0 with "nothing to register" when that account's `settings.json` does not resolve.
   - A linked worktree reported above as not repaired, or every one when the run said it repaired none, is not linked to the checkout.
     Run `git -C <new-path> worktree repair <path>` with its current path once it is reachable.
     A listed path may be a worktree that moved, or one on a volume that is not mounted, and still exists, so remove its record yourself only after you confirm its directory is gone.
   - Anything outside this repo that names the old path, such as a scheduled job or a shell startup file, still names it.
   See docs/repo-relocation.md in the claude-config checkout.
 EOF
+}
+
+# Print the command that finishes relocating the checkout now at $1, in the form
+# docs/repo-relocation.md § "Re-linking and recovery" gives a relocate command.
+_print_repair_command() {
+  local resolved_path allow_flag=""
+  resolved_path=$(canonicalize_for_comparison "$1")
+  if $ALLOW_OUTSIDE_HOME; then
+    allow_flag=" --allow-outside-home"
+  fi
+  printf 'env -u CLAUDE_CONFIG_DIR %q --repair%s %q\n' "$HOME/.local/bin/relocate-claude-config" "$allow_flag" "$resolved_path"
 }
 
 # Print the closing text for the run's outcome.
@@ -1006,13 +1068,8 @@ Done. ~/.claude and ~/.local/bin now point at: $new_path
 EOF
     fi
     print_manual_steps
+    CLOSING_TEXT_PRINTED=true
     return 0
-  fi
-
-  local retry_path retry_allow_flag=""
-  retry_path=$(canonicalize_for_comparison "$new_path")
-  if $ALLOW_OUTSIDE_HOME; then
-    retry_allow_flag=" --allow-outside-home"
   fi
 
   {
@@ -1032,8 +1089,122 @@ EOF
     echo "A transcript-config-dirs:line-<N> entry is the dir on line <N> of ~/.claude/transcript-config-dirs. The errors above it name each link it could not re-point, with the cause, and each directory it could not search. Fix that cause, such as a dir this command cannot search or write, or delete the dir's line from ~/.claude/transcript-config-dirs so this command leaves it alone, which also drops it from the transcript tools' scan."
     echo "A linked-worktrees entry means git reported an error above for a linked worktree, or listing the checkout's worktrees failed. Fix the cause the error names, such as a .git file that names no repository or an ownership mismatch. Confirm the checkout's owner is trusted before overriding git's ownership check, and scope any override to that checkout. This command never prunes or deletes a worktree."
     echo "A missing claude-skills/ directory is the exception: update the checkout to a commit that has it, then run ./install.sh from it. This run already replaced the installed script with the checkout's own, so a retry before then runs that script and links nothing."
-    printf 'relocate-claude-config --repair%s %q\n' "$retry_allow_flag" "$retry_path"
+    _print_repair_command "$new_path"
   } >&2
+  RELINK_FAILURE_REPORTED=true
+}
+
+_path_is_present() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
+_run_end_state() {
+  # On macOS, bash 5.3.20 ran the EXIT trap with status 0 for an untrapped USR1, so status 0 alone does not show the run finished.
+  if $CLOSING_TEXT_PRINTED && [ "$1" -eq 0 ]; then
+    echo "done"
+  elif ! $FIRST_CHANGE_STARTED; then
+    echo unchanged
+  elif $REPAIR_MODE; then
+    echo repair-incomplete
+  elif $RELINK_FAILURE_REPORTED; then
+    echo moved
+  elif _path_is_present "$CURRENT_REPO" && ! _path_is_present "$NEW_PATH"; then
+    echo not-moved
+  elif _path_is_present "$NEW_PATH" && ! _path_is_present "$CURRENT_REPO"; then
+    echo moved
+  else
+    echo unclear
+  fi
+}
+
+_describe_presence() {
+  if _path_is_present "$1"; then
+    echo exists
+  else
+    echo missing
+  fi
+}
+
+# docs/repo-relocation.md reads words such as `unstowing` and `mv failed` in a run's output as the
+# sign of a step, so no message here may use them.
+_print_next_step() {
+  local state="$1" prefix="[relocate-claude-config]"
+  if [ "$state" = "done" ] || $RELINK_FAILURE_REPORTED; then
+    return 0
+  fi
+
+  {
+    case "$state" in
+      unchanged)
+        echo "$prefix This run changed neither the checkout nor its links. The error above, if any, says why. $LOG_FILE records earlier runs."
+        ;;
+      not-moved)
+        echo "$prefix The checkout is still at $CURRENT_REPO, and some links may be missing. Fix the error above, if any, then run the same command again."
+        ;;
+      moved)
+        echo "$prefix The checkout is now at $NEW_PATH, and linking did not finish. Fix the error above, if any, then run the --repair command below."
+        ;;
+      repair-incomplete)
+        echo "$prefix This --repair run did not finish. Fix the error above, if any, then run the same command again."
+        ;;
+      unclear)
+        echo "$prefix The run did not finish, and where the checkout is now is unclear."
+        echo "$prefix   $CURRENT_REPO: $(_describe_presence "$CURRENT_REPO")"
+        echo "$prefix   $NEW_PATH: $(_describe_presence "$NEW_PATH")"
+        if _path_is_present "$CURRENT_REPO" && _path_is_present "$NEW_PATH"; then
+          echo "$prefix Compare the two with diff -rq, keep the copy that lacks nothing the other holds, and move the other out of the way first."
+          echo "$prefix If you keep the old copy, run the same command again."
+          echo "$prefix If you keep the new copy, run --repair on it, in the form docs/repo-relocation.md § \"Re-linking and recovery\" gives."
+        else
+          echo "$prefix Find the checkout, then run --repair on it, in the form docs/repo-relocation.md § \"Re-linking and recovery\" gives."
+        fi
+        ;;
+    esac
+    echo "$prefix Start no Claude Code session by hand until a run finishes, because the hooks may not be linked."
+    if [ "$state" = moved ]; then
+      _print_repair_command "$NEW_PATH"
+    fi
+  } >&2
+}
+
+_report_run_end() {
+  local status="$1" state
+  set +e
+  state=$(_run_end_state "$status")
+  _log_run_record "end pid=$$ exit=$status state=$state"
+  _print_next_step "$state"
+  exit "$status"
+}
+
+# The unstow removes the hooks a running session loads.
+# --repair does not call this, because it removes only links that already dangle.
+_refuse_if_claude_is_running() {
+  # -a makes macOS's pgrep list its own ancestors, such as a session that launched this run (pgrep(1)).
+  # On Linux it prints command lines instead (pgrep(1)), which can hold another session's prompt.
+  local -a query=(-u "$EUID" -x claude)
+  if [ "$(uname -s 2>/dev/null)" != Linux ]; then
+    query=(-a "${query[@]}")
+  fi
+
+  local pids="" status=127
+  if command -v pgrep >/dev/null 2>&1; then
+    status=0
+    pids=$(pgrep "${query[@]}" 2>/dev/null) || status=$?
+  fi
+
+  case "$status" in
+    0)
+      pids="${pids//$'\n'/,}"
+      err "a claude process is running (pid $pids), and its hooks would be missing while the checkout is relocated. Quit those sessions, then run the same command again. Run the next line to see the terminal each one runs in."
+      # ps's args column is left out, because it can print another session's prompt.
+      printf 'ps -o pid,tty,lstart -p %s\n' "$pids" >&2
+      exit 1
+      ;;
+    1) ;;
+    *)
+      err "warning: could not check for running claude sessions, because pgrep is missing or failed. A session still open loses its hooks while the checkout is relocated."
+      ;;
+  esac
 }
 
 relocate_repo() {
@@ -1062,7 +1233,11 @@ relocate_repo() {
     exit 1
   fi
 
+  _refuse_if_claude_is_running
+
   echo "[relocate-claude-config] unstowing $current_repo"
+  CURRENT_REPO="$current_repo"
+  FIRST_CHANGE_STARTED=true
   unstow_claude_package "$current_repo"
 
   echo "[relocate-claude-config] moving $current_repo -> $new_path"
@@ -1098,6 +1273,9 @@ repair_repo() {
     exit 1
   fi
 
+  # Checked here as well as in the quarantine, so that this refusal comes before the first change.
+  _ensure_backup_dir_is_usable
+  FIRST_CHANGE_STARTED=true
   quarantine_dangling_claude_entries
 
   mkdir -p "$HOME/.claude" "$HOME/.local/bin"
@@ -1119,6 +1297,7 @@ main() {
   ALLOW_OUTSIDE_HOME=false
   NEW_PATH=""
   local end_of_flags=false
+  local -a typed_args=("$@")
 
   while [ "$#" -gt 0 ]; do
     if $end_of_flags; then
@@ -1147,6 +1326,27 @@ main() {
     usage
     exit 2
   fi
+  # Resolved before the move, which can remove a directory the typed path goes through.
+  # A last component other than `.` or `..` stays as typed, so the symlink refusals see the link itself.
+  case "$(basename -- "$NEW_PATH")" in
+    .|..) NEW_PATH="$(canonicalize_for_comparison "$NEW_PATH")" ;;
+    *) NEW_PATH="$(canonicalize_for_comparison "$(dirname -- "$NEW_PATH")")/$(basename -- "$NEW_PATH")" ;;
+  esac
+
+  # The EXIT trap reads these, and the variables the argument loop sets.
+  CURRENT_REPO=""
+  FIRST_CHANGE_STARTED=false
+  CLOSING_TEXT_PRINTED=false
+  RELINK_FAILURE_REPORTED=false
+
+  RUN_IS_LOGGED=true
+  local quoted_args
+  printf -v quoted_args ' %q' "${typed_args[@]}"
+  _log_run_record "start pid=${$}$quoted_args"
+  trap '_report_run_end "$?"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   if $REPAIR_MODE; then
     repair_repo "$NEW_PATH"

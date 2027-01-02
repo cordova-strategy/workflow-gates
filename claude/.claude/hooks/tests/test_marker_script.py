@@ -14,6 +14,9 @@ import time
 import pytest
 from helpers import (
     CANARY_CONTENT,
+    CUMULATIVE_REVIEW_DIFF_DIR_NAME,
+    CUMULATIVE_REVIEW_MARKER_DIR_NAME,
+    CUMULATIVE_REVIEW_SUBJECT_DIR_NAME,
     DIFF_EMPTY_LINE_PREFIX,
     DIFF_FILE_LINE_PREFIX,
     HOOKS_DIR,
@@ -28,6 +31,7 @@ from helpers import (
     TRAVERSAL_SESSION_ID,
     _sourced_value,
     absolute_git_dir,
+    add_linked_worktree,
     agent_input,
     assert_cap_engaged,
     bare_remote_with_default_branch,
@@ -76,7 +80,7 @@ from ._lib_sh_helpers import (
     write_fake_gh_pr_exists,
 )
 from ._skill_part_helpers import SKILL_REVIEW_PATHSPECS
-from .conftest import _dead_pid, _seed_session, _write_repo_optout
+from .conftest import _dead_pid, _seed_session, _write_repo_optout, move_git_dir
 
 MARKER_SCRIPT = SCRIPTS_DIR / "marker.sh"
 PR_DIFF_SCRIPT = SCRIPTS_DIR / "pr-diff-against-base.sh"
@@ -135,7 +139,7 @@ def _cumulative_review_marker_path(home, repo, session_id: str):
     """Same repo-hash recipe as _ready_for_review_marker_path above, just the
     cumulative-review dir."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _cumulative_review_subject_path(home, repo, session_id: str):
@@ -145,7 +149,7 @@ def _cumulative_review_subject_path(home, repo, session_id: str):
     uses, so two sessions recording in the same worktree can't clobber or
     consume each other's subject."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-subject-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_SUBJECT_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _cumulative_review_diff_artifact_path(home, repo, session_id: str):
@@ -156,7 +160,7 @@ def _cumulative_review_diff_artifact_path(home, repo, session_id: str):
     cumulative-review` consumes the subject; nothing consumes this one --
     only `deactivate ready-for-review` removes it)."""
     repo_hash = hashlib.sha256(git_toplevel(repo).encode()).hexdigest()
-    return home / ".claude" / "cumulative-review-diff-markers" / f"{repo_hash}.{session_id}"
+    return home / ".claude" / CUMULATIVE_REVIEW_DIFF_DIR_NAME / f"{repo_hash}.{session_id}"
 
 
 def _verification_marker_path(home, repo, session_id: str):
@@ -1830,20 +1834,20 @@ class TestMarkerDirectoryNamingConvention:
             # staged above rather than leave either staged.
             _commit_the_fixtures_staged_change(git_repo)
 
+        def foreign_marker_files() -> set[str]:
+            return {
+                f"{marker_file.parent.name}/{marker_file.name}"
+                for marker_file in (isolated_home / ".claude").glob("*-markers/*")
+                if marker_file.parent.name != f"{skill}-markers"
+            }
+
+        # The setup above can leave files of its own, so only what `write` adds counts.
+        files_before_write = foreign_marker_files()
         assert (
             _run(["write", skill], cwd=git_repo, home=isolated_home, extra_env=extra_env).returncode == 0
         )
 
-        # isolated_home pre-creates code-review-markers/, so presence alone
-        # proves nothing — a stray is a *non-empty* foreign marker directory.
-        strays = sorted(
-            d.name
-            for d in (isolated_home / ".claude").iterdir()
-            if d.is_dir()
-            and d.name.endswith("-markers")
-            and d.name != f"{skill}-markers"
-            and any(d.iterdir())
-        )
+        strays = sorted(foreign_marker_files() - files_before_write)
         assert strays == [], (
             f"`marker.sh write {skill}` also wrote into {strays}; each write "
             f"arm must touch only its own marker directory"
@@ -2492,7 +2496,7 @@ class TestMarkerScriptFailedMarkerWriteExitStatus:
             isolated_home, cumulative_diff_repo, self.SID
         )
         assert subject_path.exists()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         marker_dir.mkdir(parents=True)
         marker_dir.chmod(0o500)
         try:
@@ -2689,6 +2693,27 @@ class TestMarkerWriteSatisfiesTheGate:
             )
             == "allow"
         )
+
+
+class TestMarkerScriptGitDirEndingInASpace:
+    @pytest.mark.parametrize("git_dir_name", ["store", "store "], ids=["plain", "ends-in-space"])
+    @pytest.mark.parametrize(
+        ("tree", "expected_status"),
+        [("main-tree", 2), ("linked-worktree", 0)],
+    )
+    def test_write_refuses_the_main_tree_only_whatever_ends_the_git_dir_name(
+        self, isolated_home, opted_in_repo, tmp_path, git_dir_name, tree, expected_status
+    ):
+        _seed_session(isolated_home, "test-session-spaced-git-dir")
+        move_git_dir(opted_in_repo, tmp_path / git_dir_name)
+        linked_worktree = add_linked_worktree(opted_in_repo, tmp_path / "linked")
+        cwd = opted_in_repo if tree == "main-tree" else linked_worktree
+
+        result = _run(["write", "ready-for-review"], cwd=cwd, home=isolated_home)
+
+        assert result.returncode == expected_status, result.stderr
+        if tree == "main-tree":
+            assert "refusing to write a marker from the main working tree" in result.stderr
 
 
 class TestMarkerScriptMergeAwareBase:
@@ -4476,7 +4501,7 @@ class TestMarkerScriptCumulativeReview:
             extra_env=env,
         )
         assert result.returncode == 0, result.stderr
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         files = list(marker_dir.iterdir())
         assert len(files) == 1
         assert files[0].name.endswith(f".{sid}")
@@ -4497,7 +4522,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "no recorded" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"a missing subject must not write a marker: {stray}"
 
@@ -4516,7 +4541,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "is empty" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an empty subject must not write a marker: {stray}"
 
@@ -4537,7 +4562,7 @@ class TestMarkerScriptCumulativeReview:
         )
         assert result.returncode == 2
         assert "is empty" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"a lone-trailing-newline subject must not write a marker: {stray}"
 
@@ -4567,7 +4592,7 @@ class TestMarkerScriptCumulativeReview:
         # asserting both ends keeps the hint from going stale if the producer renames the token.
         assert DIFF_EMPTY_LINE_PREFIX in record_result.stderr
         assert DIFF_EMPTY_LINE_PREFIX in result.stderr
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an empty subject must not write a marker: {stray}"
 
@@ -4593,7 +4618,7 @@ class TestMarkerScriptCumulativeReview:
             subject_path.chmod(0o644)
         assert result.returncode == 2
         assert "could not read" in result.stderr.lower()
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         stray = list(marker_dir.iterdir()) if marker_dir.exists() else []
         assert stray == [], f"an unreadable subject must not write a marker: {stray}"
 
@@ -4709,7 +4734,7 @@ class TestMarkerScriptCumulativeReview:
         assert write_a.returncode == 0, write_a.stderr
         assert not subject_a.exists(), "session A's write must consume its own subject"
 
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         marker_names = {f.name for f in marker_dir.iterdir()}
         assert any(name.endswith(f".{sid_a}") for name in marker_names)
         assert any(name.endswith(f".{sid_b}") for name in marker_names)
@@ -5142,7 +5167,7 @@ class TestMarkerScriptCumulativeReview:
         assert "could not hash the recorded cumulative-review subject" in result.stderr
         assert "a failing awk in the diff normalizer is a possible cause" in result.stderr
         assert subject_path.exists(), "a failed write must leave the subject for a retry"
-        marker_dir = isolated_home / ".claude" / "cumulative-review-markers"
+        marker_dir = isolated_home / ".claude" / CUMULATIVE_REVIEW_MARKER_DIR_NAME
         assert not marker_dir.exists() or list(marker_dir.iterdir()) == []
 
     @pytest.mark.parametrize("failure_mode", ["no-output", "partial-output"])
@@ -5352,7 +5377,7 @@ class TestMarkerScriptCumulativeReview:
 
         result = _run(["clear-stale", "--dry-run"], cwd=cumulative_diff_repo, home=isolated_home)
         assert result.returncode == 0, result.stderr
-        assert "cumulative-review-subject-markers" not in result.stdout
+        assert CUMULATIVE_REVIEW_SUBJECT_DIR_NAME not in result.stdout
         assert subject_path.exists()
 
     def test_clear_stale_does_not_evict_the_subject(
@@ -7992,7 +8017,7 @@ class TestMarkerScriptReviewPr:
             {
                 "review-pr-check-audit-paths.sh": (
                     "#!/usr/bin/env bash\n"
-                    f"printf 'rewritten during the audit-path check\\n' >> {str(findings_body)!r}\n"
+                    f"cat >> {str(findings_body)!r}\n"
                 )
             },
             real_siblings=("review-pr-check-attribution.sh", "review-pr-scan-findings-body.sh"),
