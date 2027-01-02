@@ -48,18 +48,18 @@
 #       tool outside the Edit|Write|MultiEdit matcher.
 #     - A tracked opt-out also exempts every clone and linked worktree that checks it out.
 #   - This gate does not judge a `NotebookEdit` write.
-#     - The `Edit|Write|MultiEdit` matcher in claude/.claude/settings.json and the tool filter
+#     - The `Edit|Write|MultiEdit` matcher in claude/.claude/settings.base.json and the tool filter
 #       below do not name `NotebookEdit`.
 #     - Its payload carries `notebook_path`, which `_lib.sh` does not extract.
 #     - This gap is accepted.
-#     - The settings.json group that registers this hook also registers the other write-tool
+#     - The settings.base.json group that registers this hook also registers the other write-tool
 #       hooks, so naming `NotebookEdit` in its matcher changes what all of them see.
 #     - The Cursor adapter must map the new matcher token.
 #   - This hook unsets only GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE.
 #     - It does not scrub GIT_COMMON_DIR, so an inherited value changes which repository the
 #       gate judges and the gate can allow or deny the wrong write.
 #     - Any other inherited git variable can change what `git rev-parse` reports.
-#   - The `$HOME/.claude` exemption also covers stow-linked scripts, hooks and `settings.json`,
+#   - The `$HOME/.claude` exemption also covers stow-linked scripts, hooks and `settings.base.json`,
 #     which this gate does not judge.
 #
 # Known exclusion: paths under $HOME/.claude/ are exempt on the terms the
@@ -70,8 +70,8 @@
 # acceptable against the threat model (concurrent-session races), not an
 # adversarial-relocation scenario.
 # Under stow directory-fold, $HOME/.claude/ is a symlink to the package's
-# .claude/ directory; stow-managed files (e.g., ~/.claude/settings.json →
-# repo's claude/.claude/settings.json) also satisfy the raw-string prefix
+# .claude/ directory; stow-managed files (e.g., ~/.claude/settings.base.json →
+# repo's claude/.claude/settings.base.json) also satisfy the raw-string prefix
 # match and are exempt. realpath cannot be used to detect this: it would
 # resolve $HOME/.claude/plans/new.md to the repo root path, which does not
 # match the home prefix, re-introducing the original bug. This is

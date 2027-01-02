@@ -372,7 +372,7 @@ Reopen the cap only when one of these holds:
     - Cache write: 1.25 at the five-minute lifetime and 2 at the one-hour lifetime.
     - Cache read: 0.1 by default.
     - Cache-read overrides: 0.05 for the Opus and Sonnet 5.5 and 5.6 rows, and 0.025 for the Fable 5.1 and 5.2 rows.
-  - Baseline model: `claude-sonnet-5-6`, with a cache-read multiplier of 0.05. `claude/.claude/settings.json` pins the default `sonnet`, an alias that resolves to Sonnet 5.6 on the Anthropic API ([Claude Code model configuration](https://code.claude.com/docs/en/model-config), fetched 2026-12-24).
+  - Baseline model: `claude-sonnet-5-6`, with a cache-read multiplier of 0.05. On 2026-12-24, `claude/.claude/settings.json` pinned the default `sonnet`, an alias that resolves to Sonnet 5.6 on the Anthropic API ([Claude Code model configuration](https://code.claude.com/docs/en/model-config), fetched 2026-12-24).
 - The main-thread prompt-cache lifetime changes. The baseline lifetime is one hour for this repo's owner, per `docs/design-decisions/main-bucket-prompt-cache-ttl-stays-unset.md`, which keeps `promptCacheTtl` unset.
 - Something acts on the nudge automatically, so the operator-response lag falls to about zero. Derive the cap again then; do not preset a value from the model above.
 - `/compact` starts resetting the nudge, or the depth at which automatic compaction fires changes.

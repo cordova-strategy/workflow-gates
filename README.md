@@ -84,11 +84,21 @@ cd ~/claude-config
 ```
 <!-- ci-fresh-install: quickstart — end -->
 
-This links each entry of `claude/.claude/` into a real `$HOME/.claude/` directory.
+This links each entry of `claude/.claude/` into a real `$HOME/.claude/` directory. The first `./install.sh` replaces an existing regular `~/.claude/settings.json`. It keeps only the top-level keys that `settings.base.json` does not define and the overlay may not set, plus the `env` names the overlay does not accept. When you have no `settings.overlay.json`, it also seeds one with the values from your file that the overlay accepts. When that file differs from `settings.base.json`, `./install.sh` first saves a mode-600 copy of it as `~/.claude/settings.json.before-install.<suffix>` and prints the path. [`docs/auto-mode.md`](docs/auto-mode.md#what-to-put-in-settingsoverlayjson) states what a render does with each key.
+
+If you already have a `~/.claude/settings.json`:
+
+- Your own permission rules and hooks in it stop applying, because the render takes `permissions` rules and `hooks` from `settings.base.json`.
+- A symlinked `settings.json` becomes a regular file. The file it pointed at is neither changed nor copied, so later edits to that file have no effect.
+- The saved copy can hold credentials, and nothing deletes it. Changing or removing a credential in `settings.json` leaves the old value in the copy.
 
 ### Updating after git pull
 
 Edits to existing files and new files inside already-linked directories are on disk after `git pull`. A running session may need a restart.
+
+To move from a symlinked `settings.json` to the generated one, pull and run `./install.sh` once. [`CHANGELOG.md`](CHANGELOG.md)'s `[Unreleased]` entry on `settings.json` says what carries over and what to do when git refuses the pull.
+
+`settings.json` is generated, so a change to `settings.base.json` takes effect at the next Claude Code session start or resume of a profile that has rendered once, the next new bash or zsh shell, or the next `./install.sh` or `render-settings.sh` run, not on `git pull`. A change that a session start renders may first apply in the session after that one. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry lists the cases where a new shell does not render, and a case it does not list, such as zsh with `ZDOTDIR` set or an IDE or desktop launch, may not render either.
 
 Re-run `./install.sh` after a pull that:
 
@@ -102,6 +112,8 @@ To check a new file, run `ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/<path under cl
 If you use the Cursor adapter, also run `python3 ~/.claude/scripts/cursor-adapter/cursor-adapter.py check` after a pull and follow any finding ([commands](docs/cursor-adapter.md)).
 
 ## Requirements
+
+Once its bash check passes, `install.sh` first puts a copy of `settings.base.json` at a `~/.claude/settings.json` that is a dangling link, or that is missing where `~/.claude` is itself a symlink into this checkout, unless `jq` rejects the copy as not one JSON object or root runs it over a `~/.claude` that root does not own.
 
 - **Operating system:** Linux, macOS, or WSL2. Native Windows is not supported; use [WSL](https://learn.microsoft.com/en-us/windows/wsl/install).
 - **Shell:** bash 5.2 or newer, first on the PATH Claude Code starts with. macOS ships 3.2. Below the floor, `install.sh` exits and every gate denies with "could not source _lib.sh" (see `docs/hooks.md` § "Bash version").
@@ -145,16 +157,19 @@ Then, before the [Quickstart](#quickstart) commands:
 - Put a `python3` that meets the **Python** requirement above first on PATH. Ubuntu 24.04's own `python3` is older.
 - [Install Claude Code](https://code.claude.com/docs/en/setup) and confirm that `claude --version` prints a version and, on WSL2, that `command -v claude` prints a path outside `/mnt/`, where a Windows install would be. If a check fails, sign out and in again.
 - On WSL2, run the Quickstart inside the distro and clone into its own filesystem, not under `/mnt/c`.
-- If `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.claude/statusline-command.sh` or `~/.claude/skills` already exists as a real file or directory, move it aside, because the install stops on it. Nothing in what you move applies afterwards, permission denies and hooks included. After the install, `settings.json` and `CLAUDE.md` link to tracked files in the clone, so keep personal values out of them. [Machine-specific overrides](#machine-specific-overrides) covers per-repository permission rules and environment variables.
+- If `~/.claude/CLAUDE.md`, `~/.claude/statusline-command.sh` or `~/.claude/skills` already exists as a real file or directory, move it aside, because the install stops on it. Nothing in what you move applies afterwards. After the install, `CLAUDE.md` links to a tracked file in the clone, so keep personal values out of it. Your own permission rules and hooks in `~/.claude/settings.json` stop applying too. [Machine-specific overrides](#machine-specific-overrides) covers per-repository permission rules and environment variables.
 
 **PATH:** script wrappers install to `~/.local/bin/`.
 
 - **bash, zsh:** `install.sh` adds it to PATH in `~/.bashrc` and `~/.zshrc`; for a symlinked rc file it uses a sourced `.local` companion or prints the line to add. Restart your shell afterward.
 - **fish:** run `fish_add_path ~/.local/bin` once.
+- **Settings render block:** `install.sh` also appends a second marked block, between `# BEGIN claude-config: ensure settings.json render` and `# END claude-config: ensure settings.json render`, to the same files. It runs `ensure-settings-render.sh` in every new shell that reads them, which re-renders `settings.json`. Deleting those two lines and everything between them removes it until the next `./install.sh` run re-adds it. [`docs/scripts.md`](docs/scripts.md)'s `ensure-settings-render.sh` entry covers which non-interactive shells run it.
 
 Verify with `command -v cleanup-merged-branches`.
 
 **Existing users:** re-run `./install.sh` once to apply owner-only permissions to `~/.claude` and `~/.claude.json`, which `git pull` does not do.
+
+`install.sh` renders only the default `~/.claude` profile; [`docs/security-hardening.md`](docs/security-hardening.md#limitations) covers any other profile.
 
 Before pulling a change that raises a version floor, changes a required version or adds a required tool, update or install that tool from a terminal, restart running Claude Code sessions, and pull from a separate terminal. `update-claude-config-plugins` can be such a pull. If gates deny afterward, see `docs/hooks.md` § "Gate deadlock recovery".
 
@@ -257,7 +272,9 @@ They write findings to `agent-reviews/`. See why the [roster](docs/design-decisi
 
 ### Configuration files
 
-- **`settings.json`**: hooks, statusline, hard `permissions.deny` rules, and **sonnet** as the default model. Opus judgment comes through `plan-architect`. For session-only overrides use `ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL` or `/effort`.
+- **`settings.base.json`**: hooks, statusline and hard `permissions.deny` rules, with no default `model`, `theme` or `tui`. Opus judgment comes through `plan-architect`. `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL`, exported from your shell profile, override the model and effort level without a `settings.json` write.
+  - `settings.json`, the file Claude Code reads, is generated. `render-settings.sh` merges `settings.base.json` with an optional, untracked `settings.overlay.json`, and `install.sh` runs it ([`docs/scripts.md`](docs/scripts.md)).
+  - A hand edit to a key that base or the overlay owns is reverted at the next render, while other keys carry forward ([which is which](docs/auto-mode.md#what-to-put-in-settingsoverlayjson)).
 
 ### Scripts
 
@@ -459,11 +476,11 @@ Create `<config-dir>/output-preferences.md` for personal tone and style; it is n
 
 ### Machine-specific overrides
 
-Put personal permission overrides in a repo's untracked `.claude/settings.local.json`. For a machine-wide preference that an environment variable can set, export that variable (such as `ANTHROPIC_MODEL`) from your shell profile.
+Put personal permission allow and deny rules in a repo's untracked `.claude/settings.local.json`. A `deny` or `ask` rule that must apply in every repo on the machine goes in managed settings (`docs/security-hardening.md` § "Enterprise rollout: managed settings"). `<config-dir>/settings.overlay.json` is the per-profile file for the [settings it accepts](docs/auto-mode.md#what-to-put-in-settingsoverlayjson). For a machine-wide preference that an environment variable can set, export that variable (such as `ANTHROPIC_MODEL`) from your shell profile.
 
 ### Artifact and Workflow disabled by default
 
-These two tools have large schemas, so `settings.json` disables them ([measurement](docs/design-decisions/artifact-workflow-disabled-by-default.md)). `claude-workflow` or `claude-artifact` enables one for a session. To change the default for a repo, set `disableWorkflows` or `disableArtifact` to `false` in its `.claude/settings.json` or `settings.local.json`.
+These two tools have large schemas, so `settings.base.json` disables them ([measurement](docs/design-decisions/artifact-workflow-disabled-by-default.md)). `claude-workflow` or `claude-artifact` enables one for a session. To change the default for a repo, set `disableWorkflows` or `disableArtifact` to `false` in its `.claude/settings.json` or `settings.local.json`.
 
 ## Context management
 

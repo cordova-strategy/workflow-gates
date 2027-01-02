@@ -20,6 +20,7 @@ import pytest
 from helpers import (
     REPO_ROOT,
     SCRIPTS_DIR,
+    SETTINGS_BASE_JSON,
     SKILLS_DIR,
     head_sha,
     review_pr_completion_marker_path,
@@ -1187,7 +1188,6 @@ class TestTargetArgument:
         assert len(_read_pr_review_calls(call_log)) == 1
 
 
-SETTINGS_PATH = REPO_ROOT / "claude" / ".claude" / "settings.json"
 PROJECT_SETTINGS_PATH = REPO_ROOT / ".claude" / "settings.json"
 SKILL_MD_PATH = SKILLS_DIR / "review-pr" / "SKILL.md"
 # review-pr scripts whose every run must stop at the permission prompt: the
@@ -1198,7 +1198,7 @@ PROMPT_GATED_SCRIPT_NAMES = (
     "review-pr-checkout.sh",
     "review-pr-diff.sh",
 )
-# review-pr scripts SKILL.md invokes with no arguments, which settings.json
+# review-pr scripts SKILL.md invokes with no arguments, which settings.base.json
 # allowlists by exact match.
 ZERO_ARGUMENT_ALLOWED_SCRIPT_NAMES = (
     "review-pr-findings-path.sh",
@@ -1213,7 +1213,7 @@ SHELL_WRAPPER_HEADS = frozenset(
 _WILDCARD_CHARACTERS = "*?["
 # Settings files whose allow list the gated scripts must stay out of; the
 # project file is checked only when the repo carries one.
-CHECKED_SETTINGS_PATHS = [path for path in (SETTINGS_PATH, PROJECT_SETTINGS_PATH) if path.exists()]
+CHECKED_SETTINGS_PATHS = [path for path in (SETTINGS_BASE_JSON, PROJECT_SETTINGS_PATH) if path.exists()]
 
 
 def _allow_entry_matches_script_invocation(allow_entry: str, script_name: str) -> bool:
@@ -1292,17 +1292,17 @@ class TestSkillMdKeysOnTheRefusalPhrase:
 
 
 class TestSettingsAllowlistKeepsReviewPrFetchAndPostBehindThePrompt:
-    """Reads the shipped settings.json and the repo-root project settings.json
+    """Reads the shipped settings.base.json and the repo-root project settings.json
     when present. It does not cover settings.local.json or any other settings
     scope, and it ignores ask/deny precedence, so a green result proves only
     that no checked allow entry reaches a gated script."""
 
     @staticmethod
-    def _allow_entries(settings_path: Path = SETTINGS_PATH) -> list[str]:
+    def _allow_entries(settings_path: Path = SETTINGS_BASE_JSON) -> list[str]:
         return json.loads(settings_path.read_text())["permissions"]["allow"]
 
     @pytest.mark.parametrize(
-        "settings_path", CHECKED_SETTINGS_PATHS, ids=lambda path: "shipped" if path == SETTINGS_PATH else "project"
+        "settings_path", CHECKED_SETTINGS_PATHS, ids=lambda path: "shipped" if path == SETTINGS_BASE_JSON else "project"
     )
     @pytest.mark.parametrize("script_name", PROMPT_GATED_SCRIPT_NAMES)
     def test_no_allow_entry_matches_a_prompt_gated_script_in_any_argument_form(self, settings_path, script_name):
