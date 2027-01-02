@@ -9,7 +9,7 @@ Sections:
 - the pin equals the version `_config.sh` requires;
 - README.md's shfmt bullet opens with that version;
 - the digests install.sh downloads the release binary against;
-- tests.yml's step place: it runs in both legs, after the stow step;
+- tests.yml's step place: it runs in every leg, after the stow step;
 - no env in either workflow sets the install-dir seam;
 - the scan for that seam, run over workflows built for the purpose;
 - the runner's shfmt is the pin, which shows the step ran;
@@ -194,7 +194,7 @@ def _position_of_step(steps: list[dict], key: str, value: str) -> int:
 
 
 class TestPinStepPlacement:
-    def test_the_step_runs_in_both_legs(self) -> None:
+    def test_the_step_runs_in_every_leg(self) -> None:
         condition = _pin_step()["if"]
         assert "steps.detect.outputs.changed == 'true'" in condition
         assert "matrix.slice" not in condition, f"the pin step must not name a leg: {condition!r}"

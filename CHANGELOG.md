@@ -80,6 +80,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 
 - **`/repo-relocation` asks less.**
 
+- **CI now runs the tests in three legs, and a two-pass `select-tests.py` run no longer runs the repo-wide shellcheck test.** That test now runs in CI's `timing` leg, with one shellcheck process per file. To lint the shell files locally, run `scripts/list-shell-files.sh | xargs -0 scripts/venv-run.sh shellcheck`.
+
 - **`settings.json` is now generated from `settings.base.json` and an optional untracked `settings.overlay.json`.** `render-settings.sh` writes it, `install.sh` runs it for `~/.claude`, and `ensure-settings-render.sh` re-runs it at session start and in every new bash or zsh shell that reads `~/.bashrc` or `~/.zshrc`. Consumer-visible changes:
   - To update, pull and run `./install.sh` once. Plugins, marketplaces, `model`, `theme` and `tui` carry over from your `settings.json`. When you have no `settings.overlay.json`, the first render seeds one with the values from your file that the overlay accepts.
   - That first render drops these from your own file:

@@ -25,9 +25,12 @@ from pathlib import Path
 import pytest
 from helpers import (
     BASH_PATH,
+    CI_INSTALL_STOW_STEP_NAME,
     CI_PIN_GIT_STEP_ID,
     REPO_ROOT,
     STEP_LOGGING_STUB,
+    ci_step_with_name,
+    ci_test_slice_job,
     ci_test_slice_step,
     completed_process_output,
     pin_step_sudo_stub,
@@ -413,6 +416,10 @@ class TestCiGitPinMatchesTheFloor:
         assert pinned_major_minor == _git_minimum_version(), (
             f"tests.yml pins git {upstream_version} but install.sh's GIT_MINIMUM_VERSION is {_git_minimum_version()}"
         )
+
+    def test_the_pin_step_runs_in_every_leg_the_install_step_runs_in(self) -> None:
+        install_step = ci_step_with_name(ci_test_slice_job(), CI_INSTALL_STOW_STEP_NAME)
+        assert _pin_step()["if"] == install_step["if"]
 
 
 @pytest.mark.skipif(

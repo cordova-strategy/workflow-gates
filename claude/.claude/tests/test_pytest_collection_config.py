@@ -20,6 +20,7 @@ import pytest
 from _timing_split import SERIAL_PASS_MARKER_EXPRESSION, TIMING_MARKER, scan_timing_marks
 from helpers import REPO_ROOT
 from pytest import ExitCode
+from pytest_node_ids import SHELL_LINT_TEST_NODE_ID
 
 _SELECT_TESTS_SCRIPT = REPO_ROOT / "claude" / ".claude" / "scripts" / "select-tests.py"
 _select_tests_spec = importlib.util.spec_from_file_location("select_tests", _SELECT_TESTS_SCRIPT)
@@ -27,9 +28,8 @@ _select_tests = importlib.util.module_from_spec(_select_tests_spec)
 _select_tests_spec.loader.exec_module(_select_tests)
 FULL_SUITE_TARGETS = _select_tests.FULL_SUITE_TARGETS
 
-CPU_SATURATING_TEST_FILE = "claude/.claude/scripts/tests/test_cursor_adapter_shim_hook_run.py"
-CPU_SATURATING_TEST_NODE_ID = (
-    f"{CPU_SATURATING_TEST_FILE}::TestShimHookRun::"
+SHIM_CONTENTION_TEST_NODE_ID = (
+    "claude/.claude/scripts/tests/test_cursor_adapter_shim_hook_run.py::TestShimHookRun::"
     "test_a_hook_that_prints_a_deny_and_exits_at_once_denies_every_time_under_cpu_contention"
 )
 # A failed collect-only prints its error after the node-ID listing, so the stdout tail holds the error and the head is noise.
@@ -222,7 +222,7 @@ class TestTimingMarkerCoverageParity:
     regardless.
 
     The same collections pin that select-tests.py's scan marks the files pytest collects `timing` tests from. A
-    separate collection of the CPU-saturating test's file pins that the serial pass's expression deselects that
+    separate collection of each CPU-saturating test's file pins that the serial pass's expression deselects that
     test."""
 
     @staticmethod
@@ -280,18 +280,26 @@ class TestTimingMarkerCoverageParity:
         roots_without_ids = [root for root in FULL_SUITE_TARGETS if not any(node_id.startswith(root) for node_id in all_ids)]
         assert not roots_without_ids, f"the unfiltered collection holds no test ID under {roots_without_ids}"
 
-    def test_the_serial_pass_expression_deselects_the_cpu_saturating_test(self):
+    @pytest.mark.parametrize(
+        "node_id",
+        [
+            pytest.param(SHIM_CONTENTION_TEST_NODE_ID, id="shim-contention"),
+            pytest.param(SHELL_LINT_TEST_NODE_ID, id="shell-lint"),
+        ],
+    )
+    def test_the_serial_pass_expression_deselects_the_cpu_saturating_test(self, node_id: str):
         deselected_expression = f"{TIMING_MARKER} and not ({SERIAL_PASS_MARKER_EXPRESSION})"
+        test_file = node_id.split("::", 1)[0]
 
         selected_ids, exit_code = self._collected_node_ids(
-            deselected_expression, [CPU_SATURATING_TEST_FILE], accepted_exit_codes=(ExitCode.OK, ExitCode.NO_TESTS_COLLECTED),
+            deselected_expression, [test_file], accepted_exit_codes=(ExitCode.OK, ExitCode.NO_TESTS_COLLECTED),
         )
 
-        assert exit_code == ExitCode.OK and set(selected_ids) == {CPU_SATURATING_TEST_NODE_ID}, (
-            f"the serial pass's expression does not deselect exactly {CPU_SATURATING_TEST_NODE_ID} from "
-            f"{CPU_SATURATING_TEST_FILE} (exit {exit_code}, selected {selected_ids}). Either the test lost its "
+        assert exit_code == ExitCode.OK and set(selected_ids) == {node_id}, (
+            f"the serial pass's expression does not deselect exactly {node_id} from "
+            f"{test_file} (exit {exit_code}, selected {selected_ids}). Either the test lost its "
             "saturates_cpu mark or no longer carries timing beside it, the test or its class was renamed "
-            "(update CPU_SATURATING_TEST_NODE_ID in the same change as the rename), or a second test in the file "
+            "(update its node ID constant in the same change as the rename), or a second test in the file "
             "carries both marks."
         )
 

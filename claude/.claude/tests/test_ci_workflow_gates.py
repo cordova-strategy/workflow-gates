@@ -1,6 +1,6 @@
 """The required `tests` check in tests.yml must fail whenever a test pass does not succeed.
 
-The workflow runs each pytest pass in its own `test-slice` matrix leg.
+The workflow runs the pytest passes in `test-slice` matrix legs, the parallel pass split across two.
 The job id `tests` names the aggregate job that the tests.yml header ties to the required-check context.
 Two structural checks read the parsed workflow and a behavior test executes the aggregate's `run:` body.
 The invariants:
@@ -9,7 +9,7 @@ The invariants:
 - each pytest step's `if:` is the install step's condition plus its own leg test, because
   helpers.py's require_real_binary (which _command_shim_helpers.py's require_direnv() wraps) hard-fails a pytest
   step that runs without the install step;
-- the five work steps equal one expected literal, so a changed command, `shell:` or `env:` cannot turn a
+- the six work steps equal one expected literal, so a changed command, `shell:` or `env:` cannot turn a
   failed pass green. Keys: the install step by name, the jq presence step by its `jq` command, a pytest step
   by its `-m` marker expression, Lint by `ruff check`;
 - the install step's `run:` is the one exemption from that literal, so an install-command edit needs no test
@@ -42,6 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from ci_test_step_names import CI_HOOKS_TEST_STEP_NAME, CI_REST_TEST_STEP_NAME, CI_TIMING_TEST_STEP_NAME
 from helpers import (
     CI_DETECT_STEP_ID,
     CI_INSTALL_STOW_STEP_NAME,
@@ -70,7 +71,8 @@ _BASH = shutil.which("bash") or "bash"
 _BASH_RUN_TIMEOUT_SECONDS = 10
 
 _SHARED_GATE_CONDITION = "steps.detect.outputs.changed == 'true'"
-_PARALLEL_LEG_CONDITION = f"{_SHARED_GATE_CONDITION} && matrix.slice == 'parallel'"
+_HOOKS_LEG_CONDITION = f"{_SHARED_GATE_CONDITION} && matrix.slice == 'parallel-hooks'"
+_REST_LEG_CONDITION = f"{_SHARED_GATE_CONDITION} && matrix.slice == 'parallel-rest'"
 _TIMING_LEG_CONDITION = f"{_SHARED_GATE_CONDITION} && matrix.slice == 'timing'"
 
 _SCHEMA_MESSAGE = "jobs differ from the expected literal"
@@ -85,7 +87,7 @@ _CONTINUE_ON_ERROR_MESSAGE = "test-slice steps must not set continue-on-error"
 _EXPECTED_JOBS_WITHOUT_STEP_BODIES = {
     CI_TEST_SLICE_JOB_ID: {
         "runs-on": "ubuntu-24.04",
-        "strategy": {"fail-fast": False, "matrix": {"slice": ["parallel", "timing"]}},
+        "strategy": {"fail-fast": False, "matrix": {"slice": ["parallel-hooks", "parallel-rest", "timing"]}},
         "timeout-minutes": 30,
         "env": {"PYTEST_XDIST_AUTO_NUM_WORKERS": "${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}"},
     },
@@ -124,23 +126,34 @@ _EXPECTED_WORK_STEPS = [
     (
         "not timing",
         {
-            "name": "Run tests (parallel)",
-            "if": _PARALLEL_LEG_CONDITION,
-            "run": 'pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m "not timing"',
+            "name": CI_HOOKS_TEST_STEP_NAME,
+            "if": _HOOKS_LEG_CONDITION,
+            "run": 'pytest claude/.claude/hooks/ -v -m "not timing"',
+        },
+    ),
+    (
+        "not timing",
+        {
+            "name": CI_REST_TEST_STEP_NAME,
+            "if": _REST_LEG_CONDITION,
+            "run": (
+                "pytest claude/.claude/ claude-skills/ plugins/ evals/ "
+                '--ignore=claude/.claude/hooks/ -v -m "not timing"'
+            ),
         },
     ),
     (
         "ruff check",
         {
             "name": "Lint",
-            "if": _TIMING_LEG_CONDITION,
+            "if": f"!cancelled() && {_TIMING_LEG_CONDITION}",
             "run": "ruff check claude/.claude/ claude-skills/ plugins/ evals/",
         },
     ),
     (
         "timing",
         {
-            "name": "Run tests (timing, serial)",
+            "name": CI_TIMING_TEST_STEP_NAME,
             "if": _TIMING_LEG_CONDITION,
             "run": "pytest claude/.claude/ claude-skills/ plugins/ evals/ -v -m timing -n0",
         },
@@ -165,7 +178,7 @@ def _assert_jobs_match_expected_schema(jobs: dict) -> None:
     )
     # `0 == False` in Python, so the equality above accepts `fail-fast: 0`.
     assert jobs[CI_TEST_SLICE_JOB_ID]["strategy"]["fail-fast"] is False, (
-        f"{_FAIL_FAST_MESSAGE}: a failing leg would otherwise cancel the other and suppress its report"
+        f"{_FAIL_FAST_MESSAGE}: a failing leg would otherwise cancel the others and suppress their reports"
     )
 
 
@@ -251,27 +264,27 @@ def _assert_work_steps_gate_their_legs(test_slice_job: dict) -> None:
     assert not steps_with_continue_on_error, f"{_CONTINUE_ON_ERROR_MESSAGE}: {steps_with_continue_on_error}"
 
 
-def _parallel_and_timing_pytest_steps(job: dict) -> tuple[dict, dict]:
-    return ci_step_with_name(job, "Run tests (parallel)"), ci_step_with_name(job, "Run tests (timing, serial)")
+def _rest_and_timing_pytest_steps(job: dict) -> tuple[dict, dict]:
+    return ci_step_with_name(job, CI_REST_TEST_STEP_NAME), ci_step_with_name(job, CI_TIMING_TEST_STEP_NAME)
 
 
 def _swap_pytest_run_bodies(job: dict) -> None:
-    parallel_step, timing_step = _parallel_and_timing_pytest_steps(job)
+    parallel_step, timing_step = _rest_and_timing_pytest_steps(job)
     parallel_step["run"], timing_step["run"] = timing_step["run"], parallel_step["run"]
 
 
 def _remove_parallel_step_leg_test(job: dict) -> None:
-    parallel_step, _ = _parallel_and_timing_pytest_steps(job)
+    parallel_step, _ = _rest_and_timing_pytest_steps(job)
     parallel_step["if"] = _SHARED_GATE_CONDITION
 
 
 def _append_or_true_to_timing_step(job: dict) -> None:
-    _, timing_step = _parallel_and_timing_pytest_steps(job)
+    _, timing_step = _rest_and_timing_pytest_steps(job)
     timing_step["run"] += " || true"
 
 
-def _gate_detect_step_to_the_parallel_leg(job: dict) -> None:
-    ci_job_step(job, CI_DETECT_STEP_ID)["if"] = "matrix.slice == 'parallel'"
+def _gate_detect_step_to_the_rest_leg(job: dict) -> None:
+    ci_job_step(job, CI_DETECT_STEP_ID)["if"] = "matrix.slice == 'parallel-rest'"
 
 
 def _rename_detect_step_id(job: dict) -> None:
@@ -320,7 +333,7 @@ def _change_install_step_run_body(job: dict) -> None:
     ci_step_with_name(job, CI_INSTALL_STOW_STEP_NAME)["run"] = "sudo apt-get install -y stow direnv\n"
 
 
-def _add_third_leg_without_a_step(job: dict) -> None:
+def _add_leg_without_a_step(job: dict) -> None:
     job["strategy"]["matrix"]["slice"].append("extra")
 
 
@@ -381,14 +394,14 @@ def test_the_real_test_slice_job_gates_each_work_step_to_its_leg() -> None:
         pytest.param(_delete_jq_step, _WORK_STEPS_MESSAGE, id="jq-step-deleted"),
         pytest.param(_append_or_true_to_jq_step, _WORK_STEPS_MESSAGE, id="jq-step-swallows-failure-with-or-true"),
         pytest.param(_gate_jq_step_to_the_timing_leg, _WORK_STEPS_MESSAGE, id="jq-step-runs-in-one-leg-only"),
-        pytest.param(_gate_detect_step_to_the_parallel_leg, _DETECT_STEP_MESSAGE, id="detect-step-gains-an-if"),
+        pytest.param(_gate_detect_step_to_the_rest_leg, _DETECT_STEP_MESSAGE, id="detect-step-gains-an-if"),
         pytest.param(_rename_detect_step_id, _DETECT_STEP_MESSAGE, id="detect-step-id-renamed"),
         pytest.param(_add_second_step_with_the_detect_id, _DETECT_STEP_MESSAGE, id="detect-step-id-duplicated"),
         pytest.param(_move_detect_step_to_the_end, _DETECT_ORDER_MESSAGE, id="detect-step-moved-after-its-readers"),
         pytest.param(
             _move_detect_step_after_the_first_gated_step, _DETECT_ORDER_MESSAGE, id="detect-step-moved-one-step-too-late",
         ),
-        pytest.param(_add_third_leg_without_a_step, _LEG_SET_MESSAGE, id="matrix-leg-without-a-gated-step"),
+        pytest.param(_add_leg_without_a_step, _LEG_SET_MESSAGE, id="matrix-leg-without-a-gated-step"),
         pytest.param(
             _set_continue_on_error_on_pin_git_step, _CONTINUE_ON_ERROR_MESSAGE, id="continue-on-error-on-a-setup-step",
         ),

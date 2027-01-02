@@ -18,7 +18,7 @@ TEST_FILE_PATTERNS = ("test_*.py", "*_test.py")
 SATURATES_CPU_MARKER = "saturates_cpu"
 
 PARALLEL_PASS_MARKER_EXPRESSION = f"not {TIMING_MARKER}"
-# CI's serial step runs saturates_cpu tests, and a local serial pass leaves them out because each starts one busy
+# CI's serial step runs saturates_cpu tests, and a local serial pass leaves them out because each starts up to one busy
 # process per core.
 SERIAL_PASS_MARKER_EXPRESSION = f"{TIMING_MARKER} and not {SATURATES_CPU_MARKER}"
 
