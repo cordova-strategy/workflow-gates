@@ -129,9 +129,6 @@ run_install() {
 
   echo "=== Claude Code CLI ==="
   curl -fsSL https://claude.ai/install.sh | bash
-  if [[ -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
-    die "installing Claude Code wrote a real ~/.claude/settings.json, which stow would refuse to replace."
-  fi
   installed_version=$(run_in_login_shell -c 'claude --version')
   echo "$installed_version"
 
@@ -147,11 +144,13 @@ run_install() {
 
   echo "=== Checks ==="
   clone_real=$(readlink -f -- "$clone_dir")
-  for linked in "$HOME/.claude/settings.json" "$HOME/.claude/skills" "$HOME/.local/bin/cleanup-merged-branches"; do
+  for linked in "$HOME/.claude/settings.base.json" "$HOME/.claude/skills" "$HOME/.local/bin/cleanup-merged-branches"; do
     [[ -e "$linked" ]] || die "$linked does not exist."
     resolved=$(readlink -f -- "$linked")
     [[ "$resolved" == "$clone_real"/* ]] || die "$linked resolves to $resolved, outside $clone_real."
   done
+  [[ -f "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]] ||
+    die "$HOME/.claude/settings.json is not a rendered regular file."
 
   marketplaces=$(run_in_login_shell -c 'claude plugin marketplace list --json')
   jq -e --arg path "$clone_real" 'any(.[]; .name == "claude-config" and .path == $path)' <<< "$marketplaces" >/dev/null ||

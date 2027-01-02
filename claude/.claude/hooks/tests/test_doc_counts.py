@@ -3,7 +3,7 @@
 Each fact registered here asserts that one or more sentences in project
 documentation claim a specific count (e.g., "eight reviewer personas",
 "Ten bundled skills are disabled"). The test computes the actual count
-from the canonical source (the agents roster list, the settings.json)
+from the canonical source (the agents roster list, the settings.base.json)
 and fails if the documentation claim diverges.
 
 Why hooks/tests/ instead of tests/ or skills/tests/:
@@ -37,7 +37,7 @@ from typing import NamedTuple
 import pytest
 import yaml
 from _config import schema
-from helpers import CLAUDE_DIR, PLUGINS_DIR, REPO_ROOT, SKILLS_DIR, skill_file
+from helpers import PLUGINS_DIR, REPO_ROOT, SETTINGS_BASE_JSON, SKILLS_DIR, skill_file
 
 from .test_agent_roster import REVIEWER_AGENTS
 
@@ -116,9 +116,8 @@ def _count_reviewer_agents() -> int:
 
 
 def _count_skill_overrides_off() -> int:
-    """Return the count of skillOverrides entries set to "off" in settings.json."""
-    settings_path = CLAUDE_DIR / "settings.json"
-    settings = json.loads(settings_path.read_text())
+    """Return the count of skillOverrides entries set to "off" in settings.base.json."""
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return sum(
         1
         for value in settings.get("skillOverrides", {}).values()
@@ -128,7 +127,7 @@ def _count_skill_overrides_off() -> int:
 
 def _repo_name_only_skills() -> list[str]:
     """Keeps plugin skills, which skillOverrides cannot affect, so that reading one as a stowed skill raises."""
-    settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
+    settings = json.loads(SETTINGS_BASE_JSON.read_text())
     return [
         name
         for name, value in settings.get("skillOverrides", {}).items()
@@ -510,7 +509,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_skill_overrides_off,
-        label='count of skillOverrides == "off" in settings.json',
+        label='count of skillOverrides == "off" in settings.base.json',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",
@@ -536,7 +535,7 @@ _REGISTERED_FACTS: list[DocCountFact] = [
     ),
     DocCountFact(
         ground_truth_fn=_count_name_only_skills,
-        label='count of repo skills set to "name-only" in settings.json',
+        label='count of repo skills set to "name-only" in settings.base.json',
         occurrences=[
             Occurrence(
                 rel_path="docs/skills.md",

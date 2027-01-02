@@ -14,6 +14,7 @@ on:
       - .claude-plugin/marketplace.json
       - .claude/settings.json
       - claude/.claude/settings.json
+      - claude/.claude/settings.base.json
       - plugins/*/.claude-plugin/plugin.json
       - claude/.claude/hooks/_*.sh
       - claude/.claude/hooks/require-code-review.sh
@@ -24,6 +25,7 @@ on:
       - claude/.claude/scripts/_stow_migration_lib.sh
       - claude/.claude/scripts/register-marketplace.sh
       - claude/.claude/scripts/relocate-claude-config.sh
+      - claude/.claude/scripts/render-settings.sh
       - claude/.claude/scripts/stow-packages.sh
       - claude/.local/bin/cleanup-merged-branches
       - scripts/_ci-fresh-install-lib.sh

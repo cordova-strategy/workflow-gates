@@ -48,7 +48,7 @@ class TestCheckCommand:
         assert result.status == 0, result.out + result.err
         assert f"recorded python3: {world.bin_dir / 'python3'}" in result.out
 
-    def test_check_reports_a_settings_link_that_does_not_resolve_to_the_tracked_file(self, fast_world: World) -> None:
+    def test_check_reports_a_rendered_settings_file_whose_hooks_differ_from_the_base(self, fast_world: World) -> None:
         world = fast_world
         world.install()
         (world.config_dir / "settings.json").unlink()
@@ -57,7 +57,8 @@ class TestCheckCommand:
         result = world.run("check")
 
         assert result.status == 1
-        assert "settings.json does not resolve" in result.out
+        routed_path = world.config_dir / "settings.json"
+        assert f"settings.json at {routed_path} registers different hooks than settings.base.json" in result.out
 
     def test_check_reports_a_tool_map_that_differs_from_the_recorded_copy(self, fast_world: World) -> None:
         world = fast_world
@@ -422,7 +423,7 @@ class TestPrintedGuidance:
         assert "1 kept foreign entry(s) in hooks.json, the runtime state directory remain" in last_line
         assert "holds no entry that runs the adapter" not in result.out
 
-    def test_check_reports_a_settings_link_that_does_not_resolve_with_the_stow_fix(self, fast_world: World) -> None:
+    def test_check_reports_a_routed_render_that_differs_with_the_render_fix(self, fast_world: World) -> None:
         world = fast_world
         world.install()
         (world.config_dir / "settings.json").unlink()
@@ -430,13 +431,14 @@ class TestPrintedGuidance:
 
         result = world.run("check")
 
-        tracked = os.path.realpath(world.adapter.settings_json_path())
-        assert f"the routed config dir's settings.json does not resolve to {tracked}. " in result.out
-        assert f"Re-link {world.config_dir / 'settings.json'} to the checkout's file." in result.out
-        assert "`./install.sh` covers only the bare ~/.claude." in result.out
-        assert world.adapter.STOW_FIX_SENTENCE not in result.out
+        routed_path = world.config_dir / "settings.json"
+        expected = f"the routed config dir's settings.json at {routed_path} registers different hooks than settings.base.json. "
+        assert expected in result.out
+        assert f"CLAUDE_CONFIG_DIR={world.config_dir} claude/.claude/scripts/render-settings.sh" in result.out
+        assert "`./install.sh` renders only the bare ~/.claude." in result.out
+        assert world.adapter.RENDER_FIX_SENTENCE not in result.out
 
-    def test_check_reports_a_bare_settings_link_that_does_not_resolve_with_the_stow_fix(self, fast_world: World) -> None:
+    def test_check_reports_a_bare_render_that_differs_with_the_install_fix(self, fast_world: World) -> None:
         world = fast_world
         world.install()
         bare = world.home / ".claude" / "settings.json"
@@ -445,15 +447,26 @@ class TestPrintedGuidance:
 
         result = world.run("check")
 
-        tracked = os.path.realpath(world.adapter.settings_json_path())
-        assert f"bare ~/.claude/settings.json does not resolve to {tracked}. {world.adapter.STOW_FIX_SENTENCE}" in result.out
+        expected = f"bare ~/.claude/settings.json at {bare} registers different hooks than settings.base.json. "
+        assert expected + world.adapter.RENDER_FIX_SENTENCE in result.out
 
-    def test_install_does_not_test_the_settings_link_so_the_report_that_follows_it_can_name_one(self, fast_world: World) -> None:
+    def test_check_reports_a_missing_rendered_settings_file(self, fast_world: World) -> None:
+        world = fast_world
+        world.install()
+        (world.config_dir / "settings.json").unlink()
+
+        result = world.run("check")
+
+        assert result.status == 1
+        assert f"the routed config dir's settings.json is missing at {world.config_dir / 'settings.json'}, " in result.out
+        assert "bare ~/.claude/settings.json is missing" not in result.out
+
+    def test_install_does_not_test_the_rendered_file_so_the_report_that_follows_it_can_name_one(self, fast_world: World) -> None:
         world = fast_world
         (world.config_dir / "settings.json").unlink()
 
         assert world.install().status == 0
-        assert "does not resolve" in world.run("check").out
+        assert "is missing at" in world.run("check").out
 
 
 # --- the comparison beside a failed generation ---
