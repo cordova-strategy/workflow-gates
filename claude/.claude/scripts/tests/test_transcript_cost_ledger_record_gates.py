@@ -1,8 +1,3 @@
-"""Tests for transcript_analysis/cost_ledger.py's --record checks on the
-opt-in and its schema, the machine ID, a git-tracked ledger path and the
-transcript archive, and that neither the ledger nor stdout names a project or
-session.
-"""
 import os
 import subprocess
 

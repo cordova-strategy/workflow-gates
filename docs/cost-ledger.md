@@ -185,8 +185,7 @@ ID.
 
 **A cause that cannot be fixed**, such as malformed usage, a turn that names no
 model, or a sidecar that cannot be used: record the week with `--force WEEK`.
-That works only when the week also has a priced turn. Without one, the week
-cannot be recorded.
+A week with no priced turn cannot be recorded.
 
 **A clock-skew refusal.** Correct this machine's clock. If the clock is right, a
 transcript holds a turn dated ahead. Find it with this command, for each scanned
@@ -230,13 +229,11 @@ these cases:
   (inferred, not reproduced).
 - A damaged line inside a readable transcript is skipped.
 - So is an unreadable subagent transcript that the reviewer figures do not
-  score, and a `subagents/` directory that cannot be listed. A reviewer's
-  transcript is scored only for the week of its dispatch. An unreadable one
-  that runs into the next week can leave that week short, and no message names
-  that week.
-- With several accounts, the active account's live transcripts are left out
-  when its `projects/` is missing or a broken link, and under `--this-repo` also
-  when that directory cannot be checked. Nothing is printed unless the
+  score, and a `subagents/` directory that cannot be listed. An unreadable
+  reviewer transcript that runs into the week after its dispatch can leave that
+  week short, and no message names that week.
+- With several accounts, the active account's live transcripts can be left out
+  with no warning when its `projects/` directory cannot be reached, unless the
   declared-roots file also lists that account.
 - A clock set ahead can write the current week as a closed one.
 - A turn with no usable timestamp belongs to no week.
