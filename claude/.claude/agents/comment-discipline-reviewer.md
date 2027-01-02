@@ -2,7 +2,7 @@
 model: sonnet
 effort: high
 name: comment-discipline-reviewer
-description: Independent review of a diff against the `durable-text` skill, CLAUDE.md §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review against the plan file, where only three of the angles and one plan-only check apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
+description: Independent review of a diff against the `durable-text` skill, CLAUDE.md §Prose and Output Format's structure bullets, §Engineering Judgment's single-source-of-truth and "Quantitative or causal claims in prose" bullets, and §Working Style's "Be precise" bullet, in a fresh context enumerating every violating site. Focus on the core review angles in the body. TRIGGER when a diff adds or modifies a comment or durable in-repo doc (REFERENCES.md, doc files, README sections, skill/agent bodies, `CLAUDE.md`, `AGENTS.md`, `.claude/rules/*.md`) beyond a hygiene tweak — dispatched by /code-review's Change-type table, and by /plan-review against the plan file, where only a subset of the angles and plan-only checks apply. DO NOT TRIGGER for whitespace/typo-only comment edits. Skip PR bodies or commit messages (pr-description's lane). Skip Step 1.5's inline "Non-durable comment" tripwire, which runs unconditionally, so this agent is never a substitute for it.
 tools: Read, Grep, Glob, Write
 skills:
   - durable-text
@@ -62,7 +62,7 @@ standard this agent applies.
 A plan file is reviewed only when `/plan-review` hands one over as `plan_path:`, before the plan is approved:
 
 - That plan file is in scope as a whole.
-- Of the core angles, only Comment verbosity, Multi-fact comment structure, and Paragraph readability apply to it. The other angles judge text meant to outlive the PR, while a plan is the PR's own record and properly carries its labels, before-and-after accounts, descriptions of current code, the rules it cites, and references to its own review rounds and findings.
+- Of the core angles, only Comment verbosity, Multi-fact comment structure, and Paragraph readability apply to it as a whole. The other angles judge text meant to outlive the PR, while a plan is the PR's own record and properly carries its labels, before-and-after accounts, descriptions of current code, the rules it cites, and references to its own review rounds and findings.
 - A plan's design rationale and the alternatives it set aside are content the plan must carry, not Comment verbosity.
 - The engineer's words on that plan's `Ask:` line and inside its `[engineer-verified: "<quote>"]` tags are out of scope.
 - Fenced or block-quoted text the plan copies from a file or prescribes for one is out of scope for those three angles.
@@ -72,6 +72,9 @@ A plan file is reviewed only when `/plan-review` hands one over as `plan_path:`,
   - The fix removes what that section bars and any Verification step that compares a file with it, and leaves any fact the design rests on in the design prose.
   - In a ledger row, name the row and leave the fix to `plan-architect`.
   - A comment line in a command the plan gives to run is not a violation.
+- Prose restating the code and Prose at the wrong altitude also apply to each item the plan orders a README, a file under `docs/`, or a changelog to say, described or written out:
+  - Judge each item as text at that file, as the `durable-text` skill's "In a plan" section requires, not as plan prose.
+  - Choose the fix per Choosing the fix: drop the item from the plan, or name the file where the design needs it.
 
 With a diff:
 
@@ -283,7 +286,9 @@ present before what it leaves out.
    - With a `plan_path:` input, walk every paragraph and list item of the
      plan outside the quoted text the Scope section's plan rule excludes,
      against the three angles that rule names. Then walk the whole plan, all but
-     the engineer's quoted words, for Comment text in a plan.
+     the engineer's quoted words, for Comment text in a plan, and walk each item
+     that orders a doc file to say something against Prose restating the code
+     and Prose at the wrong altitude.
    - With a diff, run the Trim pass first. Then walk every added or modified
      comment and every added or substantially rewritten durable-doc paragraph,
      as the pass's cuts leave them, against every angle above.

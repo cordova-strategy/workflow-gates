@@ -69,7 +69,11 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "`Fix route:` line. Dispatch, verbatim relay, and the disagreement "
     "stop-and-ask follow the heavier-mechanism rule directly above, "
     "and the consult prompt also carries the earlier finding and its "
-    "fix (the consult never invokes `review-ledger.sh` or `marker.sh`). A "
+    "fix (the consult never invokes `review-ledger.sh` or `marker.sh`). In "
+    "your own words, the prompt names this region by its path and block "
+    "name as the standard to judge by, and names its three verdicts below "
+    "as the ones you parse, one per finding. It restates none of the "
+    "region's rules. A "
     "site is the file plus the contiguous block — paragraph, list "
     "item, table row, or function — that an earlier round's fix "
     "edited, that a live DEFER or SETTLED decision's `--source` names, "
@@ -117,6 +121,9 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
     "the earlier decision's words, date and round. The consult's judgment "
     "standard is that the current text wins unless the finding names a "
     "defect, under a stated rule, that the current text actually has. "
+    "What a plan orders a doc file to say is neither a stated rule nor a "
+    "reason to keep that file's text, unless an "
+    "`[engineer-verified: \"<quote>\"]` row's quote states the order. "
     "At a settled or twice-rewritten site, a fix that would make a change "
     "an earlier keep there declined, or break the rule an earlier fix "
     "there applied, is never applied: such a finding is *keep current "
@@ -177,6 +184,17 @@ _PINNED_CONTRADICTION_ROUTE_CLAUSE = (
 )
 
 
+_HEAVIER_MECHANISM_CONSULT_DISPATCH_SENTENCES = (
+    "Always dispatch `plan-architect` first, with `MODE=consult` as the prompt's "
+    "first line, carrying the fix, the paths it would touch, and — when "
+    "`.claude/plans/<slug>.md` exists on the branch — that file's path for "
+    "`plan-architect` to read. Name each finding a findings file holds by that "
+    "file's path and the finding's id, restating none of it, and carry any other "
+    "finding whole. Add no argument of your own for an outcome, such as an "
+    "account of what the plan decides."
+)
+
+
 class TestCodeReviewContradictionRouteRegionPin:
     """Pin parts/DISPOSITION.md's contradiction-route region whole, so dropping
     any of these rules fails a test instead of drifting silently:
@@ -195,7 +213,9 @@ class TestCodeReviewContradictionRouteRegionPin:
       range reproducing the decided text at its current lines (the rest of the
       carry rules live in `--help`, pinned by test_review_ledger_script.py);
     - the `--ref` that retires a decision, and the `ADDRESS --ref` reopen;
-    - the consult prompt's bar on invoking `review-ledger.sh` or `marker.sh`.
+    - the consult prompt's bar on invoking `review-ledger.sh` or `marker.sh`;
+    - the prompt naming this region and its three verdicts in the orchestrator's own words;
+    - the standard giving no weight to what a plan orders a doc file to say, except an engineer-quoted order.
 
     It also checks the referents and the ordering the region cites. The heavier-mechanism rule must
     still state its disagreement stop-and-ask, the region must sit after that rule, and the
@@ -228,6 +248,21 @@ class TestCodeReviewContradictionRouteRegionPin:
         assert disagreement_stop in heavier_mechanism_text, (
             f"{skill_md_path}: the heavier-mechanism region must still contain "
             f"{disagreement_stop!r}, which the contradiction-route region cites"
+        )
+
+    def test_heavier_mechanism_consult_dispatch_still_names_findings_by_reference(self) -> None:
+        """The contradiction route borrows the heavier-mechanism consult dispatch,
+        which must still name a findings file's findings by path and id and bar the
+        orchestrator's own argument for an outcome."""
+        skill_md_path = _CODE_REVIEW_DISPOSITION_PATH
+        heavier_mechanism_text = _normalized_anchor_text(
+            skill_md_path, _CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR
+        )
+        dispatch_sentences = " ".join(_HEAVIER_MECHANISM_CONSULT_DISPATCH_SENTENCES.split())
+        assert dispatch_sentences in heavier_mechanism_text, (
+            f"{skill_md_path}: the {_CODE_REVIEW_NEW_PRIMITIVE_ROUTE_ANCHOR} region "
+            f"must still contain {dispatch_sentences!r}, which the contradiction-route "
+            "region borrows"
         )
 
     def test_region_sits_after_new_primitive_route_and_defer_part_holds_its_referents(self) -> None:

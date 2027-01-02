@@ -122,7 +122,7 @@ verdict = "split pending"
 seam = "Test-class families `TestFileWriteTools`, `TestBashGitWrites`, `TestBashInPlaceEditFamily`, `TestCommandWordResolution`, `TestKnownGapBypass` and `TestFullRoster`"
 
 ["claude/.claude/hooks/tests/test_design_decision_files.py"]
-ceiling = 2374
+ceiling = 2375
 verdict = "split pending"
 seam = "Test-class families `TestPerFileShape` and `TestFaultInjection`"
 
