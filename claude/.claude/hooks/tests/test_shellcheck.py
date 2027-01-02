@@ -171,7 +171,7 @@ def _require_shellcheck() -> str:
     return binary
 
 
-# The `ubuntu-24.04` CI runner's core count, so a machine with more cores starts no more lints at once than that runner does.
+# The `ubuntu-24.04` core count (`nproc` in tests.yml), so a machine with more cores starts no more lints at once than CI does.
 _MAX_CONCURRENT_SHELLCHECKS = 4
 
 
@@ -363,7 +363,6 @@ class TestPerFileLint:
         assert str(clean) not in message
 
     def test_returns_every_file_whose_process_exits_nonzero_with_its_status_and_output(self, tmp_path: Path):
-        # The stub's "$3" is the linted file, after `-f gcc`.
         stub = write_prewarmed_stub(
             tmp_path / "shellcheck-stub",
             "#!/usr/bin/env bash\n"

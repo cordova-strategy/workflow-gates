@@ -31,7 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         slice: [parallel-hooks, parallel-rest, timing]
-    # `--ignore`, rather than a list of directories, lets a new test directory under the four roots land in a parallel leg without an edit here.
     # Re-derive this cap whenever a leg's pass grows, from several CI runs of that leg.
     timeout-minutes: 30
     env:
@@ -260,6 +259,7 @@ jobs:
         if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel-hooks'
         run: pytest claude/.claude/hooks/ -v -m "not timing"
 
+      # `--ignore`, rather than a list of directories, lets a new test directory under the four roots land in a parallel leg without an edit here.
       # This step's `if:` must keep the condition described in the "Install stow and direnv" step's comment.
       - name: Run tests (parallel, rest)
         if: steps.detect.outputs.changed == 'true' && matrix.slice == 'parallel-rest'
