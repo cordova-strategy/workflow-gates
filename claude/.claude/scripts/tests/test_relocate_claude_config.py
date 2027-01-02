@@ -16,29 +16,46 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
-import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from ._relocate_helpers import (
-    _AWKWARD_DESTINATION_NAME,
+    _CHECKOUT_MOVED_FRAGMENT,
+    _COULD_NOT_MOVE_FRAGMENT,
+    _DONE_FRAGMENT,
+    _MANIFEST_NAME,
+    _MOVING_FRAGMENT,
+    _MV_FAILED_FRAGMENT,
+    _NO_PRIMARY_RERUN_FRAGMENT,
+    _NOT_DONE_BY_COMMAND_FRAGMENT,
+    _REAL_DIRECTORY_FRAGMENT,
+    _RELINK_FAILED_FOR_FRAGMENT,
+    _REMINDERS_FRAGMENT,
+    _STOWING_AT_FRAGMENT,
+    _UNSTOWING_FRAGMENT,
     _UNTRACKED_LISTING_WARNING_FRAGMENT,
+    _assert_ends_with_repair_command,
+    _assert_hooks_link_into,
     _backup_entry_names,
+    _build_real_skills_dir_failure,
     _checkout_tracking_settings_json,
     _claude_shim,
     _fixture_git,
+    _installed_copy_path,
     _last_nonempty_line,
     _make_git_checkout,
     _make_repo,
+    _plant_installed_copy,
     _read_log,
     _relocation_args_for_mode,
+    _repair_command_prefix,
     _run_printed_retry_line,
     _run_script,
     _run_sourced,
     _stow,
     _stow_tree_folded,
+    _words_bash_reads_from,
     requires_non_root,
 )
 
@@ -60,20 +77,19 @@ class TestRelocatePrimaryFlow:
         assert result.returncode == 0, result.stderr
         assert new_repo.is_dir()
         assert not old_repo.exists()
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, new_repo)
         assert (home / ".local" / "bin" / "some-wrapper").resolve() == (
             new_repo / "claude" / ".local" / "bin" / "some-wrapper"
         ).resolve()
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-        installed = home / ".local" / "bin" / "relocate-claude-config"
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+        installed = _installed_copy_path(home)
         assert installed.is_file() and not installed.is_symlink()
         assert _read_log(add_log) == [str(new_repo)]
         assert _read_log(remove_log) == []
-        assert f"Done. This checkout now lives at: {new_repo}" in result.stdout
-        assert "Reminders:" in result.stdout
+        assert f"{_DONE_FRAGMENT} This checkout now lives at: {new_repo}" in result.stdout
+        assert _REMINDERS_FRAGMENT in result.stdout
         assert f"'cd {new_repo}' manually" in result.stdout
-        assert "while other Claude Code sessions are active" in result.stdout
-        assert "Not done by this command:" in result.stdout
+        assert _NOT_DONE_BY_COMMAND_FRAGMENT in result.stdout
 
     def test_relocate_uses_manifest_when_valid(self, tmp_path: Path) -> None:
         """The manifest-hit branch of resolve_current_repo_dir: a correct,
@@ -82,7 +98,7 @@ class TestRelocatePrimaryFlow:
         home = tmp_path / "home"
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home)
-        (home / ".claude-config-source").write_text(f"{old_repo}\n")
+        (home / _MANIFEST_NAME).write_text(f"{old_repo}\n")
         bin_dir, remove_log, add_log = _claude_shim(tmp_path)
 
         new_repo = home / "new-repo"
@@ -99,7 +115,7 @@ class TestRelocatePrimaryFlow:
         home = tmp_path / "home"
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home)
-        (home / ".claude-config-source").write_text(f"{tmp_path / 'stale-manifest-target'}\n")
+        (home / _MANIFEST_NAME).write_text(f"{tmp_path / 'stale-manifest-target'}\n")
         bin_dir, remove_log, add_log = _claude_shim(tmp_path)
 
         new_repo = home / "new-repo"
@@ -108,7 +124,27 @@ class TestRelocatePrimaryFlow:
         assert result.returncode == 0, result.stderr
         assert new_repo.is_dir()
         assert not old_repo.exists()
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+
+    @pytest.mark.parametrize("typed_form", ["relative", "absolute"])
+    def test_relocate_accepts_destination_typed_through_the_old_checkout(
+        self, tmp_path: Path, typed_form: str
+    ) -> None:
+        """The move removes the old checkout, so a destination that goes through it stops resolving."""
+        home = tmp_path / "home"
+        old_repo = _make_repo(tmp_path, "old-repo")
+        _stow(old_repo, home)
+        bin_dir, _, _ = _claude_shim(tmp_path)
+        destination = f"../{home.name}/new-repo"
+        if typed_form == "absolute":
+            destination = f"{old_repo}/{destination}"
+
+        result = _run_script(destination, home=home, bin_dir=bin_dir, cwd=old_repo)
+
+        new_repo = home / "new-repo"
+        assert result.returncode == 0, result.stderr
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+        _assert_hooks_link_into(home, new_repo)
 
 
 class TestRelocateNoLocatableRepo:
@@ -136,7 +172,7 @@ class TestRelocateManifestMismatch:
         real_repo = _make_repo(tmp_path, "real-repo")
         _stow(real_repo, home)
         attacker_repo = _make_repo(tmp_path, "attacker-repo")
-        (home / ".claude-config-source").write_text(f"{attacker_repo}\n")
+        (home / _MANIFEST_NAME).write_text(f"{attacker_repo}\n")
 
         result = _run_script(str(home / "new-repo"), home=home)
 
@@ -146,7 +182,7 @@ class TestRelocateManifestMismatch:
         assert str(real_repo) in result.stderr
         # The real checkout must be untouched -- no unstow/mv attempted.
         assert real_repo.exists()
-        assert (home / ".claude" / "hooks").resolve() == (real_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, real_repo)
 
 
 class TestRelocateMvFailureRecovery:
@@ -177,14 +213,14 @@ class TestRelocateMvFailureRecovery:
             readonly_parent.chmod(0o755)
 
         assert result.returncode != 0
-        assert "unstowing" in result.stdout
-        assert "moving" in result.stdout
-        assert "mv failed" in result.stderr
+        assert _UNSTOWING_FRAGMENT in result.stdout
+        assert _MOVING_FRAGMENT in result.stdout
+        assert _MV_FAILED_FRAGMENT in result.stderr
         assert not new_repo.exists()
         # The old location must be restored and re-stowed -- not left
         # unstowed with the checkout stranded at its original path.
         assert old_repo.exists()
-        assert (home / ".claude" / "hooks").resolve() == (old_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, old_repo)
         assert (home / ".local" / "bin" / "some-wrapper").resolve() == (
             old_repo / "claude" / ".local" / "bin" / "some-wrapper"
         ).resolve()
@@ -280,71 +316,12 @@ class TestDestinationValidation:
 _REMEDY_LEAD_IN = "Resolve each failure named above first"
 
 
-@dataclass
-class _RealSkillsDirScenario:
-    home: Path
-    bin_dir: Path
-    args: list[str]
-    resolved_destination: Path
-    expects_allow_flag: bool
-
-
-def _build_real_skills_dir_failure(
-    tmp_path: Path, mode: str, *, inside_home: bool = True, typed: str = "canonical"
-) -> _RealSkillsDirScenario:
-    """A checkout whose `~/.claude/skills` is a real directory holding user
-    content, so the claude-skills re-link refuses it. `typed` is how the
-    destination is spelled on the command line: canonical, with a `..`
-    segment, or through a symlinked parent. The latter two resolve to the
-    canonical form."""
-    home = tmp_path / "home"
-    old_repo = _make_repo(tmp_path, "old-repo")
-    _stow(old_repo, home)
-    user_skill_dir = home / ".claude" / "skills" / "mine"
-    user_skill_dir.mkdir(parents=True)
-    (user_skill_dir / "SKILL.md").write_text("# my own skill\n")
-    bin_dir, _, _ = _claude_shim(tmp_path)
-
-    resolved_destination = (home if inside_home else tmp_path) / _AWKWARD_DESTINATION_NAME
-    typed_destination = str(resolved_destination)
-    if typed == "dotdot":
-        (home / "sub").mkdir()
-        typed_destination = f"{home}/sub/../{_AWKWARD_DESTINATION_NAME}"
-    elif typed == "symlinked-parent":
-        (home / "real-parent").mkdir()
-        (home / "link-parent").symlink_to(home / "real-parent")
-        resolved_destination = home / "real-parent" / _AWKWARD_DESTINATION_NAME
-        typed_destination = str(home / "link-parent" / _AWKWARD_DESTINATION_NAME)
-
-    allow_flags = [] if inside_home else ["--allow-outside-home"]
-    if mode == "repair":
-        old_repo.rename(resolved_destination)
-        args = ["--repair", *allow_flags, typed_destination]
-    else:
-        args = [*allow_flags, typed_destination]
-    return _RealSkillsDirScenario(
-        home=home,
-        bin_dir=bin_dir,
-        args=args,
-        resolved_destination=resolved_destination,
-        expects_allow_flag=not inside_home,
-    )
-
-
 def _assert_relink_failure_reported(stderr: str) -> None:
     """Both modes print these two lines only when a package's re-link failed.
     The bare name proves nothing, since the closing text's remedy sentence
     also names claude-skills."""
     assert "re-linking claude-skills failed" in stderr
-    assert "re-linking failed for: claude-skills" in stderr
-
-
-def _words_bash_reads_from(line: str) -> list[str]:
-    result = subprocess.run(
-        ["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", line],
-        capture_output=True, text=True, check=True,
-    )
-    return result.stdout.split("\0")[:-1]
+    assert f"{_RELINK_FAILED_FOR_FRAGMENT} claude-skills" in stderr
 
 
 class TestRelinkPackagesBatch:
@@ -465,15 +442,13 @@ class TestPersonalSkillsRelinkFailure:
 
         assert result.returncode == 3, result.stderr
         _assert_relink_failure_reported(result.stderr)
-        assert "is a real directory" in result.stderr
-        assert "Done." not in result.stdout
+        assert _REAL_DIRECTORY_FRAGMENT in result.stderr
+        assert _DONE_FRAGMENT not in result.stdout
         assert str(home / ".claude" / "skills") in result.stderr
         assert (home / ".claude" / "skills" / "mine" / "SKILL.md").read_text() == "# my own skill\n"
         assert not (home / ".claude" / "skills" / "example").exists()
-        assert (home / ".claude" / "hooks").resolve() == (
-            scenario.resolved_destination / "claude" / ".claude" / "hooks"
-        ).resolve()
-        assert Path((home / ".claude-config-source").read_text().strip()).resolve() == (
+        _assert_hooks_link_into(home, scenario.resolved_destination)
+        assert Path((home / _MANIFEST_NAME).read_text().strip()).resolve() == (
             scenario.resolved_destination.resolve()
         )
 
@@ -483,12 +458,12 @@ class TestPersonalSkillsRelinkFailure:
         result = _run_script(*scenario.args, home=scenario.home, bin_dir=scenario.bin_dir)
 
         assert result.returncode == 3, result.stderr
-        assert "must not be re-run" in result.stderr
+        assert _NO_PRIMARY_RERUN_FRAGMENT in result.stderr
         assert (
-            f"The checkout moved to {scenario.resolved_destination} and the claude package is linked"
+            f"{_CHECKOUT_MOVED_FRAGMENT} {scenario.resolved_destination} and the claude package is linked"
             in result.stderr
         )
-        assert "Reminders:" in result.stderr
+        assert _REMINDERS_FRAGMENT in result.stderr
         assert "git -C <new-path> worktree repair <path>" in result.stderr
         assert "also moves other dangling entries" in result.stderr
         assert _REMEDY_LEAD_IN in result.stderr
@@ -511,7 +486,7 @@ class TestPersonalSkillsRelinkFailure:
         result = _run_script(*scenario.args, home=scenario.home, bin_dir=scenario.bin_dir)
 
         assert result.returncode == 3, result.stderr
-        expected_words = ["relocate-claude-config", "--repair"]
+        expected_words = _repair_command_prefix(scenario.home)
         if scenario.expects_allow_flag:
             expected_words.append("--allow-outside-home")
         expected_words.append(str(scenario.resolved_destination.resolve()))
@@ -573,7 +548,7 @@ class TestPersonalSkillsRelinkFailure:
             moved = "re-stowing at" in result.stdout
             assert new_repo.is_dir() == moved
             assert old_repo.is_dir() != moved
-            assert "unstowing" in result.stdout
+            assert _UNSTOWING_FRAGMENT in result.stdout
             checkout = new_repo if moved else old_repo
             assert (checkout / package_dir / "notes.md").read_text() == "package notes\n"
         else:
@@ -598,7 +573,7 @@ class TestPersonalSkillsRelinkFailure:
         assert result.returncode == 3, result.stderr
         _assert_relink_failure_reported(result.stderr)
         # The script's own real-directory refusal, absent here, would mean the live link was mistaken for one.
-        assert "is a real directory" not in result.stderr
+        assert _REAL_DIRECTORY_FRAGMENT not in result.stderr
         assert skills_link.resolve() == elsewhere.resolve()
         assert list((home / ".claude-config-relocate-backup").glob("skills.*")) == []
 
@@ -615,9 +590,9 @@ class TestPersonalSkillsRelinkFailure:
 
         assert result.returncode == 3, result.stderr
         _assert_relink_failure_reported(result.stderr)
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
-        assert _last_nonempty_line(result.stderr).startswith("relocate-claude-config --repair")
+        _assert_hooks_link_into(home, new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+        _assert_ends_with_repair_command(result.stderr, home)
 
     def test_repair_over_live_tree_folded_claude_refuses_to_write_through_the_link(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -632,9 +607,9 @@ class TestPersonalSkillsRelinkFailure:
         _assert_relink_failure_reported(result.stderr)
         assert f"{home / '.claude'} is a symlink" in result.stderr
         assert f"link text: {os.readlink(home / '.claude')}" in result.stderr
-        assert "Reminders:" not in result.stderr
+        assert _REMINDERS_FRAGMENT not in result.stderr
         assert f"The claude package is linked from {new_repo}" in result.stderr
-        assert "The checkout moved to" not in result.stderr
+        assert _CHECKOUT_MOVED_FRAGMENT not in result.stderr
         assert not (new_repo / "claude" / ".claude" / "skills").exists()
 
     def test_printed_retry_succeeds_once_the_symlinked_claude_dir_is_replaced(self, tmp_path: Path) -> None:
@@ -653,7 +628,7 @@ class TestPersonalSkillsRelinkFailure:
         assert retry.returncode == 0, retry.stderr
         assert (home / ".claude").is_dir() and not (home / ".claude").is_symlink()
         assert (home / ".claude" / "skills").resolve() == (new_repo / "claude-skills" / "skills").resolve()
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, new_repo)
 
     @pytest.mark.parametrize("mode", ["primary", "repair"])
     def test_printed_retry_succeeds_once_the_checkout_has_claude_skills(self, tmp_path: Path, mode: str) -> None:
@@ -674,11 +649,7 @@ class TestPersonalSkillsRelinkFailure:
         skill_dir = new_repo / "claude-skills" / "skills" / "example"
         skill_dir.mkdir(parents=True)
         (skill_dir / "SKILL.md").write_text("# example skill\n")
-        # What ./install.sh does for this script: a real-file copy at mode 755.
-        installed_copy = home / ".local" / "bin" / "relocate-claude-config"
-        installed_copy.unlink()
-        shutil.copy2(new_repo / "claude" / ".claude" / "scripts" / "relocate-claude-config.sh", installed_copy)
-        installed_copy.chmod(0o755)
+        _plant_installed_copy(home, new_repo / "claude" / ".claude" / "scripts" / "relocate-claude-config.sh")
 
         retry = _run_printed_retry_line(first_run.stderr, home, bin_dir)
 
@@ -703,7 +674,7 @@ class TestPersonalSkillsRelinkFailure:
         result = _run_script("--repair", "--allow-outside-home", str(new_repo), home=home, bin_dir=bin_dir)
 
         assert result.returncode != 0, result.stderr
-        assert f"stowing at {new_repo}" in result.stdout
+        assert f"{_STOWING_AT_FRAGMENT} {new_repo}" in result.stdout
         assert "linking claude-skills" not in result.stdout
         assert (home / ".claude").readlink() == own_claude_dir
         assert list(own_claude_dir.iterdir()) == []
@@ -727,12 +698,12 @@ class TestPersonalSkillsRelinkFailure:
 
         # Stow's status and wording are not this script's contract, so only non-zero and the last step reached are pinned.
         assert result.returncode != 0, result.stderr
-        assert "mv failed" not in result.stderr
-        assert f"stowing at {new_repo}" in result.stdout
+        assert _MV_FAILED_FRAGMENT not in result.stderr
+        assert f"{_STOWING_AT_FRAGMENT} {new_repo}" in result.stdout
         assert "linking claude-skills" not in result.stdout
         assert not (home / ".claude" / "skills").exists()
-        assert not (home / ".claude-config-source").exists()
-        assert not (home / ".local" / "bin" / "relocate-claude-config").exists()
+        assert not (home / _MANIFEST_NAME).exists()
+        assert not _installed_copy_path(home).exists()
 
 
 @requires_non_root
@@ -756,12 +727,12 @@ class TestQuarantineMoveFailure:
 
         assert result.returncode == 3, result.stderr
         _assert_relink_failure_reported(result.stderr)
-        assert f"could not move {skills_link} into {backup_dir}" in result.stderr
+        assert f"{_COULD_NOT_MOVE_FRAGMENT} {skills_link} into {backup_dir}" in result.stderr
         # Stow's output is the only sign the claude-skills stow ran here, so a Stow rewording makes this pass vacuously.
         assert "All operations aborted." not in result.stderr
         assert os.readlink(skills_link) == stale_link_text
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+        _assert_hooks_link_into(home, new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
 
     def test_printed_retry_succeeds_once_the_backup_dir_is_writable(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -802,12 +773,12 @@ class TestQuarantineMoveFailure:
             backup_dir.chmod(0o755)
 
         assert result.returncode == 1, result.stderr
-        assert f"could not move {home / '.claude' / 'hooks'} into {backup_dir}" in result.stderr
-        assert "stowing at" not in result.stdout
+        assert f"{_COULD_NOT_MOVE_FRAGMENT} {home / '.claude' / 'hooks'} into {backup_dir}" in result.stderr
+        assert _STOWING_AT_FRAGMENT not in result.stdout
         assert (home / ".claude" / "hooks").is_symlink()
         assert not (home / ".claude" / "hooks").exists()
-        assert not (home / ".claude-config-source").exists()
-        assert not (home / ".local" / "bin" / "relocate-claude-config").exists()
+        assert not (home / _MANIFEST_NAME).exists()
+        assert not _installed_copy_path(home).exists()
 
     def test_repair_stops_when_the_tree_folded_claude_link_cannot_be_moved(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
@@ -826,10 +797,10 @@ class TestQuarantineMoveFailure:
             backup_dir.chmod(0o755)
 
         assert result.returncode == 1, result.stderr
-        assert f"could not move {home / '.claude'} into {backup_dir}" in result.stderr
+        assert f"{_COULD_NOT_MOVE_FRAGMENT} {home / '.claude'} into {backup_dir}" in result.stderr
         assert (home / ".claude").is_symlink()
         assert not (home / ".claude").exists()
-        assert not (home / ".claude-config-source").exists()
+        assert not (home / _MANIFEST_NAME).exists()
 
 
 class TestFollowUpsRunBeforeFinishRelocation:
@@ -841,7 +812,7 @@ class TestFollowUpsRunBeforeFinishRelocation:
         home = tmp_path / "home"
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home, with_claude_skills=True)
-        (home / ".claude-config-source").mkdir()
+        (home / _MANIFEST_NAME).mkdir()
         bin_dir, _, _ = _claude_shim(tmp_path)
 
         new_repo, args = _relocation_args_for_mode(tmp_path, home, old_repo, mode)
@@ -849,10 +820,10 @@ class TestFollowUpsRunBeforeFinishRelocation:
 
         assert result.returncode == 1, result.stderr
         if mode == "primary":
-            assert "moving" in result.stdout
-            assert "mv failed" not in result.stderr
+            assert _MOVING_FRAGMENT in result.stdout
+            assert _MV_FAILED_FRAGMENT not in result.stderr
         assert (home / ".claude" / "skills").resolve() == (new_repo / "claude-skills" / "skills").resolve()
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, new_repo)
 
     @pytest.mark.parametrize("mode", ["primary", "repair"])
     def test_repair_after_a_failed_manifest_write_converges_and_is_idempotent(
@@ -863,7 +834,7 @@ class TestFollowUpsRunBeforeFinishRelocation:
         home = tmp_path / "home"
         old_repo = _make_repo(tmp_path, "old-repo")
         _stow(old_repo, home, with_claude_skills=True)
-        manifest_blocker = home / ".claude-config-source"
+        manifest_blocker = home / _MANIFEST_NAME
         manifest_blocker.mkdir()
         bin_dir, _, _ = _claude_shim(tmp_path)
         new_repo, first_run_args = _relocation_args_for_mode(tmp_path, home, old_repo, mode)
@@ -880,4 +851,4 @@ class TestFollowUpsRunBeforeFinishRelocation:
             assert retry.returncode == 0, retry.stderr
             assert os.readlink(skills_link) == linked_skills_text
             assert _backup_entry_names(home) == backup_names_after_first_run
-            assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+            assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)

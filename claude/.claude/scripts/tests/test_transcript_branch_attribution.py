@@ -2,7 +2,7 @@
 import re
 
 import pytest
-from helpers import REPO_ROOT
+from helpers import HOOKS_DIR, _declared_function_body
 from transcript_analysis import branch_attribution, corpus
 
 from .conftest import _attr_ts
@@ -370,12 +370,8 @@ class TestAttributeCarriedBranch:
 
 class TestDefaultBranchCandidatesMirrorTheShellLibrary:
     def test_candidates_equal_the_loop_in_lib_default_branch_or_guess(self):
-        lib_source = (REPO_ROOT / "claude" / ".claude" / "hooks" / "_lib.sh").read_text()
-        function_header = "_lib_default_branch_or_guess() {"
-        assert function_header in lib_source, f"{function_header} not found in _lib.sh"
-        function_start = lib_source.index(function_header)
-        function_end = lib_source.index("\n}\n", function_start)
-        loop_match = re.search(r"for candidate in ([^;]+); do", lib_source[function_start:function_end])
+        body = _declared_function_body(HOOKS_DIR / "_lib.sh", "_lib_default_branch_or_guess")
+        loop_match = re.search(r"for candidate in ([^;]+);\s+do\b", body)
         assert loop_match is not None, "candidate loop not found in _lib_default_branch_or_guess"
         assert frozenset(loop_match.group(1).split()) == branch_attribution._DEFAULT_BRANCH_CANDIDATES
 

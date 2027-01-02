@@ -18,6 +18,8 @@ import pytest
 from helpers import (
     DEFAULT_TEST_SESSION_ID,
     HOOKS_DIR,
+    LIB_PARSE_FUNCTION_PATHS,
+    _declared_function_body,
     assert_cap_engaged,
     bash_input,
     run_hook,
@@ -300,22 +302,10 @@ def test_overflow_variable_holds_only_trailing_newline_when_final_field_absent()
     assert fields["overflow"] == "\n"
 
 
-def _extract_parse_fn_slice(lib_sh_text: str) -> str:
-    """Slice _lib.sh from `_lib_parse_tool_input_or_deny()`'s definition to
-    its closing brace, so the adversarial test's field list is derived from
-    the code rather than hand-copied."""
-    lines = lib_sh_text.splitlines()
-    start = next(i for i, line in enumerate(lines) if re.match(r"^_lib_parse_tool_input_or_deny\(\)", line))
-    end = next(i for i in range(start + 1, len(lines)) if lines[i] == "}")
-    return "\n".join(lines[start : end + 1])
-
-
-def _extract_jq_fields(fn_slice: str) -> list[str]:
+def _extract_jq_fields(fn_body: str) -> list[str]:
     """The jq field list, in first-appearance order, from the single-quoted
     argument on the `_lib_jq -r` line."""
-    jq_line = next(
-        line for line in fn_slice.splitlines() if "_lib_jq -r" in line and not line.lstrip().startswith("#")
-    )
+    jq_line = next(line for line in fn_body.splitlines() if "_lib_jq -r" in line)
     quoted = re.search(r"'(.*)'", jq_line)
     assert quoted is not None, "no single-quoted jq program found on the _lib_jq -r line"
     fields = re.findall(r"\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", quoted.group(1))
@@ -326,36 +316,22 @@ def _extract_jq_fields(fn_slice: str) -> list[str]:
     return seen
 
 
-def _extract_read_names(fn_slice: str) -> list[str]:
+def _extract_read_names(fn_body: str) -> list[str]:
     """The `read` variable list, bounded to the substring between `-d ''`
-    and the first `<<<`, so the herestring's own tail (`jq_out`, and `x1f`
-    from its escape sequence) can't inflate the count. Comment lines are
-    skipped: a surrounding comment also mentions `read -r -d ''` without
-    the `<<<` that bounds the real code line."""
-    read_line = next(
-        line
-        for line in fn_slice.splitlines()
-        if "read -r -d ''" in line and not line.lstrip().startswith("#")
-    )
+    and the first `<<<`, so the herestring's own tail can't inflate the
+    count."""
+    read_line = next(line for line in fn_body.splitlines() if "read -r -d ''" in line)
     start = read_line.index("-d ''") + len("-d ''")
     end = read_line.index("<<<", start)
     return re.findall(r"[A-Za-z_][A-Za-z0-9_]*", read_line[start:end])
 
 
-_PARSE_FN_SLICE = _extract_parse_fn_slice(_LIB_SH.read_text())
-_JQ_FIELDS = _extract_jq_fields(_PARSE_FN_SLICE)
-_READ_NAMES = _extract_read_names(_PARSE_FN_SLICE)
+_PARSE_FN_BODY = _declared_function_body(_LIB_SH, "_lib_parse_tool_input_or_deny")
+_JQ_FIELDS = _extract_jq_fields(_PARSE_FN_BODY)
+_READ_NAMES = _extract_read_names(_PARSE_FN_BODY)
 
 # jq-field-path → the flat key _parse_ok_fields exposes it under.
-_JQ_FIELD_TO_FLAT_KEY = {
-    ".tool_name": "tool_name",
-    ".tool_input.command": "command",
-    ".cwd": "cwd",
-    ".session_id": "session_id",
-    ".tool_input.file_path": "file_path",
-    ".agent_type": "agent_type",
-    ".agent_id": "agent_id",
-}
+_JQ_FIELD_TO_FLAT_KEY = {f".{path}": path.rpartition(".")[2] for path in LIB_PARSE_FUNCTION_PATHS}
 
 _FIELD_SHIFT_DENY_MESSAGE = (
     "a tool-input field contained a Unit Separator (U+001F) byte, which "

@@ -15,8 +15,17 @@ import pytest
 
 from ._relocate_helpers import (
     _BACKUP_DIR_REFUSAL_FRAGMENTS,
+    _COULD_NOT_MOVE_FRAGMENT,
+    _DONE_FRAGMENT,
+    _MANIFEST_NAME,
+    _MOVING_FRAGMENT,
+    _NOT_DONE_BY_COMMAND_FRAGMENT,
+    _REMINDERS_FRAGMENT,
+    _UNSTOWING_FRAGMENT,
+    _assert_hooks_link_into,
     _backup_entry_names,
     _claude_shim,
+    _installed_copy_path,
     _intercepting_function,
     _make_repo,
     _plant_unusable_backup_dir,
@@ -49,18 +58,35 @@ class TestRepairPerEntryForm:
         result = _run_script("--repair", "--allow-outside-home", str(new_repo), home=home, bin_dir=bin_dir)
 
         assert result.returncode == 0, result.stderr
-        assert (home / ".claude" / "hooks").resolve() == (new_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, new_repo)
         assert (home / ".local" / "bin" / "some-wrapper").resolve() == (
             new_repo / "claude" / ".local" / "bin" / "some-wrapper"
         ).resolve()
-        assert (home / ".claude-config-source").read_text().strip() == str(new_repo)
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
         assert _read_log(add_log) == [str(new_repo)]
-        installed = home / ".local" / "bin" / "relocate-claude-config"
+        installed = _installed_copy_path(home)
         assert installed.is_file() and not installed.is_symlink()
-        assert f"Done. ~/.claude and ~/.local/bin now point at: {new_repo}" in result.stdout
-        assert "Reminders:" not in result.stdout
-        assert "Not done by this command:" in result.stdout
+        assert f"{_DONE_FRAGMENT} ~/.claude and ~/.local/bin now point at: {new_repo}" in result.stdout
+        assert _REMINDERS_FRAGMENT not in result.stdout
+        assert _NOT_DONE_BY_COMMAND_FRAGMENT in result.stdout
         assert "no dangling stow-managed entries found to quarantine" not in result.stdout
+
+    @pytest.mark.parametrize(("typed", "cwd_in_checkout"), [(".", "."), ("..", "claude")], ids=["dot", "dot-dot"])
+    def test_repair_records_no_dot_component_for_a_dot_destination(
+        self, tmp_path: Path, typed: str, cwd_in_checkout: str
+    ) -> None:
+        home = tmp_path / "home"
+        old_repo = _make_repo(tmp_path, "old-repo")
+        _stow(old_repo, home)
+        new_repo = home / "new-repo"
+        old_repo.rename(new_repo)
+        bin_dir, _, _ = _claude_shim(tmp_path)
+
+        result = _run_script("--repair", typed, home=home, bin_dir=bin_dir, cwd=new_repo / cwd_in_checkout)
+
+        assert result.returncode == 0, result.stderr
+        assert (home / _MANIFEST_NAME).read_text().strip() == str(new_repo)
+        _assert_hooks_link_into(home, new_repo)
 
 
 @pytest.mark.parametrize("kind", ["symlink", "regular file"])
@@ -87,12 +113,12 @@ class TestBackupDirSymlinkGuard:
         assert _BACKUP_DIR_REFUSAL_FRAGMENTS[kind] in result.stderr
         assert observe_backup_dir() == untouched_backup_dir
         # The guard refused before the quarantine ran, so nothing moved.
-        assert "could not move" not in result.stderr
+        assert _COULD_NOT_MOVE_FRAGMENT not in result.stderr
         assert "quarantining dangling" not in result.stdout
         assert (home / ".claude" / "hooks").is_symlink()
         assert not (home / ".claude" / "hooks").exists()
-        assert not (home / ".claude-config-source").exists()
-        assert not (home / ".local" / "bin" / "relocate-claude-config").exists()
+        assert not (home / _MANIFEST_NAME).exists()
+        assert not _installed_copy_path(home).exists()
 
     def test_primary_refuses_before_anything_changes(self, tmp_path: Path, kind: str) -> None:
         home = tmp_path / "home"
@@ -106,12 +132,12 @@ class TestBackupDirSymlinkGuard:
 
         assert result.returncode == 1
         assert _BACKUP_DIR_REFUSAL_FRAGMENTS[kind] in result.stderr
-        assert "unstowing" not in result.stdout
-        assert "moving" not in result.stdout
+        assert _UNSTOWING_FRAGMENT not in result.stdout
+        assert _MOVING_FRAGMENT not in result.stdout
         assert observe_backup_dir() == untouched_backup_dir
         assert old_repo.is_dir()
         assert not new_repo.exists()
-        assert (home / ".claude" / "hooks").resolve() == (old_repo / "claude" / ".claude" / "hooks").resolve()
+        _assert_hooks_link_into(home, old_repo)
         assert (home / ".claude" / "skills").resolve() == (old_repo / "claude-skills" / "skills").resolve()
 
     def test_repair_refuses_for_tree_folded_claude(self, tmp_path: Path, kind: str) -> None:
@@ -298,6 +324,6 @@ class TestRepairQuarantineInvariant:
         # The unit ends the shell, so no call returns a status.
         assert result.returncode == 1
         assert result.call_statuses == []
-        assert f"could not move {dangling} into {backup_dir}" in result.stderr
+        assert f"{_COULD_NOT_MOVE_FRAGMENT} {dangling} into {backup_dir}" in result.stderr
         assert dangling.is_symlink() and os.readlink(dangling) == str(tmp_path / "gone")
         assert _backup_entry_names(home) == []

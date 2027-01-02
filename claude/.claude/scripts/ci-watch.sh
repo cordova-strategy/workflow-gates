@@ -61,7 +61,6 @@ set -euo pipefail
 AMBIENT_GH_HOST="${GH_HOST:-}"
 unset GH_REPO GH_HOST
 
-# direnv_export_bash is shared with cleanup-merged-branches.sh.
 # shellcheck source=_direnv-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/_direnv-lib.sh"
 
@@ -99,33 +98,6 @@ CI_CHECKS_GH_TOKEN_RESOLVED_VIA_DIRENV=0
 # latched to 1 (from a separately-succeeding named_probe) while
 # CI_CHECKS_GH_TOKEN itself never got direnv's actual answer.
 CI_CHECKS_GH_TOKEN_VALUE_PROBE_OK=0
-
-# direnv_probe VAR_NAME MODE
-#   MODE=ambient      -- eval direnv's payload against the ambient environment
-#   MODE=unset-first  -- unset VAR_NAME first, then eval
-# Prints "1<value>" to stdout when the payload leaves VAR_NAME set, "0" when
-# not. Runs in a subshell so direnv's arbitrary export payload (other
-# variables, secret values) never reaches the caller's environment — only
-# VAR_NAME's own presence and value escape, via stdout.
-# Callers must assign the result separately (`x=$(direnv_probe ...)`), never
-# via `local x=$(direnv_probe ...)` — `local`'s own always-zero exit status
-# would mask the command substitution's.
-direnv_probe() {
-  local name="$1" mode="$2"
-  (
-    if [[ "$mode" == unset-first ]]; then
-      unset "$name"
-    fi
-    eval "$(direnv_export_bash)"
-    status=$?
-    [[ $status -eq 0 ]] || exit "$status"
-    if [[ -n "${!name+x}" ]]; then
-      printf '1%s' "${!name}"
-    else
-      printf '0'
-    fi
-  )
-}
 
 # resolve_ci_checks_gh_token — resyncs CI_CHECKS_GH_TOKEN via direnv for
 # this directory before gh_with_checks_token's first call. See

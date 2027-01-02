@@ -19,12 +19,15 @@ from helpers import init_git_repo
 from ._relocate_helpers import (
     _AWKWARD_DESTINATION_NAME,
     _BASH,
+    _DONE_FRAGMENT,
+    _RELINK_FAILED_FOR_FRAGMENT,
     _SUBPROCESS_TIMEOUT_SECONDS,
-    _claude_shim,
+    _assert_ends_with_repair_command,
     _fixture_env,
     _fixture_git,
+    _installed_git_checkout,
     _intercepting_function,
-    _last_nonempty_line,
+    _log_lines,
     _make_git_checkout,
     _make_repo,
     _relocation_args_for_mode,
@@ -32,7 +35,6 @@ from ._relocate_helpers import (
     _run_script,
     _run_sourced,
     _SourcedRun,
-    _stow,
 )
 from .conftest import _break_worktree_git_link
 
@@ -103,15 +105,6 @@ def _run_repair_runner(tmp_path: Path, checkout: Path, *, prelude: str = "") -> 
     return run, run.tail.removeprefix("failures=").split()
 
 
-def _installed_git_checkout(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """A home with a git checkout stowed into it, plus the claude shim dir. Returns (home, old_repo, bin_dir)."""
-    home = tmp_path / "home"
-    old_repo = _make_git_checkout(tmp_path)
-    _stow(old_repo, home)
-    bin_dir, _, _ = _claude_shim(tmp_path)
-    return home, old_repo, bin_dir
-
-
 class TestWholeScriptWorktreeRepair:
     @pytest.mark.parametrize("mode", ["primary", "repair"])
     def test_both_modes_relink_every_worktree_and_name_the_outside_one_before_git_runs(
@@ -158,6 +151,7 @@ class TestWholeScriptWorktreeRepair:
         assert "outside\\ worktree" in quoted_outside
         assert outside_reached[0].count(quoted_outside) == 2
         assert f"git -C <other checkout> worktree repair {quoted_outside}" in outside_reached[0]
+        assert outside_reached[0] in _log_lines(home)
         assert "which does not exist" not in result.stdout + result.stderr
         repair_heading = f"repairing linked worktrees of {_bash_quote(str(new_root))}"
         assert repair_heading in result.stdout
@@ -191,8 +185,8 @@ class TestWholeScriptWorktreeRepair:
         assert len(missing_record_lines) == 1
         assert f"at {_bash_quote(str(outside))}, which does not exist" in missing_record_lines[0]
         assert _bash_quote(str(plain)) not in missing_record_lines[0]
-        assert "re-linking failed for: linked-worktrees" in result.stderr
-        assert _last_nonempty_line(result.stderr).startswith("relocate-claude-config --repair")
+        assert f"{_RELINK_FAILED_FOR_FRAGMENT} linked-worktrees" in result.stderr
+        _assert_ends_with_repair_command(result.stderr, home)
         _assert_removal_needs_confirmation(result.stderr)
         _assert_links_resolve(tmp_path, new_repo, new_root / plain.relative_to(old_root))
 
@@ -220,7 +214,7 @@ class TestWholeScriptWorktreeRepair:
         assert (new_repo / ".git" / "worktrees" / "gone-unlocked").is_dir()
         assert (new_repo / ".git" / "worktrees" / "gone-locked").is_dir()
         _assert_links_resolve(tmp_path, new_repo, remaining)
-        assert "Done." in result.stdout
+        assert _DONE_FRAGMENT in result.stdout
         assert "is not linked to the checkout" in result.stdout
         _assert_removal_needs_confirmation(result.stdout)
 
