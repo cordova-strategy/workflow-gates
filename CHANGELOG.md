@@ -11,8 +11,6 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - A run started from any opted-in account's session sends this account's branch names for the recorded repository to its `origin` host, with that session's `gh` sign-in. Never-pushed branch names and other projects' branch names can be among them.
   - The run's output is kept under the account that started it. It can include this account's PR numbers, machine id, unattributed spend and paths.
 
-- **`/repo-relocation` asks less.**
-
 - **A new name-only skill, `/rules-from-corrections`, drafts rules from what you keep correcting or repeating to agents, and applies only the ones you accept.**
 
 - **`check-hook-dependencies.sh` now warns at session start and resume when `dirname` or `readlink` is missing from the PATH Claude Code started with.** `README.md` § "Requirements" says what each missing tool does to the gates. A missing `dirname` skips the hook's shfmt check, so it reports no shfmt verdict while `dirname` is missing, a missing shfmt or one that reports another version included. The notice covers Claude Code sessions. The Cursor adapter's sessionStart report does not carry it. The notice reaches each stow consumer's sessions at the next session start or resume after a pull, with no migration step.
@@ -65,6 +63,8 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
 - **`README.md` now gives the Ubuntu 26.04 and WSL2 package commands and the steps before the Quickstart.** The commands install `gh` from GitHub's own apt source, not from Ubuntu's archive.
 
 ### Changed
+
+- **`/repo-relocation` asks less.**
 
 - **Only the latest Claude Code release is now supported.** `install.sh` no longer checks `claude --version`. This replaces what earlier entries here say about it warning below Claude Code 2.1.295.
   - Update Claude Code before installing or pulling.
