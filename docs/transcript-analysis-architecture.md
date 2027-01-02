@@ -672,7 +672,7 @@ its package dependencies by module (attribute access), matching
 
 The cost-ledger command family: `cmd_cost_ledger` and its real implementation,
 `_cost_ledger_report` — read (default) the local per-week cost/efficiency ledger, write rows for
-closed weeks (`--record`; `docs/cost-ledger.md` says which get one), or compute one named week again
+closed weeks (`--record`), or compute one named week again
 (`--force WEEK`). The opt-in check and the git-tracked-destination refusal both run inline in
 `_cost_ledger_report`, before either write path; the git-tracked check itself calls the
 already-shared `ledger_common._ledger_path_is_git_tracked`. Imports `archived_sessions`, `cost`,
