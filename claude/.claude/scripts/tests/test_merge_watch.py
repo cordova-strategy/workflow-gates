@@ -178,7 +178,6 @@ def _assert_ending(
     assert run.sleeps == [_SLEEP_CALL] * sleep_count
 
 
-# The two lookups of one poll of an open PR.
 _OPEN_POLL = [_lookup_call(_PR_URL), _FEEDBACK_CALL]
 
 

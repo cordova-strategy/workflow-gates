@@ -39,7 +39,7 @@ merge_watch_valid_time() (
 
 # merge_watch_request_feedback SECONDS OWNER/REPO NUMBER
 merge_watch_request_feedback() (
-  # Either variable makes `gh api` colour its JSON even into a pipe, and jq cannot read that.
+  # transcript_analysis/gh_cli.py states why a gh child must not get these two.
   unset CLICOLOR_FORCE GH_FORCE_TTY
   # The host is pinned because `gh api` otherwise follows GH_HOST.
   # -F sends the number as the Int the query takes, and -f keeps an all-digit owner or name a string.
@@ -48,9 +48,6 @@ merge_watch_request_feedback() (
 )
 
 # merge_watch_newest_feedback REPLY
-# Prints the time of the newest feedback in REPLY that is not an own reply, or
-# `none`, which is also the answer for a PR the session's account did not open.
-# Returns 1 and prints nothing when it cannot read REPLY.
 merge_watch_newest_feedback() {
   local newest
   newest=$(_lib_jq -r --arg marker "${RESPOND_PR_OWNERSHIP_MARKER:?}" \

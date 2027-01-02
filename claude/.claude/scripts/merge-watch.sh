@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# merge-watch.sh — watch one github.com PR until it merges, closes, has review
-# feedback while open, or the watch gives up, then print one line and exit.
+# merge-watch.sh — watch one github.com PR until it merges or closes, until an
+# open PR that the session's account opened has review feedback, or until the
+# watch gives up, then print one line and exit.
 # With --once, make one lookup.
 #
 # Started via `Bash` `run_in_background` by ready-for-review/SKILL.md's "CI

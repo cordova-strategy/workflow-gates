@@ -90,7 +90,7 @@ All notable changes to `claude-config` are documented here. Format follows [Keep
   - Both start when `/ready-for-review` runs for the PR. A resumed handoff restarts the comment watch only for a PR its work opened, and starts no CI watch.
   - A comment from any account, person or bot, starts a run, but only on a PR opened by the account that `gh` runs as in the session. The session answers under the `gh` account, and may push. Its own marked replies start none.
   - The CI fix has no own-PR limit, so it also runs on a PR that another account opened.
-  - A comment from any account can steer the session, and no hook guards this. This repository has no guardrails for projects that let any contributor in, and an account that is not a contributor may be able to comment too.
+  - A comment from any account can steer the session, and no hook checks who wrote it. This repository has no guardrails for projects that let any contributor in, and an account that is not a contributor may be able to comment too.
   - The watch can miss a comment posted less than one poll before the merge.
   - A new watch also acts on comments that are already there. A session resumed from a handoff may ask before it posts a reply.
   - A CI failure is only reported when the PR has merged or closed, the PR did not cause it, no cause is found, a commit on the branch already tried to fix it, or only loosening the check would pass it.

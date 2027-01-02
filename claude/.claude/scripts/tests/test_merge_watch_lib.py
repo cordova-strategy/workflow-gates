@@ -1,6 +1,6 @@
 """Direct tests for _merge-watch-lib.sh.
 
-The builders here give replies the shape GitHub sends for the feedback request. test_merge_watch.py imports them.
+The builders here give replies the shape GitHub sends for the feedback request.
 """
 from __future__ import annotations
 
@@ -173,6 +173,17 @@ def test_reply_with_nothing_that_counts_gives_none(reply: str) -> None:
             ),
             _LATE,
             id="newer-is-the-issue-comment",
+        ),
+        pytest.param(
+            _feedback_reply(
+                reviews=[
+                    _review(_EARLY, viewer_did_author=True, inline_body=_OWN_REPLY),
+                    _review(_MIDDLE, viewer_did_author=False, body="example review"),
+                    _review(_LATE, viewer_did_author=True, inline_body=_OWN_REPLY),
+                ]
+            ),
+            _MIDDLE,
+            id="among-session-reply-reviews",
         ),
     ],
 )
